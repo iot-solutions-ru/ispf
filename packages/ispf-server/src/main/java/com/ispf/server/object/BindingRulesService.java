@@ -21,6 +21,7 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.expression.BindingDependencyParser;
 import com.ispf.server.config.AnalyticsProperties;
+import com.ispf.server.dashboard.DashboardContextSupport;
 import com.ispf.server.history.HistorianRollupBuckets;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.platform.analytics.engine.AnalyticsEngineScheduler;
@@ -251,11 +252,8 @@ public class BindingRulesService {
             if (object.type() != ObjectType.DASHBOARD) {
                 throw new IllegalArgumentException("Context target is only allowed on DASHBOARD objects");
             }
-            if (target.path() == null || target.path().isBlank()) {
-                throw new IllegalArgumentException("Context target.path is required");
-            }
             // Dot-path inside @dashboardContext JSON (params.mode, widgets.*.visible) — not an object tree path.
-            validateDashboardContextTargetPath(target.path());
+            DashboardContextSupport.normalizeContextTargetPath(target.path());
             return;
         }
         if (target.isEvent()) {
@@ -273,27 +271,6 @@ public class BindingRulesService {
         }
         if (target.isAction()) {
             return;
-        }
-    }
-
-    /**
-     * Context {@code target.path} is a JSON dot-path under {@code @dashboardContext}
-     * ({@code selection} / {@code params} / {@code widgets}), not a platform object path.
-     */
-    private static void validateDashboardContextTargetPath(String dotPath) {
-        String trimmed = dotPath.trim();
-        String[] segments = trimmed.split("\\.", -1);
-        if (segments.length == 0 || segments[0].isBlank()) {
-            throw new IllegalArgumentException("Invalid context path: " + trimmed);
-        }
-        for (String segment : segments) {
-            if (segment == null || segment.isBlank()) {
-                throw new IllegalArgumentException("Invalid context path: " + trimmed);
-            }
-        }
-        String root = segments[0];
-        if (!("selection".equals(root) || "params".equals(root) || "widgets".equals(root))) {
-            throw new IllegalArgumentException("Unknown context path root: " + root);
         }
     }
 
@@ -474,6 +451,7 @@ public class BindingRulesService {
             BindingRuleKind kind = rule.kind() != null ? rule.kind() : BindingRuleKind.REACTIVE;
             String windowBucket = blankToNull(rule.windowBucket());
             List<String> rollupBuckets = normalizeRollupBuckets(rule.rollupBuckets(), windowBucket);
+            BindingTarget target = normalizeContextTarget(rule.target());
             normalized.add(new BindingRule(
                     rule.id(),
                     rule.name(),
@@ -483,7 +461,7 @@ public class BindingRulesService {
                     activators,
                     rule.condition(),
                     rule.expression(),
-                    rule.target(),
+                    target,
                     windowBucket,
                     rollupBuckets,
                     rule.formulaRef(),
@@ -504,6 +482,24 @@ public class BindingRulesService {
             return null;
         }
         return HistorianRollupBuckets.defaultForWindow(windowBucket);
+    }
+
+    private static BindingTarget normalizeContextTarget(BindingTarget target) {
+        if (target == null || !target.isContext()) {
+            return target;
+        }
+        String canonical = DashboardContextSupport.normalizeContextTargetPath(target.path());
+        if (canonical.equals(target.path())) {
+            return target;
+        }
+        return new BindingTarget(
+                target.kind(),
+                target.variableName(),
+                target.field(),
+                canonical,
+                target.eventName(),
+                target.ref()
+        );
     }
 
     private static String blankToNull(String value) {

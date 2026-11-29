@@ -10,6 +10,7 @@ import com.ispf.server.platform.analytics.engine.AnalyticsTagCatalogService;
 import com.ispf.server.platform.analytics.formula.BindingFormulaResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
@@ -20,7 +21,9 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,46 +53,85 @@ class BindingRulesServiceMissingContextPathTest {
 
     @Test
     void objectTreePathIsRejectedAsContextTarget() {
-        when(objectManager.require(DASHBOARD)).thenReturn(dashboard);
-        when(dashboard.type()).thenReturn(ObjectType.DASHBOARD);
-        when(dashboard.getVariable(BindingRulesConstants.RULES_VARIABLE)).thenReturn(Optional.empty());
-        when(bindingFormulaResolver.resolve(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        BindingRulesService service = service();
-
+        stubDashboard();
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.saveRules(DASHBOARD, List.of(contextRule("root.platform.devices.ctx-missing")))
+                () -> service().saveRules(DASHBOARD, List.of(contextRule("root.platform.devices.ctx-missing")))
         );
-
         assertEquals("Unknown context path root: root", error.getMessage());
         verify(objectManager, never()).upsertSystemVariable(any(), any(), any(), any());
     }
 
     @Test
-    void blankSegmentContextPathIsRejected() {
-        when(objectManager.require(DASHBOARD)).thenReturn(dashboard);
-        when(dashboard.type()).thenReturn(ObjectType.DASHBOARD);
-        when(dashboard.getVariable(BindingRulesConstants.RULES_VARIABLE)).thenReturn(Optional.empty());
-        when(bindingFormulaResolver.resolve(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    void singleSegmentContextPathIsRejected() {
+        stubDashboard();
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service().saveRules(DASHBOARD, List.of(contextRule("params")))
+        );
+        assertEquals("Invalid context path: params", error.getMessage());
+        verify(objectManager, never()).upsertSystemVariable(any(), any(), any(), any());
+    }
 
+    @Test
+    void blankSegmentContextPathIsRejected() {
+        stubDashboard();
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
                 () -> service().saveRules(DASHBOARD, List.of(contextRule("params.")))
         );
-
         assertEquals("Invalid context path: params.", error.getMessage());
         verify(objectManager, never()).upsertSystemVariable(any(), any(), any(), any());
     }
 
     @Test
     void paramsModeContextPathIsAccepted() {
-        when(objectManager.require(DASHBOARD)).thenReturn(dashboard);
-        when(dashboard.type()).thenReturn(ObjectType.DASHBOARD);
-        when(dashboard.getVariable(BindingRulesConstants.RULES_VARIABLE)).thenReturn(Optional.empty());
-        when(bindingFormulaResolver.resolve(any())).thenAnswer(invocation -> invocation.getArgument(0));
-
+        stubDashboard();
         assertDoesNotThrow(() -> service().saveRules(DASHBOARD, List.of(contextRule("params.mode"))));
         verify(objectManager).upsertSystemVariable(any(), any(), any(), any());
+    }
+
+    @Test
+    void widgetsVisibleContextPathIsAccepted() {
+        stubDashboard();
+        assertDoesNotThrow(
+                () -> service().saveRules(DASHBOARD, List.of(contextRule("widgets.alarm-panel.visible")))
+        );
+        verify(objectManager).upsertSystemVariable(any(), any(), any(), any());
+    }
+
+    @Test
+    void paddedContextPathIsTrimmedOnSave() throws Exception {
+        stubDashboard();
+        ObjectMapper mapper = new ObjectMapper();
+        BindingRulesService service = new BindingRulesService(
+                objectManager,
+                mapper,
+                periodicScheduleRegistry,
+                periodicScheduler,
+                null,
+                null,
+                null,
+                bindingFormulaResolver,
+                tagCatalogService
+        );
+
+        service.saveRules(DASHBOARD, List.of(contextRule("  params. mode  ")));
+
+        ArgumentCaptor<com.ispf.core.model.DataRecord> recordCaptor =
+                ArgumentCaptor.forClass(com.ispf.core.model.DataRecord.class);
+        verify(objectManager).upsertSystemVariable(any(), any(), any(), recordCaptor.capture());
+        String json = String.valueOf(recordCaptor.getValue().firstRow().get("value"));
+        assertTrue(json.contains("\"path\":\"params.mode\""), json);
+    }
+
+    private void stubDashboard() {
+        when(objectManager.require(DASHBOARD)).thenReturn(dashboard);
+        // Reject paths throw in normalizeRules before DASHBOARD-type / persist reads these.
+        lenient().when(dashboard.type()).thenReturn(ObjectType.DASHBOARD);
+        lenient().when(dashboard.getVariable(BindingRulesConstants.RULES_VARIABLE)).thenReturn(Optional.empty());
+        // Reject paths throw before formula resolve.
+        lenient().when(bindingFormulaResolver.resolve(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private BindingRulesService service() {

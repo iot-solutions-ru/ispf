@@ -11,7 +11,7 @@ Changelog отдельных application bundles — в манифестах п�
 
 ### Исправлено
 
-- Контекст-binding: `target.path` — JSON-корень `selection`/`params`/`widgets` в `@dashboardContext`; object-path вроде `root.…` отклоняется.
+- Контекст-binding: `target.path` — минимум два сегмента под `selection`/`params`/`widgets` в `@dashboardContext`, путь обрезается при сохранении; `root.…` и одиночный корень отклоняются. Старые правила с чужим корнем нужно поправить или удалить перед следующим save на дашборде.
 - Корреляторы: create/update принимают событие, объявленное на узле `ALERT` (как в рантайме через `targetObjectPath`); при update проверка источника только если обрезанные `objectPath` / `eventName` / `secondEventName` реально меняются — консоль может выключить коррелятор, снова отправив тот же `eventName`.
 - Тип источника функции: пустая/`"  "` строка в `canonicalSourceType` снова считается отсутствием типа (`null`), как до #930; `" script "` по-прежнему нормализуется в `script`.
 

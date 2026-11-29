@@ -3,9 +3,11 @@ package com.ispf.server.dashboard;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Parse and merge {@code @dashboardContext} JSON (selection, params, widgets).
@@ -14,9 +16,44 @@ public final class DashboardContextSupport {
 
     public static final String EMPTY_JSON = "{\"selection\":{},\"params\":{},\"widgets\":{}}";
 
+    /** Top-level keys kept by {@link #normalizeContext(Map)}. Binding context paths must start here. */
+    public static final Set<String> CONTEXT_ROOTS = Set.of("selection", "params", "widgets");
+
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private DashboardContextSupport() {
+    }
+
+    /**
+     * Validates and canonicalizes a binding context {@code target.path}
+     * (e.g. {@code params.mode}, {@code widgets.alarm-panel.visible}).
+     * Trims the path and each segment; requires at least {@code root.leaf}.
+     */
+    public static String normalizeContextTargetPath(String dotPath) {
+        if (dotPath == null || dotPath.isBlank()) {
+            throw new IllegalArgumentException("Context target.path is required");
+        }
+        String trimmed = dotPath.trim();
+        String[] raw = trimmed.split("\\.", -1);
+        if (raw.length < 2) {
+            throw new IllegalArgumentException("Invalid context path: " + trimmed);
+        }
+        List<String> segments = new ArrayList<>(raw.length);
+        for (String segment : raw) {
+            if (segment == null || segment.isBlank()) {
+                throw new IllegalArgumentException("Invalid context path: " + trimmed);
+            }
+            String part = segment.trim();
+            if (part.isEmpty()) {
+                throw new IllegalArgumentException("Invalid context path: " + trimmed);
+            }
+            segments.add(part);
+        }
+        String root = segments.getFirst();
+        if (!CONTEXT_ROOTS.contains(root)) {
+            throw new IllegalArgumentException("Unknown context path root: " + root);
+        }
+        return String.join(".", segments);
     }
 
     public static Map<String, Object> emptyContext() {

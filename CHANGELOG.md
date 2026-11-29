@@ -19,7 +19,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Fixed
 
-- **Dashboard context binding path** — create/update reject a context `target.path` whose first segment is not `selection` / `params` / `widgets` (JSON path under `@dashboardContext`). Object-tree paths such as `root.…` are rejected; valid paths like `params.mode` still save.
+- **Dashboard context binding path** — create/update require a context `target.path` under `selection` / `params` / `widgets` with at least two segments (JSON path under `@dashboardContext`). Paths are trimmed on save. Object-tree paths such as `root.…` and single-segment roots are rejected. Existing rules with a non-context root on a dashboard must be fixed or deleted before that dashboard’s rules can be saved again.
 - **Correlator alert source events** — create/update accept an event declared on an `ALERT` node (device-scoped correlators still match alert raises via `targetObjectPath` at runtime). Update re-validates source events only when trimmed `objectPath` / `eventName` / `secondEventName` actually change, so the console can disable a correlator while resending the same `eventName`.
 - **Function source type blank** — `canonicalSourceType` treats `""` / whitespace as omitted (`null`), matching pre-#930 script-body behavior and bundle validators; padded known types such as `" script "` still canonicalize.
 
