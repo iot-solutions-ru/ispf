@@ -198,6 +198,7 @@ public class DataSourceObjectService {
         );
         return getByPath(path);
     }
+
     public ConnectionTestResult testConnection(String path) {
         return testConnection(path, null);
     }
@@ -241,6 +242,7 @@ public class DataSourceObjectService {
             tenantLocalDataAccessGuard.requireAllowedJdbcUrl(request.jdbcUrl());
         }
     }
+
     private void applyFields(
             String path,
             String displayName,
@@ -289,6 +291,7 @@ public class DataSourceObjectService {
         }
         validateSchemaName(request.schemaName(), mode);
     }
+
     /**
      * Blank schema is normal for external sources (console always sends {@code schemaName.trim()}).
      * Internal blank/non-identifier names stay rejected so a saved schema cannot be wiped.

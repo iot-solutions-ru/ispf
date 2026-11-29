@@ -1,7 +1,15 @@
 package com.ispf.server.datasource;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
+import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -9,9 +17,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,11 +30,24 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DataSourceObjectServiceUnknownModeTest {
 
+    private static final DataSchema STRING_SCHEMA = DataSchema.builder("stringValue")
+            .field("value", FieldType.STRING)
+            .build();
+
     @Mock
     private ObjectManager objectManager;
 
     @Mock
+    private SystemObjectStructureService structureService;
+
+    @Mock
+    private ExternalDataSourceRegistry externalRegistry;
+
+    @Mock
     private TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
+
+    @Mock
+    private TenantVirtualRootService tenantVirtualRootService;
 
     private DataSourceObjectService service;
 
@@ -31,12 +55,12 @@ class DataSourceObjectServiceUnknownModeTest {
     void setUp() {
         service = new DataSourceObjectService(
                 objectManager,
+                structureService,
                 null,
-                null,
-                null,
+                externalRegistry,
                 null,
                 tenantLocalDataAccessGuard,
-                null
+                tenantVirtualRootService
         );
     }
 
@@ -82,8 +106,45 @@ class DataSourceObjectServiceUnknownModeTest {
     }
 
     @Test
-    void updateWithoutConnectionModeSkipsCanonicalReject() {
-        assertThat(DataSourceObjectService.canonicalConnectionMode(null)).isNull();
+    void updateWithoutConnectionModeDoesNotOverwriteStoredMode() {
+        String path = "root.platform.data-sources.mode-proof";
+        PlatformObject node = new PlatformObject(
+                "mode-proof",
+                path,
+                ObjectType.DATA_SOURCE,
+                "mode-proof",
+                "",
+                null
+        );
+        node.addVariable(new Variable(
+                "connectionMode",
+                STRING_SCHEMA,
+                true,
+                true,
+                DataRecord.single(STRING_SCHEMA, Map.of("value", DataSourceConnectionResolver.MODE_EXTERNAL))
+        ));
+        when(objectManager.require(path)).thenReturn(node);
+        when(tenantLocalDataAccessGuard.isTenantCaller()).thenReturn(false);
+
+        var request = new DataSourceObjectService.DataSourceWriteRequest(
+                null,
+                "renamed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+
+        DataSourceObjectService.DataSourceView view = service.update(path, request);
+
+        assertThat(view.connectionMode()).isEqualTo(DataSourceConnectionResolver.MODE_EXTERNAL);
+        verify(objectManager).updateInfo(eq(path), eq("renamed"), eq(""));
+        verify(objectManager, never()).setVariableValue(eq(path), eq("connectionMode"), any());
+        verify(externalRegistry).evict(path);
     }
 
     @Test
