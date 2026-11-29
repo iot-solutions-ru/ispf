@@ -447,6 +447,115 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void upsertFunctionRejectsUnknownSqlDataSourceBeforeSaving() {
+        String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        FunctionDescriptor missing = new FunctionDescriptor(
+                "probeFn",
+                "Probe",
+                null,
+                null,
+                "script",
+                body,
+                "root.platform.data-sources.script-ds-missing",
+                null
+        );
+        FunctionDescriptor notDs = new FunctionDescriptor(
+                "probeFn",
+                "Probe",
+                null,
+                null,
+                "script",
+                body,
+                PATH,
+                null
+        );
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, missing))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("probeFn")
+                .hasMessageContaining("Unknown data source: root.platform.data-sources.script-ds-missing");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, notDs))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("probeFn")
+                .hasMessageContaining("Not a data source: " + PATH);
+        assertThat(node.functions()).doesNotContainKey("probeFn");
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
+    }
+
+    @Test
+    void upsertFunctionAllowsBlankSqlDataSourceForPlatformCatalog() {
+        String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        FunctionDescriptor blank = new FunctionDescriptor(
+                "probeFn",
+                "Probe",
+                null,
+                null,
+                "script",
+                body,
+                null,
+                null
+        );
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor saved = variableService.upsertFunction(PATH, blank);
+
+        assertThat(saved.dataSourcePath()).isNull();
+        assertThat(node.functions()).containsKey("probeFn");
+        verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("probeFn"), any());
+    }
+
+    @Test
+    void upsertFunctionPersistsTrimmedExistingSqlDataSource() {
+        String dsPath = "root.platform.data-sources.script-ds";
+        objectTree.register(new PlatformObject(
+                "script-ds",
+                dsPath,
+                ObjectType.DATA_SOURCE,
+                "script-ds",
+                "",
+                null
+        ));
+        String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        FunctionDescriptor padded = new FunctionDescriptor(
+                "probeFn",
+                "Probe",
+                null,
+                null,
+                "script",
+                body,
+                "  " + dsPath + "  ",
+                null
+        );
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor saved = variableService.upsertFunction(PATH, padded);
+
+        assertThat(saved.dataSourcePath()).isEqualTo(dsPath);
+        assertThat(node.functions().get("probeFn").dataSourcePath()).isEqualTo(dsPath);
+    }
+
+    @Test
+    void upsertFunctionOmitsWhitespaceOnlySqlDataSource() {
+        String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        FunctionDescriptor whitespaceDs = new FunctionDescriptor(
+                "probeFn",
+                "Probe",
+                null,
+                null,
+                "script",
+                body,
+                "   ",
+                null
+        );
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor saved = variableService.upsertFunction(PATH, whitespaceDs);
+
+        assertThat(saved.dataSourcePath()).isNull();
+        assertThat(node.functions().get("probeFn").dataSourcePath()).isNull();
+    }
+
+    @Test
     void upsertFunctionRejectsUnreadablePulseBeforeSaving() {
         FunctionDescriptor broken = new FunctionDescriptor(
                 "probeFn",
