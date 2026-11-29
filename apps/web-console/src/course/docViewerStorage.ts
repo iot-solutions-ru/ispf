@@ -1,8 +1,19 @@
+import { getStoredSession } from "../auth/session";
+
 export const DOC_VIEWER_PANEL_KEY = "ispf.docViewer.panel.v1";
 export const DOC_VIEWER_SLUG_KEY = "ispf.docViewer.slug.v1";
 export const DOC_VIEWER_OPEN_EVENT = "ispf-doc-viewer-open";
 
 export type DocViewerPanelState = "expanded" | "minimized" | "closed";
+
+function scopeSuffix(): string {
+  const username = getStoredSession()?.username?.trim();
+  return username && username.length > 0 ? username : "anon";
+}
+
+function scopedKey(base: string): string {
+  return `${base}.${scopeSuffix()}`;
+}
 
 function readRaw(key: string): string | null {
   if (typeof window === "undefined") {
@@ -26,8 +37,19 @@ function writeRaw(key: string, value: string): void {
   }
 }
 
+function removeRaw(key: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
 export function readDocViewerPanelState(): DocViewerPanelState {
-  const raw = readRaw(DOC_VIEWER_PANEL_KEY);
+  const raw = readRaw(scopedKey(DOC_VIEWER_PANEL_KEY)) ?? readRaw(DOC_VIEWER_PANEL_KEY);
   if (raw === "expanded" || raw === "minimized" || raw === "closed") {
     return raw;
   }
@@ -35,24 +57,29 @@ export function readDocViewerPanelState(): DocViewerPanelState {
 }
 
 export function writeDocViewerPanelState(state: DocViewerPanelState): void {
-  writeRaw(DOC_VIEWER_PANEL_KEY, state);
+  writeRaw(scopedKey(DOC_VIEWER_PANEL_KEY), state);
 }
 
 export function readDocViewerSlug(): string | null {
-  const raw = readRaw(DOC_VIEWER_SLUG_KEY);
+  const raw = readRaw(scopedKey(DOC_VIEWER_SLUG_KEY)) ?? readRaw(DOC_VIEWER_SLUG_KEY);
   return raw && raw.trim() ? raw.trim() : null;
 }
 
 export function writeDocViewerSlug(slug: string | null): void {
+  const key = scopedKey(DOC_VIEWER_SLUG_KEY);
   if (!slug) {
-    try {
-      window.localStorage.removeItem(DOC_VIEWER_SLUG_KEY);
-    } catch {
-      // ignore
-    }
+    removeRaw(key);
+    removeRaw(DOC_VIEWER_SLUG_KEY);
     return;
   }
-  writeRaw(DOC_VIEWER_SLUG_KEY, slug);
+  writeRaw(key, slug);
+}
+
+export function clearDocViewerLocalState(): void {
+  removeRaw(scopedKey(DOC_VIEWER_PANEL_KEY));
+  removeRaw(scopedKey(DOC_VIEWER_SLUG_KEY));
+  removeRaw(DOC_VIEWER_PANEL_KEY);
+  removeRaw(DOC_VIEWER_SLUG_KEY);
 }
 
 export type DocViewerOpenDetail = {

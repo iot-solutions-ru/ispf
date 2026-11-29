@@ -14,6 +14,8 @@ import {
 afterEach(() => {
   localStorage.removeItem(COURSE_PROGRESS_KEY);
   localStorage.removeItem(COURSE_PANEL_KEY);
+  localStorage.removeItem(`${COURSE_PROGRESS_KEY}.anon`);
+  localStorage.removeItem(`${COURSE_PANEL_KEY}.anon`);
 });
 
 describe("courseStorage", () => {

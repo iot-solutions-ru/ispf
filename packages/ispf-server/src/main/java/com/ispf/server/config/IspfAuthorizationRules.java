@@ -140,6 +140,11 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.POST, "/api/v1/events/journal/purge")
                 .hasAnyRole(IspfRoles.ROLES_TENANT_SECURITY);
 
+        // In-console textbook / help — allowlisted Markdown only (PlatformDocsService).
+        // Registered before GET /api/v1/** so the rule is intentional (same ROLES_READ).
+        auth.requestMatchers(HttpMethod.GET, "/api/v1/platform/docs", "/api/v1/platform/docs/**")
+                .hasAnyRole(IspfRoles.ROLES_READ);
+
         auth.requestMatchers(HttpMethod.GET, "/api/v1/**")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
@@ -181,10 +186,6 @@ public final class IspfAuthorizationRules {
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
         auth.requestMatchers(HttpMethod.GET, "/api/v1/platform/jobs/**")
-                .hasAnyRole(IspfRoles.ROLES_READ);
-
-        // In-console textbook / help — allowlisted Markdown only (PlatformDocsService).
-        auth.requestMatchers(HttpMethod.GET, "/api/v1/platform/docs", "/api/v1/platform/docs/**")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
         auth.requestMatchers(HttpMethod.PUT, "/api/v1/objects/by-path/acl")

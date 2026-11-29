@@ -115,7 +115,7 @@ public class PlatformDocsService {
         String loc = normalizeLocale(locale);
         String key = slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT);
         if (!ALLOWED.containsKey(key)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown document: " + slug);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown document");
         }
         ResolvedDoc resolved = resolveDocument(loc, key);
         if (resolved == null && !"en".equals(loc)) {
@@ -172,10 +172,19 @@ public class PlatformDocsService {
         }
         Path localeRoot = docsRoot.resolve(locale).normalize();
         Path candidate = localeRoot.resolve(relative).normalize();
-        if (!candidate.startsWith(localeRoot)) {
+        if (!candidate.startsWith(localeRoot) || !Files.isRegularFile(candidate)) {
             return null;
         }
-        return candidate;
+        try {
+            Path realLocaleRoot = localeRoot.toRealPath();
+            Path real = candidate.toRealPath();
+            if (!real.startsWith(realLocaleRoot)) {
+                return null;
+            }
+            return real;
+        } catch (IOException ex) {
+            return null;
+        }
     }
 
     private Optional<Path> findDocsRoot() {

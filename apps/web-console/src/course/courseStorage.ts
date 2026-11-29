@@ -1,3 +1,4 @@
+import { getStoredSession } from "../auth/session";
 import type { FirstRunPanelState as PanelState } from "../utils/firstRun/firstRunStorage";
 import type { CourseProgress } from "./types";
 
@@ -13,6 +14,17 @@ const EMPTY_PROGRESS: CourseProgress = {
   stepIndex: 0,
   dismissedAutoOpen: false,
 };
+
+const MAX_COMPLETED_MODULES = 64;
+
+function scopeSuffix(): string {
+  const username = getStoredSession()?.username?.trim();
+  return username && username.length > 0 ? username : "anon";
+}
+
+function scopedKey(base: string): string {
+  return `${base}.${scopeSuffix()}`;
+}
 
 function readRaw(key: string): string | null {
   if (typeof window === "undefined") {
@@ -36,17 +48,42 @@ function writeRaw(key: string, value: string): void {
   }
 }
 
+function removeRaw(key: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function sanitizeCompleted(ids: unknown): string[] {
+  if (!Array.isArray(ids)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const id of ids) {
+    if (typeof id === "string" && id.trim() && !out.includes(id)) {
+      out.push(id);
+      if (out.length >= MAX_COMPLETED_MODULES) {
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function readCourseProgress(): CourseProgress {
-  const raw = readRaw(COURSE_PROGRESS_KEY);
+  const raw = readRaw(scopedKey(COURSE_PROGRESS_KEY)) ?? readRaw(COURSE_PROGRESS_KEY);
   if (!raw) {
     return { ...EMPTY_PROGRESS };
   }
   try {
     const parsed = JSON.parse(raw) as Partial<CourseProgress>;
     return {
-      completedModules: Array.isArray(parsed.completedModules)
-        ? parsed.completedModules.filter((id): id is string => typeof id === "string")
-        : [],
+      completedModules: sanitizeCompleted(parsed.completedModules),
       currentModuleId: typeof parsed.currentModuleId === "string" ? parsed.currentModuleId : null,
       stepIndex: typeof parsed.stepIndex === "number" && parsed.stepIndex >= 0
         ? Math.floor(parsed.stepIndex)
@@ -59,7 +96,11 @@ export function readCourseProgress(): CourseProgress {
 }
 
 export function writeCourseProgress(progress: CourseProgress): void {
-  writeRaw(COURSE_PROGRESS_KEY, JSON.stringify(progress));
+  const sanitized: CourseProgress = {
+    ...progress,
+    completedModules: sanitizeCompleted(progress.completedModules),
+  };
+  writeRaw(scopedKey(COURSE_PROGRESS_KEY), JSON.stringify(sanitized));
 }
 
 export function patchCourseProgress(patch: Partial<CourseProgress>): CourseProgress {
@@ -77,20 +118,25 @@ export function markModuleComplete(moduleId: string): CourseProgress {
 }
 
 export function readCoursePanelState(): PanelState {
-  const raw = readRaw(COURSE_PANEL_KEY);
+  const raw = readRaw(scopedKey(COURSE_PANEL_KEY))
+    ?? readRaw(COURSE_PANEL_KEY)
+    ?? readRaw("ispf.firstRun.panel.v1");
   if (raw === "expanded" || raw === "minimized") {
     return raw;
-  }
-  // Migrate old first-run panel preference if present.
-  const legacy = readRaw("ispf.firstRun.panel.v1");
-  if (legacy === "expanded" || legacy === "minimized") {
-    return legacy;
   }
   return "expanded";
 }
 
 export function writeCoursePanelState(state: PanelState): void {
-  writeRaw(COURSE_PANEL_KEY, state);
+  writeRaw(scopedKey(COURSE_PANEL_KEY), state);
+}
+
+/** Drop course UI state for the current (or anonymous) browser user. */
+export function clearCourseLocalState(): void {
+  removeRaw(scopedKey(COURSE_PROGRESS_KEY));
+  removeRaw(scopedKey(COURSE_PANEL_KEY));
+  removeRaw(COURSE_PROGRESS_KEY);
+  removeRaw(COURSE_PANEL_KEY);
 }
 
 /** Always reopen the textbook from System settings / help. */

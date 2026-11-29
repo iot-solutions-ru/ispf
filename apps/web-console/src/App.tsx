@@ -77,7 +77,8 @@ import { APPLICATIONS_ROOT } from "./utils/object/createObjectMode";
 import EditorWorkspace, { LazyFallback } from "./shell/EditorWorkspace";
 import PlatformCourseTutor from "./components/platform/PlatformCourseTutor";
 import PlatformDocViewer from "./components/platform/PlatformDocViewer";
-import { requestDocLibrary } from "./course/docViewerStorage";
+import { clearCourseLocalState } from "./course/courseStorage";
+import { clearDocViewerLocalState, requestDocLibrary } from "./course/docViewerStorage";
 import { usePlatformCourse } from "./course/usePlatformCourse";
 import { usePlatformDocViewer } from "./course/usePlatformDocViewer";
 
@@ -584,6 +585,8 @@ function AppShell() {
   );
 
   const handleLogout = async () => {
+    clearCourseLocalState();
+    clearDocViewerLocalState();
     await logout();
     setSession(null);
     queryClient.clear();

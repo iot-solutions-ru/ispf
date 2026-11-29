@@ -85,7 +85,12 @@ export default function PlatformDocViewer({
 
   const docQuery = useQuery({
     queryKey: ["platform-doc", locale, slug],
-    queryFn: () => fetchPlatformDoc(locale, slug!),
+    queryFn: () => {
+      if (!slug) {
+        return Promise.reject(new Error("missing document slug"));
+      }
+      return fetchPlatformDoc(locale, slug);
+    },
     enabled: Boolean(active && slug),
     retry: 1,
   });

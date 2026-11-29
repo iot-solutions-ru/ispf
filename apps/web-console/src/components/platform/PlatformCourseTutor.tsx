@@ -390,16 +390,20 @@ export default function PlatformCourseTutor({
                         : "Do it"}
                   </Button>
                 )}
-                {(step.docSlug || (currentModule.docs && currentModule.docs[0])) && (
-                  <Button
-                    onClick={() => openDoc(step.docSlug || currentModule.docs![0])}
-                    data-testid="course-open-doc"
-                  >
-                    {step.docLabel
-                      ? tCourse(step.docLabel, locale)
-                      : titles.readDoc}
-                  </Button>
-                )}
+                {(() => {
+                  const relatedDocs = currentModule.docs ?? [];
+                  const openDocSlug = step.docSlug || relatedDocs[0];
+                  return openDocSlug ? (
+                    <Button
+                      onClick={() => openDoc(openDocSlug)}
+                      data-testid="course-open-doc"
+                    >
+                      {step.docLabel
+                        ? tCourse(step.docLabel, locale)
+                        : titles.readDoc}
+                    </Button>
+                  ) : null;
+                })()}
                 {!isLastStep && (
                   <Button
                     type="primary"
@@ -423,7 +427,7 @@ export default function PlatformCourseTutor({
                 <div className="course-related-docs">
                   <Typography.Text type="secondary">{titles.related}: </Typography.Text>
                   <Space size={[4, 4]} wrap>
-                    {currentModule.docs!.map((slug) => (
+                    {(currentModule.docs ?? []).map((slug) => (
                       <Button key={slug} size="small" type="link" onClick={() => openDoc(slug)}>
                         {slug}
                       </Button>

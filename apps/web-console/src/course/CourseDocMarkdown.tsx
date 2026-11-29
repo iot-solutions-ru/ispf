@@ -175,22 +175,26 @@ function renderInline(
         const mdMatch = /(?:^\.?\.?\/)?([a-z0-9-]+(?:\/[a-z0-9-]+)*)\.md(?:#.*)?$/i.exec(href)
           || /(?:docs\/(?:en|ru)\/)?([a-z0-9-]+)\.md(?:#.*)?$/i.exec(href);
         if (mdMatch && onOpenDoc) {
-          const slug = mdMatch[1].includes("/")
-            ? mdMatch[1].split("/").pop()!
-            : mdMatch[1];
-          nodes.push(
-            <button
-              key={`${keyPrefix}-a-${idx}`}
-              type="button"
-              className="course-doc-link"
-              onClick={() => onOpenDoc(slug)}
-            >
-              {label}
-            </button>,
-          );
+          const rawSlug = mdMatch[1];
+          const slash = rawSlug.lastIndexOf("/");
+          const slug = slash >= 0 ? rawSlug.slice(slash + 1) : rawSlug;
+          if (slug) {
+            nodes.push(
+              <button
+                key={`${keyPrefix}-a-${idx}`}
+                type="button"
+                className="course-doc-link"
+                onClick={() => onOpenDoc(slug)}
+              >
+                {label}
+              </button>,
+            );
+          } else {
+            nodes.push(<span key={`${keyPrefix}-t-${idx}`}>{label}</span>);
+          }
         } else if (/^(https?:|mailto:)/i.test(href)) {
           nodes.push(
-            <a key={`${keyPrefix}-a-${idx}`} href={href} target="_blank" rel="noreferrer">
+            <a key={`${keyPrefix}-a-${idx}`} href={href} target="_blank" rel="noopener noreferrer">
               {label}
             </a>,
           );
