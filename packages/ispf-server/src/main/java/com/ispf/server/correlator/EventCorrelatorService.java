@@ -190,9 +190,12 @@ public class EventCorrelatorService {
                 request.cooldownSeconds() != null ? request.cooldownSeconds() : current.cooldownSeconds(),
                 request.sequenceGapSeconds() != null ? request.sequenceGapSeconds() : current.sequenceGapSeconds()
         );
-        boolean pathOrEventsChanging = request.objectPath() != null
-                || request.eventName() != null
-                || request.secondEventName() != null;
+        // Console always resends eventName with enabled; only re-validate on a real value change.
+        boolean pathOrEventsChanging =
+                (request.objectPath() != null && !objectPath.equals(current.objectPath()))
+                || (request.eventName() != null && !eventName.equals(current.eventName()))
+                || (request.secondEventName() != null
+                        && !java.util.Objects.equals(secondEventName, current.secondEventName()));
         if (pathOrEventsChanging) {
             validateSourceEvent(objectPath, eventName);
             validateSecondSourceEvents(objectPath, secondEventName);
@@ -780,9 +783,26 @@ public class EventCorrelatorService {
         PlatformObject node = objectManager.tree().findByPath(path)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + path));
         String name = eventName == null ? "" : eventName.trim();
-        if (name.isEmpty() || !node.events().containsKey(name)) {
+        if (name.isEmpty()) {
             throw new IllegalArgumentException("Unknown event: " + name);
         }
+        if (node.events().containsKey(name) || isAlertRaiseEvent(name)) {
+            return;
+        }
+        throw new IllegalArgumentException("Unknown event: " + name);
+    }
+
+    /**
+     * Alert raises are declared on {@link ObjectType#ALERT} nodes (ADR-0039); device-scoped
+     * correlators still match them at runtime via payload {@code targetObjectPath}.
+     */
+    private boolean isAlertRaiseEvent(String eventName) {
+        for (PlatformObject alert : objectManager.tree().findByTypes(java.util.Set.of(ObjectType.ALERT))) {
+            if (alert.events().containsKey(eventName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void validateSecondSourceEvents(String objectPath, String secondEventName) {
