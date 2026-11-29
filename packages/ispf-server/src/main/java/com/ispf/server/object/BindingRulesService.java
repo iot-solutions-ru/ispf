@@ -254,6 +254,8 @@ public class BindingRulesService {
             if (target.path() == null || target.path().isBlank()) {
                 throw new IllegalArgumentException("Context target.path is required");
             }
+            // Dot-path inside @dashboardContext JSON (params.mode, widgets.*.visible) — not an object tree path.
+            validateDashboardContextTargetPath(target.path());
             return;
         }
         if (target.isEvent()) {
@@ -271,6 +273,27 @@ public class BindingRulesService {
         }
         if (target.isAction()) {
             return;
+        }
+    }
+
+    /**
+     * Context {@code target.path} is a JSON dot-path under {@code @dashboardContext}
+     * ({@code selection} / {@code params} / {@code widgets}), not a platform object path.
+     */
+    private static void validateDashboardContextTargetPath(String dotPath) {
+        String trimmed = dotPath.trim();
+        String[] segments = trimmed.split("\\.", -1);
+        if (segments.length == 0 || segments[0].isBlank()) {
+            throw new IllegalArgumentException("Invalid context path: " + trimmed);
+        }
+        for (String segment : segments) {
+            if (segment == null || segment.isBlank()) {
+                throw new IllegalArgumentException("Invalid context path: " + trimmed);
+            }
+        }
+        String root = segments[0];
+        if (!("selection".equals(root) || "params".equals(root) || "widgets".equals(root))) {
+            throw new IllegalArgumentException("Unknown context path root: " + root);
         }
     }
 
