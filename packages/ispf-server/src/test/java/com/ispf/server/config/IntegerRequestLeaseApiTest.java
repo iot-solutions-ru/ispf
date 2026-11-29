@@ -32,19 +32,19 @@ class IntegerRequestLeaseApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pathPrefix\":\"" + prefix + "\",\"ttlMinutes\":1.5}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Invalid JSON request body"));
+                .andExpect(jsonPath("$.detail").value("Invalid JSON request body"));
 
         mockMvc.perform(post("/api/v1/objects/leases")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pathPrefix\":\"" + prefix + "\",\"ttlMinutes\":2.0}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Invalid JSON request body"));
+                .andExpect(jsonPath("$.detail").value("Invalid JSON request body"));
 
         mockMvc.perform(post("/api/v1/objects/leases")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pathPrefix\":\"" + prefix + "\",\"ttlMinutes\":1e1}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Invalid JSON request body"));
+                .andExpect(jsonPath("$.detail").value("Invalid JSON request body"));
 
         mockMvc.perform(post("/api/v1/objects/leases")
                         .contentType(MediaType.APPLICATION_JSON)
