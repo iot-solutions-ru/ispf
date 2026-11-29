@@ -75,6 +75,12 @@ import {
 } from "./utils/operator/operatorAppsPath";
 import { APPLICATIONS_ROOT } from "./utils/object/createObjectMode";
 import EditorWorkspace, { LazyFallback } from "./shell/EditorWorkspace";
+import PlatformCourseTutor from "./components/platform/PlatformCourseTutor";
+import PlatformDocViewer from "./components/platform/PlatformDocViewer";
+import { clearCourseLocalState } from "./course/courseStorage";
+import { clearDocViewerLocalState, requestDocLibrary } from "./course/docViewerStorage";
+import { usePlatformCourse } from "./course/usePlatformCourse";
+import { usePlatformDocViewer } from "./course/usePlatformDocViewer";
 
 const SystemView = lazy(() => import("./components/platform/SystemView"));
 const AiStudioPanel = lazy(() => import("./components/agent/AiStudioPanel"));
@@ -565,8 +571,25 @@ function AppShell() {
   const showAiStudio = canConfigure && workspaceTab === "ai-studio";
   // Keep provider mounted for FAB even when Studio tab is hidden.
   const mountAgentChat = canConfigure;
+  // Textbook opens System tabs; System workspace is admin-only.
+  const course = usePlatformCourse(
+    Boolean(isAdmin && appMode === "admin"),
+    session?.username,
+  );
+  const docViewer = usePlatformDocViewer(appMode === "admin", session?.username);
+
+  const openPathFromCourse = useCallback(
+    (path: string) => {
+      void invalidateAll();
+      setSelectedPath(path);
+      openEditor(path);
+    },
+    [invalidateAll, openEditor],
+  );
 
   const handleLogout = async () => {
+    clearCourseLocalState();
+    clearDocViewerLocalState();
     await logout();
     setSession(null);
     queryClient.clear();
@@ -591,6 +614,17 @@ function AppShell() {
     );
     setAppMode("operator");
   }, [setSearchParams, setAppMode]);
+
+  const openOperatorFromCourse = useCallback(
+    (appId: string) => {
+      void (async () => {
+        await queryClient.invalidateQueries({ queryKey: ["operator-apps"] });
+        await queryClient.fetchQuery({ queryKey: ["operator-apps"], queryFn: fetchOperatorApps });
+        selectOperatorApp(appId);
+      })();
+    },
+    [queryClient, selectOperatorApp],
+  );
 
   const openOperatorAppFromPath = useCallback(
     (path: string) => {
@@ -699,6 +733,7 @@ function AppShell() {
         isAdmin={isAdmin}
         onSelectPath={selectPathInExplorer}
         onOpenWorkspace={(tab) => setWorkspaceTab(tab)}
+        onOpenDocs={() => requestDocLibrary("overview")}
         onCreate={
           canConfigure
             ? () => {
@@ -708,6 +743,35 @@ function AppShell() {
               }
             : undefined
         }
+      />
+      {isAdmin && (
+        <PlatformCourseTutor
+          active={course.active}
+          expanded={course.expanded}
+          view={course.view}
+          setView={course.setView}
+          modules={course.modules}
+          currentModule={course.currentModule}
+          stepIndex={course.stepIndex}
+          completedCount={course.completedCount}
+          completedModuleIds={course.progress.completedModules}
+          onExpand={course.expand}
+          onMinimize={course.minimize}
+          onOpenModule={course.openModule}
+          onSetStepIndex={course.setStepIndex}
+          onCompleteModule={course.completeCurrentModule}
+          onOpenPath={openPathFromCourse}
+          onOpenWorkspace={(tab) => setWorkspaceTab(tab)}
+          onOpenOperator={openOperatorFromCourse}
+        />
+      )}
+      <PlatformDocViewer
+        active={docViewer.active}
+        expanded={docViewer.expanded}
+        slug={docViewer.slug}
+        onExpand={docViewer.expand}
+        onMinimize={docViewer.minimize}
+        onClose={docViewer.close}
       />
       <header className="topbar">
         <div className="brand">
@@ -728,6 +792,13 @@ function AppShell() {
             onClick={() => setCommandPaletteOpen(true)}
           >
             {t("shell:commandPalette.open")}
+          </Button>
+          <Button
+            data-testid="admin-open-docs"
+            title={t("shell:admin.openDocs")}
+            onClick={() => requestDocLibrary("overview")}
+          >
+            {t("shell:admin.openDocs")}
           </Button>
           <ShellPreferences />
           <Button onClick={() => void handleLogout()}>

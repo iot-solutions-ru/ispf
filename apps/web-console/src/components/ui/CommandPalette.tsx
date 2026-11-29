@@ -15,6 +15,7 @@ interface CommandPaletteProps {
   isAdmin: boolean;
   onSelectPath: (path: string) => void;
   onOpenWorkspace: (tab: CommandPaletteWorkspace) => void;
+  onOpenDocs?: () => void;
   onCreate?: () => void;
 }
 
@@ -34,6 +35,7 @@ export default function CommandPalette({
   isAdmin,
   onSelectPath,
   onOpenWorkspace,
+  onOpenDocs,
   onCreate,
 }: CommandPaletteProps) {
   const { t } = useTranslation(["shell", "common", "explorer"]);
@@ -63,6 +65,15 @@ export default function CommandPalette({
         run: () => onOpenWorkspace("explorer"),
       },
     ];
+    if (onOpenDocs) {
+      actions.push({
+        id: "open-docs",
+        label: t("shell:commandPalette.openDocs"),
+        hint: t("shell:commandPalette.hintDocs"),
+        group: "actions",
+        run: () => onOpenDocs(),
+      });
+    }
     if (isAdmin) {
       actions.push({
         id: "ws-system",
@@ -131,6 +142,7 @@ export default function CommandPalette({
     objectSearch.data,
     objects,
     onCreate,
+    onOpenDocs,
     onOpenWorkspace,
     onSelectPath,
     query,

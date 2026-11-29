@@ -12,8 +12,25 @@ import {
 /** Shared with the hosted ui-pack script so one drag is remembered everywhere. */
 export const FAB_POS_KEY = "ispf-operator-agent-pos";
 
+/** Separate from the AI FAB so the first-run tutor can live on the other corner. */
+export const FIRST_RUN_TUTOR_POS_KEY = "ispf.firstRun.pos.v1";
+
+/** Floating platform docs reader — above the tutor chip by default. */
+export const DOC_VIEWER_POS_KEY = "ispf.docViewer.pos.v1";
+
 const SIZE = 52;
 const MARGIN = 8;
+const DEFAULT_MAX_DRAWER_WIDTH = 440;
+
+export type UseDraggableFabOptions = {
+  storageKey?: string;
+  /** Default when nothing is stored (viewport → point). */
+  defaultPos?: (viewport: Viewport) => FabPoint;
+  /** Anchor box used for clamping and drawer placement; default 52. */
+  size?: number;
+  /** Cap for drawer placement math; CSS may still set width. Default 440. */
+  maxDrawerWidth?: number;
+};
 
 export interface FabPoint {
   x: number;
@@ -32,10 +49,14 @@ export function currentViewport(): Viewport {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
-export function clampFabPos(pos: FabPoint, viewport: Viewport = currentViewport()): FabPoint {
+export function clampFabPos(
+  pos: FabPoint,
+  viewport: Viewport = currentViewport(),
+  size: number = SIZE,
+): FabPoint {
   return {
-    x: Math.min(Math.max(MARGIN, pos.x), Math.max(MARGIN, viewport.width - SIZE - MARGIN)),
-    y: Math.min(Math.max(MARGIN, pos.y), Math.max(MARGIN, viewport.height - SIZE - MARGIN)),
+    x: Math.min(Math.max(MARGIN, pos.x), Math.max(MARGIN, viewport.width - size - MARGIN)),
+    y: Math.min(Math.max(MARGIN, pos.y), Math.max(MARGIN, viewport.height - size - MARGIN)),
   };
 }
 
@@ -43,24 +64,43 @@ export function defaultFabPos(viewport: Viewport = currentViewport()): FabPoint 
   return clampFabPos({ x: viewport.width - 72, y: viewport.height - 72 }, viewport);
 }
 
-export function readFabPos(viewport: Viewport = currentViewport()): FabPoint {
+/** Bottom-left default — keeps the tutor away from the AI FAB. */
+export function defaultFirstRunTutorPos(viewport: Viewport = currentViewport()): FabPoint {
+  return clampFabPos({ x: 16, y: viewport.height - 72 }, viewport);
+}
+
+/** Above the tutor chip — docs and course can both stay open. */
+export function defaultDocViewerPos(viewport: Viewport = currentViewport()): FabPoint {
+  return clampFabPos({ x: 16, y: Math.max(MARGIN, viewport.height - 148) }, viewport);
+}
+
+export function readFabPos(
+  viewport: Viewport = currentViewport(),
+  storageKey: string = FAB_POS_KEY,
+  fallback: (viewport: Viewport) => FabPoint = defaultFabPos,
+  size: number = SIZE,
+): FabPoint {
   try {
-    const raw = localStorage.getItem(FAB_POS_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<FabPoint>;
       if (typeof parsed.x === "number" && typeof parsed.y === "number") {
-        return clampFabPos({ x: parsed.x, y: parsed.y }, viewport);
+        return clampFabPos({ x: parsed.x, y: parsed.y }, viewport, size);
       }
     }
   } catch {
     /* private mode or a blocked storage */
   }
-  return defaultFabPos(viewport);
+  return fallback(viewport);
 }
 
-export function persistFabPos(pos: FabPoint): void {
+export function persistFabPos(
+  pos: FabPoint,
+  storageKey: string = FAB_POS_KEY,
+  size: number = SIZE,
+): void {
   try {
-    localStorage.setItem(FAB_POS_KEY, JSON.stringify(clampFabPos(pos)));
+    localStorage.setItem(storageKey, JSON.stringify(clampFabPos(pos, currentViewport(), size)));
   } catch {
     /* ignore */
   }
@@ -71,9 +111,12 @@ export function drawerStyleFor(
   drawerHeight: number,
   drawerWidth: number,
   viewport: Viewport = currentViewport(),
+  size: number = SIZE,
+  maxDrawerWidth: number = DEFAULT_MAX_DRAWER_WIDTH,
 ): CSSProperties {
-  const panelWidth = Math.min(420, viewport.width - 16, drawerWidth > 0 ? drawerWidth : 420);
-  let left = pos.x + SIZE - panelWidth;
+  const preferred = drawerWidth > 0 ? drawerWidth : maxDrawerWidth;
+  const panelWidth = Math.min(maxDrawerWidth, viewport.width - 16, preferred);
+  let left = pos.x + size - panelWidth;
   if (left < 8) {
     left = 8;
   }
@@ -83,7 +126,7 @@ export function drawerStyleFor(
   const height = drawerHeight > 0 ? drawerHeight : 360;
   let top = pos.y - height - 12;
   if (top < 8) {
-    top = pos.y + 64;
+    top = pos.y + size + 12;
   }
   if (top + height > viewport.height - 8) {
     top = Math.max(8, viewport.height - height - 8);
@@ -106,7 +149,10 @@ interface DragState {
   moved: boolean;
 }
 
-export function useDraggableFab(open: boolean): {
+export function useDraggableFab(
+  open: boolean,
+  options: UseDraggableFabOptions = {},
+): {
   buttonStyle: CSSProperties;
   drawerStyle: CSSProperties | undefined;
   drawerRef: RefObject<HTMLDivElement | null>;
@@ -117,7 +163,12 @@ export function useDraggableFab(open: boolean): {
   onPointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   consumeClick: (event: ReactMouseEvent) => boolean;
 } {
-  const [pos, setPos] = useState<FabPoint>(() => readFabPos());
+  const storageKey = options.storageKey ?? FAB_POS_KEY;
+  const size = options.size ?? SIZE;
+  const maxDrawerWidth = options.maxDrawerWidth ?? DEFAULT_MAX_DRAWER_WIDTH;
+  const fallback = options.defaultPos ?? defaultFabPos;
+
+  const [pos, setPos] = useState<FabPoint>(() => readFabPos(currentViewport(), storageKey, fallback, size));
   const [dragging, setDragging] = useState(false);
   const [drawerStyle, setDrawerStyle] = useState<CSSProperties | undefined>();
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -131,8 +182,10 @@ export function useDraggableFab(open: boolean): {
     if (!el) {
       return;
     }
-    setDrawerStyle(drawerStyleFor(next, el.offsetHeight, el.offsetWidth));
-  }, []);
+    setDrawerStyle(
+      drawerStyleFor(next, el.offsetHeight, el.offsetWidth, currentViewport(), size, maxDrawerWidth),
+    );
+  }, [size, maxDrawerWidth]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -149,10 +202,10 @@ export function useDraggableFab(open: boolean): {
   }, [open, pos, placeDrawer]);
 
   useLayoutEffect(() => {
-    const onResize = () => setPos((current) => clampFabPos(current));
+    const onResize = () => setPos((current) => clampFabPos(current, currentViewport(), size));
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
+  }, [size]);
 
   const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
@@ -166,12 +219,16 @@ export function useDraggableFab(open: boolean): {
       return;
     }
     skipClick.current = true;
-    const next = clampFabPos({
-      x: drag.ox + (event.clientX - drag.sx),
-      y: drag.oy + (event.clientY - drag.sy),
-    });
+    const next = clampFabPos(
+      {
+        x: drag.ox + (event.clientX - drag.sx),
+        y: drag.oy + (event.clientY - drag.sy),
+      },
+      currentViewport(),
+      size,
+    );
     setPos(next);
-    persistFabPos(next);
+    persistFabPos(next, storageKey, size);
   };
 
   return {
@@ -215,7 +272,7 @@ export function useDraggableFab(open: boolean): {
       }
       drag.moved = true;
       setDragging(true);
-      setPos(clampFabPos({ x: drag.ox + dx, y: drag.oy + dy }));
+      setPos(clampFabPos({ x: drag.ox + dx, y: drag.oy + dy }, currentViewport(), size));
     },
     onPointerUp: endDrag,
     onPointerCancel: endDrag,
