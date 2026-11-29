@@ -483,6 +483,33 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void upsertFunctionRejectsUnresolvedScriptStepBeforeSaving() {
+        String writeGhost = "{\"steps\":[{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"ghost\",\"fields\":{\"value\":1}},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String blankExpr = "{\"steps\":[{\"type\":\"setVar\",\"var\":\"n\",\"expression\":\"  \"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String twoSql = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1 AS value; SELECT 2 AS value\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String brokenSpec = "{\"steps\":[{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String brokenScan = "{\"steps\":[{\"type\":\"scan_objects\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", writeGhost)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown variable: ghost");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", blankExpr)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("setVar expression is incomplete");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", twoSql)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("query must be a single SQL statement");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenSpec)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid OQ spec JSON");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenScan)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid OQ spec JSON");
+        assertThat(node.functions()).doesNotContainKey("probeFn");
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
+    }
+
+    @Test
     void upsertFunctionAllowsBlankSqlDataSourceForPlatformCatalog() {
         String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         FunctionDescriptor blank = new FunctionDescriptor(
@@ -500,6 +527,21 @@ class ObjectVariableServiceTest {
         FunctionDescriptor saved = variableService.upsertFunction(PATH, blank);
 
         assertThat(saved.dataSourcePath()).isNull();
+        assertThat(node.functions()).containsKey("probeFn");
+        verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("probeFn"), any());
+    }
+
+    @Test
+    void upsertFunctionSavesScriptWithCommentSqlAndHostVariable() {
+        node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
+        String body = "{\"steps\":["
+                + "{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"-- reference\\nSELECT 1 AS value\"},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"temperature\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        variableService.upsertFunction(PATH, script("probeFn", body));
+
         assertThat(node.functions()).containsKey("probeFn");
         verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("probeFn"), any());
     }
@@ -553,6 +595,10 @@ class ObjectVariableServiceTest {
 
         assertThat(saved.dataSourcePath()).isNull();
         assertThat(node.functions().get("probeFn").dataSourcePath()).isNull();
+    }
+
+    private static FunctionDescriptor script(String name, String body) {
+        return new FunctionDescriptor(name, "Probe", null, null, "script", body, null, null);
     }
 
     @Test

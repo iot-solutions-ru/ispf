@@ -1,5 +1,9 @@
 package com.ispf.server.application.script;
 
+import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.server.datasource.DataSourceSqlSupport;
+import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
@@ -40,9 +44,11 @@ public class FunctionScriptValidator {
     );
 
     private final ObjectMapper objectMapper;
+    private final ObjectQuerySpecParser objectQuerySpecParser;
 
     public FunctionScriptValidator(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+        this.objectQuerySpecParser = new ObjectQuerySpecParser(objectMapper);
     }
 
     /**
@@ -169,6 +175,92 @@ public class FunctionScriptValidator {
             throw new IllegalArgumentException("Script must contain a non-empty steps array");
         }
         validateSteps(steps, true);
+    }
+
+    /**
+     * Pre-save checks that need the host object tree: ghost variables, SQL shape via
+     * {@link DataSourceSqlSupport#normalizeSql}, and object-query specs.
+     * Does not resolve function/workflow names (bundle order / self-invoke would break).
+     */
+    public void validateResolvedTargets(String sourceBody, String hostPath, ObjectTree tree) {
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(sourceBody);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Script body must be valid JSON: " + ex.getMessage());
+        }
+        JsonNode steps = root.get("steps");
+        if (steps != null && steps.isArray()) {
+            validateResolvedSteps(steps, hostPath, tree);
+        }
+    }
+
+    private void validateResolvedSteps(JsonNode steps, String hostPath, ObjectTree tree) {
+        for (JsonNode step : steps) {
+            validateResolvedStep(step, hostPath, tree);
+        }
+    }
+
+    private void validateResolvedStep(JsonNode step, String hostPath, ObjectTree tree) {
+        if (step == null || !step.isObject()) {
+            return;
+        }
+        switch (step.path("type").asText("")) {
+            case "selectOne", "selectMany", "selectForUpdate", "exec" ->
+                    DataSourceSqlSupport.normalizeSql(step.path("sql").asText(""));
+            case "setVar" -> {
+                if (step.has("expression") && step.path("expression").asText("").isBlank()) {
+                    throw new IllegalArgumentException("setVar expression is incomplete");
+                }
+            }
+            case "readVariable", "writeVariable" -> requireVariable(step, hostPath, tree);
+            case "queryRows", "scan_objects" -> objectQuerySpecParser.parse(step.path("spec").asText(""));
+            default -> {
+            }
+        }
+        validateNested(step.get("then"), hostPath, tree);
+        validateNested(step.get("else"), hostPath, tree);
+        validateNested(step.get("steps"), hostPath, tree);
+    }
+
+    private void validateNested(JsonNode node, String hostPath, ObjectTree tree) {
+        if (node != null && node.isArray()) {
+            validateResolvedSteps(node, hostPath, tree);
+        }
+    }
+
+    private static void requireVariable(JsonNode step, String hostPath, ObjectTree tree) {
+        String name = step.path("variable").asText("");
+        if (name.isBlank() || isTemplate(name)) {
+            return;
+        }
+        String objectPath = literalObjectPath(step, hostPath);
+        if (objectPath == null) {
+            return;
+        }
+        PlatformObject node = tree.findByPath(objectPath)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + objectPath));
+        if (node.getVariable(name).isEmpty()) {
+            throw new IllegalArgumentException("Unknown variable: " + name);
+        }
+    }
+
+    private static String literalObjectPath(JsonNode step, String hostPath) {
+        String raw = step.path("objectPath").asText("");
+        if (raw.isBlank()) {
+            raw = step.path("path").asText("");
+        }
+        if (raw.isBlank() || "self".equalsIgnoreCase(raw)) {
+            return hostPath;
+        }
+        if (isTemplate(raw)) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    private static boolean isTemplate(String value) {
+        return value.contains("${") || value.contains("{{");
     }
 
     private void validateSteps(JsonNode steps, boolean requireReturn) {
