@@ -47,10 +47,11 @@ class EventCorrelatorServiceMissingSourceEventTest {
     private PlatformTransactionManager transactionManager;
 
     private PlatformObject device;
+    private ObjectTree tree;
 
     @BeforeEach
     void setUp() {
-        ObjectTree tree = new ObjectTree();
+        tree = new ObjectTree();
         device = new PlatformObject("evt-proof", PATH, ObjectType.DEVICE, "evt-proof", "", null);
         tree.register(device);
         lenient().when(objectManager.tree()).thenReturn(tree);
@@ -272,6 +273,86 @@ class EventCorrelatorServiceMissingSourceEventTest {
                 isNull(),
                 isNull(),
                 isNull(),
+                eq(false)
+        );
+    }
+
+    @Test
+    void updateWithSameEventNameAndDisableDoesNotRevalidateMissingEvent() {
+        when(automationTreeService.getCorrelator(CORRELATOR_ID))
+                .thenReturn(sampleCorrelator("gone", null));
+        when(automationTreeService.updateCorrelator(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+        )).thenReturn(sampleCorrelator("gone", null));
+
+        // Console always resends eventName with enabled — same value must not re-validate.
+        service().update(CORRELATOR_ID, new UpdateCorrelatorRequest(
+                null,
+                null,
+                null,
+                "gone",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                false
+        ));
+
+        verify(automationTreeService).updateCorrelator(
+                eq(CORRELATOR_ID),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("gone"),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq(false)
+        );
+    }
+
+    @Test
+    void alertRaiseEventOnAlertNodeIsAcceptedForDeviceCorrelator() {
+        PlatformObject alert = new PlatformObject(
+                "raise-proof",
+                "root.platform.alert-rules.raise-proof",
+                ObjectType.ALERT,
+                "raise-proof",
+                "",
+                null
+        );
+        alert.addEvent(new EventDescriptor("deviceAlarm", "", null, EventLevel.INFO));
+        tree.register(alert);
+
+        when(automationTreeService.createCorrelator(
+                any(), any(), any(), any(), any(), anyInt(), anyInt(), anyInt(), anyInt(),
+                any(), any(), any(), anyBoolean()
+        )).thenReturn(sampleCorrelator("deviceAlarm", null));
+
+        service().create(request("deviceAlarm", null, CorrelatorPatternType.COUNT));
+
+        verify(automationTreeService).createCorrelator(
+                eq("evt-proof"),
+                eq(PATH),
+                eq(CorrelatorPatternType.COUNT),
+                eq("deviceAlarm"),
+                isNull(),
+                eq(0),
+                eq(1),
+                eq(0),
+                eq(0),
+                eq(CorrelatorActionType.SEND_WEBHOOK),
+                eq("http://127.0.0.1/hook"),
+                eq(""),
                 eq(false)
         );
     }
