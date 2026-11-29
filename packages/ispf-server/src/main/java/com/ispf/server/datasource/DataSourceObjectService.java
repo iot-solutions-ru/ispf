@@ -144,13 +144,18 @@ public class DataSourceObjectService {
 
     @Transactional
     public DataSourceView create(DataSourceWriteRequest request) {
-        validateCreate(request);
+        String mode = canonicalConnectionMode(request.connectionMode());
+        if (mode == null) {
+            mode = DataSourceConnectionResolver.MODE_INTERNAL;
+        }
+        validateCreate(request, mode);
+        // Tenant allowlist runs before path resolution / save (path unused when mode is set).
+        enforceTenantDataSourceWrite("", request, mode);
         String path = pathForNodeName(request.name());
-        enforceTenantDataSourceWrite(path, request);
         ensureDataSource(
                 request.name(),
                 request.displayName(),
-                request.connectionMode(),
+                mode,
                 request.schemaName(),
                 request.jdbcUrl(),
                 request.jdbcDriverClass(),
@@ -165,15 +170,16 @@ public class DataSourceObjectService {
     @Transactional
     public DataSourceView update(String path, DataSourceWriteRequest request) {
         validatePoolSize(request.poolSize());
+        String mode = canonicalConnectionMode(request.connectionMode());
         PlatformObject node = objectManager.require(path);
         if (node.type() != ObjectType.DATA_SOURCE) {
             throw new IllegalArgumentException("Not a data source object: " + path);
         }
-        String effectiveMode = request.connectionMode() != null && !request.connectionMode().isBlank()
-                ? request.connectionMode()
+        String effectiveMode = mode != null
+                ? mode
                 : readString(node, "connectionMode").orElse(DataSourceConnectionResolver.MODE_INTERNAL);
         validateSchemaName(request.schemaName(), effectiveMode);
-        enforceTenantDataSourceWrite(path, request);
+        enforceTenantDataSourceWrite(path, request, mode);
         externalRegistry.evict(path);
         String nextDisplayName = request.displayName() != null && !request.displayName().isBlank()
                 ? request.displayName() : node.displayName();
@@ -182,7 +188,7 @@ public class DataSourceObjectService {
         applyFields(
                 path,
                 nextDisplayName,
-                request.connectionMode(),
+                mode,
                 request.schemaName(),
                 request.jdbcUrl(),
                 request.jdbcDriverClass(),
@@ -192,7 +198,6 @@ public class DataSourceObjectService {
         );
         return getByPath(path);
     }
-
     public ConnectionTestResult testConnection(String path) {
         return testConnection(path, null);
     }
@@ -215,13 +220,17 @@ public class DataSourceObjectService {
         return queryExecutor.execute(path, query, params, maxRows);
     }
 
-    private void enforceTenantDataSourceWrite(String path, DataSourceWriteRequest request) {
+    private void enforceTenantDataSourceWrite(
+            String path,
+            DataSourceWriteRequest request,
+            String canonicalModeOrNull
+    ) {
         if (!tenantLocalDataAccessGuard.isTenantCaller()) {
             return;
         }
-        if (request.connectionMode() != null) {
-            tenantLocalDataAccessGuard.requireExternalConnectionMode(request.connectionMode());
-            if (DataSourceConnectionResolver.MODE_EXTERNAL.equalsIgnoreCase(request.connectionMode())) {
+        if (canonicalModeOrNull != null) {
+            tenantLocalDataAccessGuard.requireExternalConnectionMode(canonicalModeOrNull);
+            if (DataSourceConnectionResolver.MODE_EXTERNAL.equalsIgnoreCase(canonicalModeOrNull)) {
                 tenantLocalDataAccessGuard.requireAllowedJdbcUrl(request.jdbcUrl());
             }
             return;
@@ -232,7 +241,6 @@ public class DataSourceObjectService {
             tenantLocalDataAccessGuard.requireAllowedJdbcUrl(request.jdbcUrl());
         }
     }
-
     private void applyFields(
             String path,
             String displayName,
@@ -267,13 +275,12 @@ public class DataSourceObjectService {
         }
     }
 
-    private static void validateCreate(DataSourceWriteRequest request) {
+    private static void validateCreate(DataSourceWriteRequest request, String mode) {
         validatePoolSize(request.poolSize());
         if (request.name() == null || request.name().isBlank()) {
             throw new IllegalArgumentException("name is required");
         }
-        String mode = request.connectionMode() != null ? request.connectionMode() : DataSourceConnectionResolver.MODE_INTERNAL;
-        if (DataSourceConnectionResolver.MODE_EXTERNAL.equalsIgnoreCase(mode)) {
+        if (DataSourceConnectionResolver.MODE_EXTERNAL.equals(mode)) {
             if (request.jdbcUrl() == null || request.jdbcUrl().isBlank()) {
                 throw new IllegalArgumentException("jdbcUrl is required for external data source");
             }
@@ -282,7 +289,6 @@ public class DataSourceObjectService {
         }
         validateSchemaName(request.schemaName(), mode);
     }
-
     /**
      * Blank schema is normal for external sources (console always sends {@code schemaName.trim()}).
      * Internal blank/non-identifier names stay rejected so a saved schema cannot be wiped.
@@ -307,6 +313,20 @@ public class DataSourceObjectService {
         if (poolSize != null && poolSize <= 0) {
             throw new IllegalArgumentException("poolSize must be positive");
         }
+    }
+
+    /** Null when omitted; blank/unknown values throw. Used by the HTTP controller too. */
+    public static String canonicalConnectionMode(String connectionMode) {
+        if (connectionMode == null) {
+            return null;
+        }
+        if (DataSourceConnectionResolver.MODE_INTERNAL.equalsIgnoreCase(connectionMode.trim())) {
+            return DataSourceConnectionResolver.MODE_INTERNAL;
+        }
+        if (DataSourceConnectionResolver.MODE_EXTERNAL.equalsIgnoreCase(connectionMode.trim())) {
+            return DataSourceConnectionResolver.MODE_EXTERNAL;
+        }
+        throw new IllegalArgumentException("connectionMode must be internal or external");
     }
 
     private DataSourceView toView(String path, PlatformObject node) {

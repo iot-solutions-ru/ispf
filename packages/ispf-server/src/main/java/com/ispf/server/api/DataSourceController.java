@@ -69,9 +69,12 @@ public class DataSourceController {
         objectAccessService.requireWrite(parent, authentication);
         String path = parent + "." + DataSourcePathResolver.sanitizeNodeName(request.name());
         requirePathAccess(path, authentication);
-        tenantLocalDataAccessGuard.requireExternalConnectionMode(request.connectionMode(), authentication);
-        if (DataSourceConnectionResolver.MODE_EXTERNAL.equalsIgnoreCase(
-                request.connectionMode() != null ? request.connectionMode() : "")) {
+        String mode = DataSourceObjectService.canonicalConnectionMode(request.connectionMode());
+        if (mode == null) {
+            mode = DataSourceConnectionResolver.MODE_INTERNAL;
+        }
+        tenantLocalDataAccessGuard.requireExternalConnectionMode(mode, authentication);
+        if (DataSourceConnectionResolver.MODE_EXTERNAL.equals(mode)) {
             tenantLocalDataAccessGuard.requireAllowedJdbcUrl(request.jdbcUrl(), authentication);
         }
         return dataSourceObjectService.create(request.toWriteRequest());
@@ -84,8 +87,9 @@ public class DataSourceController {
             Authentication authentication
     ) {
         String canonical = requirePathWrite(path, authentication);
-        if (request.connectionMode() != null) {
-            tenantLocalDataAccessGuard.requireExternalConnectionMode(request.connectionMode(), authentication);
+        String mode = DataSourceObjectService.canonicalConnectionMode(request.connectionMode());
+        if (mode != null) {
+            tenantLocalDataAccessGuard.requireExternalConnectionMode(mode, authentication);
         }
         if (request.jdbcUrl() != null && !request.jdbcUrl().isBlank()) {
             tenantLocalDataAccessGuard.requireAllowedJdbcUrl(request.jdbcUrl(), authentication);
