@@ -600,6 +600,49 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void upsertFunctionTreatsBlankSourceTypeAsNullAndTrimsKnownTypes() {
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor blank = new FunctionDescriptor(
+                "blankFn",
+                "Blank",
+                null,
+                null,
+                "",
+                "{\"steps\":[{\"type\":\"return\",\"fields\":{\"ok\":true}}]}",
+                null,
+                null
+        );
+        FunctionDescriptor spaces = new FunctionDescriptor(
+                "spacesFn",
+                "Spaces",
+                null,
+                null,
+                "  ",
+                "{\"steps\":[{\"type\":\"return\",\"fields\":{\"ok\":true}}]}",
+                null,
+                null
+        );
+        FunctionDescriptor padded = new FunctionDescriptor(
+                "paddedFn",
+                "Padded",
+                null,
+                null,
+                " script ",
+                "{\"steps\":[{\"type\":\"return\",\"fields\":{\"ok\":true}}]}",
+                null,
+                null
+        );
+
+        assertThat(variableService.upsertFunction(PATH, blank).sourceType()).isNull();
+        assertThat(variableService.upsertFunction(PATH, spaces).sourceType()).isNull();
+        assertThat(variableService.upsertFunction(PATH, padded).sourceType()).isEqualTo("script");
+        assertThat(node.functions().get("blankFn").sourceType()).isNull();
+        assertThat(node.functions().get("spacesFn").sourceType()).isNull();
+        assertThat(node.functions().get("paddedFn").sourceType()).isEqualTo("script");
+    }
+
+    @Test
     void upsertFunctionSavesValidScript() {
         FunctionDescriptor function = new FunctionDescriptor(
                 "ok",

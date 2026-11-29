@@ -352,7 +352,7 @@ public class ObjectVariableService {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Function " + function.name() + ": " + ex.getMessage(), ex);
         }
-        if (sourceType != null && !sourceType.equals(function.sourceType())) {
+        if (!java.util.Objects.equals(sourceType, function.sourceType())) {
             function = new FunctionDescriptor(
                     function.name(),
                     function.description(),
@@ -448,6 +448,10 @@ public class ObjectVariableService {
             return null;
         }
         String trimmed = sourceType.trim();
+        if (trimmed.isEmpty()) {
+            // Blank type with a script body is treated as script (same as FunctionDescriptor.hasScriptBody / bundle validator).
+            return null;
+        }
         if ("script".equalsIgnoreCase(trimmed)) {
             return "script";
         }
