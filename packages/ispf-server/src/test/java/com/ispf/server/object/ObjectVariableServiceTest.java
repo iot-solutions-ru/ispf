@@ -486,9 +486,10 @@ class ObjectVariableServiceTest {
     void upsertFunctionRejectsUnresolvedScriptStepBeforeSaving() {
         String writeGhost = "{\"steps\":[{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"ghost\",\"fields\":{\"value\":1}},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         String blankExpr = "{\"steps\":[{\"type\":\"setVar\",\"var\":\"n\",\"expression\":\"  \"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
-        String twoSql = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1 AS value; SELECT 2 AS value\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String blankSql = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"  \"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         String brokenSpec = "{\"steps\":[{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         String brokenScan = "{\"steps\":[{\"type\":\"scan_objects\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String incompleteSpec = "{\"steps\":[{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"{\\\"from\\\":{}}\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
 
         assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", writeGhost)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -496,15 +497,18 @@ class ObjectVariableServiceTest {
         assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", blankExpr)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("setVar expression is incomplete");
-        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", twoSql)))
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", blankSql)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("query must be a single SQL statement");
+                .hasMessageContaining("requires sql");
         assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenSpec)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid OQ spec JSON");
         assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenScan)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid OQ spec JSON");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", incompleteSpec)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("from.sourcePathPattern is required");
         assertThat(node.functions()).doesNotContainKey("probeFn");
         verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
     }
@@ -532,10 +536,12 @@ class ObjectVariableServiceTest {
     }
 
     @Test
-    void upsertFunctionSavesScriptWithCommentSqlAndHostVariable() {
+    void upsertFunctionSavesScriptWithCommentSqlLiteralSemicolonAndTemplateSpec() {
         node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
         String body = "{\"steps\":["
-                + "{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"-- reference\\nSELECT 1 AS value\"},"
+                + "{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"-- step 1; step 2\\nSELECT string_agg(x, ';') AS value\"},"
+                + "{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"${specVar}\"},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"$input.path\",\"variable\":\"$input.var\",\"fields\":{\"value\":1}},"
                 + "{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"temperature\",\"fields\":{\"value\":1}},"
                 + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         when(mapper.auditDiff(any(), any())).thenReturn("{}");

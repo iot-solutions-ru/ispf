@@ -2,7 +2,6 @@ package com.ispf.server.application.script;
 
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.PlatformObject;
-import com.ispf.server.datasource.DataSourceSqlSupport;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -206,15 +205,14 @@ public class FunctionScriptValidator {
             return;
         }
         switch (step.path("type").asText("")) {
-            case "selectOne", "selectMany", "selectForUpdate", "exec" ->
-                    DataSourceSqlSupport.normalizeSql(step.path("sql").asText(""));
+            case "selectOne", "selectMany", "selectForUpdate", "exec" -> requireNonBlankSql(step);
             case "setVar" -> {
                 if (step.has("expression") && step.path("expression").asText("").isBlank()) {
                     throw new IllegalArgumentException("setVar expression is incomplete");
                 }
             }
             case "readVariable", "writeVariable" -> requireVariable(step, hostPath, tree);
-            case "queryRows", "scan_objects" -> objectQuerySpecParser.parse(step.path("spec").asText(""));
+            case "queryRows", "scan_objects" -> requireObjectQuerySpec(step);
             default -> {
             }
         }
@@ -226,6 +224,36 @@ public class FunctionScriptValidator {
     private void validateNested(JsonNode node, String hostPath, ObjectTree tree) {
         if (node != null && node.isArray()) {
             validateResolvedSteps(node, hostPath, tree);
+        }
+    }
+
+    private static void requireNonBlankSql(JsonNode step) {
+        String sql = step.path("sql").asText("");
+        if (sql == null || sql.isBlank()) {
+            throw new IllegalArgumentException("query is required");
+        }
+    }
+
+    private void requireObjectQuerySpec(JsonNode step) {
+        JsonNode specNode = step.get("spec");
+        if (specNode == null || specNode.isNull() || specNode.isMissingNode()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        if (!specNode.isTextual()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        String spec = specNode.asText("");
+        if (spec.isBlank()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        if (isTemplate(spec)) {
+            return;
+        }
+        var parsed = objectQuerySpecParser.parse(spec);
+        if (parsed.from() == null
+                || parsed.from().sourcePathPattern() == null
+                || parsed.from().sourcePathPattern().isBlank()) {
+            throw new IllegalArgumentException("from.sourcePathPattern is required");
         }
     }
 
@@ -245,11 +273,9 @@ public class FunctionScriptValidator {
         }
     }
 
+    /** Engine reads {@code objectPath} (or {@code self}) for read/writeVariable — not {@code path}. */
     private static String literalObjectPath(JsonNode step, String hostPath) {
         String raw = step.path("objectPath").asText("");
-        if (raw.isBlank()) {
-            raw = step.path("path").asText("");
-        }
         if (raw.isBlank() || "self".equalsIgnoreCase(raw)) {
             return hostPath;
         }
@@ -260,7 +286,8 @@ public class FunctionScriptValidator {
     }
 
     private static boolean isTemplate(String value) {
-        return value.contains("${") || value.contains("{{");
+        // Matches FunctionScriptEngine.resolveValue: ${…}, {{…}}, and $name paths.
+        return value.contains("${") || value.contains("{{") || value.startsWith("$");
     }
 
     private void validateSteps(JsonNode steps, boolean requireReturn) {
