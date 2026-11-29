@@ -383,6 +383,22 @@ public class ObjectVariableService {
                     );
                 }
                 scriptValidator.validate(toSave.sourceBody());
+                if (scriptValidator.containsSqlStep(toSave.sourceBody())) {
+                    String canonicalDs = requireSqlDataSource(toSave.dataSourcePath());
+                    if (canonicalDs != null && !canonicalDs.equals(toSave.dataSourcePath())) {
+                        toSave = new FunctionDescriptor(
+                                toSave.name(),
+                                toSave.description(),
+                                toSave.inputSchema(),
+                                toSave.outputSchema(),
+                                toSave.sourceType(),
+                                toSave.sourceBody(),
+                                canonicalDs,
+                                toSave.version(),
+                                toSave.invokeRoles()
+                        );
+                    }
+                }
             } catch (IllegalArgumentException ex) {
                 throw new IllegalArgumentException("Function " + function.name() + ": " + ex.getMessage(), ex);
             }
@@ -441,6 +457,25 @@ public class ObjectVariableService {
         );
         objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
         return toSave;
+    }
+
+    /**
+     * Blank {@code dataSourcePath} is valid — SQL runs on the platform catalog at invoke time.
+     * A non-blank path must name an existing {@link ObjectType#DATA_SOURCE}.
+     *
+     * @return trimmed path, or {@code null} when omitted
+     */
+    private String requireSqlDataSource(String dataSourcePath) {
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            return null;
+        }
+        String path = dataSourcePath.trim();
+        PlatformObject source = objectManager.tree().findByPath(path)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Unknown data source: " + path);
+        }
+        return path;
     }
 
     private static String canonicalSourceType(String sourceType) {
