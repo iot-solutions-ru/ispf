@@ -384,6 +384,7 @@ public class ObjectVariableService {
                     );
                 }
                 scriptValidator.validate(toSave.sourceBody());
+                scriptValidator.validateResolvedTargets(toSave.sourceBody(), path, objectManager);
                 if (scriptValidator.containsSqlStep(toSave.sourceBody())) {
                     String canonicalDs = requireSqlDataSource(toSave.dataSourcePath());
                     // Rebuild when trimmed/omitted form differs (incl. whitespace-only → null).

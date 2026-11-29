@@ -13,6 +13,7 @@ Changelog отдельных application bundles — в манифестах п�
 
 - Контекст-binding: `target.path` — минимум два сегмента под `selection`/`params`/`widgets` в `@dashboardContext`, путь обрезается при сохранении; `root.…` и одиночный корень отклоняются на live save. Синхронизация/отвязка шаблонов (`saveRulesAllowingUnresolvedPlaceholders`) сохраняет старые чужие корни и `${…}` из шаблона, чтобы соседние правила не падали; перед следующим live save чужой корень нужно поправить или удалить.
 - SQL в скрипте: непустой `dataSourcePath` должен указывать на существующий `DATA_SOURCE` (путь обрезается); пустой путь по-прежнему допустим (каталог платформы).
+- Шаги скрипта до сохранения: ghost-переменные, пустой SQL/`setVar`, битый литеральный spec у queryRows/scan_objects (шаблоны `${…}`/`$name` пропускаются); lookup через `ObjectManager.require`; `ObjectQuerySpecParser` — Spring-бин; имена функций/workflow при save не требуются; `;` в литералах/комментариях SQL на save не режется.
 - Корреляторы: create/update принимают событие, объявленное на узле `ALERT` (как в рантайме через `targetObjectPath`); при update проверка источника только если обрезанные `objectPath` / `eventName` / `secondEventName` реально меняются — консоль может выключить коррелятор, снова отправив тот же `eventName`.
 - Тип источника функции: пустая/`"  "` строка в `canonicalSourceType` снова считается отсутствием типа (`null`), как до #930; `" script "` по-прежнему нормализуется в `script`.
 

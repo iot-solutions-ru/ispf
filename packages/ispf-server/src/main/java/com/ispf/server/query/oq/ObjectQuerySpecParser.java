@@ -12,6 +12,10 @@ import java.util.Map;
 import java.util.Set;
 
 import java.util.Locale;
+
+import org.springframework.stereotype.Component;
+
+@Component
 public final class ObjectQuerySpecParser {
 
     private static final int DEFAULT_MAX_ROWS = 1000;

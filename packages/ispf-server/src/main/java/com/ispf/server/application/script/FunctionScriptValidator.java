@@ -1,7 +1,12 @@
 package com.ispf.server.application.script;
 
+import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.server.object.ObjectManager;
+import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
@@ -40,9 +45,17 @@ public class FunctionScriptValidator {
     );
 
     private final ObjectMapper objectMapper;
+    private final ObjectQuerySpecParser objectQuerySpecParser;
 
+    /** Tests / non-Spring callers. */
     public FunctionScriptValidator(ObjectMapper objectMapper) {
+        this(objectMapper, new ObjectQuerySpecParser(objectMapper));
+    }
+
+    @Autowired
+    public FunctionScriptValidator(ObjectMapper objectMapper, ObjectQuerySpecParser objectQuerySpecParser) {
         this.objectMapper = objectMapper;
+        this.objectQuerySpecParser = objectQuerySpecParser;
     }
 
     /**
@@ -171,6 +184,129 @@ public class FunctionScriptValidator {
         validateSteps(steps, true);
     }
 
+    /**
+     * Pre-save checks that need the object manager: ghost variables, blank SQL,
+     * and object-query specs. Uses {@link ObjectManager#require} so cluster followers
+     * can load paths from the database. Does not resolve function/workflow names
+     * (bundle order / self-invoke would break).
+     */
+    public void validateResolvedTargets(String sourceBody, String hostPath, ObjectManager objectManager) {
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(sourceBody);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Script body must be valid JSON: " + ex.getMessage());
+        }
+        JsonNode steps = root.get("steps");
+        if (steps != null && steps.isArray()) {
+            validateResolvedSteps(steps, hostPath, objectManager);
+        }
+    }
+
+    private void validateResolvedSteps(JsonNode steps, String hostPath, ObjectManager objectManager) {
+        for (JsonNode step : steps) {
+            validateResolvedStep(step, hostPath, objectManager);
+        }
+    }
+
+    private void validateResolvedStep(JsonNode step, String hostPath, ObjectManager objectManager) {
+        if (step == null || !step.isObject()) {
+            return;
+        }
+        switch (step.path("type").asText("")) {
+            case "selectOne", "selectMany", "selectForUpdate", "exec" -> requireNonBlankSql(step);
+            case "setVar" -> {
+                if (step.has("expression") && step.path("expression").asText("").isBlank()) {
+                    throw new IllegalArgumentException("setVar expression is incomplete");
+                }
+            }
+            case "readVariable", "writeVariable" -> requireVariable(step, hostPath, objectManager);
+            case "queryRows", "scan_objects" -> requireObjectQuerySpec(step);
+            default -> {
+            }
+        }
+        validateNested(step.get("then"), hostPath, objectManager);
+        validateNested(step.get("else"), hostPath, objectManager);
+        validateNested(step.get("steps"), hostPath, objectManager);
+    }
+
+    private void validateNested(JsonNode node, String hostPath, ObjectManager objectManager) {
+        if (node != null && node.isArray()) {
+            validateResolvedSteps(node, hostPath, objectManager);
+        }
+    }
+
+    private static void requireNonBlankSql(JsonNode step) {
+        String sql = step.path("sql").asText("");
+        if (sql == null || sql.isBlank()) {
+            throw new IllegalArgumentException("query is required");
+        }
+    }
+
+    private void requireObjectQuerySpec(JsonNode step) {
+        JsonNode specNode = step.get("spec");
+        if (specNode == null || specNode.isNull() || specNode.isMissingNode()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        if (!specNode.isTextual()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        String spec = specNode.asText("");
+        if (spec.isBlank()) {
+            throw new IllegalArgumentException("OQ spec JSON is required");
+        }
+        if (isTemplate(spec)) {
+            return;
+        }
+        var parsed = objectQuerySpecParser.parse(spec);
+        if (parsed.from() == null
+                || parsed.from().sourcePathPattern() == null
+                || parsed.from().sourcePathPattern().isBlank()) {
+            throw new IllegalArgumentException("from.sourcePathPattern is required");
+        }
+    }
+
+    private static void requireVariable(JsonNode step, String hostPath, ObjectManager objectManager) {
+        // Engine may address the variable via PlatformRef `ref` — leave that to runtime.
+        if (step.hasNonNull("ref") && !step.path("ref").asText("").isBlank()) {
+            return;
+        }
+        String name = step.path("variable").asText("");
+        if (name.isBlank() || isTemplate(name)) {
+            return;
+        }
+        String objectPath = literalObjectPath(step, hostPath);
+        if (objectPath == null) {
+            return;
+        }
+        PlatformObject node;
+        try {
+            node = objectManager.require(objectPath);
+        } catch (ObjectNotFoundException | IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown object: " + objectPath);
+        }
+        if (node.getVariable(name).isEmpty()) {
+            throw new IllegalArgumentException("Unknown variable: " + name);
+        }
+    }
+
+    /** Engine reads {@code objectPath} (or {@code self}) for read/writeVariable — not {@code path}. */
+    private static String literalObjectPath(JsonNode step, String hostPath) {
+        String raw = step.path("objectPath").asText("");
+        if (raw.isBlank() || "self".equalsIgnoreCase(raw)) {
+            return hostPath;
+        }
+        if (isTemplate(raw)) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    private static boolean isTemplate(String value) {
+        // Matches FunctionScriptEngine.resolveValue: ${…}, {{…}}, and $name paths.
+        return value.contains("${") || value.contains("{{") || value.startsWith("$");
+    }
+
     private void validateSteps(JsonNode steps, boolean requireReturn) {
         boolean hasReturn = false;
         for (JsonNode step : steps) {
@@ -250,7 +386,13 @@ public class FunctionScriptValidator {
                     throw new IllegalArgumentException("jsonParse step requires non-empty fields array");
                 }
             }
-            case "readVariable" -> require(step, "objectPath", "variable", "var");
+            case "readVariable" -> {
+                if (hasNonBlank(step, "ref")) {
+                    require(step, "var");
+                } else {
+                    require(step, "objectPath", "variable", "var");
+                }
+            }
             case "writeVariable" -> {
                 require(step, "objectPath", "variable");
                 if (!step.has("fields") || !step.get("fields").isObject()) {

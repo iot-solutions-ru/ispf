@@ -73,6 +73,11 @@ class ObjectVariableServiceTest {
         node = new PlatformObject("pump", PATH, ObjectType.DEVICE, "Pump", "", null);
         objectTree.register(node);
         lenient().when(objectManager.tree()).thenReturn(objectTree);
+        lenient().when(objectManager.require(any())).thenAnswer(invocation -> {
+            String path = invocation.getArgument(0);
+            return objectTree.findByPath(path)
+                    .orElseThrow(() -> new com.ispf.core.object.ObjectNotFoundException(path));
+        });
         variableService = new ObjectVariableService(
                 objectManager,
                 variableRepository,
@@ -483,6 +488,37 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void upsertFunctionRejectsUnresolvedScriptStepBeforeSaving() {
+        String writeGhost = "{\"steps\":[{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"ghost\",\"fields\":{\"value\":1}},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String blankExpr = "{\"steps\":[{\"type\":\"setVar\",\"var\":\"n\",\"expression\":\"  \"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String blankSql = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"  \"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String brokenSpec = "{\"steps\":[{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String brokenScan = "{\"steps\":[{\"type\":\"scan_objects\",\"var\":\"rows\",\"spec\":\"{\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        String incompleteSpec = "{\"steps\":[{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"{\\\"from\\\":{}}\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", writeGhost)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown variable: ghost");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", blankExpr)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("setVar expression is incomplete");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", blankSql)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("requires sql");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenSpec)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid OQ spec JSON");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", brokenScan)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid OQ spec JSON");
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", incompleteSpec)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("from.sourcePathPattern is required");
+        assertThat(node.functions()).doesNotContainKey("probeFn");
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
+    }
+
+    @Test
     void upsertFunctionAllowsBlankSqlDataSourceForPlatformCatalog() {
         String body = "{\"steps\":[{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"SELECT 1\"},{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
         FunctionDescriptor blank = new FunctionDescriptor(
@@ -500,6 +536,23 @@ class ObjectVariableServiceTest {
         FunctionDescriptor saved = variableService.upsertFunction(PATH, blank);
 
         assertThat(saved.dataSourcePath()).isNull();
+        assertThat(node.functions()).containsKey("probeFn");
+        verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("probeFn"), any());
+    }
+
+    @Test
+    void upsertFunctionSavesScriptWithCommentSqlLiteralSemicolonAndTemplateSpec() {
+        node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
+        String body = "{\"steps\":["
+                + "{\"type\":\"selectOne\",\"var\":\"row\",\"sql\":\"-- step 1; step 2\\nSELECT string_agg(x, ';') AS value\"},"
+                + "{\"type\":\"queryRows\",\"var\":\"rows\",\"spec\":\"${specVar}\"},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"$input.path\",\"variable\":\"$input.var\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"self\",\"variable\":\"temperature\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        variableService.upsertFunction(PATH, script("probeFn", body));
+
         assertThat(node.functions()).containsKey("probeFn");
         verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("probeFn"), any());
     }
@@ -553,6 +606,40 @@ class ObjectVariableServiceTest {
 
         assertThat(saved.dataSourcePath()).isNull();
         assertThat(node.functions().get("probeFn").dataSourcePath()).isNull();
+    }
+
+    @Test
+    void upsertFunctionSavesReadVariableRefAndLiteralPeerObjectPath() {
+        node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
+        String peerPath = "root.devices.tank";
+        PlatformObject peer = new PlatformObject("tank", peerPath, ObjectType.DEVICE, "Tank", "", null);
+        peer.addVariable(new Variable("level", SCHEMA, true, true, null));
+        objectTree.register(peer);
+        String body = "{\"steps\":["
+                + "{\"type\":\"readVariable\",\"var\":\"t\",\"ref\":\"variable:self/temperature\"},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"" + peerPath + "\",\"variable\":\"level\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        variableService.upsertFunction(PATH, script("probeFn", body));
+
+        assertThat(node.functions()).containsKey("probeFn");
+    }
+
+    @Test
+    void upsertFunctionRejectsUnknownLiteralObjectPath() {
+        String body = "{\"steps\":["
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"root.devices.missing\",\"variable\":\"level\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", body)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown object: root.devices.missing");
+        assertThat(node.functions()).doesNotContainKey("probeFn");
+    }
+
+    private static FunctionDescriptor script(String name, String body) {
+        return new FunctionDescriptor(name, "Probe", null, null, "script", body, null, null);
     }
 
     @Test
