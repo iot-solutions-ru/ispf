@@ -19,6 +19,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Fixed
 
+- **Dashboard context binding path** — create/update require a context `target.path` under `selection` / `params` / `widgets` with at least two segments (JSON path under `@dashboardContext`). Paths are trimmed on save. Object-tree paths such as `root.…` and single-segment roots are rejected on live save. Blueprint sync/detach (`saveRulesAllowingUnresolvedPlaceholders`) keeps legacy bad roots and `${…}` template paths so sibling rules still persist; fix or delete bad roots before the next live save.
 - **Correlator alert source events** — create/update accept an event declared on an `ALERT` node (device-scoped correlators still match alert raises via `targetObjectPath` at runtime). Update re-validates source events only when trimmed `objectPath` / `eventName` / `secondEventName` actually change, so the console can disable a correlator while resending the same `eventName`.
 - **Function source type blank** — `canonicalSourceType` treats `""` / whitespace as omitted (`null`), matching pre-#930 script-body behavior and bundle validators; padded known types such as `" script "` still canonicalize.
 

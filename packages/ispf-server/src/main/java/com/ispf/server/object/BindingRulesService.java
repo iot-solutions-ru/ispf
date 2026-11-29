@@ -21,6 +21,7 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.expression.BindingDependencyParser;
 import com.ispf.server.config.AnalyticsProperties;
+import com.ispf.server.dashboard.DashboardContextSupport;
 import com.ispf.server.history.HistorianRollupBuckets;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.platform.analytics.engine.AnalyticsEngineScheduler;
@@ -138,7 +139,7 @@ public class BindingRulesService {
     private List<BindingRule> saveRules(String objectPath, List<BindingRule> rules, boolean allowUnresolved) {
         synchronized (rulesLocks.computeIfAbsent(objectPath, ignored -> new Object())) {
             assertOwnedRulesRetained(objectPath, rules);
-            List<BindingRule> normalized = normalizeRules(rules).stream()
+            List<BindingRule> normalized = normalizeRules(rules, allowUnresolved).stream()
                     .map(rule -> allowUnresolved && UnresolvedBindingPlaceholders.present(rule)
                             ? rule
                             : bindingFormulaResolver.resolve(rule))
@@ -147,7 +148,7 @@ public class BindingRulesService {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
                 }
-                validateRule(objectPath, rule);
+                validateRule(objectPath, rule, allowUnresolved);
             }
             List<BindingRule> forCascade = allowUnresolved
                     ? normalized.stream().filter(rule -> !UnresolvedBindingPlaceholders.present(rule)).toList()
@@ -176,7 +177,7 @@ public class BindingRulesService {
     }
 
     public BindingRule upsertRule(String objectPath, BindingRule rule) {
-        validateRule(objectPath, rule);
+        validateRule(objectPath, rule, false);
         List<BindingRule> rules = new ArrayList<>(listRules(objectPath));
         rules.removeIf(existing -> existing.id().equals(rule.id()));
         rules.add(rule);
@@ -221,7 +222,7 @@ public class BindingRulesService {
         }
     }
 
-    private void validateRule(String objectPath, BindingRule rule) {
+    private void validateRule(String objectPath, BindingRule rule, boolean allowUnresolved) {
         if (rule.isHistorian()) {
             validateHistorianRule(objectPath, rule);
             return;
@@ -251,8 +252,15 @@ public class BindingRulesService {
             if (object.type() != ObjectType.DASHBOARD) {
                 throw new IllegalArgumentException("Context target is only allowed on DASHBOARD objects");
             }
-            if (target.path() == null || target.path().isBlank()) {
-                throw new IllegalArgumentException("Context target.path is required");
+            // Dot-path inside @dashboardContext JSON (params.mode, widgets.*.visible) — not an object tree path.
+            try {
+                DashboardContextSupport.normalizeContextTargetPath(target.path());
+            } catch (IllegalArgumentException ex) {
+                // Blueprint sync/detach must re-save legacy bad roots without aborting sibling rules.
+                if (allowUnresolved) {
+                    return;
+                }
+                throw ex;
             }
             return;
         }
@@ -444,13 +452,15 @@ public class BindingRulesService {
         }
     }
 
-    private List<BindingRule> normalizeRules(List<BindingRule> rules) {
+    private List<BindingRule> normalizeRules(List<BindingRule> rules, boolean allowUnresolved) {
         List<BindingRule> normalized = new ArrayList<>();
         for (BindingRule rule : rules) {
             BindingActivators activators = normalizeActivators(rule.activators(), rule.expression());
             BindingRuleKind kind = rule.kind() != null ? rule.kind() : BindingRuleKind.REACTIVE;
             String windowBucket = blankToNull(rule.windowBucket());
             List<String> rollupBuckets = normalizeRollupBuckets(rule.rollupBuckets(), windowBucket);
+            boolean softContext = allowUnresolved || UnresolvedBindingPlaceholders.present(rule);
+            BindingTarget target = normalizeContextTarget(rule.target(), softContext);
             normalized.add(new BindingRule(
                     rule.id(),
                     rule.name(),
@@ -460,7 +470,7 @@ public class BindingRulesService {
                     activators,
                     rule.condition(),
                     rule.expression(),
-                    rule.target(),
+                    target,
                     windowBucket,
                     rollupBuckets,
                     rule.formulaRef(),
@@ -481,6 +491,35 @@ public class BindingRulesService {
             return null;
         }
         return HistorianRollupBuckets.defaultForWindow(windowBucket);
+    }
+
+    /**
+     * @param soft when true (blueprint sync/detach or unresolved placeholders), leave an invalid
+     *             path as-is; strict live save still rejects via {@link #validateRule}.
+     */
+    private static BindingTarget normalizeContextTarget(BindingTarget target, boolean soft) {
+        if (target == null || !target.isContext()) {
+            return target;
+        }
+        try {
+            String canonical = DashboardContextSupport.normalizeContextTargetPath(target.path());
+            if (canonical.equals(target.path())) {
+                return target;
+            }
+            return new BindingTarget(
+                    target.kind(),
+                    target.variableName(),
+                    target.field(),
+                    canonical,
+                    target.eventName(),
+                    target.ref()
+            );
+        } catch (IllegalArgumentException ex) {
+            if (soft) {
+                return target;
+            }
+            throw ex;
+        }
     }
 
     private static String blankToNull(String value) {
