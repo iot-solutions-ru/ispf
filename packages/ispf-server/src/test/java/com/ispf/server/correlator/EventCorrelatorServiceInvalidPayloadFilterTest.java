@@ -94,7 +94,7 @@ class EventCorrelatorServiceInvalidPayloadFilterTest {
     private static CreateCorrelatorRequest request(String payloadFilterExpr) {
         return new CreateCorrelatorRequest(
                 "corr-proof",
-                "root.platform.devices",
+                "",
                 CorrelatorPatternType.COUNT,
                 "corr-probe",
                 null,

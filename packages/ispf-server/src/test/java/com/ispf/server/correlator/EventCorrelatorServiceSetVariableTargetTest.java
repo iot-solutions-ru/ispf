@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -68,6 +69,8 @@ class EventCorrelatorServiceSetVariableTargetTest {
 
     @Test
     void assignmentWithoutNameIsRejectedBeforeSave() {
+        stubDeviceForSourceEventOnly();
+
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
                 () -> service().create(request("=1"))
@@ -93,11 +96,22 @@ class EventCorrelatorServiceSetVariableTargetTest {
     private void stubDevice(String missingOrTemp) {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.findByPath(DEVICE)).thenReturn(Optional.of(device));
+        when(device.events()).thenReturn(Map.of(
+                "setvar-probe", org.mockito.Mockito.mock(com.ispf.core.object.EventDescriptor.class)
+        ));
         if ("temp".equals(missingOrTemp)) {
             when(device.getVariable("temp")).thenReturn(Optional.of(temp));
         } else {
             when(device.getVariable("ghost")).thenReturn(Optional.empty());
         }
+    }
+
+    private void stubDeviceForSourceEventOnly() {
+        when(objectManager.tree()).thenReturn(objectTree);
+        when(objectTree.findByPath(DEVICE)).thenReturn(Optional.of(device));
+        when(device.events()).thenReturn(Map.of(
+                "setvar-probe", org.mockito.Mockito.mock(com.ispf.core.object.EventDescriptor.class)
+        ));
     }
 
     private void verifyNeverCreated() {

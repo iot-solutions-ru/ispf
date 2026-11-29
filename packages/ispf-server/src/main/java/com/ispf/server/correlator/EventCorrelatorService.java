@@ -124,10 +124,13 @@ public class EventCorrelatorService {
         CorrelatorPatternType patternType = request.patternType() != null
                 ? request.patternType()
                 : CorrelatorPatternType.COUNT;
+        String objectPath = trimToEmpty(request.objectPath());
+        String eventName = trimToEmpty(request.eventName());
+        String secondEventName = normalizeSecondEventName(request.secondEventName());
         validateRequest(
                 patternType,
-                request.eventName(),
-                request.secondEventName(),
+                eventName,
+                secondEventName,
                 request.actionType(),
                 request.actionTarget(),
                 request.minOccurrences(),
@@ -135,19 +138,21 @@ public class EventCorrelatorService {
                 request.cooldownSeconds(),
                 request.sequenceGapSeconds()
         );
+        validateSourceEvent(objectPath, eventName);
+        validateSecondSourceEvents(objectPath, secondEventName);
         validateEmailAction(request.actionType(), request.actionTarget());
         validateSmsAction(request.actionType(), request.actionTarget());
-        validateFireEventAction(request.objectPath(), request.actionType(), request.actionTarget());
+        validateFireEventAction(objectPath, request.actionType(), request.actionTarget());
         validateOpenReportAction(request.actionType(), request.actionTarget());
-        validateSetVariableAction(request.objectPath(), request.actionType(), request.actionTarget());
+        validateSetVariableAction(objectPath, request.actionType(), request.actionTarget());
         validateWorkflowAction(request.actionType(), request.actionTarget());
         validatePayloadFilter(request.payloadFilterExpr());
         return automationTreeService.createCorrelator(
                 request.name(),
-                request.objectPath(),
+                objectPath,
                 patternType,
-                request.eventName(),
-                request.secondEventName(),
+                eventName,
+                secondEventName,
                 request.windowSeconds(),
                 request.minOccurrences(),
                 request.cooldownSeconds(),
@@ -165,10 +170,19 @@ public class EventCorrelatorService {
         CorrelatorPatternType patternType = request.patternType() != null
                 ? request.patternType()
                 : current.patternType();
+        String objectPath = request.objectPath() != null
+                ? trimToEmpty(request.objectPath())
+                : current.objectPath();
+        String eventName = request.eventName() != null
+                ? trimToEmpty(request.eventName())
+                : current.eventName();
+        String secondEventName = request.secondEventName() != null
+                ? normalizeSecondEventName(request.secondEventName())
+                : current.secondEventName();
         validateRequest(
                 patternType,
-                request.eventName() != null ? request.eventName() : current.eventName(),
-                request.secondEventName() != null ? request.secondEventName() : current.secondEventName(),
+                eventName,
+                secondEventName,
                 request.actionType() != null ? request.actionType() : current.actionType(),
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget(),
                 request.minOccurrences() != null ? request.minOccurrences() : current.minOccurrences(),
@@ -176,6 +190,13 @@ public class EventCorrelatorService {
                 request.cooldownSeconds() != null ? request.cooldownSeconds() : current.cooldownSeconds(),
                 request.sequenceGapSeconds() != null ? request.sequenceGapSeconds() : current.sequenceGapSeconds()
         );
+        boolean pathOrEventsChanging = request.objectPath() != null
+                || request.eventName() != null
+                || request.secondEventName() != null;
+        if (pathOrEventsChanging) {
+            validateSourceEvent(objectPath, eventName);
+            validateSecondSourceEvents(objectPath, secondEventName);
+        }
         validateEmailAction(
                 request.actionType() != null ? request.actionType() : current.actionType(),
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
@@ -185,7 +206,7 @@ public class EventCorrelatorService {
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
         );
         validateFireEventAction(
-                request.objectPath() != null ? request.objectPath() : current.objectPath(),
+                objectPath,
                 request.actionType() != null ? request.actionType() : current.actionType(),
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
         );
@@ -194,7 +215,7 @@ public class EventCorrelatorService {
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
         );
         validateSetVariableAction(
-                request.objectPath() != null ? request.objectPath() : current.objectPath(),
+                objectPath,
                 request.actionType() != null ? request.actionType() : current.actionType(),
                 request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
         );
@@ -208,10 +229,10 @@ public class EventCorrelatorService {
         return automationTreeService.updateCorrelator(
                 id,
                 request.name(),
-                request.objectPath(),
+                request.objectPath() != null ? objectPath : null,
                 request.patternType(),
-                request.eventName(),
-                request.secondEventName(),
+                request.eventName() != null ? eventName : null,
+                request.secondEventName() != null ? secondEventName : null,
                 request.windowSeconds(),
                 request.minOccurrences(),
                 request.cooldownSeconds(),
@@ -751,6 +772,57 @@ public class EventCorrelatorService {
         return filterPath == null || filterPath.isBlank() || filterPath.equals(eventPath);
     }
 
+    private void validateSourceEvent(String objectPath, String eventName) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return;
+        }
+        String path = objectPath.trim();
+        PlatformObject node = objectManager.tree().findByPath(path)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + path));
+        String name = eventName == null ? "" : eventName.trim();
+        if (name.isEmpty() || !node.events().containsKey(name)) {
+            throw new IllegalArgumentException("Unknown event: " + name);
+        }
+    }
+
+    private void validateSecondSourceEvents(String objectPath, String secondEventName) {
+        if (objectPath == null || objectPath.isBlank() || secondEventName == null || secondEventName.isBlank()) {
+            return;
+        }
+        for (String part : secondEventName.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isBlank()) {
+                validateSourceEvent(objectPath, trimmed);
+            }
+        }
+    }
+
+    private static String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private static String normalizeSecondEventName(String secondEventName) {
+        if (secondEventName == null) {
+            return null;
+        }
+        String trimmed = secondEventName.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        String[] parts = trimmed.split(",");
+        StringBuilder normalized = new StringBuilder();
+        for (String part : parts) {
+            String event = part.trim();
+            if (event.isEmpty()) {
+                continue;
+            }
+            if (normalized.length() > 0) {
+                normalized.append(',');
+            }
+            normalized.append(event);
+        }
+        return normalized.toString();
+    }
     private void validateFireEventAction(String objectPath, CorrelatorActionType actionType, String actionTarget) {
         if (actionType != CorrelatorActionType.FIRE_EVENT) {
             return;

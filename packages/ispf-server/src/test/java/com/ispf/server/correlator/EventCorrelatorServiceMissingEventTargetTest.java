@@ -47,7 +47,10 @@ class EventCorrelatorServiceMissingEventTargetTest {
     void missingEventIsRejectedBeforeSave() {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.findByPath(DEVICE)).thenReturn(Optional.of(device));
-        when(device.events()).thenReturn(Map.of());
+        // Source event exists; FIRE_EVENT actionTarget is what must be rejected.
+        when(device.events()).thenReturn(Map.of(
+                "event-probe", org.mockito.Mockito.mock(com.ispf.core.object.EventDescriptor.class)
+        ));
 
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
