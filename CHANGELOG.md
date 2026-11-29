@@ -17,6 +17,10 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Function source type blank** — `canonicalSourceType` treats `""` / whitespace as omitted (`null`), matching pre-#930 script-body behavior and bundle validators; padded known types such as `" script "` still canonicalize.
+
 ## [1.0.19] - 2026-11-29
 
 ### Added
