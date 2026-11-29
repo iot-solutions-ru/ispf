@@ -9,9 +9,14 @@ import {
   type DocViewerPanelState,
 } from "./docViewerStorage";
 
-export function usePlatformDocViewer(enabled: boolean) {
+export function usePlatformDocViewer(enabled: boolean, storageUser?: string | null) {
   const [panel, setPanel] = useState<DocViewerPanelState>(() => readDocViewerPanelState());
   const [slug, setSlug] = useState<string | null>(() => readDocViewerSlug());
+
+  useEffect(() => {
+    setPanel(readDocViewerPanelState());
+    setSlug(readDocViewerSlug());
+  }, [storageUser]);
 
   useEffect(() => {
     const onOpen = (event: Event) => {

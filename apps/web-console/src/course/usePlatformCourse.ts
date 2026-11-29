@@ -14,8 +14,9 @@ import type { CourseProgress } from "./types";
 
 /**
  * Always-on interactive textbook for configurators in the admin shell.
+ * `storageUser` forces a re-read when the signed-in user changes (hooks stay mounted).
  */
-export function usePlatformCourse(enabled: boolean) {
+export function usePlatformCourse(enabled: boolean, storageUser?: string | null) {
   const [progress, setProgress] = useState<CourseProgress>(() => readCourseProgress());
   const [panel, setPanel] = useState<CoursePanelState>(() => {
     const stored = readCoursePanelState();
@@ -27,6 +28,18 @@ export function usePlatformCourse(enabled: boolean) {
   const [view, setView] = useState<"catalog" | "lesson">(() =>
     readCourseProgress().currentModuleId ? "lesson" : "catalog",
   );
+
+  useEffect(() => {
+    const nextProgress = readCourseProgress();
+    setProgress(nextProgress);
+    const stored = readCoursePanelState();
+    if (shouldAutoExpandCourse(nextProgress) && stored !== "minimized") {
+      setPanel("expanded");
+    } else {
+      setPanel(stored);
+    }
+    setView(nextProgress.currentModuleId ? "lesson" : "catalog");
+  }, [storageUser]);
 
   useEffect(() => {
     const onOpen = () => {

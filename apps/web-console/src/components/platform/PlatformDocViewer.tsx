@@ -42,7 +42,7 @@ export default function PlatformDocViewer({
   onMinimize,
   onClose,
 }: PlatformDocViewerProps) {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation("shell");
   const locale = resolveCourseLocale(i18n.language);
   const articleRef = useRef<HTMLElement | null>(null);
   const [openSections, setOpenSections] = useState<Set<DocsLibrarySectionId>>(
@@ -102,26 +102,19 @@ export default function PlatformDocViewer({
 
   const titles = useMemo(
     () => ({
-      chip: locale === "ru" ? "Документация" : "Docs",
-      minimize: locale === "ru" ? "Свернуть" : "Minimize",
-      restore: locale === "ru" ? "Открыть документацию" : "Open docs",
-      close: locale === "ru" ? "Закрыть" : "Close",
-      toc: locale === "ru" ? "В этой статье" : "In this article",
-      library: locale === "ru" ? "Разделы" : "Sections",
-      libraryToggle: locale === "ru" ? "Все разделы" : "All sections",
-      home: locale === "ru" ? "К обзору" : "Overview",
-      drag:
-        locale === "ru"
-          ? "Потяните кнопку «Документация», чтобы сдвинуть окно"
-          : "Drag the Docs button to move this panel",
-      missing:
-        locale === "ru"
-          ? "Текст не найден на этом стенде. Запускайте сервер из корня репозитория или задайте ISPF_DOCS_ROOT."
-          : "Article not found on this install. Run the server from the repo root or set ISPF_DOCS_ROOT.",
+      chip: t("docsViewer.chip"),
+      minimize: t("docsViewer.minimize"),
+      restore: t("docsViewer.restore"),
+      close: t("docsViewer.close"),
+      toc: t("docsViewer.toc"),
+      library: t("docsViewer.library"),
+      libraryToggle: t("docsViewer.libraryToggle"),
+      home: t("docsViewer.home"),
+      drag: t("docsViewer.drag"),
+      missing: t("docsViewer.missing"),
     }),
-    [locale],
+    [t],
   );
-
   const scrollToHeading = (id: string) => {
     const root = articleRef.current;
     if (!root) {

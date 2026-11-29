@@ -63,7 +63,7 @@ export default function PlatformCourseTutor({
   onOpenWorkspace,
   onOpenOperator,
 }: PlatformCourseTutorProps) {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation("shell");
   const locale = resolveCourseLocale(i18n.language);
   const [installError, setInstallError] = useState<string | null>(null);
 
@@ -139,40 +139,31 @@ export default function PlatformCourseTutor({
 
   const titles = useMemo(
     () => ({
-      book: locale === "ru" ? "Учебник" : "Guide",
-      progress:
-        locale === "ru"
-          ? `Пройдено ${completedCount} из ${COURSE_MODULES.length}`
-          : `${completedCount} of ${COURSE_MODULES.length} done`,
-      back: locale === "ru" ? "К списку модулей" : "Back to modules",
-      next: locale === "ru" ? "Далее" : "Next",
-      finishModule: locale === "ru" ? "Модуль пройден" : "Mark module done",
-      minimize: locale === "ru" ? "Свернуть" : "Minimize",
-      restore: locale === "ru" ? "Открыть учебник" : "Open guide",
-      drag:
-        locale === "ru"
-          ? "Потяните кнопку «Учебник», чтобы сдвинуть окно"
-          : "Drag the Guide button to move this panel",
-      openLesson: locale === "ru" ? "Открыть" : "Open",
-      done: locale === "ru" ? "готово" : "done",
-      stepOf:
-        locale === "ru"
-          ? `Шаг ${stepIndex + 1} из ${stepCount}`
-          : `Step ${stepIndex + 1} of ${stepCount}`,
-      readDoc: locale === "ru" ? "Читать статью" : "Read article",
-      moduleDocs: locale === "ru" ? "Документация" : "Docs",
-      moduleDocsLong: locale === "ru" ? "Документация модуля" : "Module docs",
-      trackDocs: locale === "ru" ? "Раздел" : "Section",
-      platformDocs: locale === "ru" ? "Документация платформы" : "Platform docs",
-      related: locale === "ru" ? "Статьи по теме" : "Related articles",
-      catalogIntro:
-        locale === "ru"
-          ? "Модули по разделам. На шаге можно открыть живой экран консоли, свернуть учебник и вернуться. Документация открывается отдельным окном."
-          : "Modules by section. Each step can open a live console screen. Docs open in a separate window.",
+      book: t("course.book"),
+      progress: t("course.progress", {
+        done: completedCount,
+        total: COURSE_MODULES.length,
+      }),
+      back: t("course.back"),
+      next: t("course.next"),
+      finishModule: t("course.finishModule"),
+      minimize: t("course.minimize"),
+      restore: t("course.restore"),
+      drag: t("course.drag"),
+      openLesson: t("course.openLesson"),
+      done: t("course.done"),
+      stepOf: t("course.stepOf", { current: stepIndex + 1, total: stepCount }),
+      readDoc: t("course.readDoc"),
+      moduleDocs: t("course.moduleDocs"),
+      moduleDocsLong: t("course.moduleDocsLong"),
+      trackDocs: t("course.trackDocs"),
+      platformDocs: t("course.platformDocs"),
+      related: t("course.related"),
+      catalogIntro: t("course.catalogIntro"),
+      doIt: t("course.doIt"),
     }),
-    [locale, completedCount, stepIndex, stepCount],
+    [t, completedCount, stepIndex, stepCount],
   );
-
   const openDoc = (slug: string) => requestDocOpen(slug);
   const openModuleDocs = (module: CourseModule) => {
     const slug = modulePrimaryDocSlug(module);
@@ -385,9 +376,7 @@ export default function PlatformCourseTutor({
                   >
                     {step.actionLabel
                       ? tCourse(step.actionLabel, locale)
-                      : locale === "ru"
-                        ? "Сделать"
-                        : "Do it"}
+                      : titles.doIt}
                   </Button>
                 )}
                 {(() => {

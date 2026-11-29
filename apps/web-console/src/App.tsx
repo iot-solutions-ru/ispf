@@ -572,8 +572,11 @@ function AppShell() {
   // Keep provider mounted for FAB even when Studio tab is hidden.
   const mountAgentChat = canConfigure;
   // Textbook opens System tabs; System workspace is admin-only.
-  const course = usePlatformCourse(Boolean(isAdmin && appMode === "admin"));
-  const docViewer = usePlatformDocViewer(appMode === "admin");
+  const course = usePlatformCourse(
+    Boolean(isAdmin && appMode === "admin"),
+    session?.username,
+  );
+  const docViewer = usePlatformDocViewer(appMode === "admin", session?.username);
 
   const openPathFromCourse = useCallback(
     (path: string) => {
