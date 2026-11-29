@@ -149,8 +149,9 @@ public class DataSourceObjectService {
             mode = DataSourceConnectionResolver.MODE_INTERNAL;
         }
         validateCreate(request, mode);
+        // Tenant allowlist runs before path resolution / save (path unused when mode is set).
+        enforceTenantDataSourceWrite("", request, mode);
         String path = pathForNodeName(request.name());
-        enforceTenantDataSourceWrite(path, request, mode);
         ensureDataSource(
                 request.name(),
                 request.displayName(),
@@ -314,7 +315,8 @@ public class DataSourceObjectService {
         }
     }
 
-    private static String canonicalConnectionMode(String connectionMode) {
+    /** Null when omitted; blank/unknown values throw. Used by the HTTP controller too. */
+    public static String canonicalConnectionMode(String connectionMode) {
         if (connectionMode == null) {
             return null;
         }
