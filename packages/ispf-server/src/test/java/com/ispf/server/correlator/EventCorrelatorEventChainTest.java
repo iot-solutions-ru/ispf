@@ -1,6 +1,7 @@
 package com.ispf.server.correlator;
 
 import com.ispf.server.automation.AutomationRuleIndex;
+import com.ispf.server.object.ObjectManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,14 +18,19 @@ class EventCorrelatorEventChainTest {
     private EventCorrelatorService correlatorService;
 
     @Autowired
+    private ObjectManager objectManager;
+
+    @Autowired
     private AutomationRuleIndex ruleIndex;
 
     @Test
     @Transactional
     void eventChainTriggersOnlyInOrderWithinWindow() {
+        String path = "root.platform.singleton-blueprints.mes-platform-hub-v1";
+        CorrelatorTestEvents.ensure(objectManager, path, "stepA", "stepB,stepC");
         EventCorrelator created = correlatorService.create(new EventCorrelatorService.CreateCorrelatorRequest(
                 "Test event chain",
-                "root.platform.singleton-blueprints.mes-platform-hub-v1",
+                path,
                 CorrelatorPatternType.EVENT_CHAIN,
                 "stepA",
                 "stepB,stepC",

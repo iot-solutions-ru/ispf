@@ -1,6 +1,7 @@
 package com.ispf.server.correlator;
 
 import com.ispf.server.automation.AutomationRuleIndex;
+import com.ispf.server.object.ObjectManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,9 +18,13 @@ class EventCorrelatorSequenceTest {
     private EventCorrelatorService correlatorService;
 
     @Autowired
+    private ObjectManager objectManager;
+
+    @Autowired
     private AutomationRuleIndex ruleIndex;
 
     private EventCorrelator createAndIndex(EventCorrelatorService.CreateCorrelatorRequest request) {
+        CorrelatorTestEvents.ensure(objectManager, request.objectPath(), request.eventName(), request.secondEventName());
         EventCorrelator created = correlatorService.create(request);
         ruleIndex.addCorrelator(created);
         return created;
