@@ -73,6 +73,11 @@ class ObjectVariableServiceTest {
         node = new PlatformObject("pump", PATH, ObjectType.DEVICE, "Pump", "", null);
         objectTree.register(node);
         lenient().when(objectManager.tree()).thenReturn(objectTree);
+        lenient().when(objectManager.require(any())).thenAnswer(invocation -> {
+            String path = invocation.getArgument(0);
+            return objectTree.findByPath(path)
+                    .orElseThrow(() -> new com.ispf.core.object.ObjectNotFoundException(path));
+        });
         variableService = new ObjectVariableService(
                 objectManager,
                 variableRepository,
@@ -601,6 +606,36 @@ class ObjectVariableServiceTest {
 
         assertThat(saved.dataSourcePath()).isNull();
         assertThat(node.functions().get("probeFn").dataSourcePath()).isNull();
+    }
+
+    @Test
+    void upsertFunctionSavesReadVariableRefAndLiteralPeerObjectPath() {
+        node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
+        String peerPath = "root.devices.tank";
+        PlatformObject peer = new PlatformObject("tank", peerPath, ObjectType.DEVICE, "Tank", "", null);
+        peer.addVariable(new Variable("level", SCHEMA, true, true, null));
+        objectTree.register(peer);
+        String body = "{\"steps\":["
+                + "{\"type\":\"readVariable\",\"var\":\"t\",\"ref\":\"variable:self/temperature\"},"
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"" + peerPath + "\",\"variable\":\"level\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        variableService.upsertFunction(PATH, script("probeFn", body));
+
+        assertThat(node.functions()).containsKey("probeFn");
+    }
+
+    @Test
+    void upsertFunctionRejectsUnknownLiteralObjectPath() {
+        String body = "{\"steps\":["
+                + "{\"type\":\"writeVariable\",\"objectPath\":\"root.devices.missing\",\"variable\":\"level\",\"fields\":{\"value\":1}},"
+                + "{\"type\":\"return\",\"fields\":{\"ok\":true}}]}";
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, script("probeFn", body)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown object: root.devices.missing");
+        assertThat(node.functions()).doesNotContainKey("probeFn");
     }
 
     private static FunctionDescriptor script(String name, String body) {

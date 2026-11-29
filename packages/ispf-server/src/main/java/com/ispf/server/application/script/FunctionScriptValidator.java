@@ -1,10 +1,12 @@
 package com.ispf.server.application.script;
 
-import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.server.object.ObjectManager;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
@@ -45,9 +47,15 @@ public class FunctionScriptValidator {
     private final ObjectMapper objectMapper;
     private final ObjectQuerySpecParser objectQuerySpecParser;
 
+    /** Tests / non-Spring callers. */
     public FunctionScriptValidator(ObjectMapper objectMapper) {
+        this(objectMapper, new ObjectQuerySpecParser(objectMapper));
+    }
+
+    @Autowired
+    public FunctionScriptValidator(ObjectMapper objectMapper, ObjectQuerySpecParser objectQuerySpecParser) {
         this.objectMapper = objectMapper;
-        this.objectQuerySpecParser = new ObjectQuerySpecParser(objectMapper);
+        this.objectQuerySpecParser = objectQuerySpecParser;
     }
 
     /**
@@ -177,11 +185,12 @@ public class FunctionScriptValidator {
     }
 
     /**
-     * Pre-save checks that need the host object tree: ghost variables, SQL shape via
-     * {@link DataSourceSqlSupport#normalizeSql}, and object-query specs.
-     * Does not resolve function/workflow names (bundle order / self-invoke would break).
+     * Pre-save checks that need the object manager: ghost variables, blank SQL,
+     * and object-query specs. Uses {@link ObjectManager#require} so cluster followers
+     * can load paths from the database. Does not resolve function/workflow names
+     * (bundle order / self-invoke would break).
      */
-    public void validateResolvedTargets(String sourceBody, String hostPath, ObjectTree tree) {
+    public void validateResolvedTargets(String sourceBody, String hostPath, ObjectManager objectManager) {
         JsonNode root;
         try {
             root = objectMapper.readTree(sourceBody);
@@ -190,17 +199,17 @@ public class FunctionScriptValidator {
         }
         JsonNode steps = root.get("steps");
         if (steps != null && steps.isArray()) {
-            validateResolvedSteps(steps, hostPath, tree);
+            validateResolvedSteps(steps, hostPath, objectManager);
         }
     }
 
-    private void validateResolvedSteps(JsonNode steps, String hostPath, ObjectTree tree) {
+    private void validateResolvedSteps(JsonNode steps, String hostPath, ObjectManager objectManager) {
         for (JsonNode step : steps) {
-            validateResolvedStep(step, hostPath, tree);
+            validateResolvedStep(step, hostPath, objectManager);
         }
     }
 
-    private void validateResolvedStep(JsonNode step, String hostPath, ObjectTree tree) {
+    private void validateResolvedStep(JsonNode step, String hostPath, ObjectManager objectManager) {
         if (step == null || !step.isObject()) {
             return;
         }
@@ -211,19 +220,19 @@ public class FunctionScriptValidator {
                     throw new IllegalArgumentException("setVar expression is incomplete");
                 }
             }
-            case "readVariable", "writeVariable" -> requireVariable(step, hostPath, tree);
+            case "readVariable", "writeVariable" -> requireVariable(step, hostPath, objectManager);
             case "queryRows", "scan_objects" -> requireObjectQuerySpec(step);
             default -> {
             }
         }
-        validateNested(step.get("then"), hostPath, tree);
-        validateNested(step.get("else"), hostPath, tree);
-        validateNested(step.get("steps"), hostPath, tree);
+        validateNested(step.get("then"), hostPath, objectManager);
+        validateNested(step.get("else"), hostPath, objectManager);
+        validateNested(step.get("steps"), hostPath, objectManager);
     }
 
-    private void validateNested(JsonNode node, String hostPath, ObjectTree tree) {
+    private void validateNested(JsonNode node, String hostPath, ObjectManager objectManager) {
         if (node != null && node.isArray()) {
-            validateResolvedSteps(node, hostPath, tree);
+            validateResolvedSteps(node, hostPath, objectManager);
         }
     }
 
@@ -257,7 +266,11 @@ public class FunctionScriptValidator {
         }
     }
 
-    private static void requireVariable(JsonNode step, String hostPath, ObjectTree tree) {
+    private static void requireVariable(JsonNode step, String hostPath, ObjectManager objectManager) {
+        // Engine may address the variable via PlatformRef `ref` — leave that to runtime.
+        if (step.hasNonNull("ref") && !step.path("ref").asText("").isBlank()) {
+            return;
+        }
         String name = step.path("variable").asText("");
         if (name.isBlank() || isTemplate(name)) {
             return;
@@ -266,8 +279,12 @@ public class FunctionScriptValidator {
         if (objectPath == null) {
             return;
         }
-        PlatformObject node = tree.findByPath(objectPath)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + objectPath));
+        PlatformObject node;
+        try {
+            node = objectManager.require(objectPath);
+        } catch (ObjectNotFoundException | IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown object: " + objectPath);
+        }
         if (node.getVariable(name).isEmpty()) {
             throw new IllegalArgumentException("Unknown variable: " + name);
         }
@@ -369,7 +386,13 @@ public class FunctionScriptValidator {
                     throw new IllegalArgumentException("jsonParse step requires non-empty fields array");
                 }
             }
-            case "readVariable" -> require(step, "objectPath", "variable", "var");
+            case "readVariable" -> {
+                if (hasNonBlank(step, "ref")) {
+                    require(step, "var");
+                } else {
+                    require(step, "objectPath", "variable", "var");
+                }
+            }
             case "writeVariable" -> {
                 require(step, "objectPath", "variable");
                 if (!step.has("fields") || !step.get("fields").isObject()) {
