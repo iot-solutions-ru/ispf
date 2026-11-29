@@ -40,6 +40,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -385,7 +386,8 @@ public class ObjectVariableService {
                 scriptValidator.validate(toSave.sourceBody());
                 if (scriptValidator.containsSqlStep(toSave.sourceBody())) {
                     String canonicalDs = requireSqlDataSource(toSave.dataSourcePath());
-                    if (canonicalDs != null && !canonicalDs.equals(toSave.dataSourcePath())) {
+                    // Rebuild when trimmed/omitted form differs (incl. whitespace-only → null).
+                    if (!Objects.equals(canonicalDs, toSave.dataSourcePath())) {
                         toSave = new FunctionDescriptor(
                                 toSave.name(),
                                 toSave.description(),
@@ -473,7 +475,7 @@ public class ObjectVariableService {
         PlatformObject source = objectManager.tree().findByPath(path)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
         if (source.type() != ObjectType.DATA_SOURCE) {
-            throw new IllegalArgumentException("Unknown data source: " + path);
+            throw new IllegalArgumentException("Not a data source: " + path + " (type " + source.type() + ")");
         }
         return path;
     }
