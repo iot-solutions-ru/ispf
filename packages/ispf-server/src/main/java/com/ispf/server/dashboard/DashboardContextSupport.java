@@ -43,11 +43,7 @@ public final class DashboardContextSupport {
             if (segment == null || segment.isBlank()) {
                 throw new IllegalArgumentException("Invalid context path: " + trimmed);
             }
-            String part = segment.trim();
-            if (part.isEmpty()) {
-                throw new IllegalArgumentException("Invalid context path: " + trimmed);
-            }
-            segments.add(part);
+            segments.add(segment.trim());
         }
         String root = segments.getFirst();
         if (!CONTEXT_ROOTS.contains(root)) {

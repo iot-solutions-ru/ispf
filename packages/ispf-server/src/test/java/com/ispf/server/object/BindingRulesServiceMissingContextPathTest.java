@@ -125,6 +125,28 @@ class BindingRulesServiceMissingContextPathTest {
         assertTrue(json.contains("\"path\":\"params.mode\""), json);
     }
 
+    @Test
+    void allowingUnresolvedKeepsLegacyAndPlaceholderContextPaths() {
+        stubDashboard();
+        BindingRule legacy = contextRule("root.platform.devices.old");
+        BindingRule placeholder = contextRule("${root}.mode");
+        assertDoesNotThrow(
+                () -> service().saveRulesAllowingUnresolvedPlaceholders(DASHBOARD, List.of(legacy, placeholder))
+        );
+        verify(objectManager).upsertSystemVariable(any(), any(), any(), any());
+    }
+
+    @Test
+    void liveSaveStillRejectsLegacyContextPath() {
+        stubDashboard();
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service().saveRules(DASHBOARD, List.of(contextRule("root.platform.devices.old")))
+        );
+        assertEquals("Unknown context path root: root", error.getMessage());
+        verify(objectManager, never()).upsertSystemVariable(any(), any(), any(), any());
+    }
+
     private void stubDashboard() {
         when(objectManager.require(DASHBOARD)).thenReturn(dashboard);
         // Reject paths throw in normalizeRules before DASHBOARD-type / persist reads these.
