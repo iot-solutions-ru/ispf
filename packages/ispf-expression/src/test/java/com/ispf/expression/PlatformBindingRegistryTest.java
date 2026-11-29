@@ -32,10 +32,15 @@ class PlatformBindingRegistryTest {
         assertTrue(PlatformBindingRegistry.matches("call(@/fn/myFunc, @/inputVar)"));
         assertTrue(PlatformBindingRegistry.matches("call(root.remote/fn/myFunc)"));
         assertTrue(PlatformBindingRegistry.matches("call(root.remote/fn/myFunc, @/inputVar)"));
+        assertTrue(PlatformBindingRegistry.matches("call(  @/fn/myFunc  ,  @/inputVar  )"));
+        assertTrue(PlatformBindingRegistry.matches("fire(@/evt/thresholdExceeded)"));
+        assertTrue(PlatformBindingRegistry.matches("fire(  @/evt/thresholdExceeded  )"));
         assertTrue(PlatformBindingRegistry.matches("sumRecordField(table, int)"));
         assertTrue(PlatformBindingRegistry.matches("sumRecordField(table, \"int\")"));
         assertTrue(PlatformBindingRegistry.matches("queryScalar(@/spec, \"count\")"));
+        assertTrue(PlatformBindingRegistry.matches("queryScalar(  @/spec  ,  count  )"));
         assertTrue(PlatformBindingRegistry.matches("queryRows(@/spec)"));
+        assertTrue(PlatformBindingRegistry.matches("queryRows(  @/spec  )"));
         assertTrue(PlatformBindingRegistry.matches("executeQuery(@/spec)"));
         assertTrue(PlatformBindingRegistry.matches("countScan(\"root.*\")"));
         assertTrue(PlatformBindingRegistry.matches("write(@/setpoint, 42)"));

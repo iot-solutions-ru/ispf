@@ -17,7 +17,7 @@ public final class FireRefBinding implements PlatformBinding {
     static final FireRefBinding INSTANCE = new FireRefBinding();
 
     private static final Pattern PATTERN = Pattern.compile(
-            "fire\\(\\s*([^)]+)\\s*\\)",
+            "fire\\(\\s*+([^)]+?)\\s*+\\)",
             Pattern.CASE_INSENSITIVE
     );
 

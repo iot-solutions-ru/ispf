@@ -14,7 +14,7 @@ public final class QueryRowsBinding implements PlatformBinding {
     static final QueryRowsBinding INSTANCE = new QueryRowsBinding();
 
     private static final Pattern PATTERN = Pattern.compile(
-            "(?:queryRows|executeQuery)\\(\\s*('(?:\\\\'|[^'])*'|@/[^)]+|[^)]+)\\s*\\)",
+            "(?:queryRows|executeQuery)\\(\\s*+('(?:\\\\'|[^'])*'|@/[^)]+|[^)]+?)\\s*+\\)",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
 

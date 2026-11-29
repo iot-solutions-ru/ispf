@@ -18,7 +18,7 @@ public final class CallRefBinding implements PlatformBinding {
     static final CallRefBinding INSTANCE = new CallRefBinding();
 
     private static final Pattern PATTERN = Pattern.compile(
-            "call\\(\\s*([^,)]+)\\s*(?:,\\s*([^)]+)\\s*)?\\)",
+            "call\\(\\s*+([^,)]+?)\\s*+(?:,\\s*+([^)]+?)\\s*+)?\\)",
             Pattern.CASE_INSENSITIVE
     );
 
