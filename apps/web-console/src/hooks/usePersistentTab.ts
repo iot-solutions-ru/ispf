@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 
 const STORAGE_PREFIX = "ispf:ui:active-tab:";
 
+/** Fired when another surface wants a mounted tab host to switch (e.g. course → Solutions). */
+export const PERSISTENT_TAB_EVENT = "ispf-persistent-tab";
+
 function readTab<T extends string>(
   storageKey: string,
   fallback: T,
@@ -13,6 +16,20 @@ function readTab<T extends string>(
     return stored && allowedValues.includes(stored as T) ? (stored as T) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+/** Persist and notify a live tab host (SystemView, etc.). */
+export function requestPersistentTab(storageKey: string, tab: string): void {
+  try {
+    window.sessionStorage.setItem(`${STORAGE_PREFIX}${storageKey}`, tab);
+  } catch {
+    // ignore
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(PERSISTENT_TAB_EVENT, { detail: { key: storageKey, tab } }),
+    );
   }
 }
 
@@ -29,6 +46,22 @@ export function usePersistentTab<T extends string>(
     // The signature tracks value changes without requiring callers to memoize the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, fallback, allowedSignature]);
+
+  useEffect(() => {
+    const onExternal = (event: Event) => {
+      const detail = (event as CustomEvent<{ key?: string; tab?: string }>).detail;
+      if (detail?.key !== storageKey || !detail.tab) {
+        return;
+      }
+      if (!allowedValues.includes(detail.tab as T)) {
+        return;
+      }
+      setTabState(detail.tab as T);
+    };
+    window.addEventListener(PERSISTENT_TAB_EVENT, onExternal);
+    return () => window.removeEventListener(PERSISTENT_TAB_EVENT, onExternal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey, allowedSignature]);
 
   const setTab = useCallback(
     (next: T) => {

@@ -178,6 +178,16 @@ tasks.named<ProcessResources>("processResources") {
     from(rootProject.file("gradle/driver-packs.json")) {
         into("driver-pack")
     }
+    // In-console textbook: allowlisted Markdown also ships on the classpath for packaged installs.
+    listOf("en", "ru").forEach { locale ->
+        val docsLocale = rootProject.file("docs/$locale")
+        if (docsLocale.isDirectory) {
+            from(docsLocale) {
+                include("*.md")
+                into("platform-docs/$locale")
+            }
+        }
+    }
     // All-in-one JAR: serve the built web console from classpath:/static when dist exists
     // (release workflow builds the console first; local bootJar skips when dist is absent).
     if (shouldEmbedWebConsole()) {

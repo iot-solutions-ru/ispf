@@ -183,6 +183,10 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.GET, "/api/v1/platform/jobs/**")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
+        // In-console textbook / help — allowlisted Markdown only (PlatformDocsService).
+        auth.requestMatchers(HttpMethod.GET, "/api/v1/platform/docs", "/api/v1/platform/docs/**")
+                .hasAnyRole(IspfRoles.ROLES_READ);
+
         auth.requestMatchers(HttpMethod.PUT, "/api/v1/objects/by-path/acl")
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 
