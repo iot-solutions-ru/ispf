@@ -17,6 +17,8 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ## [Unreleased]
 
+## [1.0.19] - 2026-11-29
+
 ### Added
 
 - **Operator AI on hosted ui-packs** — every `/apps/<appId>/` HTML page gets the bottom-right assistant (`/ispf-embed/operator-agent-fab.js`). It uses the logged-in user’s Bearer and that pack’s operator-app scope, instructions, and knowledge documents. The circle stays off login and registration screens and can be dragged; the position is remembered in the browser. The platform console circles (Admin Copilot and the operator shell) use the same drag and the same remembered spot. The panel language defaults to Russian, with an RU/EN switch remembered in the browser (`data-lang="en"` forces English). Each question includes the open page’s visible table. Pack-scoped tokens may call `/api/v1/operator-apps/{appId}/agent/**` only for their own `uiPackAppId`. Emergency off switch: `ISPF_UI_PACK_INJECT_OPERATOR_AGENT=false`. Split nginx must proxy `/ispf-embed/`.
