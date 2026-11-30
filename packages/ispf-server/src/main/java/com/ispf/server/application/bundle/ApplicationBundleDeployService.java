@@ -252,7 +252,9 @@ public class ApplicationBundleDeployService {
             List<BundleSeed> seeds
     ) {
         if (manifest.migrations() != null && !manifest.migrations().isEmpty()) {
-            if (objectManager.tree().findByPath(dataSourcePath).isEmpty()) {
+            try {
+                migrationObjectService.requireExistingDataSource(dataSourcePath);
+            } catch (IllegalArgumentException ex) {
                 if (errors.stream().noneMatch(item -> item.startsWith("dataSource:"))) {
                     errors.add("dataSource required for migrations: " + dataSourcePath);
                 }
