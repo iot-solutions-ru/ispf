@@ -35,6 +35,10 @@ public class SqlBindingObjectService {
 
     public static final String BINDINGS_ROOT = "root.platform.bindings";
 
+    private static final Set<String> REFRESH_MODES = Set.of(
+            "manual", "on_schedule", "on_event", "on_function_success", "interval"
+    );
+
     /** Binding paths already soft-disabled after a missing target; skip refresh for JVM lifetime. */
     private final Set<String> disabledOrphanBindingPaths = ConcurrentHashMap.newKeySet();
 
@@ -479,10 +483,6 @@ public class SqlBindingObjectService {
                 readInstant(node, "lastRefreshedAt")
         ));
     }
-
-    private static final Set<String> REFRESH_MODES = Set.of(
-            "manual", "on_schedule", "on_event", "on_function_success", "interval"
-    );
 
     /** Rejects a refresh token that save cannot store. Blank stays allowed and means on_schedule. */
     static void requireRefreshMode(String refresh) {
