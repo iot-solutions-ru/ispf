@@ -58,6 +58,7 @@ public class MigrationObjectService {
 
     @Transactional
     public void upsert(MigrationDefinition definition) {
+        requireDataSource(definition.dataSourcePath());
         tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
         ensureCatalogInternal();
         String nodeName = sanitizeNodeName(definition.scriptId());
@@ -77,6 +78,19 @@ public class MigrationObjectService {
         setString(path, "version", definition.version());
         setString(path, "dataSourcePath", definition.dataSourcePath());
         setString(path, "sql", definition.sql());
+    }
+
+    private void requireDataSource(String dataSourcePath) {
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "dataSourcePath is required — set root.platform.data-sources.* on the object");
+        }
+        String path = dataSourcePath.trim();
+        PlatformObject source = objectManager.tree().findByPath(path)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Not a data source object: " + path);
+        }
     }
 
     @Transactional
