@@ -282,6 +282,7 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        requireColumnFields(request.columns());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -314,6 +315,7 @@ public class ReportService {
             String path,
             SaveTreeVariablesDefinitionRequest request
     ) {
+        requireColumnFields(request.columns());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -364,6 +366,18 @@ public class ReportService {
         getReport(resolved);
         setString(resolved, "layout", stored);
         return getReport(resolved);
+    }
+
+    /** A column field names the value to read. A blank field is rejected. A blank label stays allowed. */
+    static void requireColumnFields(List<ReportColumn> columns) {
+        if (columns == null) {
+            return;
+        }
+        for (ReportColumn column : columns) {
+            if (column == null || column.field() == null || column.field().isBlank()) {
+                throw new IllegalArgumentException("Report column field is required");
+            }
+        }
     }
 
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
