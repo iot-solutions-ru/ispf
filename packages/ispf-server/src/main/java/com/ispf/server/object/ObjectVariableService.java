@@ -785,7 +785,7 @@ public class ObjectVariableService {
 
     private static void rejectNonPositiveRefreshInterval(PlatformObject node, String name, DataRecord value) {
         ObjectType type = node.type();
-        if ((type != ObjectType.DASHBOARD && type != ObjectType.MIMIC)
+        if ((type != ObjectType.DASHBOARD && type != ObjectType.MIMIC && type != ObjectType.REPORT)
                 || !"refreshIntervalMs".equals(name)
                 || value == null
                 || value.rowCount() == 0) {
