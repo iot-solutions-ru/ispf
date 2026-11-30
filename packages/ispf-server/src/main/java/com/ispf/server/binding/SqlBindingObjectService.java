@@ -85,6 +85,7 @@ public class SqlBindingObjectService {
 
     @Transactional
     public void upsert(BindingDefinition definition) {
+        requireRefreshMode(definition.refresh());
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
         requireExistingTarget(definition.targetObjectPath());
         tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
@@ -481,8 +482,21 @@ public class SqlBindingObjectService {
 
     /**
      * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
-     * Normalize aliases so KPI SQL bindings actually refresh.
+     * Normalize aliases so KPI SQL bindings actually refresh. Unknown tokens are rejected before save.
      */
+    static void requireRefreshMode(String refresh) {
+        if (refresh == null || refresh.isBlank()) {
+            return;
+        }
+        switch (refresh) {
+            case "manual", "on_schedule", "on_event", "on_function_success", "interval" -> {
+            }
+            default -> throw new IllegalArgumentException(
+                    "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success"
+            );
+        }
+    }
+
     static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
             return "on_schedule";
@@ -491,7 +505,9 @@ public class SqlBindingObjectService {
             case "on_function_success" -> "on_function_success";
             case "on_event" -> "on_event";
             case "manual" -> "manual";
-            default -> "on_schedule"; // on_schedule, interval, unknown
+            case "interval" -> "on_schedule";
+            case "on_schedule" -> "on_schedule";
+            default -> "on_schedule";
         };
     }
 
