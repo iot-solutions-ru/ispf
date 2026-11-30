@@ -498,8 +498,9 @@ public class SqlBindingObjectService {
 
     /**
      * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
-     * Normalize aliases so KPI SQL bindings actually refresh. An unknown token already stored
-     * still reads as on_schedule; save rejects it in {@link #requireRefreshMode}.
+     * The {@code interval} alias, {@code on_schedule}, and an unknown token already stored all
+     * read as on_schedule (the default branch) so KPI SQL bindings actually refresh; save
+     * rejects an unknown token in {@link #requireRefreshMode}.
      */
     static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
@@ -509,7 +510,6 @@ public class SqlBindingObjectService {
             case "on_function_success" -> "on_function_success";
             case "on_event" -> "on_event";
             case "manual" -> "manual";
-            case "interval", "on_schedule" -> "on_schedule";
             default -> "on_schedule";
         };
     }
