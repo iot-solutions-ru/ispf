@@ -206,6 +206,7 @@ public class ReportService {
             Integer maxRows,
             Map<String, Object> defaultParameters
     ) {
+        ReportSqlQuery.requireScalarDefaults(defaultParameters);
         validateDataSourcePath(dataSourcePath);
         ReportSqlQuery.validateSelectQuery(query);
         ensureReportsCatalogInternal();
@@ -282,6 +283,7 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        ReportSqlQuery.requireScalarDefaults(request.defaultParameters());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);

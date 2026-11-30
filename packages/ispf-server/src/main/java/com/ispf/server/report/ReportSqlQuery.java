@@ -90,6 +90,16 @@ final class ReportSqlQuery {
         }
     }
 
+    /** A stored default is a value binding will accept. Null keeps the stored defaults. */
+    static void requireScalarDefaults(Map<String, Object> defaultParameters) {
+        if (defaultParameters == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : defaultParameters.entrySet()) {
+            requireScalarParameter(entry.getKey(), entry.getValue());
+        }
+    }
+
     /**
      * Positional values for the query's {@code ?} placeholders. A single declared parameter may be
      * reused for several placeholders; any other count mismatch is an error.
