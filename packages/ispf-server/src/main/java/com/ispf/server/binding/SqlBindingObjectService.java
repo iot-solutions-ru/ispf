@@ -86,6 +86,7 @@ public class SqlBindingObjectService {
     @Transactional
     public void upsert(BindingDefinition definition) {
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
+        requireDataSource(definition.dataSourcePath());
         requireExistingTarget(definition.targetObjectPath());
         tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
         ensureCatalogInternal();
@@ -203,6 +204,20 @@ public class SqlBindingObjectService {
         }
         if (refreshIntervalMs > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("refreshIntervalMs must not exceed " + Integer.MAX_VALUE);
+        }
+    }
+
+    private void requireDataSource(String dataSourcePath) {
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "dataSourcePath is required — set root.platform.data-sources.* on the object"
+            );
+        }
+        String path = dataSourcePath.trim();
+        PlatformObject source = objectManager.tree().findByPath(path)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Not a data source object: " + path);
         }
     }
 
