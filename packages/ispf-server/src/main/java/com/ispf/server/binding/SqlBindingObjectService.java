@@ -480,23 +480,27 @@ public class SqlBindingObjectService {
         ));
     }
 
-    /**
-     * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
-     * Normalize aliases so KPI SQL bindings actually refresh. Unknown tokens are rejected before save.
-     */
+    private static final Set<String> REFRESH_MODES = Set.of(
+            "manual", "on_schedule", "on_event", "on_function_success", "interval"
+    );
+
+    /** Rejects a refresh token that save cannot store. Blank stays allowed and means on_schedule. */
     static void requireRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
             return;
         }
-        switch (refresh) {
-            case "manual", "on_schedule", "on_event", "on_function_success", "interval" -> {
-            }
-            default -> throw new IllegalArgumentException(
+        if (!REFRESH_MODES.contains(refresh)) {
+            throw new IllegalArgumentException(
                     "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success"
             );
         }
     }
 
+    /**
+     * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
+     * Normalize aliases so KPI SQL bindings actually refresh. An unknown token already stored
+     * still reads as on_schedule; save rejects it in {@link #requireRefreshMode}.
+     */
     static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
             return "on_schedule";
@@ -505,8 +509,7 @@ public class SqlBindingObjectService {
             case "on_function_success" -> "on_function_success";
             case "on_event" -> "on_event";
             case "manual" -> "manual";
-            case "interval" -> "on_schedule";
-            case "on_schedule" -> "on_schedule";
+            case "interval", "on_schedule" -> "on_schedule";
             default -> "on_schedule";
         };
     }

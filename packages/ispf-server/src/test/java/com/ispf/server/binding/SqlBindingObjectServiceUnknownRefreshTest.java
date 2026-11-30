@@ -1,12 +1,19 @@
 package com.ispf.server.binding;
 
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class SqlBindingObjectServiceUnknownRefreshTest {
 
@@ -30,8 +37,37 @@ class SqlBindingObjectServiceUnknownRefreshTest {
                 unknown.getMessage()
         );
         assertEquals(unknown.getMessage(), manual.getMessage());
-        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode("interval"));
         verifyNoInteractions(objectManager);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "manual", "on_schedule", "on_event", "on_function_success", "interval"})
+    void acceptedRefreshPassesSaveCheck(String refresh) {
+        assertDoesNotThrow(() -> SqlBindingObjectService.requireRefreshMode(refresh));
+    }
+
+    @Test
+    void intervalAliasReadsAsSchedule() {
+        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode("interval"));
+        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode("NO_SUCH"));
+    }
+
+    @Test
+    void updateRejectsUnknownRefresh() {
+        PlatformObject node = mock(PlatformObject.class);
+        when(node.type()).thenReturn(ObjectType.BINDING);
+        when(objectManager.require("root.platform.bindings.refresh-proof")).thenReturn(node);
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.update("root.platform.bindings.refresh-proof", definition("NO_SUCH"))
+        );
+
+        assertEquals(
+                "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success",
+                error.getMessage()
+        );
     }
 
     private static SqlBindingObjectService.BindingDefinition definition(String refresh) {
