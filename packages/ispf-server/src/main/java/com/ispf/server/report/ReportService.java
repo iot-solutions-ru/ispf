@@ -206,6 +206,7 @@ public class ReportService {
             Integer maxRows,
             Map<String, Object> defaultParameters
     ) {
+        requireParameterNames(parameters);
         validateDataSourcePath(dataSourcePath);
         ReportSqlQuery.validateSelectQuery(query);
         ensureReportsCatalogInternal();
@@ -282,6 +283,7 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        requireParameterNames(request.parameters());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -364,6 +366,18 @@ public class ReportService {
         getReport(resolved);
         setString(resolved, "layout", stored);
         return getReport(resolved);
+    }
+
+    /** A sent parameter list may omit nothing: each entry is a positional name. Null keeps the stored list. */
+    private static void requireParameterNames(List<String> parameters) {
+        if (parameters == null) {
+            return;
+        }
+        for (String name : parameters) {
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("Report parameter name is required");
+            }
+        }
     }
 
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
