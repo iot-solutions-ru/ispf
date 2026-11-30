@@ -423,6 +423,14 @@ public class ReportService {
         return cleaned;
     }
 
+    /**
+     * The same SELECT/WITH check as definition save.
+     * Callers that allow a blank blueprint default must skip blank values before invoking this.
+     */
+    public static void requireSelectQuery(String query) {
+        ReportSqlQuery.validateSelectQuery(query);
+    }
+
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
     static void requirePositiveMaxRows(int maxRows) {
         if (maxRows < 1) {
