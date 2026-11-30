@@ -40,6 +40,9 @@ final class ReportSqlQuery {
                 && !trimmed.regionMatches(true, 0, "WITH", 0, 4)) {
             throw new IllegalArgumentException("Report query must start with SELECT or WITH");
         }
+        if (trimmed.indexOf(';') >= 0) {
+            throw new IllegalArgumentException("Report query must not contain statement separators");
+        }
         if (FORBIDDEN_SQL.matcher(trimmed).find()) {
             throw new IllegalArgumentException("Report query contains forbidden SQL keyword");
         }

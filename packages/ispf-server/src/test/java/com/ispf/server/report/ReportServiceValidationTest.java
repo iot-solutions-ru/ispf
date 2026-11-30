@@ -18,6 +18,13 @@ class ReportServiceValidationTest {
     }
 
     @Test
+    void rejectsStatementSeparator() {
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, () ->
+                ReportSqlQuery.validateSelectQuery("SELECT 1 AS value; SELECT 2 AS value"));
+        assertEquals("Report query must not contain statement separators", rejected.getMessage());
+    }
+
+    @Test
     void rejectsForbiddenKeywords() {
         assertThrows(IllegalArgumentException.class, () ->
                 ReportSqlQuery.validateSelectQuery("SELECT 1; DELETE FROM demo_item"));
