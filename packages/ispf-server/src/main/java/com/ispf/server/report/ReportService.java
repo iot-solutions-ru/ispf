@@ -748,7 +748,13 @@ public class ReportService {
                     "Report dataSourcePath is required — e.g. root.platform.data-sources.demo"
             );
         }
-        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath);
+        String path = dataSourcePath.trim();
+        PlatformObject source = objectManager.tree().findByPath(path)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Not a data source: " + path + " (type " + source.type() + ")");
+        }
+        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(path);
     }
 
     private String inferSchemaForApp(String appId) {
