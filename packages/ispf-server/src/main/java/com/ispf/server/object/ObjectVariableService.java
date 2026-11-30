@@ -111,6 +111,7 @@ public class ObjectVariableService {
         rejectInvalidProcessProgramExpression(node, name, value);
         rejectMissingProcessProgramTarget(node, name, value);
         rejectInvalidReportQuery(node, name, value);
+        rejectNonPositiveReportMaxRows(node, name, value);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
         node.setVariableValue(name, value);
@@ -762,7 +763,45 @@ public class ObjectVariableService {
         if (!(raw instanceof String text) || text.isBlank()) {
             return;
         }
-        ReportService.requireSelectQuery(text);
+        ReportService.requireSelectQuery(text.trim());
+    }
+
+    private static void rejectNonPositiveReportMaxRows(PlatformObject node, String name, DataRecord value) {
+        if (node.type() != ObjectType.REPORT
+                || !"maxRows".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        Integer maxRows = parseReportInteger(raw);
+        if (maxRows == null) {
+            return;
+        }
+        ReportService.requirePositiveMaxRows(maxRows);
+    }
+
+    /** Same shape as {@code ReportService.readInteger}: numbers and decimal strings. */
+    private static Integer parseReportInteger(Object raw) {
+        if (raw instanceof Number number) {
+            long value = number.longValue();
+            if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
+                throw new IllegalArgumentException("Report maxRows must be at least 1");
+            }
+            return (int) value;
+        }
+        if (raw instanceof CharSequence text) {
+            String trimmed = text.toString().trim();
+            if (trimmed.isEmpty()) {
+                return null;
+            }
+            try {
+                return Integer.parseInt(trimmed);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Report maxRows must be at least 1", ex);
+            }
+        }
+        return null;
     }
 
     private static void rejectInvalidProcessProgramExpression(PlatformObject node, String name, DataRecord value) {
@@ -792,12 +831,31 @@ public class ObjectVariableService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof Number number)) {
+        Long interval = parsePositiveIntervalMs(raw);
+        if (interval == null) {
             return;
         }
-        if (number.longValue() <= 0) {
+        if (interval <= 0 || interval > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("refreshIntervalMs must be positive");
         }
+    }
+
+    private static Long parsePositiveIntervalMs(Object raw) {
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof CharSequence text) {
+            String trimmed = text.toString().trim();
+            if (trimmed.isEmpty()) {
+                return null;
+            }
+            try {
+                return Long.parseLong(trimmed);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("refreshIntervalMs must be positive", ex);
+            }
+        }
+        return null;
     }
 
     private static void rejectNonPositiveCycleInterval(PlatformObject node, String name, DataRecord value) {

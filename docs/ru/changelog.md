@@ -11,6 +11,7 @@ Changelog отдельных application bundles — в манифестах п�
 
 ### Исправлено
 
+- Запись переменных отчёта: `maxRows` отклоняет неположительные числа и числовые строки; `refreshIntervalMs` у dashboard/mimic/report — то же для строк и значений выше `Integer.MAX_VALUE`.
 - Валидация определения отчёта: save/deploy отклоняют пустой title, пустой `field` колонки, пустое имя параметра (имена обрезаются), нескалярные `defaultParameters` и `dataSourcePath` без существующего `DATA_SOURCE` (сначала tenant allow, затем lookup по каноническому пути; run/list — только allow). SQL отчёта отклоняет `;` вне кавычек/комментариев; завершающая `;` снимается при validate/store/run.
 - Binding `call`/`fire`/`queryRows`/`queryScalar`: possessive-захваты аргументов против polynomial ReDoS; `call(fn, )` и `queryRows( )` по-прежнему матчятся.
 - Контекст-binding: `target.path` — минимум два сегмента под `selection`/`params`/`widgets` в `@dashboardContext`, путь обрезается при сохранении; `root.…` и одиночный корень отклоняются на live save. Синхронизация/отвязка шаблонов (`saveRulesAllowingUnresolvedPlaceholders`) сохраняет старые чужие корни и `${…}` из шаблона, чтобы соседние правила не падали; перед следующим live save чужой корень нужно поправить или удалить.
