@@ -96,6 +96,25 @@ public class TenantLocalDataAccessGuard {
     }
 
     /**
+     * Tenant allow check, then the object-tree path to look up. For sole-tenant callers
+     * {@code root.platform.data-sources.*} expands to the tenant storage path; otherwise
+     * returns the trimmed input.
+     */
+    public String requireAllowedDataSourceLookupPath(String path) {
+        Authentication auth = currentAuthentication();
+        if (path == null || path.isBlank()) {
+            requireAllowedDataSourcePath(path, auth);
+            return path;
+        }
+        String trimmed = path.trim();
+        requireAllowedDataSourcePath(trimmed, auth);
+        if (!isTenantCaller(auth)) {
+            return trimmed;
+        }
+        return tenantScopeService.toCanonicalPath(trimmed, auth);
+    }
+
+    /**
      * For tenant callers: reject localhost / loopback / link-local / RFC-1918 / IPv6 ULA /
      * platform datasource host. Private ranges pass only when
      * {@code ispf.tenant.datasources.allow-private-addresses=true}. No-op when the caller is not

@@ -206,19 +206,23 @@ public class ReportService {
             Integer maxRows,
             Map<String, Object> defaultParameters
     ) {
-        validateDataSourcePath(dataSourcePath);
-        ReportSqlQuery.validateSelectQuery(query);
+        String resolvedTitle = requireReportTitle(title != null ? title : "");
+        ReportSqlQuery.requireScalarDefaults(defaultParameters);
+        List<String> parameterNames = requireParameterNames(parameters);
+        requireColumnFields(columns);
+        String resolvedDataSource = requireExistingDataSourceForSave(dataSourcePath);
+        String normalizedQuery = ReportSqlQuery.validateSelectQuery(query);
         ensureReportsCatalogInternal();
         String path = reportPath(reportId);
-        ensureReportNode(path, title, description, "report-v1");
+        ensureReportNode(path, resolvedTitle, description, "report-v1");
         ensureReportStructure(path);
         saveDefinitionInternal(
                 path,
                 new ReportDefinition(
-                        title,
-                        dataSourcePath,
-                        query.trim(),
-                        parameters != null ? parameters : List.of(),
+                        resolvedTitle,
+                        resolvedDataSource,
+                        normalizedQuery,
+                        parameterNames != null ? parameterNames : List.of(),
                         columns != null ? columns : List.of(),
                         defaultParameters != null ? defaultParameters : Map.of(),
                         maxRows != null && maxRows > 0 ? maxRows : 1000,
@@ -238,13 +242,15 @@ public class ReportService {
             List<ReportColumn> columns,
             Integer maxRows
     ) {
+        String resolvedTitle = requireReportTitle(title != null ? title : "");
+        requireColumnFields(columns);
         ensureReportsCatalogInternal();
         String path = reportPath(reportId);
-        ensureReportNode(path, title, description, LabBlueprintBootstrap.TREE_VARIABLES_REPORT_MODEL);
+        ensureReportNode(path, resolvedTitle, description, LabBlueprintBootstrap.TREE_VARIABLES_REPORT_MODEL);
         ensureTreeVariablesReportStructure(path);
         saveTreeVariablesDefinitionInternal(
                 path,
-                title,
+                resolvedTitle,
                 devicePathPattern,
                 variableName,
                 columns != null && !columns.isEmpty() ? columns : DEFAULT_TREE_VARIABLE_COLUMNS,
@@ -282,23 +288,26 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        String title = requireReportTitle(request.title());
+        requireColumnFields(request.columns());
+        List<String> parameterNames = requireParameterNames(request.parameters());
+        ReportSqlQuery.requireScalarDefaults(request.defaultParameters());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
-        ReportSqlQuery.validateSelectQuery(request.query());
+        String normalizedQuery = ReportSqlQuery.validateSelectQuery(request.query());
         ReportView current = toView(resolved, node);
-        String dataSourcePath = resolveDataSourcePathForSave(request, current);
-        validateDataSourcePath(dataSourcePath);
+        String dataSourcePath = requireExistingDataSourceForSave(resolveDataSourcePathForSave(request, current));
         int maxRows = request.maxRows() != null ? request.maxRows() : current.maxRows();
         requirePositiveMaxRows(maxRows);
         ReportDefinition definition = new ReportDefinition(
-                request.title() != null ? request.title() : current.title(),
+                title != null ? title : current.title(),
                 dataSourcePath,
-                request.query().trim(),
-                request.parameters() != null ? request.parameters() : current.parameters(),
+                normalizedQuery,
+                parameterNames != null ? parameterNames : current.parameters(),
                 request.columns() != null ? request.columns() : current.columns(),
                 request.defaultParameters() != null ? request.defaultParameters() : current.defaultParameters(),
                 maxRows,
@@ -314,6 +323,8 @@ public class ReportService {
             String path,
             SaveTreeVariablesDefinitionRequest request
     ) {
+        String title = requireReportTitle(request.title());
+        requireColumnFields(request.columns());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -339,7 +350,7 @@ public class ReportService {
         requirePositiveMaxRows(maxRows);
         saveTreeVariablesDefinitionInternal(
                 resolved,
-                request.title() != null ? request.title() : current.title(),
+                title != null ? title : current.title(),
                 devicePathPattern,
                 variableName,
                 columns,
@@ -364,6 +375,52 @@ public class ReportService {
         getReport(resolved);
         setString(resolved, "layout", stored);
         return getReport(resolved);
+    }
+
+    /** A display title is required when the caller sends one. A null title keeps the stored title. */
+    static String requireReportTitle(String title) {
+        if (title == null) {
+            return null;
+        }
+        String trimmed = title.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("Report title is required");
+        }
+        return trimmed;
+    }
+
+    /** A column field names the value to read. A blank field is rejected. A blank label stays allowed. */
+    static void requireColumnFields(List<ReportColumn> columns) {
+        if (columns == null) {
+            return;
+        }
+        for (ReportColumn column : columns) {
+            if (column == null || column.field() == null || column.field().isBlank()) {
+                throw new IllegalArgumentException("Report column field is required");
+            }
+        }
+    }
+
+    /**
+     * A sent parameter list may omit nothing: each entry is a positional name.
+     * Names are trimmed; null keeps the stored list.
+     */
+    static List<String> requireParameterNames(List<String> parameters) {
+        if (parameters == null) {
+            return null;
+        }
+        List<String> cleaned = new ArrayList<>(parameters.size());
+        for (String name : parameters) {
+            if (name == null) {
+                throw new IllegalArgumentException("Report parameter name is required");
+            }
+            String trimmed = name.trim();
+            if (trimmed.isEmpty()) {
+                throw new IllegalArgumentException("Report parameter name is required");
+            }
+            cleaned.add(trimmed);
+        }
+        return cleaned;
     }
 
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
@@ -522,7 +579,13 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listByDataSource(String dataSourcePath) {
-        validateDataSourcePath(dataSourcePath);
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Report dataSourcePath is required — e.g. root.platform.data-sources.demo"
+            );
+        }
+        String trimmed = dataSourcePath.trim();
+        validateDataSourcePath(trimmed);
         ensureReportsCatalogInternal();
         List<Map<String, Object>> summaries = new ArrayList<>();
         if (objectManager.tree().findByPath(REPORTS_ROOT).isPresent()) {
@@ -531,7 +594,7 @@ public class ReportService {
                     continue;
                 }
                 ReportView view = toView(child.path(), child);
-                if (dataSourcePath.equals(view.dataSourcePath())) {
+                if (trimmed.equals(view.dataSourcePath())) {
                     summaries.add(toSummary(view));
                 }
             }
@@ -554,13 +617,13 @@ public class ReportService {
 
         List<Object> paramValues = boundSqlParameters(report, parameters);
 
-        ReportSqlQuery.validateSelectQuery(report.query());
+        String query = ReportSqlQuery.validateSelectQuery(report.query());
         validateDataSourcePath(report.dataSourcePath());
         List<Map<String, Object>>[] result = new List[1];
         if (report.dataSourcePath() != null && !report.dataSourcePath().isBlank()
                 && dataSourcePathResolver.isExternal(report.dataSourcePath())) {
             dataSourceSqlSession.runWithDataSource(report.dataSourcePath(), jdbc ->
-                    result[0] = jdbc.queryForList(report.query(), paramValues.toArray()));
+                    result[0] = jdbc.queryForList(query, paramValues.toArray()));
         } else {
             tenantLocalDataAccessGuard.requireExternalDataAccess();
             String schemaName = dataSourcePathResolver.resolveSchemaForReport(
@@ -568,7 +631,7 @@ public class ReportService {
                     report.legacyAppId()
             );
             schemaSession.runInSchema(schemaName, () ->
-                    result[0] = jdbcTemplate.queryForList(report.query(), paramValues.toArray()));
+                    result[0] = jdbcTemplate.queryForList(query, paramValues.toArray()));
         }
 
         List<Map<String, Object>> rows = result[0];
@@ -601,10 +664,10 @@ public class ReportService {
         List<Object> paramValues = ReportSqlQuery.bindQueryParameters(report.querySql(), paramNames, effective);
         String schemaName = dataSourcePathResolver.resolveSchemaForReport(null, appId);
 
-        ReportSqlQuery.validateSelectQuery(report.querySql());
+        String query = ReportSqlQuery.validateSelectQuery(report.querySql());
         List<Map<String, Object>>[] result = new List[1];
         schemaSession.runInSchema(schemaName, () ->
-                result[0] = jdbcTemplate.queryForList(report.querySql(), paramValues.toArray())
+                result[0] = jdbcTemplate.queryForList(query, paramValues.toArray())
         );
 
         List<Map<String, Object>> rows = result[0];
@@ -742,13 +805,37 @@ public class ReportService {
         throw new IllegalArgumentException("Report dataSourcePath is required");
     }
 
+    /** Tenant allow only — used by run/list so a missing node does not break existing reports. */
     private void validateDataSourcePath(String dataSourcePath) {
         if (dataSourcePath == null || dataSourcePath.isBlank()) {
             throw new IllegalArgumentException(
                     "Report dataSourcePath is required — e.g. root.platform.data-sources.demo"
             );
         }
-        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath);
+        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath.trim());
+    }
+
+    /**
+     * Save/deploy only: tenant allow, then the path must name an existing {@link ObjectType#DATA_SOURCE}.
+     * Returns the trimmed client path to store (list compares by exact equals).
+     */
+    private String requireExistingDataSourceForSave(String dataSourcePath) {
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Report dataSourcePath is required — e.g. root.platform.data-sources.demo"
+            );
+        }
+        String trimmed = dataSourcePath.trim();
+        String lookupPath = tenantLocalDataAccessGuard.requireAllowedDataSourceLookupPath(trimmed);
+        PlatformObject source = objectManager.tree().findByPath(lookupPath)
+                .or(() -> lookupPath.equals(trimmed)
+                        ? Optional.empty()
+                        : objectManager.tree().findByPath(trimmed))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + trimmed));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Unknown data source: " + trimmed);
+        }
+        return trimmed;
     }
 
     private String inferSchemaForApp(String appId) {

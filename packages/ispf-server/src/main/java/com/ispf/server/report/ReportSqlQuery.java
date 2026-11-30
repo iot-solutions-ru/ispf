@@ -30,18 +30,87 @@ final class ReportSqlQuery {
     private ReportSqlQuery() {
     }
 
-    /** Rejects anything that is not a single SELECT / WITH statement. */
-    static void validateSelectQuery(String query) {
+    /**
+     * Rejects anything that is not a single SELECT / WITH statement.
+     * Trailing {@code ;} (common in SQL editors) is stripped; separators elsewhere outside
+     * quotes and comments are rejected. Returns the normalized query to store or execute.
+     */
+    static String validateSelectQuery(String query) {
         if (query == null || query.isBlank()) {
             throw new IllegalArgumentException("Report query is required");
         }
         String trimmed = query.trim();
+        while (trimmed.endsWith(";")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+        }
+        if (trimmed.isBlank()) {
+            throw new IllegalArgumentException("Report query is required");
+        }
         if (!trimmed.regionMatches(true, 0, "SELECT", 0, 6)
                 && !trimmed.regionMatches(true, 0, "WITH", 0, 4)) {
             throw new IllegalArgumentException("Report query must start with SELECT or WITH");
         }
+        if (containsStatementSeparator(trimmed)) {
+            throw new IllegalArgumentException("Report query must not contain statement separators");
+        }
         if (FORBIDDEN_SQL.matcher(trimmed).find()) {
             throw new IllegalArgumentException("Report query contains forbidden SQL keyword");
+        }
+        return trimmed;
+    }
+
+    /** {@code ;} outside single-quoted literals and SQL line/block comments. */
+    private static boolean containsStatementSeparator(String query) {
+        boolean inSingleQuote = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        for (int i = 0; i < query.length(); i++) {
+            char ch = query.charAt(i);
+            if (inLineComment) {
+                if (ch == '\n') {
+                    inLineComment = false;
+                }
+                continue;
+            }
+            if (inBlockComment) {
+                if (ch == '*' && i + 1 < query.length() && query.charAt(i + 1) == '/') {
+                    i++;
+                    inBlockComment = false;
+                }
+                continue;
+            }
+            if (ch == '\'') {
+                if (inSingleQuote && i + 1 < query.length() && query.charAt(i + 1) == '\'') {
+                    i++;
+                    continue;
+                }
+                inSingleQuote = !inSingleQuote;
+                continue;
+            }
+            if (!inSingleQuote && ch == '-' && i + 1 < query.length() && query.charAt(i + 1) == '-') {
+                i++;
+                inLineComment = true;
+                continue;
+            }
+            if (!inSingleQuote && ch == '/' && i + 1 < query.length() && query.charAt(i + 1) == '*') {
+                i++;
+                inBlockComment = true;
+                continue;
+            }
+            if (!inSingleQuote && ch == ';') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A stored default is a value binding will accept. Null keeps the stored defaults. */
+    static void requireScalarDefaults(Map<String, Object> defaultParameters) {
+        if (defaultParameters == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : defaultParameters.entrySet()) {
+            requireScalarParameter(entry.getKey(), entry.getValue());
         }
     }
 
