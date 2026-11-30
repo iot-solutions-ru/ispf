@@ -50,6 +50,8 @@ class PlatformBindingRegistryTest {
         assertTrue(PlatformBindingRegistry.matches("queryRows(@/spec)"));
         assertTrue(PlatformBindingRegistry.matches("queryRows(  @/spec  )"));
         assertTrue(PlatformBindingRegistry.matches("queryRows( )"));
+        assertTrue(PlatformBindingRegistry.matches("queryRows( 'a)b' )"));
+        assertTrue(PlatformBindingRegistry.matches("queryScalar( '{\"a\":1,\"b\":2}', count)"));
         assertTrue(PlatformBindingRegistry.matches("executeQuery(@/spec)"));
         assertTrue(PlatformBindingRegistry.matches("countScan(\"root.*\")"));
         assertTrue(PlatformBindingRegistry.matches("write(@/setpoint, 42)"));
@@ -84,11 +86,20 @@ class PlatformBindingRegistryTest {
         assertTrue(rows.matches());
         assertEquals("'{\"a\":\"b\\'c\"}'", rows.group(1));
 
+        Matcher paddedParen = QueryRowsBinding.PATTERN.matcher("queryRows( 'a)b' )");
+        assertTrue(paddedParen.matches());
+        assertEquals("'a)b'", paddedParen.group(1).trim());
+
         Matcher scalar = QueryScalarBinding.PATTERN.matcher("queryScalar(  @/spec  ,  count  ,  field  )");
         assertTrue(scalar.matches());
         assertEquals("@/spec", scalar.group(1).trim());
         assertEquals("count", scalar.group(2));
         assertEquals("field", scalar.group(3));
+
+        Matcher paddedJson = QueryScalarBinding.PATTERN.matcher("queryScalar( '{\"a\":1,\"b\":2}', count)");
+        assertTrue(paddedJson.matches());
+        assertEquals("'{\"a\":1,\"b\":2}'", paddedJson.group(1).trim());
+        assertEquals("count", paddedJson.group(2));
     }
 
     @Test
