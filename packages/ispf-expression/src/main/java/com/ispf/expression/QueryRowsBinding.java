@@ -13,8 +13,10 @@ public final class QueryRowsBinding implements PlatformBinding {
 
     static final QueryRowsBinding INSTANCE = new QueryRowsBinding();
 
-    private static final Pattern PATTERN = Pattern.compile(
-            "(?:queryRows|executeQuery)\\(\\s*+('(?:\\\\'|[^'])*'|@/[^)]+|[^)]+?)\\s*+\\)",
+    // All three alternatives possessive. No leading \\s*+ so "queryRows( )" still matches
+    // (blank arg is captured and trimmed by resolveSpec).
+    static final Pattern PATTERN = Pattern.compile(
+            "(?:queryRows|executeQuery)\\(('(?:\\\\'|[^'])*+'|@/[^)]++|[^)]++)\\)",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
 

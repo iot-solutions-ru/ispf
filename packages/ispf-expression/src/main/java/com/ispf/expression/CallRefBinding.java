@@ -17,8 +17,10 @@ public final class CallRefBinding implements PlatformBinding {
 
     static final CallRefBinding INSTANCE = new CallRefBinding();
 
-    private static final Pattern PATTERN = Pattern.compile(
-            "call\\(\\s*+([^,)]+?)\\s*+(?:,\\s*+([^)]+?)\\s*+)?\\)",
+    // Possessive captures: unsuccessful "call(a" + spaces (no ')') must stay linear.
+    // No \\s*+ before the second capture so "call(fn, )" still matches; consumers trim.
+    static final Pattern PATTERN = Pattern.compile(
+            "call\\(\\s*+([^,)]++)\\s*+(?:,([^)]++))?\\)",
             Pattern.CASE_INSENSITIVE
     );
 

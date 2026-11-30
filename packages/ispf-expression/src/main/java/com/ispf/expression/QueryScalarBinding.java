@@ -13,8 +13,9 @@ public final class QueryScalarBinding implements PlatformBinding {
 
     static final QueryScalarBinding INSTANCE = new QueryScalarBinding();
 
-    private static final Pattern PATTERN = Pattern.compile(
-            "queryScalar\\(\\s*+('(?:\\\\'|[^'])*'|@/[^,)]+|[^,)]+?)\\s*+,\\s*+\"?([A-Za-z_][A-Za-z0-9_]*)\"?\\s*+(?:,\\s*+\"?([A-Za-z_][A-Za-z0-9_]*)\"?\\s*+)?\\)",
+    // Possessive first-arg alternatives. No leading \\s*+ so "queryScalar( , count)" still matches.
+    static final Pattern PATTERN = Pattern.compile(
+            "queryScalar\\(('(?:\\\\'|[^'])*+'|@/[^,)]++|[^,)]++)\\s*+,\\s*+\"?([A-Za-z_][A-Za-z0-9_]*)\"?\\s*+(?:,\\s*+\"?([A-Za-z_][A-Za-z0-9_]*)\"?\\s*+)?\\)",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL
     );
 
