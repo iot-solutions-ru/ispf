@@ -102,6 +102,20 @@ class DataSourceSqlBindingWriteAclApiTest {
         String developer = login("developer", "developer");
         String bindingId = "acl-bind-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String path = "root.platform.bindings." + bindingId;
+        String dataSourceName = "acl-bind-ds-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.platform.data-sources",
+                                  "name": "%s",
+                                  "type": "DATA_SOURCE",
+                                  "displayName": "Binding ACL data source"
+                                }
+                                """.formatted(dataSourceName)))
+                .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/sql-bindings")
                         .header("Authorization", "Bearer " + admin)
@@ -111,13 +125,13 @@ class DataSourceSqlBindingWriteAclApiTest {
                                   "bindingId": "%s",
                                   "targetObjectPath": "root.platform.devices.demo-sensor-01",
                                   "variable": "temperature",
-                                  "dataSourcePath": "root.platform.data-sources.platform-test",
+                                  "dataSourcePath": "root.platform.data-sources.%s",
                                   "query": "SELECT 1 AS value",
                                   "valueField": "value",
                                   "refresh": "manual",
                                   "enabled": false
                                 }
-                                """.formatted(bindingId)))
+                                """.formatted(bindingId, dataSourceName)))
                 .andExpect(status().isOk());
 
         mockMvc.perform(put("/api/v1/objects/by-path/acl")
