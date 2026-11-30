@@ -13,14 +13,42 @@ class ReportServiceValidationTest {
 
     @Test
     void acceptsSelectQuery() {
-        ReportSqlQuery.validateSelectQuery("SELECT 1");
-        ReportSqlQuery.validateSelectQuery("WITH cte AS (SELECT 1) SELECT * FROM cte");
+        assertEquals("SELECT 1", ReportSqlQuery.validateSelectQuery("SELECT 1"));
+        assertEquals(
+                "WITH cte AS (SELECT 1) SELECT * FROM cte",
+                ReportSqlQuery.validateSelectQuery("WITH cte AS (SELECT 1) SELECT * FROM cte")
+        );
+        assertEquals("SELECT 1 AS value", ReportSqlQuery.validateSelectQuery("SELECT 1 AS value;"));
+        assertEquals(
+                "SELECT * FROM events WHERE message LIKE '%;%'",
+                ReportSqlQuery.validateSelectQuery("SELECT * FROM events WHERE message LIKE '%;%'")
+        );
+        assertEquals(
+                "SELECT 1 -- note; still one statement",
+                ReportSqlQuery.validateSelectQuery("SELECT 1 -- note; still one statement")
+        );
+        assertEquals(
+                "SELECT 1 /* note; still one */",
+                ReportSqlQuery.validateSelectQuery("SELECT 1 /* note; still one */")
+        );
+    }
+
+    @Test
+    void rejectsStatementSeparator() {
+        IllegalArgumentException stacked = assertThrows(IllegalArgumentException.class, () ->
+                ReportSqlQuery.validateSelectQuery("SELECT 1 AS value; SELECT 2 AS value"));
+        assertEquals("Report query must not contain statement separators", stacked.getMessage());
+
+        IllegalArgumentException withThenSelect = assertThrows(IllegalArgumentException.class, () ->
+                ReportSqlQuery.validateSelectQuery("WITH cte AS (SELECT 1) SELECT * FROM cte; SELECT 2"));
+        assertEquals("Report query must not contain statement separators", withThenSelect.getMessage());
     }
 
     @Test
     void rejectsForbiddenKeywords() {
-        assertThrows(IllegalArgumentException.class, () ->
-                ReportSqlQuery.validateSelectQuery("SELECT 1; DELETE FROM demo_item"));
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, () ->
+                ReportSqlQuery.validateSelectQuery("SELECT * FROM demo_item WHERE id = 1 DROP TABLE demo_item"));
+        assertEquals("Report query contains forbidden SQL keyword", rejected.getMessage());
     }
 
     @Test
