@@ -86,9 +86,8 @@ public class SqlBindingObjectService {
     @Transactional
     public void upsert(BindingDefinition definition) {
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
-        requireDataSource(definition.dataSourcePath());
+        String dataSourcePath = requireDataSource(definition.dataSourcePath());
         requireExistingTarget(definition.targetObjectPath());
-        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
         ensureCatalogInternal();
         ApplicationSchemaSupport.validateSelectQuery(definition.query(), "Binding query");
         String nodeName = sanitizeNodeName(definition.bindingId());
@@ -106,7 +105,7 @@ public class SqlBindingObjectService {
         ensureStructure(path);
         setString(path, "targetObjectPath", definition.targetObjectPath());
         setString(path, "variable", definition.variable());
-        setString(path, "dataSourcePath", definition.dataSourcePath());
+        setString(path, "dataSourcePath", dataSourcePath);
         setString(path, "query", definition.query());
         setString(path, "valueField", definition.valueField());
         setString(path, "refresh", normalizeRefreshMode(definition.refresh()));
@@ -207,18 +206,24 @@ public class SqlBindingObjectService {
         }
     }
 
-    private void requireDataSource(String dataSourcePath) {
+    /**
+     * Blank check, then the tenant allow check, then the object lookup.
+     * Returns the trimmed client path to store.
+     */
+    String requireDataSource(String dataSourcePath) {
         if (dataSourcePath == null || dataSourcePath.isBlank()) {
             throw new IllegalArgumentException(
                     "dataSourcePath is required — set root.platform.data-sources.* on the object"
             );
         }
-        String path = dataSourcePath.trim();
-        PlatformObject source = objectManager.tree().findByPath(path)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + path));
+        String trimmed = dataSourcePath.trim();
+        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(trimmed);
+        PlatformObject source = objectManager.tree().findByPath(trimmed)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + trimmed));
         if (source.type() != ObjectType.DATA_SOURCE) {
-            throw new IllegalArgumentException("Not a data source object: " + path);
+            throw new IllegalArgumentException("Not a data source object: " + trimmed);
         }
+        return trimmed;
     }
 
     private void requireExistingTarget(String objectPath) {
