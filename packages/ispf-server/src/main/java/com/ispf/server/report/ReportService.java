@@ -367,7 +367,7 @@ public class ReportService {
     }
 
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
-    static void requirePositiveMaxRows(int maxRows) {
+    public static void requirePositiveMaxRows(int maxRows) {
         if (maxRows < 1) {
             throw new IllegalArgumentException("Report maxRows must be at least 1");
         }

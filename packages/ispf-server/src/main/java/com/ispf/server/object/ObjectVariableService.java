@@ -19,6 +19,7 @@ import com.ispf.expression.ExpressionException;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
 import com.ispf.server.function.PulseVariableFunctionHandler;
+import com.ispf.server.report.ReportService;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.workflow.WorkflowCronDue;
@@ -109,6 +110,7 @@ public class ObjectVariableService {
         rejectInvalidWorkflowRuntimeFields(node, name, value);
         rejectInvalidProcessProgramExpression(node, name, value);
         rejectMissingProcessProgramTarget(node, name, value);
+        rejectNonPositiveReportMaxRows(node, name, value);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
         node.setVariableValue(name, value);
@@ -747,6 +749,20 @@ public class ObjectVariableService {
             return;
         }
         WorkflowRuntimeFields.requireReadable(name, text);
+    }
+
+    private static void rejectNonPositiveReportMaxRows(PlatformObject node, String name, DataRecord value) {
+        if (node.type() != ObjectType.REPORT
+                || !"maxRows".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof Number number)) {
+            return;
+        }
+        ReportService.requirePositiveMaxRows(number.intValue());
     }
 
     private static void rejectInvalidProcessProgramExpression(PlatformObject node, String name, DataRecord value) {
