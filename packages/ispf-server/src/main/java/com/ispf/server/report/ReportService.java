@@ -282,6 +282,7 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        requireReportTitle(request.title());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -314,6 +315,7 @@ public class ReportService {
             String path,
             SaveTreeVariablesDefinitionRequest request
     ) {
+        requireReportTitle(request.title());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
@@ -364,6 +366,13 @@ public class ReportService {
         getReport(resolved);
         setString(resolved, "layout", stored);
         return getReport(resolved);
+    }
+
+    /** A display title is required when the caller sends one. A null title keeps the stored title. */
+    static void requireReportTitle(String title) {
+        if (title != null && title.isBlank()) {
+            throw new IllegalArgumentException("Report title is required");
+        }
     }
 
     /** A stored row limit is a positive page size. Zero and negative values are rejected. */
