@@ -7,6 +7,7 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.api.ObjectVariableController;
+import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
 import com.ispf.server.eventfilter.EventFilterObjectService.EventFilterDefinition;
 import com.ispf.server.federation.FederationProxyService;
@@ -33,7 +34,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -120,7 +120,30 @@ class EventFilterObjectServiceNegativeWindowTest {
 
     @Test
     void zeroWindowVariableStaysAllowed() {
-        assertDoesNotThrow(() -> service().validateExternalTimeWindow(filterNode(), "timeWindowMs", window(0)));
+        PlatformObject filter = filterNode();
+        stubControllerWrite(filter);
+        DataRecord zero = window(0);
+        when(objectManager.setVariableValue(FILTER_PATH, "timeWindowMs", zero))
+                .thenReturn(filter.getVariable("timeWindowMs").orElseThrow());
+
+        VariableDto result = controller().setVariable(FILTER_PATH, "timeWindowMs", zero, ADMIN, HttpHeaders.EMPTY);
+
+        assertEquals("timeWindowMs", result.name());
+        verify(objectManager).setVariableValue(FILTER_PATH, "timeWindowMs", zero);
+    }
+
+    @Test
+    void windowAtIntegerMaxStaysAllowed() {
+        PlatformObject filter = filterNode();
+        stubControllerWrite(filter);
+        DataSchema longSchema = DataSchema.builder("timeWindowMs").field("value", FieldType.LONG).build();
+        DataRecord atLimit = DataRecord.single(longSchema, Map.of("value", (long) Integer.MAX_VALUE));
+        when(objectManager.setVariableValue(FILTER_PATH, "timeWindowMs", atLimit))
+                .thenReturn(filter.getVariable("timeWindowMs").orElseThrow());
+
+        controller().setVariable(FILTER_PATH, "timeWindowMs", atLimit, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(FILTER_PATH, "timeWindowMs", atLimit);
     }
 
     @Test
