@@ -37,7 +37,7 @@ final class AgentApplicationTools {
             TenantScopeService tenantScopeService,
             ObjectTreePort objectTreePort
     ) {
-        return List.of(
+        return platformCallersOnly(tenantScopeService, List.of(
                 registerApplicationTool(dataService),
                 applicationDataStatusTool(dataService),
                 applicationDataMigrateTool(dataService),
@@ -48,7 +48,48 @@ final class AgentApplicationTools {
                 rollbackApplicationDeployTool(bundleDeployService),
                 pullApplicationFromTreeTool(pullFromTreeService),
                 deployAppFunctionTool(functionStore, objectMapper, objectTreePort)
-        );
+        ));
+    }
+
+    /** Applications belong to the platform; a tenant account gets the same refusal as the REST API. */
+    private static List<PlatformAgentTool> platformCallersOnly(
+            TenantScopeService tenantScopeService,
+            List<PlatformAgentTool> tools
+    ) {
+        List<PlatformAgentTool> guarded = new ArrayList<>(tools.size());
+        for (PlatformAgentTool tool : tools) {
+            guarded.add(new PlatformAgentTool() {
+                @Override
+                public String name() {
+                    return tool.name();
+                }
+
+                @Override
+                public String description() {
+                    return tool.description();
+                }
+
+                @Override
+                public Map<String, Object> inputSchema() {
+                    return tool.inputSchema();
+                }
+
+                @Override
+                public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context)
+                        throws Exception {
+                    if (tenantScopeService != null && context != null
+                            && tenantScopeService.resolveTenantId(context.authentication()).isPresent()) {
+                        return Map.of(
+                                "status", "ERROR",
+                                "error", "Applications are managed by platform accounts; tenant accounts cannot use "
+                                        + tool.name()
+                        );
+                    }
+                    return tool.execute(arguments, context);
+                }
+            });
+        }
+        return List.copyOf(guarded);
     }
 
     private static PlatformAgentTool registerApplicationTool(ApplicationDataService dataService) {

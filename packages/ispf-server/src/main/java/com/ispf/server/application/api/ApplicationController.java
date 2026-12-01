@@ -27,12 +27,14 @@ import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.license.CommercialLicenseException;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.tenant.TenantLocalDataAccessGuard;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -65,6 +67,7 @@ public class ApplicationController {
     private final CommercialBundleLicenseVerifier licenseVerifier;
     private final ObjectAccessService objectAccessService;
     private final ApplicationGitService applicationGitService;
+    private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
 
     public ApplicationController(
             ApplicationDataService dataService,
@@ -79,7 +82,8 @@ public class ApplicationController {
             ObjectMapper objectMapper,
             CommercialBundleLicenseVerifier licenseVerifier,
             ObjectAccessService objectAccessService,
-            ApplicationGitService applicationGitService
+            ApplicationGitService applicationGitService,
+            TenantLocalDataAccessGuard tenantLocalDataAccessGuard
     ) {
         this.dataService = dataService;
         this.functionStore = functionStore;
@@ -94,6 +98,21 @@ public class ApplicationController {
         this.licenseVerifier = licenseVerifier;
         this.objectAccessService = objectAccessService;
         this.applicationGitService = applicationGitService;
+        this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
+    }
+
+    /**
+     * Applications, their schemas and their SQL belong to the platform, not to a tenant, so tenant
+     * accounts cannot manage or run them through this API.
+     */
+    @ModelAttribute
+    void requirePlatformCaller(Authentication authentication) {
+        if (tenantLocalDataAccessGuard.isTenantCaller(authentication)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Applications are managed by platform accounts; tenant accounts cannot use this API"
+            );
+        }
     }
 
     @GetMapping("/{appId}/git")

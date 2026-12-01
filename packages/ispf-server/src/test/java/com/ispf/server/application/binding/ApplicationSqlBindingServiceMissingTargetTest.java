@@ -5,6 +5,7 @@ import com.ispf.core.object.ObjectTree;
 import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.binding.BindingInvokeAuditService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.persistence.ObjectEntityMapper;
@@ -14,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -43,6 +46,10 @@ class ApplicationSqlBindingServiceMissingTargetTest {
     ApplicationSchemaSession schemaSession;
     @Mock
     ApplicationDataStore dataStore;
+    @Mock
+    ApplicationSqlSandbox sqlSandbox;
+    @Mock
+    JdbcTemplate appJdbc;
     @Mock
     ObjectManager objectManager;
     @Mock
@@ -71,7 +78,8 @@ class ApplicationSqlBindingServiceMissingTargetTest {
                 bindingAuditService,
                 entityMapper,
                 sqlBindingEventIndex,
-                metricsRecorder
+                metricsRecorder,
+                sqlSandbox
         );
     }
 
@@ -95,10 +103,10 @@ class ApplicationSqlBindingServiceMissingTargetTest {
 
         when(dataStore.findApp("demo")).thenReturn(Optional.empty());
         doAnswer(invocation -> {
-            invocation.getArgument(1, Runnable.class).run();
+            invocation.<Consumer<JdbcTemplate>>getArgument(1).accept(appJdbc);
             return null;
-        }).when(schemaSession).runInSchema(anyString(), any(Runnable.class));
-        when(dataStore.queryForList(anyString())).thenReturn(List.of(Map.of("value", 1.5)));
+        }).when(sqlSandbox).run(anyString(), any());
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of(Map.of("value", 1.5)));
         doAnswer(invocation -> invocation.getArgument(0, Supplier.class).get())
                 .when(schemaSession).callWithPlatformCatalog(any());
         doAnswer(invocation -> {

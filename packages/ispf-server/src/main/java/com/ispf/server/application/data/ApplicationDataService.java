@@ -3,7 +3,7 @@ package com.ispf.server.application.data;
 import com.ispf.server.application.tree.ApplicationObjectTreeService;
 import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.migration.MigrationLedger;
-import com.ispf.server.relational.RelationalDialect;
+import com.ispf.server.tenant.TenantLocalDataAccessGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,34 +15,37 @@ import java.util.Map;
 public class ApplicationDataService {
 
     private final ApplicationDataStore store;
-    private final ApplicationSchemaSession schemaSession;
+    private final ApplicationSqlSandbox sqlSandbox;
     private final ApplicationObjectTreeService objectTreeService;
     private final DataSourceObjectService dataSourceObjectService;
-    private final RelationalDialect dialect;
+    private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
 
     public ApplicationDataService(
             ApplicationDataStore store,
-            ApplicationSchemaSession schemaSession,
+            ApplicationSqlSandbox sqlSandbox,
             ApplicationObjectTreeService objectTreeService,
             DataSourceObjectService dataSourceObjectService,
-            RelationalDialect dialect
+            TenantLocalDataAccessGuard tenantLocalDataAccessGuard
     ) {
         this.store = store;
-        this.schemaSession = schemaSession;
+        this.sqlSandbox = sqlSandbox;
         this.objectTreeService = objectTreeService;
         this.dataSourceObjectService = dataSourceObjectService;
-        this.dialect = dialect;
+        this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
     }
 
     public Map<String, Object> register(String appId, String displayName, String tablePrefix, String schemaName) {
+        // Application schemas live on the platform database, which tenant callers may not use.
+        requirePlatformCaller();
+        if (schemaName != null && !schemaName.isBlank()) {
+            sqlSandbox.requireUsableSchemaName(schemaName.trim());
+        }
         store.registerApp(appId, displayName, tablePrefix, schemaName);
         Map<String, Object> app = store.findApp(appId).orElseThrow();
         String resolvedSchema = String.valueOf(app.get("schema_name"));
         // ADR-0078: MSSQL has no session schema switch — register the app + DATA_SOURCE node,
         // but do not CREATE/USE an isolated SQL schema on ISPF_DB.
-        if (dialect.supportsSessionSchemaSwitch()) {
-            schemaSession.ensureSchemaExists(resolvedSchema);
-        }
+        sqlSandbox.prepareSchema(resolvedSchema);
         dataSourceObjectService.ensureDataSource(
                 appId,
                 displayName != null && !displayName.isBlank() ? displayName : appId,
@@ -61,10 +64,11 @@ public class ApplicationDataService {
 
     @Transactional
     public Map<String, Object> migrate(String appId, String version, List<MigrationScript> scripts) {
+        requirePlatformCaller();
         Map<String, Object> app = ensureApp(appId);
         String schemaName = String.valueOf(app.get("schema_name"));
         String tablePrefix = app.get("table_prefix") != null ? String.valueOf(app.get("table_prefix")) : "";
-        schemaSession.ensureSchemaExists(schemaName);
+        sqlSandbox.prepareSchema(schemaName);
 
         List<String> applied = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
@@ -77,13 +81,7 @@ public class ApplicationDataService {
                 continue;
             }
             ApplicationSchemaSupport.validateMigrationSql(script.sql(), tablePrefix);
-            schemaSession.runInSchema(schemaName, () -> {
-                for (String statement : splitStatements(script.sql())) {
-                    if (!statement.isBlank()) {
-                        store.executeSql(statement);
-                    }
-                }
-            });
+            executeStatements(schemaName, script.sql());
             store.recordMigration(appId, version, script.id(), script.sql());
             applied.add(script.id());
         }
@@ -100,9 +98,10 @@ public class ApplicationDataService {
 
     @Transactional
     public Map<String, Object> seed(String appId, String profile) {
+        requirePlatformCaller();
         Map<String, Object> app = ensureApp(appId);
         String schemaName = String.valueOf(app.get("schema_name"));
-        schemaSession.ensureSchemaExists(schemaName);
+        sqlSandbox.prepareSchema(schemaName);
 
         List<SeedScript> seeds = ApplicationSeedProfiles.scripts(profile);
         List<String> applied = new ArrayList<>();
@@ -113,13 +112,7 @@ public class ApplicationDataService {
                 skipped.add(seed.id());
                 continue;
             }
-            schemaSession.runInSchema(schemaName, () -> {
-                for (String statement : splitStatements(seed.sql())) {
-                    if (!statement.isBlank()) {
-                        store.executeSql(statement);
-                    }
-                }
-            });
+            executeStatements(schemaName, seed.sql());
             store.recordSeed(appId, profile, seed.id());
             applied.add(seed.id());
         }
@@ -134,20 +127,15 @@ public class ApplicationDataService {
 
     @Transactional
     public void applyManifestSeeds(String appId, String profile, List<SeedScript> scripts) {
+        requirePlatformCaller();
         Map<String, Object> app = ensureApp(appId);
         String schemaName = String.valueOf(app.get("schema_name"));
-        schemaSession.ensureSchemaExists(schemaName);
+        sqlSandbox.prepareSchema(schemaName);
         for (SeedScript seed : scripts) {
             if (store.isSeedApplied(appId, profile, seed.id())) {
                 continue;
             }
-            schemaSession.runInSchema(schemaName, () -> {
-                for (String statement : splitStatements(seed.sql())) {
-                    if (!statement.isBlank()) {
-                        store.executeSql(statement);
-                    }
-                }
-            });
+            executeStatements(schemaName, seed.sql());
             store.recordSeed(appId, profile, seed.id());
         }
     }
@@ -168,6 +156,22 @@ public class ApplicationDataService {
 
     public void requireApp(String appId) {
         ensureApp(appId);
+    }
+
+    private void executeStatements(String schemaName, String sql) {
+        sqlSandbox.run(schemaName, jdbc -> {
+            for (String statement : splitStatements(sql)) {
+                if (!statement.isBlank()) {
+                    jdbc.execute(statement);
+                }
+            }
+        });
+    }
+
+    private void requirePlatformCaller() {
+        if (tenantLocalDataAccessGuard != null) {
+            tenantLocalDataAccessGuard.requireExternalDataAccess();
+        }
     }
 
     private Map<String, Object> ensureApp(String appId) {

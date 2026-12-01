@@ -12,7 +12,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
-import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.report.ApplicationReportStore;
 import com.ispf.server.bootstrap.LabBlueprintBootstrap;
 import com.ispf.server.datasource.DataSourceObjectService;
@@ -57,7 +57,7 @@ public class ReportService {
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintEngine blueprintEngine;
     private final SystemObjectStructureService structureService;
-    private final ApplicationSchemaSession schemaSession;
+    private final ApplicationSqlSandbox sqlSandbox;
     private final ApplicationReportStore reportStore;
     private final ReportTemplateStore templateStore;
     private final DataSourceSqlSession dataSourceSqlSession;
@@ -74,7 +74,7 @@ public class ReportService {
             BlueprintRegistry blueprintRegistry,
             BlueprintEngine blueprintEngine,
             SystemObjectStructureService structureService,
-            ApplicationSchemaSession schemaSession,
+            ApplicationSqlSandbox sqlSandbox,
             ApplicationReportStore reportStore,
             ReportTemplateStore templateStore,
             DataSourcePathResolver dataSourcePathResolver,
@@ -90,7 +90,7 @@ public class ReportService {
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
         this.structureService = structureService;
-        this.schemaSession = schemaSession;
+        this.sqlSandbox = sqlSandbox;
         this.reportStore = reportStore;
         this.templateStore = templateStore;
         this.dataSourcePathResolver = dataSourcePathResolver;
@@ -638,8 +638,8 @@ public class ReportService {
                     report.dataSourcePath(),
                     report.legacyAppId()
             );
-            schemaSession.runInSchema(schemaName, () ->
-                    result[0] = jdbcTemplate.queryForList(query, paramValues.toArray()));
+            sqlSandbox.run(schemaName, jdbc ->
+                    result[0] = jdbc.queryForList(query, paramValues.toArray()));
         }
 
         List<Map<String, Object>> rows = result[0];
@@ -674,8 +674,8 @@ public class ReportService {
 
         String query = ReportSqlQuery.validateSelectQuery(report.querySql());
         List<Map<String, Object>>[] result = new List[1];
-        schemaSession.runInSchema(schemaName, () ->
-                result[0] = jdbcTemplate.queryForList(query, paramValues.toArray())
+        sqlSandbox.run(schemaName, jdbc ->
+                result[0] = jdbc.queryForList(query, paramValues.toArray())
         );
 
         List<Map<String, Object>> rows = result[0];

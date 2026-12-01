@@ -47,6 +47,8 @@ class ApplicationFunctionRuntimeEnsureDescriptorTest {
     @Mock
     private ApplicationSchemaSession schemaSession;
     @Mock
+    private com.ispf.server.application.data.ApplicationSqlSandbox sqlSandbox;
+    @Mock
     private ObjectManager objectManager;
     @Mock
     private BindingRefreshAfterCommit bindingRefreshAfterCommit;
@@ -68,7 +70,8 @@ class ApplicationFunctionRuntimeEnsureDescriptorTest {
                 objectMapper,
                 bindingRefreshAfterCommit,
                 tenantLocalDataAccessGuard,
-                com.ispf.server.application.script.FunctionSignatureVerifier.UNSIGNED
+                com.ispf.server.application.script.FunctionSignatureVerifier.UNSIGNED,
+                sqlSandbox
         );
         node = new PlatformObject("n1", PATH, ObjectType.BLUEPRINT, "hub", "", null);
         doAnswer(inv -> {
@@ -76,9 +79,9 @@ class ApplicationFunctionRuntimeEnsureDescriptorTest {
             return null;
         }).when(schemaSession).runWithPlatformCatalog(any());
         doAnswer(inv -> {
-            inv.getArgument(1, Runnable.class).run();
+            inv.<java.util.function.Consumer<org.springframework.jdbc.core.JdbcTemplate>>getArgument(1).accept(null);
             return null;
-        }).when(schemaSession).runInSchema(anyString(), any());
+        }).when(sqlSandbox).run(anyString(), any());
         when(objectManager.require(PATH)).thenReturn(node);
         when(dataStore.findApp(anyString())).thenReturn(Optional.of(Map.of("schema_name", "app_demo")));
     }

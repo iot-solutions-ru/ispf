@@ -7,7 +7,9 @@ import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.script.FunctionScriptEngine;
+import com.ispf.server.application.script.FunctionScriptJdbcScope;
 import com.ispf.server.application.script.FunctionSignatureVerifier;
 import com.ispf.server.application.script.ScriptExecutionContext;
 import com.ispf.server.application.script.SignaturePolicy;
@@ -34,6 +36,7 @@ public class ApplicationFunctionRuntime {
     private final BindingRefreshAfterCommit bindingRefreshAfterCommit;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final FunctionSignatureVerifier signatureVerifier;
+    private final ApplicationSqlSandbox sqlSandbox;
 
     public ApplicationFunctionRuntime(
             ApplicationFunctionStore store,
@@ -44,7 +47,8 @@ public class ApplicationFunctionRuntime {
             ObjectMapper objectMapper,
             BindingRefreshAfterCommit bindingRefreshAfterCommit,
             TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
-            FunctionSignatureVerifier signatureVerifier
+            FunctionSignatureVerifier signatureVerifier,
+            ApplicationSqlSandbox sqlSandbox
     ) {
         this.store = store;
         this.scriptEngine = scriptEngine;
@@ -55,6 +59,7 @@ public class ApplicationFunctionRuntime {
         this.bindingRefreshAfterCommit = bindingRefreshAfterCommit;
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
         this.signatureVerifier = signatureVerifier;
+        this.sqlSandbox = sqlSandbox;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -110,15 +115,19 @@ public class ApplicationFunctionRuntime {
 
         try {
             DataRecord[] outputHolder = new DataRecord[1];
-            schemaSession.runInSchema(schemaName, () -> outputHolder[0] = switch (deployed.sourceType()) {
-                case "script" -> scriptEngine.execute(
-                        deployed.sourceBody(),
-                        input,
-                        outputSchema,
-                        context
-                );
-                default -> throw new IllegalStateException("Unsupported source type: " + deployed.sourceType());
-            });
+            sqlSandbox.run(schemaName, jdbc -> FunctionScriptJdbcScope.runOnPlatformDatabase(
+                    jdbc,
+                    () -> outputHolder[0] = switch (deployed.sourceType()) {
+                        case "script" -> scriptEngine.execute(
+                                deployed.sourceBody(),
+                                input,
+                                outputSchema,
+                                context
+                        );
+                        default -> throw new IllegalStateException(
+                                "Unsupported source type: " + deployed.sourceType());
+                    }
+            ));
             bindingRefreshAfterCommit.scheduleRefreshAfterFunction(objectPath, functionName);
             return outputHolder[0];
         } catch (RuntimeException ex) {

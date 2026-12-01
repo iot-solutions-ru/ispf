@@ -1,6 +1,7 @@
 package com.ispf.server.datasource;
 
 import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -17,17 +18,20 @@ public class DataSourceSqlSession {
     private final ApplicationSchemaSession schemaSession;
     private final ExternalDataSourceRegistry externalRegistry;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
+    private final ApplicationSqlSandbox sqlSandbox;
 
     public DataSourceSqlSession(
             DataSourceConnectionResolver connectionResolver,
             ApplicationSchemaSession schemaSession,
             ExternalDataSourceRegistry externalRegistry,
-            TenantLocalDataAccessGuard tenantLocalDataAccessGuard
+            TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
+            ApplicationSqlSandbox sqlSandbox
     ) {
         this.connectionResolver = connectionResolver;
         this.schemaSession = schemaSession;
         this.externalRegistry = externalRegistry;
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
+        this.sqlSandbox = sqlSandbox;
     }
 
     public void ensureWritable(String dataSourcePath) {
@@ -48,7 +52,7 @@ public class DataSourceSqlSession {
                     "Bundle SQL transaction requires an application schema data source: " + dataSourcePath
             );
         }
-        schemaSession.runInSchemaTransaction(connectionResolver.resolveSchemaName(dataSourcePath), work);
+        sqlSandbox.runInTransaction(connectionResolver.resolveSchemaName(dataSourcePath), work);
     }
 
     public void runWithDataSource(String dataSourcePath, Consumer<JdbcTemplate> action) {
@@ -66,6 +70,9 @@ public class DataSourceSqlSession {
             return externalRegistry.callWithTemplate(dataSourcePath, action);
         }
         String schemaName = connectionResolver.resolveSchemaName(dataSourcePath);
+        if (sqlSandbox.isConfined(schemaName)) {
+            return sqlSandbox.call(schemaName, action);
+        }
         return schemaSession.callInSchema(schemaName, connection -> {
             JdbcTemplate schemaTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
             return action.apply(schemaTemplate);
