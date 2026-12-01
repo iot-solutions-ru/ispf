@@ -272,7 +272,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 platformScriptBridge,
                 alertRuleService,
                 eventJournalStore,
-                objectTreePort
+                objectTreePort,
+                tenantScopeService
         ));
         tools.addAll(AgentAutomationTools.all(
                 automationTreeService,

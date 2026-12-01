@@ -52,7 +52,7 @@ final class AgentApplicationTools {
     }
 
     /** Applications belong to the platform; a tenant account gets the same refusal as the REST API. */
-    private static List<PlatformAgentTool> platformCallersOnly(
+    static List<PlatformAgentTool> platformCallersOnly(
             TenantScopeService tenantScopeService,
             List<PlatformAgentTool> tools
     ) {

@@ -1,7 +1,7 @@
 {
-  "contextPackVersion": "ispf-1.0.0",
-  "generatedAt": "2026-11-28T07:16:43.651796+00:00",
-  "platformVersion": "1.0.0",
+  "contextPackVersion": "ispf-1.0.19",
+  "generatedAt": "2026-12-01T23:32:01.373398+00:00",
+  "platformVersion": "1.0.19",
   "bundleManifest": {
     "fields": [
       "version",
@@ -67193,7 +67193,7 @@
             "functionName": "mes_erp_pollOutbox",
             "objectPath": "root.platform.singleton-blueprints.plant-discrete-hub-v1",
             "source": {
-              "body": "{\"steps\":[{\"type\":\"exec\",\"sql\":\"UPDATE mes_erp_outbox SET status = 'delivered', processed_at = CURRENT_TIMESTAMP WHERE status = 'pending' AND idempotency_key IN (SELECT message_id FROM public.application_outbox WHERE app_id = ? AND connector_id = 'erp' AND status = 'SENT')\",\"params\":[\"${app.id}\"]},{\"type\":\"exec\",\"sql\":\"UPDATE mes_erp_outbox SET status = 'dead', processed_at = CURRENT_TIMESTAMP WHERE status = 'pending' AND idempotency_key IN (SELECT message_id FROM public.application_outbox WHERE app_id = ? AND connector_id = 'erp' AND status = 'DLQ')\",\"params\":[\"${app.id}\"]},{\"type\":\"selectMany\",\"var\":\"pending\",\"sql\":\"SELECT id::text AS outbox_id, entity_type, entity_id, idempotency_key, status FROM mes_erp_outbox ORDER BY created_at DESC LIMIT 50\"},{\"type\":\"map\",\"var\":\"rows\",\"source\":\"${pending}\",\"fields\":{\"outboxId\":\"${item.outbox_id}\",\"entityType\":\"${item.entity_type}\",\"entityId\":\"${item.entity_id}\",\"idempotencyKey\":\"${item.idempotency_key}\",\"status\":\"${item.status}\"}},{\"type\":\"return\",\"fields\":{\"error_code\":\"OK\",\"error_message\":\"\",\"rows\":\"${rows}\"}}]}",
+              "body": "{\"steps\":[{\"type\":\"exec\",\"sql\":\"UPDATE mes_erp_outbox SET status = 'delivered', processed_at = CURRENT_TIMESTAMP WHERE status = 'pending' AND idempotency_key IN (SELECT message_id FROM application_outbox WHERE app_id = ? AND connector_id = 'erp' AND status = 'SENT')\",\"params\":[\"${app.id}\"]},{\"type\":\"exec\",\"sql\":\"UPDATE mes_erp_outbox SET status = 'dead', processed_at = CURRENT_TIMESTAMP WHERE status = 'pending' AND idempotency_key IN (SELECT message_id FROM application_outbox WHERE app_id = ? AND connector_id = 'erp' AND status = 'DLQ')\",\"params\":[\"${app.id}\"]},{\"type\":\"selectMany\",\"var\":\"pending\",\"sql\":\"SELECT id::text AS outbox_id, entity_type, entity_id, idempotency_key, status FROM mes_erp_outbox ORDER BY created_at DESC LIMIT 50\"},{\"type\":\"map\",\"var\":\"rows\",\"source\":\"${pending}\",\"fields\":{\"outboxId\":\"${item.outbox_id}\",\"entityType\":\"${item.entity_type}\",\"entityId\":\"${item.entity_id}\",\"idempotencyKey\":\"${item.idempotency_key}\",\"status\":\"${item.status}\"}},{\"type\":\"return\",\"fields\":{\"error_code\":\"OK\",\"error_message\":\"\",\"rows\":\"${rows}\"}}]}",
               "type": "script"
             },
             "version": "1"
@@ -76519,5 +76519,5 @@
   "embeddingModel": "ispf-hash-v1",
   "embeddingDims": 384,
   "embeddingCoverage": 41,
-  "contentSha256": "eded60df9891ca37d48b93386763af400f5e66053e6d16bab40d28bff6f15582"
+  "contentSha256": "6186521492fa8f61d73b3179db02d7cd06181982773a4125a422147515a3e9ec"
 }
