@@ -613,7 +613,9 @@ public class AlertRuleService {
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
-                || (!"delaySeconds".equals(name) && !"pollIntervalMs".equals(name))) {
+                || (!"delaySeconds".equals(name)
+                && !"pollIntervalMs".equals(name)
+                && !"deactivateDelaySeconds".equals(name))) {
             return;
         }
         Integer timing = readTiming(value.firstRow().get("value"));
@@ -624,7 +626,11 @@ public class AlertRuleService {
             validateTiming(timing, null, null);
             return;
         }
-        validateTiming(null, timing, null);
+        if ("pollIntervalMs".equals(name)) {
+            validateTiming(null, timing, null);
+            return;
+        }
+        validateTiming(null, null, timing);
     }
 
     private static Integer readTiming(Object raw) {

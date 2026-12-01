@@ -12,6 +12,7 @@ import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.api.support.ObjectCollaborationSupport;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.federation.FederationProxyService;
+import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.PlatformUserService;
@@ -63,6 +64,7 @@ public class ObjectVariableController {
     private final ObjectMapper objectMapper;
     private final ObjectEditLeaseService editLeaseService;
     private final AuditEventService auditEventService;
+    private final EventFilterObjectService eventFilterObjectService;
     private final AlertRuleService alertRuleService;
 
     public ObjectVariableController(
@@ -76,6 +78,7 @@ public class ObjectVariableController {
             ObjectMapper objectMapper,
             ObjectEditLeaseService editLeaseService,
             AuditEventService auditEventService,
+            EventFilterObjectService eventFilterObjectService,
             AlertRuleService alertRuleService
     ) {
         this.objectManager = objectManager;
@@ -88,6 +91,7 @@ public class ObjectVariableController {
         this.objectMapper = objectMapper;
         this.editLeaseService = editLeaseService;
         this.auditEventService = auditEventService;
+        this.eventFilterObjectService = eventFilterObjectService;
         this.alertRuleService = alertRuleService;
     }
 
@@ -216,6 +220,7 @@ public class ObjectVariableController {
             Variable existing = node.getVariable(name)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             variableMemberAccessService.requireWrite(existing, path, authentication);
+            eventFilterObjectService.validateExternalExpression(node, name, value);
             alertRuleService.validateExternalTiming(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
             if (platformUserService.isSecurityUserPath(path)) {

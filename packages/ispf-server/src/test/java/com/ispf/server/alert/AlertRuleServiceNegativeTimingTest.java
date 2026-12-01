@@ -9,6 +9,7 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.alert.AlertRuleService.CreateAlertRuleRequest;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
@@ -83,6 +84,9 @@ class AlertRuleServiceNegativeTimingTest {
     @Mock
     private AuditEventService auditEventService;
 
+    @Mock
+    private EventFilterObjectService eventFilterObjectService;
+
     @Test
     void negativeDelayIsRejectedBeforeSave() {
         IllegalArgumentException exception = assertThrows(
@@ -127,10 +131,16 @@ class AlertRuleServiceNegativeTimingTest {
     }
 
     @Test
+    void negativeDeactivateDelayVariableIsRejected() {
+        assertVariableRejected("deactivateDelaySeconds", "deactivateDelaySeconds must not be negative");
+    }
+
+    @Test
     void zeroTimingVariablesStayAllowed() {
         PlatformObject alert = alertNode();
         assertDoesNotThrow(() -> service().validateExternalTiming(alert, "delaySeconds", timing(0)));
         assertDoesNotThrow(() -> service().validateExternalTiming(alert, "pollIntervalMs", timing(0)));
+        assertDoesNotThrow(() -> service().validateExternalTiming(alert, "deactivateDelaySeconds", timing(0)));
     }
 
     private void assertVariableRejected(String name, String message) {
@@ -159,6 +169,7 @@ class AlertRuleServiceNegativeTimingTest {
                 new ObjectMapper(),
                 editLeaseService,
                 auditEventService,
+                eventFilterObjectService,
                 service()
         );
     }
@@ -188,6 +199,7 @@ class AlertRuleServiceNegativeTimingTest {
         );
         node.addVariable(new Variable("delaySeconds", timingSchema("delaySeconds"), true, true, timing(0)));
         node.addVariable(new Variable("pollIntervalMs", timingSchema("pollIntervalMs"), true, true, timing(0)));
+        node.addVariable(new Variable("deactivateDelaySeconds", timingSchema("deactivateDelaySeconds"), true, true, timing(0)));
         return node;
     }
 
