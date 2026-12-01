@@ -87,6 +87,20 @@ class WorkflowWebhookSlugClusterLeaseTest {
         assertThat(status(treeB, BETA)).isEqualTo("ACTIVE");
     }
 
+    @Test
+    void reapplyingTheSameActiveWorkflowOnAnotherReplicaIsNotBlockedByTheFirstReplicasLease() {
+        replicaA.claimSlug(ALPHA, "orders", () -> activate(treeA, ALPHA));
+        treeB.nodes.put(ALPHA, treeA.nodes.get(ALPHA));
+
+        replicaB.claimSlug(ALPHA, "orders", () -> activate(treeB, ALPHA));
+        replicaB.guardedWrite(ALPHA, () -> "orders", () -> { });
+
+        assertThatThrownBy(() -> replicaB.claimSlug(BETA, "orders", () -> activate(treeB, BETA)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("webhookSlug is already in use: orders");
+        assertThat(status(treeB, BETA)).isEqualTo("DRAFT");
+    }
+
     private static void activate(FakeWorkflowObjectAccess tree, String path) {
         tree.nodes.get(path).setVariableValue("status", text("ACTIVE"));
     }

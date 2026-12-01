@@ -111,6 +111,10 @@ public class WorkflowWebhookIndex {
      * cannot leave two ACTIVE workflows with one slug. The rejection message does not name the other workflow; a
      * lease that cannot be read (database down) also rejects.
      *
+     * <p>A workflow that this replica's tree already shows ACTIVE with the slug owns it (uniqueness was settled
+     * when it was activated), so a re-activation, a reapplied bundle or a retried request takes no lease and is
+     * not blocked by a lease another replica took for this same workflow.
+     *
      * <p>The lease belongs to the replica and lives {@link #SLUG_CLAIM_TTL}, long enough for the activation to
      * reach the other replicas' trees. It is released at once when the activation fails or when this replica
      * later takes the slug away from its last ACTIVE owner; a slug given up on another replica can be claimed
@@ -134,15 +138,17 @@ public class WorkflowWebhookIndex {
                 if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
                     throw slugInUse(key);
                 }
-                lockName = slugClaimLockName(key);
-                if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
-                    throw slugInUse(key);
+                if (!previousSlugs.contains(key)) {
+                    lockName = slugClaimLockName(key);
+                    if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
+                        throw slugInUse(key);
+                    }
                 }
             }
             try {
                 write.run();
             } catch (RuntimeException | Error ex) {
-                if (lockName != null && !previousSlugs.contains(key)) {
+                if (lockName != null) {
                     releaseQuietly(lockName);
                 }
                 throw ex;
