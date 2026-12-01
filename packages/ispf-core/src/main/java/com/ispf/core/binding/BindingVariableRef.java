@@ -1,5 +1,6 @@
 package com.ispf.core.binding;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.ref.PlatformRef;
 import com.ispf.core.ref.PlatformRefKind;
 import com.ispf.core.ref.PlatformRefParser;
@@ -67,7 +68,7 @@ public record BindingVariableRef(String objectPath, String variableName, String 
     public boolean matches(String ruleObjectPath, String changedObjectPath, String changedVariable) {
         String activatorPath = objectPath == null || objectPath.isBlank() || SELF.equals(objectPath)
                 ? ruleObjectPath
-                : objectPath;
+                : ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         if (!ANY.equals(activatorPath) && !activatorPath.equals(changedObjectPath)) {
             return false;
         }

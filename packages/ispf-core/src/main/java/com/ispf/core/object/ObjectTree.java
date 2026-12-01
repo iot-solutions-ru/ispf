@@ -36,6 +36,13 @@ public class ObjectTree {
     }
 
     public PlatformObject register(PlatformObject node) {
+        if (node == null || !ObjectTreeTenantContext.isValidPath(node.path())) {
+            throw new IllegalArgumentException("Invalid object path: " + (node == null ? null : node.path()));
+        }
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (!ObjectTreeTenantContext.isCanonicalVisible(node.path(), scope)) {
+            throw new IllegalArgumentException("Object path is outside current tenant scope: " + node.path());
+        }
         if (nodesByPath.putIfAbsent(node.path(), node) != null) {
             throw new IllegalArgumentException("Object already exists: " + node.path());
         }
@@ -58,15 +65,16 @@ public class ObjectTree {
             throw new IllegalArgumentException("type is required");
         }
         PlatformObject node = require(path);
+        String canonicalPath = node.path();
         synchronized (node) {
             ObjectType previous = node.type();
             if (previous == newType) {
-                indexType(path, newType);
+                indexType(canonicalPath, newType);
                 return;
             }
             node.setType(newType);
-            unindexType(path, previous);
-            indexType(path, newType);
+            unindexType(canonicalPath, previous);
+            indexType(canonicalPath, newType);
         }
     }
 
@@ -86,27 +94,60 @@ public class ObjectTree {
         }
     }
 
-    public Optional<PlatformObject> findByPath(String path) {
-        if (path == null) {
+    /**
+     * Resolves {@code path} within the current {@link ObjectTreeTenantContext}, returning the canonical
+     * storage path when valid and visible, or {@link Optional#empty()} otherwise.
+     */
+    public Optional<String> resolveVisiblePath(String path) {
+        return resolveVisiblePath(path, ObjectTreeTenantContext.current());
+    }
+
+    /**
+     * Resolves {@code path} within the current {@link ObjectTreeTenantContext} or throws
+     * {@link ObjectNotFoundException} with the caller's requested {@code path}.
+     */
+    public String requireVisiblePath(String path) {
+        return resolveVisiblePath(path).orElseThrow(() -> new ObjectNotFoundException(path));
+    }
+
+    private Optional<String> resolveVisiblePath(String path, ObjectTreeTenantContext.Scope scope) {
+        if (!ObjectTreeTenantContext.isValidPath(path)) {
             return Optional.empty();
         }
-        return Optional.ofNullable(nodesByPath.get(path));
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(path, scope);
+        if (!ObjectTreeTenantContext.isCanonicalVisible(canonical, scope)) {
+            return Optional.empty();
+        }
+        return Optional.of(canonical);
+    }
+
+    public Optional<PlatformObject> findByPath(String path) {
+        return resolveVisiblePath(path)
+                .flatMap(canonical -> Optional.ofNullable(nodesByPath.get(canonical)));
     }
 
     public Optional<PlatformObject> findById(String id) {
-        return Optional.ofNullable(nodesById.get(id));
+        if (id == null) {
+            return Optional.empty();
+        }
+        PlatformObject node = nodesById.get(id);
+        if (node == null || !ObjectTreeTenantContext.isCanonicalVisible(node.path())) {
+            return Optional.empty();
+        }
+        return Optional.of(node);
     }
 
     /** Ensures {@code childPath} appears under its parent in {@link #childrenOf(String)}. Idempotent. */
     public void ensureParentLink(String childPath) {
-        if (childPath == null || childPath.isBlank() || "root".equals(childPath)) {
+        String canonical = resolveVisiblePath(childPath).orElse(null);
+        if (canonical == null || ObjectTreeTenantContext.ROOT_PATH.equals(canonical)) {
             return;
         }
-        if (nodesByPath.get(childPath) == null) {
+        if (nodesByPath.get(canonical) == null) {
             return;
         }
-        parentPathOf(childPath).ifPresent(parent ->
-                childPathsByParent.computeIfAbsent(parent, ignored -> ConcurrentHashMap.newKeySet()).add(childPath)
+        parentPathOf(canonical).ifPresent(parent ->
+                childPathsByParent.computeIfAbsent(parent, ignored -> ConcurrentHashMap.newKeySet()).add(canonical)
         );
     }
 
@@ -116,7 +157,7 @@ public class ObjectTree {
         Map<ObjectType, Set<String>> rebuiltTypes = new ConcurrentHashMap<>();
         for (PlatformObject node : nodesByPath.values()) {
             String nodePath = node.path();
-            if (nodePath != null && !nodePath.isBlank() && !"root".equals(nodePath)) {
+            if (nodePath != null && !nodePath.isBlank() && !ObjectTreeTenantContext.ROOT_PATH.equals(nodePath)) {
                 parentPathOf(nodePath).ifPresent(parent ->
                         rebuiltChildren.computeIfAbsent(parent, ignored -> ConcurrentHashMap.newKeySet()).add(nodePath)
                 );
@@ -131,14 +172,25 @@ public class ObjectTree {
     }
 
     public List<PlatformObject> childrenOf(String parentPath) {
-        Set<String> childPaths = childPathsByParent.get(parentPath);
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        String canonicalParent = resolveVisiblePath(parentPath, scope).orElse(null);
+        if (canonicalParent == null) {
+            return List.of();
+        }
+        if (scope.isTenant() && ObjectTreeTenantContext.ROOT_PATH.equals(canonicalParent)) {
+            PlatformObject tenantPlatform = nodesByPath.get(
+                    ObjectTreeTenantContext.tenantPlatformRoot(scope.tenantId())
+            );
+            return tenantPlatform != null ? List.of(tenantPlatform) : List.of();
+        }
+        Set<String> childPaths = childPathsByParent.get(canonicalParent);
         if (childPaths == null || childPaths.isEmpty()) {
             return List.of();
         }
         List<PlatformObject> children = new ArrayList<>(childPaths.size());
         for (String path : childPaths) {
             PlatformObject node = nodesByPath.get(path);
-            if (node != null) {
+            if (node != null && ObjectTreeTenantContext.isCanonicalVisible(node.path(), scope)) {
                 children.add(node);
             }
         }
@@ -148,25 +200,48 @@ public class ObjectTree {
     }
 
     /**
-     * Returns all nodes whose path starts with {@code prefix} in O(log N + K) time via the sorted path map.
+     * Returns all nodes whose path starts with {@code prefix} in O(log N + K) time via the sorted path map,
+     * scoped to the active {@link ObjectTreeTenantContext}.
      */
     public List<PlatformObject> findByPathPrefix(String prefix) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
         if (prefix == null || prefix.isBlank()) {
-            return all();
+            return all(scope);
         }
-        String upperBound = nextLexicographicPrefix(prefix);
-        NavigableMap<String, PlatformObject> slice = upperBound != null
-                ? nodesByPath.subMap(prefix, true, upperBound, false)
-                : nodesByPath.tailMap(prefix, true);
-        return List.copyOf(slice.values());
+        if (!ObjectTreeTenantContext.isValidPrefix(prefix)) {
+            return List.of();
+        }
+        if (scope.isUnscoped()) {
+            return List.copyOf(sliceByPrefix(prefix).values());
+        }
+        if (scope.isGlobalPlatform()) {
+            if (ObjectTreeTenantContext.isTenantNamespacePrefix(prefix)) {
+                return List.of();
+            }
+            return filterVisible(sliceByPrefix(prefix).values(), scope);
+        }
+        String platform = ObjectTreeTenantContext.tenantPlatformRoot(scope.tenantId());
+        if (ObjectTreeTenantContext.ROOT_PATH.equals(prefix)) {
+            return all(scope);
+        }
+        if ("root.".equals(prefix)) {
+            return filterVisible(sliceByPrefix(platform).values(), scope);
+        }
+        String canonicalPrefix = ObjectTreeTenantContext.canonicalizePrefix(prefix, scope);
+        if (!platform.equals(canonicalPrefix) && !canonicalPrefix.startsWith(platform + ".")) {
+            return List.of();
+        }
+        return filterVisible(sliceByPrefix(canonicalPrefix).values(), scope);
     }
 
     /**
-     * Returns all nodes matching any of {@code types} via the secondary type index.
+     * Returns all nodes matching any of {@code types} via the secondary type index,
+     * scoped to the active {@link ObjectTreeTenantContext}.
      */
     public List<PlatformObject> findByTypes(Set<ObjectType> types) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
         if (types == null || types.isEmpty()) {
-            return all();
+            return all(scope);
         }
         List<PlatformObject> result = new ArrayList<>();
         for (ObjectType type : EnumSet.copyOf(types)) {
@@ -175,6 +250,9 @@ public class ObjectTree {
                 continue;
             }
             for (String path : paths) {
+                if (!ObjectTreeTenantContext.isCanonicalVisible(path, scope)) {
+                    continue;
+                }
                 PlatformObject node = nodesByPath.get(path);
                 if (node != null && node.type() == type) {
                     result.add(node);
@@ -195,15 +273,12 @@ public class ObjectTree {
             return all();
         }
         if (hasPrefix) {
-            String upperBound = nextLexicographicPrefix(pathPrefix);
-            NavigableMap<String, PlatformObject> slice = upperBound != null
-                    ? nodesByPath.subMap(pathPrefix, true, upperBound, false)
-                    : nodesByPath.tailMap(pathPrefix, true);
-            if (!hasTypes) {
-                return List.copyOf(slice.values());
+            List<PlatformObject> byPrefix = findByPathPrefix(pathPrefix);
+            if (!hasTypes || byPrefix.isEmpty()) {
+                return byPrefix;
             }
-            List<PlatformObject> filtered = new ArrayList<>();
-            for (PlatformObject node : slice.values()) {
+            List<PlatformObject> filtered = new ArrayList<>(byPrefix.size());
+            for (PlatformObject node : byPrefix) {
                 if (types.contains(node.type())) {
                     filtered.add(node);
                 }
@@ -211,6 +286,26 @@ public class ObjectTree {
             return filtered;
         }
         return findByTypes(types);
+    }
+
+    private NavigableMap<String, PlatformObject> sliceByPrefix(String prefix) {
+        String upperBound = nextLexicographicPrefix(prefix);
+        return upperBound != null
+                ? nodesByPath.subMap(prefix, true, upperBound, false)
+                : nodesByPath.tailMap(prefix, true);
+    }
+
+    private static List<PlatformObject> filterVisible(
+            java.util.Collection<PlatformObject> candidates,
+            ObjectTreeTenantContext.Scope scope
+    ) {
+        List<PlatformObject> visible = new ArrayList<>(candidates.size());
+        for (PlatformObject node : candidates) {
+            if (ObjectTreeTenantContext.isCanonicalVisible(node.path(), scope)) {
+                visible.add(node);
+            }
+        }
+        return visible;
     }
 
     private static String nextLexicographicPrefix(String prefix) {
@@ -224,7 +319,28 @@ public class ObjectTree {
     }
 
     public List<PlatformObject> all() {
-        return List.copyOf(nodesByPath.values());
+        return all(ObjectTreeTenantContext.current());
+    }
+
+    private List<PlatformObject> all(ObjectTreeTenantContext.Scope scope) {
+        if (scope.isUnscoped()) {
+            return List.copyOf(nodesByPath.values());
+        }
+        if (scope.isGlobalPlatform()) {
+            return filterVisible(nodesByPath.values(), scope);
+        }
+        String platform = ObjectTreeTenantContext.tenantPlatformRoot(scope.tenantId());
+        List<PlatformObject> visible = new ArrayList<>();
+        PlatformObject root = nodesByPath.get(ObjectTreeTenantContext.ROOT_PATH);
+        if (root != null) {
+            visible.add(root);
+        }
+        for (PlatformObject node : sliceByPrefix(platform).values()) {
+            if (ObjectTreeTenantContext.isCanonicalVisible(node.path(), scope)) {
+                visible.add(node);
+            }
+        }
+        return visible;
     }
 
     public PlatformObject require(String path) {
@@ -242,18 +358,41 @@ public class ObjectTree {
         if (trimmed.indexOf('.') >= 0) {
             throw new IllegalArgumentException("child name must not contain '.': " + name);
         }
-        return parentPath + "." + trimmed;
+        if (!isValidChildSegment(trimmed)) {
+            throw new IllegalArgumentException("child name contains invalid characters: " + name);
+        }
+        if (!ObjectTreeTenantContext.isValidPath(parentPath)) {
+            throw new IllegalArgumentException("Invalid parentPath: " + parentPath);
+        }
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        String canonicalParent = ObjectTreeTenantContext.canonicalizeInputPath(parentPath, scope);
+        if (!ObjectTreeTenantContext.isCanonicalVisible(canonicalParent, scope)) {
+            throw new ObjectNotFoundException(parentPath);
+        }
+        if (scope.isTenant() && ObjectTreeTenantContext.ROOT_PATH.equals(canonicalParent)) {
+            throw new IllegalArgumentException("Cannot create object outside tenant platform: " + parentPath);
+        }
+        if (scope.isGlobalPlatform()
+                && ObjectTreeTenantContext.ROOT_PATH.equals(canonicalParent)
+                && "tenant".equals(trimmed)) {
+            throw new IllegalArgumentException("Cannot create tenant namespace from global platform scope");
+        }
+        return canonicalParent + "." + trimmed;
     }
 
     public void delete(String path) {
-        if ("root".equals(path)) {
+        if (ObjectTreeTenantContext.ROOT_PATH.equals(path)) {
+            throw new IllegalArgumentException("Cannot delete root object");
+        }
+        String canonical = requireVisiblePath(path);
+        if (ObjectTreeTenantContext.ROOT_PATH.equals(canonical)) {
             throw new IllegalArgumentException("Cannot delete root object");
         }
         List<String> toRemove = new ArrayList<>();
-        if (nodesByPath.containsKey(path)) {
-            toRemove.add(path);
+        if (nodesByPath.containsKey(canonical)) {
+            toRemove.add(canonical);
         }
-        String subtreePrefix = path + ".";
+        String subtreePrefix = canonical + ".";
         String subtreeUpper = nextLexicographicPrefix(subtreePrefix);
         NavigableMap<String, PlatformObject> descendants = subtreeUpper != null
                 ? nodesByPath.subMap(subtreePrefix, true, subtreeUpper, false)
@@ -282,8 +421,23 @@ public class ObjectTree {
         }
     }
 
+    private static boolean isValidChildSegment(String segment) {
+        if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+            return false;
+        }
+        if (segment.indexOf('/') >= 0 || segment.indexOf('\\') >= 0 || segment.indexOf('\0') >= 0) {
+            return false;
+        }
+        for (int i = 0; i < segment.length(); i++) {
+            if (Character.isWhitespace(segment.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static Optional<String> parentPathOf(String path) {
-        if ("root".equals(path)) {
+        if (ObjectTreeTenantContext.ROOT_PATH.equals(path)) {
             return Optional.empty();
         }
         int dot = path.lastIndexOf('.');
