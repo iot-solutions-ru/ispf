@@ -760,6 +760,43 @@ public class EventCorrelatorService {
                 .isAfter(now);
     }
 
+    /**
+     * Direct variable write. Correlator create and update already check the window and then store it themselves.
+     */
+    public void validateExternalWindow(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"windowSeconds".equals(name)) {
+            return;
+        }
+        Integer window = readWindow(value.firstRow().get("value"));
+        if (window == null) {
+            return;
+        }
+        if (window < 0) {
+            throw new IllegalArgumentException("windowSeconds must be >= 0");
+        }
+    }
+
+    private static Integer readWindow(Object raw) {
+        if (raw instanceof Integer number) {
+            return number;
+        }
+        if (raw instanceof Long number && number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
+            return number.intValue();
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     private void validatePayloadFilter(String payloadFilterExpr) {
         if (payloadFilterExpr == null || payloadFilterExpr.isBlank()) {
             return;

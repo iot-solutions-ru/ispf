@@ -11,6 +11,7 @@ import com.ispf.expression.ExpressionException;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.correlator.EventCorrelatorService;
 import com.ispf.server.eventfilter.EventFilterObjectService.EventFilterDefinition;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
@@ -92,6 +93,9 @@ class EventFilterObjectServiceInvalidExpressionTest {
     @Mock
     private AuditEventService auditEventService;
 
+    @Mock
+    private EventCorrelatorService eventCorrelatorService;
+
     @Test
     void unreadableVariableExpressionIsRejected() {
         PlatformObject filter = filterNode();
@@ -170,7 +174,8 @@ class EventFilterObjectServiceInvalidExpressionTest {
                 new ObjectMapper(),
                 editLeaseService,
                 auditEventService,
-                new EventFilterObjectService(objectManager, structureService, matcher)
+                new EventFilterObjectService(objectManager, structureService, matcher),
+                eventCorrelatorService
         );
     }
 
