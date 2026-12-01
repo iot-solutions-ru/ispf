@@ -19,6 +19,7 @@ import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
@@ -84,6 +85,9 @@ class ObjectVariableServiceMissingWatchTest {
     @Mock
     private EventCorrelatorService eventCorrelatorService;
 
+    @InjectMocks
+    private ObjectVariableService variableService;
+
     @Test
     void missingWatchVariableIsRejected() {
         stubAlert();
@@ -110,6 +114,22 @@ class ObjectVariableServiceMissingWatchTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("watchVariable is required", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("watchVariable"), any());
+    }
+
+    @Test
+    void nonStringWatchVariableIsRejected() {
+        stubAlert();
+        DataSchema numberSchema = DataSchema.builder("watchVariable").field("value", FieldType.INTEGER).build();
+        DataRecord number = DataRecord.single(numberSchema, Map.of("value", 7));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(ALERT_PATH, "watchVariable", number, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("watchVariable must be a string", exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("watchVariable"), any());
     }
 
@@ -157,18 +177,7 @@ class ObjectVariableServiceMissingWatchTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
-                new ObjectVariableService(
-                        objectManager,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null
-                ),
+                variableService,
                 eventCorrelatorService
         );
     }

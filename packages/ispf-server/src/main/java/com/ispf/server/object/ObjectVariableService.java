@@ -801,8 +801,10 @@ public class ObjectVariableService {
     }
 
     /**
-     * Condition check for a direct variable write. Rule create, update, and legacy restore write
-     * {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * Direct variable write checks for an alert rule. Rule create, update, and legacy restore
+     * write {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * {@code watchVariable} uses the same lookup as rule save: a blank name is required, a non-string
+     * is rejected, and a name must exist on the target object.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -820,7 +822,7 @@ public class ObjectVariableService {
                 throw new IllegalArgumentException("watchVariable is required");
             }
             if (!(raw instanceof String text)) {
-                return;
+                throw new IllegalArgumentException("watchVariable must be a string");
             }
             PlatformObject target = objectManager.require(alertTargetPath(node));
             if (target.getVariable(text).isEmpty()) {
