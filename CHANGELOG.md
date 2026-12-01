@@ -30,7 +30,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Fixed
 
-- **Tenant isolation: event journal purge** — `POST /api/v1/events/journal/purge` from a tenant account is limited to the tenant subtree; a blank path or an ancestor such as `root` means the whole tenant, other paths outside it are refused.
+- **Tenant isolation: event journal purge** — a path containing `_` or `%` is matched literally (LIKE wildcards are escaped); previously such paths were rejected with HTTP 400. `POST /api/v1/events/journal/purge` from a tenant account is limited to the tenant subtree; a blank path or an ancestor such as `root` means the whole tenant, other paths outside it are refused.
 - **Tenant isolation: blueprints** — a blueprint created by a tenant account records the tenant (`ownerTenantId` parameter). Other tenants do not see it in `/api/v1/blueprints`, the typed blueprint APIs, get, by-name or instance lists, and cannot change it; platform blueprints stay readable for tenants and are changed only by platform accounts. The same rule applies to `templateId` on object create and to the agent's blueprint tools. A blueprint extends (`extendsBlueprintId`) only platform blueprints or blueprints of its own tenant. An application bundle never updates a tenant blueprint of the same name, and `ownerTenantId` in bundle parameters is ignored. Blueprints created before this change have no owner.
 
 - **Web console Dependabot npm pins** — overrides bump `cross-spawn` to **7.1.0** (Dependabot #154 / GHSA-ghv9-86vm-4v8m) and `glob` ^13/^14 / `workbox-build` nested glob to **14.0.7** (Dependabot #153 / GHSA-qxr8-q827-836c). Guava alert #135 dismissed: runtime already forced to `33.8.0-jre`.
