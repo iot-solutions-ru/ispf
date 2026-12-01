@@ -46,6 +46,11 @@ public class DataSourceSqlSession {
      * their connections are pooled outside this session and would commit DDL on their own.
      */
     public void runInSchemaTransaction(String dataSourcePath, ApplicationSchemaSession.SchemaSqlWork work) {
+        runInSchemaTransaction(dataSourcePath, (application, platform, schemaName) -> work.run(application, schemaName));
+    }
+
+    /** Like {@link #runInSchemaTransaction(String, ApplicationSchemaSession.SchemaSqlWork)}, with a platform connection for bookkeeping. */
+    public void runInSchemaTransaction(String dataSourcePath, ApplicationSqlSandbox.LedgerSqlWork work) {
         tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath);
         if (connectionResolver.isExternal(dataSourcePath)) {
             throw new IllegalArgumentException(

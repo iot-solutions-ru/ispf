@@ -1,6 +1,7 @@
 package com.ispf.server.migration;
 
 import com.ispf.server.application.data.ApplicationDataStore;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.datasource.DataSourceSqlSession;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
@@ -104,7 +105,7 @@ class MigrationObjectServiceLedgerTest {
                 definition("v2", "1.1.0", "ALTER TABLE t ADD COLUMN name varchar(32)")
         ));
 
-        verify(dataSourceSqlSession).runInSchemaTransaction(any(), any());
+        verify(dataSourceSqlSession).runInSchemaTransaction(any(), any(ApplicationSqlSandbox.LedgerSqlWork.class));
     }
 
     @Test
@@ -118,7 +119,7 @@ class MigrationObjectServiceLedgerTest {
                 "",
                 List.of(definition("init", "1.2.0", "CREATE TABLE t(id bigint)"))
         ));
-        verify(dataSourceSqlSession, never()).runInSchemaTransaction(any(), any());
+        verify(dataSourceSqlSession, never()).runInSchemaTransaction(any(), any(ApplicationSqlSandbox.LedgerSqlWork.class));
     }
 
     private MigrationObjectService service() {

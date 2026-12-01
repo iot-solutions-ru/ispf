@@ -100,17 +100,29 @@ public class ApplicationSqlSandbox {
 
     /** One transaction of its own, like {@link ApplicationSchemaSession#runInSchemaTransaction}. */
     public void runInTransaction(String schemaName, ApplicationSchemaSession.SchemaSqlWork work) {
+        runInTransaction(schemaName, (application, platform, schema) -> work.run(application, schema));
+    }
+
+    /**
+     * Application SQL plus platform bookkeeping (such as the migration ledger) in one transaction of its own.
+     * With a confined login the two run on separate connections that commit together; otherwise both are
+     * the same platform connection.
+     */
+    public void runInTransaction(String schemaName, LedgerSqlWork work) {
         ConfinedLogin login = confinedLogin(schemaName);
         if (login == null) {
-            schemaSession.runInSchemaTransaction(schemaName, work);
+            schemaSession.runInSchemaTransaction(schemaName, (connection, schema) -> work.run(connection, connection, schema));
             return;
         }
-        try (Connection connection = openConnection(login)) {
+        try (Connection application = openConnection(login); Connection platform = dataSource.getConnection()) {
             try {
-                work.run(connection, login.schemaName());
-                connection.commit();
+                platform.setAutoCommit(false);
+                work.run(application, platform, login.schemaName());
+                application.commit();
+                platform.commit();
             } catch (Exception ex) {
-                rollbackQuietly(connection);
+                rollbackQuietly(application);
+                rollbackQuietly(platform);
                 if (ex instanceof RuntimeException runtime) {
                     throw runtime;
                 }
@@ -399,6 +411,11 @@ public class ApplicationSqlSandbox {
     void closePools() {
         logins.values().forEach(login -> login.pool().close());
         logins.clear();
+    }
+
+    @FunctionalInterface
+    public interface LedgerSqlWork {
+        void run(Connection application, Connection platform, String schemaName) throws SQLException;
     }
 
     @FunctionalInterface
