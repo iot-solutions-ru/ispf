@@ -12,7 +12,7 @@ import java.util.Optional;
 @Repository
 public class TenantStore {
 
-    private static final long TENANTS_PRESENT_TTL_MS = 5_000L;
+    private static final long TENANTS_PRESENT_TTL_MS = 30_000L;
 
     private final JdbcTemplate jdbcTemplate;
     private final String tenantsTable;
@@ -37,20 +37,30 @@ public class TenantStore {
     }
 
     /**
-     * True when at least one tenant is registered, i.e. the deployment is multi-tenant. Cached for a few seconds
-     * (invalidated locally on insert/delete) because the tree scope filter asks on every request.
+     * True when at least one tenant is registered, i.e. the deployment is multi-tenant. Only a positive answer is
+     * cached (it can only turn stale towards "still enforced", which is the safe side); a negative answer is
+     * re-read on every call so that, on any cluster node, the first tenant created elsewhere closes the tree to
+     * unassigned users immediately. A failed lookup counts as "tenants exist" (fail closed).
      */
     public boolean hasAnyTenant() {
         long now = System.currentTimeMillis();
-        if (now - tenantsPresentCheckedAtMs > TENANTS_PRESENT_TTL_MS) {
-            Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM %s".formatted(tenantsTable), Long.class);
-            tenantsPresent = count != null && count > 0;
-            tenantsPresentCheckedAtMs = now;
+        if (tenantsPresent && now - tenantsPresentCheckedAtMs <= TENANTS_PRESENT_TTL_MS) {
+            return true;
         }
-        return tenantsPresent;
+        boolean present;
+        try {
+            Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM %s".formatted(tenantsTable), Long.class);
+            present = count != null && count > 0;
+        } catch (RuntimeException ex) {
+            return true;
+        }
+        tenantsPresent = present;
+        tenantsPresentCheckedAtMs = now;
+        return present;
     }
 
     private void invalidateTenantsPresent() {
+        tenantsPresent = false;
         tenantsPresentCheckedAtMs = 0L;
     }
 

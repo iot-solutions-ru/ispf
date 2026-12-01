@@ -194,6 +194,9 @@ public class WorkflowService {
                     objectMapper
             );
         }
+        if (status == WorkflowLifecycleStatus.ACTIVE) {
+            webhookIndex.requireSlugAvailable(canonical, readString(node, "webhookSlug").orElse(""));
+        }
         objects.setVariableValue(
                 canonical,
                 "status",
@@ -253,6 +256,10 @@ public class WorkflowService {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
         ensureWorkflowStructure(canonical);
+        if (webhookSlug != null && !webhookSlug.isBlank()
+                && "ACTIVE".equalsIgnoreCase(readString(node, "status").orElse("DRAFT"))) {
+            webhookIndex.requireSlugAvailable(canonical, webhookSlug.trim());
+        }
         setStringVarIfPresent(canonical, "title", title);
         setStringVarIfPresent(canonical, "inputSchemaJson", inputSchemaJson);
         setStringVarIfPresent(canonical, "outputSchemaJson", outputSchemaJson);
@@ -478,7 +485,7 @@ public class WorkflowService {
             try {
                 String workflowPath = instanceStore.load(instanceId).instance().workflowPath();
                 objects.require(workflowPath);
-            } catch (WorkflowException ex) {
+            } catch (WorkflowException | ObjectNotFoundException ex) {
                 throw new WorkflowInstanceNotFoundException(instanceId);
             }
         }
@@ -519,11 +526,16 @@ public class WorkflowService {
 
     @Transactional
     public Map<String, Object> resolveDeadLetter(String id) {
-        WorkflowDeadLetterEntity resolved = deadLetterService.resolve(id);
+        WorkflowDeadLetterEntity existing = deadLetterService.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Dead letter not found: " + id));
         if (!ObjectTreeTenantContext.current().isUnscoped()) {
-            objects.require(resolved.getWorkflowPath());
+            try {
+                objects.require(existing.getWorkflowPath());
+            } catch (ObjectNotFoundException ex) {
+                throw new IllegalArgumentException("Dead letter not found: " + id);
+            }
         }
-        return toDeadLetterRow(resolved);
+        return toDeadLetterRow(deadLetterService.resolve(id));
     }
 
     private Map<String, Object> toDeadLetterRow(WorkflowDeadLetterEntity entity) {

@@ -1,7 +1,7 @@
 {
-  "contextPackVersion": "ispf-1.0.0",
-  "generatedAt": "2026-11-28T07:16:43.651796+00:00",
-  "platformVersion": "1.0.0",
+  "contextPackVersion": "ispf-1.0.19",
+  "generatedAt": "2026-12-01T17:40:39.146212+00:00",
+  "platformVersion": "1.0.19",
   "bundleManifest": {
     "fields": [
       "version",
@@ -76519,5 +76519,5 @@
   "embeddingModel": "ispf-hash-v1",
   "embeddingDims": 384,
   "embeddingCoverage": 41,
-  "contentSha256": "eded60df9891ca37d48b93386763af400f5e66053e6d16bab40d28bff6f15582"
+  "contentSha256": "81cf266849a539b6a3a6ee57b78bcf7708013accc8cb5052662c3772b99f88f2"
 }

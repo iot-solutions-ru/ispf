@@ -98,6 +98,25 @@ class TenantTreeScopeFilterTest {
     }
 
     @Test
+    void allowListIgnoresTheServletContextPath() throws Exception {
+        authenticate("legacy-operator", "ROLE_operator");
+        when(scopeService.resolveTenantId(any())).thenReturn(Optional.empty());
+        when(scopeService.isTenantIsolationEnforced()).thenReturn(true);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/ispf/api/v1/auth/me");
+        request.setContextPath("/ispf");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (req, res) -> { });
+        assertThat(response.getStatus()).isEqualTo(200);
+
+        MockHttpServletRequest treeRequest = new MockHttpServletRequest("GET", "/ispf/api/v1/objects/root");
+        treeRequest.setContextPath("/ispf");
+        MockHttpServletResponse denied = new MockHttpServletResponse();
+        filter.doFilter(treeRequest, denied, (req, res) -> { });
+        assertThat(denied.getStatus()).isEqualTo(403);
+    }
+
+    @Test
     void asyncDispatchIsFiltered() {
         assertThat(new TenantTreeScopeFilter(scopeService) {
             boolean probe() {

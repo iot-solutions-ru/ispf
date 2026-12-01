@@ -42,7 +42,7 @@ public class TenantTreeScopeFilter extends OncePerRequestFilter {
         try {
             scope = resolveScope();
         } catch (TenantScopeDeniedException denied) {
-            if (isAlwaysAllowed(request)) {
+            if (isAlwaysAllowed(requestPath(request))) {
                 scope = ObjectTreeTenantContext.Scope.globalPlatform();
             } else {
                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Tenant assignment required");
@@ -81,8 +81,16 @@ public class TenantTreeScopeFilter extends OncePerRequestFilter {
         return ObjectTreeTenantContext.Scope.unscoped();
     }
 
-    private static boolean isAlwaysAllowed(HttpServletRequest request) {
+    private static String requestPath(HttpServletRequest request) {
         String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (uri != null && contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            return uri.substring(contextPath.length());
+        }
+        return uri;
+    }
+
+    static boolean isAlwaysAllowed(String uri) {
         if (uri == null) {
             return false;
         }
