@@ -7,6 +7,7 @@ import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.core.object.VariableStorageMode;
+import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.api.support.ObjectCollaborationSupport;
 import com.ispf.server.config.IspfRoles;
@@ -62,6 +63,7 @@ public class ObjectVariableController {
     private final ObjectMapper objectMapper;
     private final ObjectEditLeaseService editLeaseService;
     private final AuditEventService auditEventService;
+    private final AlertRuleService alertRuleService;
 
     public ObjectVariableController(
             ObjectManager objectManager,
@@ -73,7 +75,8 @@ public class ObjectVariableController {
             FederationProxyService federationProxyService,
             ObjectMapper objectMapper,
             ObjectEditLeaseService editLeaseService,
-            AuditEventService auditEventService
+            AuditEventService auditEventService,
+            AlertRuleService alertRuleService
     ) {
         this.objectManager = objectManager;
         this.platformUserService = platformUserService;
@@ -85,6 +88,7 @@ public class ObjectVariableController {
         this.objectMapper = objectMapper;
         this.editLeaseService = editLeaseService;
         this.auditEventService = auditEventService;
+        this.alertRuleService = alertRuleService;
     }
 
     @GetMapping("/by-path/variables")
@@ -212,6 +216,7 @@ public class ObjectVariableController {
             Variable existing = node.getVariable(name)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             variableMemberAccessService.requireWrite(existing, path, authentication);
+            alertRuleService.validateExternalTiming(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);

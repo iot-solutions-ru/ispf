@@ -2,6 +2,7 @@ package com.ispf.server.alert;
 
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
@@ -602,6 +603,45 @@ public class AlertRuleService {
         if (rateLimitSeconds != null && rateLimitSeconds < 0) {
             throw new IllegalArgumentException("rateLimitSeconds must not be negative");
         }
+    }
+
+    /**
+     * Direct variable write. Rule create and update already check timing and then store it themselves.
+     */
+    public void validateExternalTiming(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.ALERT
+                || value == null
+                || value.rowCount() == 0
+                || (!"delaySeconds".equals(name) && !"pollIntervalMs".equals(name))) {
+            return;
+        }
+        Integer timing = readTiming(value.firstRow().get("value"));
+        if (timing == null) {
+            return;
+        }
+        if ("delaySeconds".equals(name)) {
+            validateTiming(timing, null, null);
+            return;
+        }
+        validateTiming(null, timing, null);
+    }
+
+    private static Integer readTiming(Object raw) {
+        if (raw instanceof Integer number) {
+            return number;
+        }
+        if (raw instanceof Long number && number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
+            return number.intValue();
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     public record CreateAlertRuleRequest(
