@@ -227,6 +227,7 @@ public class ObjectVariableController {
             eventFilterObjectService.validateExternalVariable(node, name, value);
             objectVariableService.validateExternalAlertVariable(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
+            eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);
