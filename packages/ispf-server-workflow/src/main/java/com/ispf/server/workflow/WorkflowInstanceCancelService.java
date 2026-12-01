@@ -1,5 +1,6 @@
 package com.ispf.server.workflow;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.plugin.workflow.InstanceStatus;
 import com.ispf.server.spi.WorkflowPlatformSql;
 import com.ispf.server.persistence.WorkflowInstanceRepository;
@@ -43,6 +44,9 @@ public class WorkflowInstanceCancelService {
     public Map<String, Object> cancel(String instanceId, String reason, String detailJson, String cancelledBy) {
         WorkflowInstanceEntity entity = instanceRepository.findById(instanceId)
                 .orElseThrow(() -> new IllegalArgumentException("Workflow instance not found: " + instanceId));
+        if (entity.getWorkflowPath() == null || !ObjectTreeTenantContext.isCanonicalVisible(entity.getWorkflowPath())) {
+            throw new WorkflowInstanceNotFoundException(instanceId);
+        }
 
         if (InstanceStatus.FAILED.name().equals(entity.getStatus())
                 || InstanceStatus.COMPLETED.name().equals(entity.getStatus())) {
