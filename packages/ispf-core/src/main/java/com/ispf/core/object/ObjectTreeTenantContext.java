@@ -288,10 +288,13 @@ public final class ObjectTreeTenantContext {
         if (path == null || path.isEmpty() || !path.equals(path.trim())) {
             return false;
         }
-        if (path.indexOf('/') >= 0 || path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0) {
+        if (path.indexOf('\0') >= 0) {
             return false;
         }
         if (!ROOT_PATH.equals(path) && !path.startsWith("root.")) {
+            return false;
+        }
+        if (!hasValidTenantSegment(path)) {
             return false;
         }
         int start = 0;
@@ -317,10 +320,13 @@ public final class ObjectTreeTenantContext {
         if (prefix == null || prefix.isEmpty() || !prefix.equals(prefix.trim())) {
             return false;
         }
-        if (prefix.indexOf('/') >= 0 || prefix.indexOf('\\') >= 0 || prefix.indexOf('\0') >= 0) {
+        if (prefix.indexOf('\0') >= 0) {
             return false;
         }
         if (!ROOT_PATH.equals(prefix) && !prefix.startsWith("root.")) {
+            return false;
+        }
+        if (!hasValidTenantSegment(prefix)) {
             return false;
         }
         int start = 0;
@@ -407,16 +413,32 @@ public final class ObjectTreeTenantContext {
         return pathOrPrefix;
     }
 
+    /**
+     * Object names may hold spaces, {@code /} and {@code \} (existing data does); only empty segments and control
+     * characters are refused. Isolation does not depend on them: visibility compares whole dot-separated segments,
+     * and the tenant id segment is checked strictly by {@link #hasValidTenantSegment}.
+     */
     private static boolean isValidSegment(String segment) {
-        if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+        if (segment.isEmpty()) {
             return false;
         }
         for (int i = 0; i < segment.length(); i++) {
-            if (Character.isWhitespace(segment.charAt(i))) {
+            if (Character.isISOControl(segment.charAt(i))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Under {@code root.tenant.} the tenant id segment must be a plain id (no whitespace, slash or backslash). */
+    private static boolean hasValidTenantSegment(String pathOrPrefix) {
+        if (!pathOrPrefix.startsWith(TENANTS_ROOT_DOT)) {
+            return true;
+        }
+        int start = TENANTS_ROOT_DOT.length();
+        int dot = pathOrPrefix.indexOf('.', start);
+        String tenantId = dot < 0 ? pathOrPrefix.substring(start) : pathOrPrefix.substring(start, dot);
+        return tenantId.isEmpty() || isValidTenantId(tenantId);
     }
 
     private static boolean isValidTenantId(String tenantId) {

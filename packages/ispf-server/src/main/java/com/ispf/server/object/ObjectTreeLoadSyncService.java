@@ -17,6 +17,8 @@ import com.ispf.server.persistence.ObjectVariableRepository;
 import com.ispf.server.persistence.entity.ObjectNodeEntity;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
 import com.ispf.server.platform.analytics.engine.AnalyticsTagCatalogService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,8 @@ import java.util.Set;
  */
 @Service
 public class ObjectTreeLoadSyncService {
+
+    private static final Logger log = LoggerFactory.getLogger(ObjectTreeLoadSyncService.class);
 
     private final ObjectManager objectManager;
     private final ObjectNodeRepository nodeRepository;
@@ -297,8 +301,14 @@ public class ObjectTreeLoadSyncService {
     void loadFromDatabase() {
         ObjectTree objectTree = objectManager.tree();
         List<ObjectNodeEntity> nodes = nodeRepository.findAllByOrderByPathAsc();
+        List<ObjectNodeEntity> loaded = new ArrayList<>(nodes.size());
         for (ObjectNodeEntity entity : nodes) {
             if ("root".equals(entity.getPath())) {
+                continue;
+            }
+            if (!ObjectTreeTenantContext.isValidPath(entity.getPath())) {
+                log.error("Skipping object_nodes row with malformed path '{}' (id {}); fix or delete it in the database",
+                        entity.getPath(), entity.getId());
                 continue;
             }
             // Always project persisted node config (incl. audit flags) onto RAM.
@@ -306,17 +316,14 @@ public class ObjectTreeLoadSyncService {
             // with defaults and wiped runtime settings after restart.
             registerNodeFromEntity(entity, List.of());
             objectTree.ensureParentLink(entity.getPath());
+            loaded.add(entity);
         }
         objectTree.rebuildChildIndex();
-        List<String> nodePaths = nodes.stream()
+        List<String> nodePaths = loaded.stream()
                 .map(ObjectNodeEntity::getPath)
-                .filter(path -> !"root".equals(path))
                 .toList();
         Map<String, List<ObjectVariableEntity>> variablesByPath = loadVariablesByPath(nodePaths);
-        for (ObjectNodeEntity entity : nodes) {
-            if ("root".equals(entity.getPath())) {
-                continue;
-            }
+        for (ObjectNodeEntity entity : loaded) {
             PlatformObject node = objectTree.require(entity.getPath());
             for (ObjectVariableEntity varEntity : variablesByPath.getOrDefault(entity.getPath(), List.of())) {
                 if (node.variables().containsKey(varEntity.getName())) {

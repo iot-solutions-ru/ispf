@@ -140,6 +140,8 @@ class ObjectTreeTenantIsolationTest {
                     "root/platform",
                     "root\\platform",
                     "root.platform\0",
+                    "root.tenant.acme x.platform.devices.pump-1",
+                    "root.tenant.acme/x.platform.devices.pump-1",
                     " root.platform.devices.pump-1 ",
                     "foreign.root",
                     "../beta"
@@ -152,16 +154,34 @@ class ObjectTreeTenantIsolationTest {
 
             assertThatThrownBy(() -> tree.resolveChildPath("root.platform", ".."))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> tree.resolveChildPath("root.platform", "a/b"))
+            assertThatThrownBy(() -> tree.resolveChildPath("root.platform", "a\u0001b"))
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> tree.resolveChildPath("root.platform", "a\\b"))
-                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(tree.resolveChildPath("root.platform.devices", "pump 9"))
+                    .isEqualTo("root.tenant.acme.platform.devices.pump 9");
+            assertThat(tree.resolveChildPath("root.platform.devices", "a/b"))
+                    .isEqualTo("root.tenant.acme.platform.devices.a/b");
             assertThatThrownBy(() -> tree.resolveChildPath("root", "bypass"))
                     .isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> tree.resolveChildPath("root.tenant.beta.platform", "x"))
                     .isInstanceOf(ObjectNotFoundException.class);
             assertThat(tree.resolveChildPath("root.platform.devices", "pump-9"))
                     .isEqualTo("root.tenant.acme.platform.devices.pump-9");
+        });
+    }
+
+    @Test
+    void legacyNamesWithSpacesOrSlashesStillRegisterAndResolve() {
+        registerFolder("root.platform.devices.legacy name x", "legacy-space", ObjectType.DEVICE);
+        registerFolder("root.platform.devices.a/b\\c", "legacy-slash", ObjectType.DEVICE);
+        registerFolder("root.tenant.acme.platform.devices.Pump 2", "acme-space", ObjectType.DEVICE);
+
+        assertThat(tree.findByPath("root.platform.devices.legacy name x")).isPresent();
+        assertThat(tree.findByPath("root.platform.devices.a/b\\c")).isPresent();
+        ObjectTreeTenantContext.runWithTenant("acme", () -> {
+            assertThat(tree.findByPath("root.platform.devices.Pump 2"))
+                    .map(PlatformObject::path)
+                    .contains("root.tenant.acme.platform.devices.Pump 2");
+            assertThat(tree.findByPath("root.platform.devices.legacy name x")).isEmpty();
         });
     }
 

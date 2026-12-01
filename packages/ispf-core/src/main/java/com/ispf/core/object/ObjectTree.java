@@ -422,14 +422,11 @@ public class ObjectTree {
     }
 
     private static boolean isValidChildSegment(String segment) {
-        if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
-            return false;
-        }
-        if (segment.indexOf('/') >= 0 || segment.indexOf('\\') >= 0 || segment.indexOf('\0') >= 0) {
+        if (segment.isEmpty()) {
             return false;
         }
         for (int i = 0; i < segment.length(); i++) {
-            if (Character.isWhitespace(segment.charAt(i))) {
+            if (Character.isISOControl(segment.charAt(i))) {
                 return false;
             }
         }
