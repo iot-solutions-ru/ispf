@@ -11,8 +11,8 @@ import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.api.support.ObjectCollaborationSupport;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.correlator.EventCorrelatorService;
-import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
+import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableService;
@@ -224,7 +224,7 @@ public class ObjectVariableController {
             Variable existing = node.getVariable(name)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             variableMemberAccessService.requireWrite(existing, path, authentication);
-            eventFilterObjectService.validateExternalExpression(node, name, value);
+            eventFilterObjectService.validateExternalVariable(node, name, value);
             objectVariableService.validateExternalAlertVariable(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
