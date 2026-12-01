@@ -84,12 +84,7 @@ public class EventFilterObjectService {
         if (definition.filterId() == null || definition.filterId().isBlank()) {
             throw new IllegalArgumentException("filterId is required");
         }
-        if (definition.timeWindowMs() < 0) {
-            throw new IllegalArgumentException("timeWindowMs must not be negative");
-        }
-        if (definition.timeWindowMs() > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("timeWindowMs must not exceed " + Integer.MAX_VALUE);
-        }
+        requireValidTimeWindow(definition.timeWindowMs());
         if (definition.eventNamePattern() != null && definition.eventNamePattern().isBlank()) {
             throw new IllegalArgumentException("eventNamePattern must not be blank");
         }
@@ -128,21 +123,31 @@ public class EventFilterObjectService {
     }
 
     /**
-     * Direct variable write. Upsert validates the expression and then stores it itself.
+     * Direct variable write. Upsert validates the same fields and then stores them itself.
      */
-    public void validateExternalExpression(PlatformObject node, String name, DataRecord value) {
+    public void validateExternalVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.EVENT_FILTER
-                || !"filterExpression".equals(name)
                 || value == null
                 || value.rowCount() == 0) {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
-            return;
+        switch (name) {
+            case "filterExpression" -> {
+                if (raw instanceof String text) {
+                    requireReadableExpression(text);
+                }
+            }
+            case "timeWindowMs" -> {
+                Long window = readWindow(raw);
+                if (window != null) {
+                    requireValidTimeWindow(window);
+                }
+            }
+            default -> {
+            }
         }
-        requireReadableExpression(text);
     }
 
     private void requireReadableExpression(String expression) {
@@ -151,6 +156,29 @@ public class EventFilterObjectService {
         } catch (ExpressionException ex) {
             throw new IllegalArgumentException("filterExpression: " + ex.getMessage(), ex);
         }
+    }
+
+    private static void requireValidTimeWindow(long timeWindowMs) {
+        if (timeWindowMs < 0) {
+            throw new IllegalArgumentException("timeWindowMs must not be negative");
+        }
+        if (timeWindowMs > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("timeWindowMs must not exceed " + Integer.MAX_VALUE);
+        }
+    }
+
+    private static Long readWindow(Object raw) {
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     @Transactional

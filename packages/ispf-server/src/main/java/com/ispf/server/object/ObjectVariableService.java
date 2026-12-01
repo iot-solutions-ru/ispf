@@ -17,6 +17,7 @@ import com.ispf.core.object.VariableStorageMode;
 import com.ispf.expression.BindingExpressionValidator;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
+import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
@@ -801,18 +802,27 @@ public class ObjectVariableService {
     }
 
     /**
-     * Direct variable write checks for an alert rule. Rule create, update, and legacy restore
-     * write {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
+     * {@code pollIntervalMs}, {@code deactivateDelaySeconds}, {@code rateLimitSeconds}),
+     * {@code conditionExpr}, {@code deactivateExpr}, {@code triggerMessage},
+     * {@code targetObjectPath} or {@code watchVariable}. Rule create, update, and legacy restore
+     * write these fields themselves after their own checks and must not pass through this method.
      * {@code rateLimitSeconds} uses the same rule as rule save: a negative integer is rejected,
-     * zero stays allowed, and a value that is not an integer is rejected.
+     * zero stays allowed, and a value that is not an integer is rejected. {@code watchVariable}
+     * uses the same lookup as rule save: a blank name is rejected, a non-string is rejected, and a
+     * name must exist on the target object.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
+        AlertRuleService.validateExternalTiming(node, name, value);
         if (node == null
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
                 || (!"conditionExpr".equals(name)
                 && !"deactivateExpr".equals(name)
+                && !"triggerMessage".equals(name)
+                && !"targetObjectPath".equals(name)
+                && !"watchVariable".equals(name)
                 && !"rateLimitSeconds".equals(name))) {
             return;
         }
@@ -827,7 +837,41 @@ public class ObjectVariableService {
             }
             return;
         }
+        if ("targetObjectPath".equals(name)) {
+            if (!(raw instanceof String path)) {
+                throw new IllegalArgumentException("targetObjectPath must be a string");
+            }
+            objectManager.require(path);
+            return;
+        }
+        if ("watchVariable".equals(name)) {
+            if (raw == null || (raw instanceof String blank && blank.isBlank())) {
+                throw new IllegalArgumentException("watchVariable is required");
+            }
+            if (!(raw instanceof String text)) {
+                throw new IllegalArgumentException("watchVariable must be a string");
+            }
+            PlatformObject target = objectManager.require(alertTargetPath(node));
+            if (target.getVariable(text).isEmpty()) {
+                throw new IllegalArgumentException("Unknown watchVariable: " + text);
+            }
+            return;
+        }
         if (!(raw instanceof String text)) {
+            return;
+        }
+        if ("triggerMessage".equals(name)) {
+            if (text.isBlank()) {
+                return;
+            }
+            if (expressionEngine == null) {
+                throw new IllegalStateException("Alert condition checks are not configured");
+            }
+            try {
+                expressionEngine.validateCelCompile(text);
+            } catch (ExpressionException ex) {
+                throw new IllegalArgumentException("triggerMessage: " + ex.getMessage(), ex);
+            }
             return;
         }
         if ("deactivateExpr".equals(name)) {
@@ -865,6 +909,14 @@ public class ObjectVariableService {
             }
         }
         return null;
+    }
+
+    private static String alertTargetPath(PlatformObject node) {
+        return node.getVariable("targetObjectPath")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
     }
 
     private void requireAlertEngines() {
