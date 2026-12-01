@@ -44,6 +44,7 @@ public class BlueprintEngine {
     }
 
     public BlueprintDefinition createBlueprint(BlueprintDefinition model) {
+        requireGlobalCatalogScope();
         validateBlueprintType(model);
         ensureCatalogContainers();
         releaseOrphanedName(model.name());
@@ -56,6 +57,7 @@ public class BlueprintEngine {
     }
 
     public BlueprintDefinition updateBlueprint(BlueprintDefinition model) {
+        requireGlobalCatalogScope();
         validateBlueprintType(model);
         ensureCatalogContainers();
         BlueprintDefinition stored = registry.update(model);
@@ -64,6 +66,16 @@ public class BlueprintEngine {
             syncSingletonInstance(stored);
         }
         return stored;
+    }
+
+    /**
+     * The catalog ({@code root.platform.*-blueprints} and the registry) is shared by every tenant; a tenant-scoped
+     * caller (request, bundle install, agent tool) must not change it. Checked before the registry is touched.
+     */
+    private static void requireGlobalCatalogScope() {
+        if (ObjectTreeTenantContext.current().isTenant()) {
+            throw new BlueprintException("The blueprint catalog is global; tenant users cannot change it");
+        }
     }
 
     /**
@@ -91,6 +103,7 @@ public class BlueprintEngine {
     }
 
     public void deleteBlueprint(String blueprintId) {
+        requireGlobalCatalogScope();
         registry.delete(blueprintId);
         attachments.removeIf(a -> a.blueprintId().equals(blueprintId));
     }
