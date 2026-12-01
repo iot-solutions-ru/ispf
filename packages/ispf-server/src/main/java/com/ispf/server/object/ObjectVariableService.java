@@ -809,10 +809,19 @@ public class ObjectVariableService {
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
-                || (!"conditionExpr".equals(name) && !"deactivateExpr".equals(name))) {
+                || (!"conditionExpr".equals(name)
+                && !"deactivateExpr".equals(name)
+                && !"rateLimitSeconds".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
+        if ("rateLimitSeconds".equals(name)) {
+            Integer rateLimit = readAlertTiming(raw);
+            if (rateLimit != null && rateLimit < 0) {
+                throw new IllegalArgumentException("rateLimitSeconds must not be negative");
+            }
+            return;
+        }
         if (!(raw instanceof String text)) {
             return;
         }
@@ -834,6 +843,23 @@ public class ObjectVariableService {
         requireAlertEngines();
         expressionEngine.requireBooleanAlertCondition(text);
         formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private static Integer readAlertTiming(Object raw) {
+        if (raw instanceof Integer number) {
+            return number;
+        }
+        if (raw instanceof Long number && number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
+            return number.intValue();
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private void requireAlertEngines() {
