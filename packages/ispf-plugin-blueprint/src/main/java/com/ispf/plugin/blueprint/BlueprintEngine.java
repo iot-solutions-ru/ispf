@@ -3,6 +3,7 @@ package com.ispf.plugin.blueprint;
 import com.ispf.core.object.BlueprintContribution;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.FunctionDescriptor;
@@ -514,7 +515,8 @@ public class BlueprintEngine {
 
     /**
      * A deleted catalog node leaves the definition in memory. The same name may be created again.
-     * A definition whose node is still in the tree keeps the name.
+     * A definition whose node is still in the tree keeps the name. The catalog is global, so the node is looked up
+     * outside any tenant scope: a tenant caller must not see a live global node as missing.
      * The caller deletes the persisted row for the returned definition.
      */
     public Optional<BlueprintDefinition> releaseOrphanedName(String name) {
@@ -523,7 +525,9 @@ public class BlueprintEngine {
             return Optional.empty();
         }
         BlueprintDefinition model = existing.get();
-        if (model.systemIntrinsic() || objectTree.findByPath(model.catalogObjectPath()).isPresent()) {
+        boolean catalogNodePresent = ObjectTreeTenantContext.callUnscoped(
+                () -> objectTree.findByPath(model.catalogObjectPath()).isPresent());
+        if (model.systemIntrinsic() || catalogNodePresent) {
             throw new BlueprintException("Model already exists: " + name);
         }
         deleteBlueprint(model.id());
