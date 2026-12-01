@@ -19,6 +19,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Fixed
 
+- **Driver DDK template version** — `packages/ispf-driver-ddk/template/gradle.properties` sets `ispfVersion=1.0.19` to match the platform `version`; it was left at `1.0.0` after the 1.0.19 release and `DriverDdkTemplateTest` failed in the `driver-packs` job.
 - **Report variable writes** — writing report `maxRows` rejects non-positive numbers and numeric strings (same rule as definition save). `refreshIntervalMs` on dashboard/mimic/report also rejects non-positive numeric strings and values above `Integer.MAX_VALUE`.
 - **Report definition validation** — save/deploy reject a blank title, blank column `field`, blank parameter name (names are trimmed), non-scalar `defaultParameters`, and a `dataSourcePath` that is not an existing `DATA_SOURCE` (tenant allow first, then lookup on the canonical path; run/list keep allow-only so a deleted source does not break list/run). Report SQL rejects stacked statements (`;`) outside quotes/comments; a trailing `;` is stripped on validate/store/run.
 - **Expression call/fire/query ReDoS** — `call` / `fire` / `queryRows` / `queryScalar` platform bindings use possessive argument captures so unsuccessful inputs (e.g. `call(a` + long spaces without `)`) stay linear. Blank trailing args such as `call(fn, )` and `queryRows( )` still match; consumers trim.
