@@ -10,6 +10,7 @@ import com.ispf.expression.ExpressionEngine;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.correlator.EventCorrelatorService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.security.PlatformUserService;
@@ -79,6 +80,9 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
 
     @Mock
     private EventFilterObjectService eventFilterObjectService;
+
+    @Mock
+    private EventCorrelatorService eventCorrelatorService;
 
     @Test
     void unreadableTriggerMessageVariableIsRejected() {
@@ -161,7 +165,8 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
                         null,
                         new ExpressionEngine(),
                         null
-                )
+                ),
+                eventCorrelatorService
         );
     }
 
