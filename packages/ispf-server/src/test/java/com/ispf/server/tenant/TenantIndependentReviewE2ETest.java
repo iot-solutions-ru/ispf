@@ -10,7 +10,9 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.server.event.EventService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.persistence.ObjectNodeRepository;
+import com.ispf.server.persistence.WorkflowInstanceRepository;
 import com.ispf.server.persistence.entity.ObjectNodeEntity;
+import com.ispf.server.persistence.entity.WorkflowInstanceEntity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,12 +30,15 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * HTTP regressions for the independent review of the core tenant tree isolation: global events leaking to tenants,
- * tenant blueprint writes destroying global definitions, and legacy object names with spaces or slashes.
+ * tenant blueprint writes destroying global definitions, legacy object names with spaces or slashes, and
+ * cross-tenant writes by user path, credential path and workflow instance id.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -57,6 +62,8 @@ class TenantIndependentReviewE2ETest {
     private EventService eventService;
     @Autowired
     private ObjectNodeRepository nodeRepository;
+    @Autowired
+    private WorkflowInstanceRepository workflowInstanceRepository;
 
     @Test
     void tenantEventListDoesNotReturnGlobalObjectEvents() throws Exception {
@@ -107,8 +114,7 @@ class TenantIndependentReviewE2ETest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(blueprintJson(name)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
-                                "/api/v1/blueprints/" + id)
+        mockMvc.perform(delete("/api/v1/blueprints/" + id)
                         .header("Authorization", "Bearer " + tenantToken))
                 .andExpect(status().isForbidden());
 
@@ -158,6 +164,99 @@ class TenantIndependentReviewE2ETest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
         assertThat(objectManager.tree().findByPath("root.platform.devices.broken-" + suffix)).isEmpty();
+    }
+
+    @Test
+    void tenantAdminCannotDeleteAnotherTenantsUserByObjectPath() throws Exception {
+        String suffix = suffix();
+        String alpha = "ua" + suffix;
+        String beta = "ub" + suffix;
+        String adminToken = login("admin", "admin");
+        createTenant(adminToken, alpha, "Ua-pass-1!");
+        createTenant(adminToken, beta, "Ub-pass-1!");
+        String alphaToken = login(alpha + "-admin", "Ua-pass-1!");
+
+        mockMvc.perform(delete("/api/v1/objects/by-path")
+                        .param("path", "root.platform.security.users." + beta + "-admin")
+                        .header("Authorization", "Bearer " + alphaToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/objects/by-path")
+                        .param("path", "root.platform.security.users.admin")
+                        .header("Authorization", "Bearer " + alphaToken))
+                .andExpect(status().isForbidden());
+
+        login(beta + "-admin", "Ub-pass-1!");
+        login("admin", "admin");
+    }
+
+    @Test
+    void credentialsFollowTheCallersTenantPartition() throws Exception {
+        String suffix = suffix();
+        String alpha = "ca" + suffix;
+        String beta = "cb" + suffix;
+        String adminToken = login("admin", "admin");
+        createTenant(adminToken, alpha, "Ca-pass-1!");
+        createTenant(adminToken, beta, "Cb-pass-1!");
+        String alphaToken = login(alpha + "-admin", "Ca-pass-1!");
+        String betaPath = "root.tenant." + beta + ".platform.credentials.vault-" + suffix;
+        String globalPath = "root.platform.credentials.vault-" + suffix;
+
+        putCredential(adminToken, betaPath, "global-kind").andExpect(status().isOk());
+        putCredential(adminToken, globalPath, "global-kind").andExpect(status().isOk());
+
+        putCredential(alphaToken, betaPath, "tenant-kind").andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/credentials/by-path").param("path", betaPath)
+                        .header("Authorization", "Bearer " + alphaToken))
+                .andExpect(status().isForbidden());
+
+        putCredential(alphaToken, globalPath, "tenant-kind").andExpect(status().isOk());
+        String ownCanonical = "root.tenant." + alpha + ".platform.credentials.vault-" + suffix;
+        assertThat(mockMvc.perform(get("/api/v1/credentials/by-path").param("path", ownCanonical)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains("\"kind\":\"tenant-kind\"");
+        assertThat(mockMvc.perform(get("/api/v1/credentials/by-path").param("path", globalPath)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).doesNotContain("tenant-kind");
+    }
+
+    @Test
+    void tenantCannotCancelAnotherTenantsWorkflowInstance() throws Exception {
+        String suffix = suffix();
+        String alpha = "wa" + suffix;
+        String beta = "wb" + suffix;
+        String adminToken = login("admin", "admin");
+        createTenant(adminToken, alpha, "Wa-pass-1!");
+        createTenant(adminToken, beta, "Wb-pass-1!");
+        String alphaToken = login(alpha + "-admin", "Wa-pass-1!");
+
+        WorkflowInstanceEntity instance = new WorkflowInstanceEntity();
+        instance.setId(UUID.randomUUID().toString());
+        instance.setWorkflowPath("root.tenant." + beta + ".platform.workflows.flow-" + suffix);
+        instance.setStatus("WAITING");
+        instance.setStartedAt(Instant.now());
+        instance.setUpdatedAt(Instant.now());
+        workflowInstanceRepository.save(instance);
+
+        mockMvc.perform(post("/api/v1/workflows/instances/" + instance.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + alphaToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"cross-tenant\"}"))
+                .andExpect(status().isNotFound());
+        assertThat(workflowInstanceRepository.findById(instance.getId()))
+                .map(WorkflowInstanceEntity::getStatus)
+                .contains("WAITING");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions putCredential(String token, String path, String kind)
+            throws Exception {
+        return mockMvc.perform(put("/api/v1/credentials/by-path").param("path", path)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        { "kind": "%s", "secret": "s3cret", "metadata": {} }
+                        """.formatted(kind)));
     }
 
     private static String blueprintJson(String name) {
