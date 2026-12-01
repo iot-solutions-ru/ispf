@@ -161,6 +161,29 @@ class EventCorrelatorServiceInvalidPayloadFilterTest {
         assertDoesNotThrow(() -> service().validateExternalPayloadFilter(correlatorNode(), "payloadFilterExpr", text("false")));
     }
 
+    @Test
+    void blankPayloadVariableReachesSetVariableValue() {
+        assertPayloadVariableIsStored("");
+    }
+
+    @Test
+    void falsePayloadVariableReachesSetVariableValue() {
+        assertPayloadVariableIsStored("false");
+    }
+
+    private void assertPayloadVariableIsStored(String expression) {
+        PlatformObject node = correlatorNode();
+        DataRecord value = text(expression);
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(node);
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "payloadFilterExpr", value))
+                .thenReturn(node.getVariable("payloadFilterExpr").orElseThrow());
+
+        assertDoesNotThrow(() -> controller().setVariable(CORRELATOR_PATH, "payloadFilterExpr", value, ADMIN, HttpHeaders.EMPTY));
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "payloadFilterExpr", value);
+    }
+
     private EventCorrelatorService service() {
         return new EventCorrelatorService(
                 automationTreeService,
