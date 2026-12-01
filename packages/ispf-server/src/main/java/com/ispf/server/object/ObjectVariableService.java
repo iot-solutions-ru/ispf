@@ -809,10 +809,25 @@ public class ObjectVariableService {
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
-                || (!"conditionExpr".equals(name) && !"deactivateExpr".equals(name))) {
+                || (!"conditionExpr".equals(name)
+                && !"deactivateExpr".equals(name)
+                && !"watchVariable".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
+        if ("watchVariable".equals(name)) {
+            if (raw == null || (raw instanceof String text && text.isBlank())) {
+                throw new IllegalArgumentException("watchVariable is required");
+            }
+            if (!(raw instanceof String text)) {
+                return;
+            }
+            PlatformObject target = objectManager.require(alertTargetPath(node));
+            if (target.getVariable(text).isEmpty()) {
+                throw new IllegalArgumentException("Unknown watchVariable: " + text);
+            }
+            return;
+        }
         if (!(raw instanceof String text)) {
             return;
         }
@@ -834,6 +849,14 @@ public class ObjectVariableService {
         requireAlertEngines();
         expressionEngine.requireBooleanAlertCondition(text);
         formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private static String alertTargetPath(PlatformObject node) {
+        return node.getVariable("targetObjectPath")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
     }
 
     private void requireAlertEngines() {
