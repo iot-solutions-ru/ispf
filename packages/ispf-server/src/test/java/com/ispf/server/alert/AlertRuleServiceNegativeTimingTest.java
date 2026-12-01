@@ -9,6 +9,7 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.alert.AlertRuleService.CreateAlertRuleRequest;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.correlator.EventCorrelatorService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.federation.FederationProxyService;
@@ -87,6 +88,9 @@ class AlertRuleServiceNegativeTimingTest {
 
     @Mock
     private EventFilterObjectService eventFilterObjectService;
+
+    @Mock
+    private EventCorrelatorService eventCorrelatorService;
 
     @Test
     void negativeDelayIsRejectedBeforeSave() {
@@ -171,7 +175,8 @@ class AlertRuleServiceNegativeTimingTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
-                new ObjectVariableService(null, null, null, null, null, null, null, null)
+                new ObjectVariableService(null, null, null, null, null, null, null, null),
+                eventCorrelatorService
         );
     }
 
