@@ -136,8 +136,9 @@ public class ObjectVariableService {
     @Transactional
     public Variable setVariableValue(String path, String name, DataRecord value, Instant observedAt) {
         assertUserVariable(name);
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         rejectNonPositiveRefreshInterval(node, name, value);
         rejectNonPositiveCycleInterval(node, name, value);
         WorkflowStoredJson.rejectUnreadable(node, name, value);
@@ -151,10 +152,10 @@ public class ObjectVariableService {
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
         node.setVariableValue(name, value);
         Variable variable = node.getVariable(name).orElseThrow();
-        objectManager.persistVariable(path, variable);
+        objectManager.persistVariable(canonicalPath, variable);
         objectManager.bumpRevision(node);
         objectManager.recordAudit(
-                path,
+                canonicalPath,
                 "SET_VARIABLE_VALUE",
                 name,
                 revisionBefore,
@@ -163,7 +164,7 @@ public class ObjectVariableService {
         );
         objectManager.publishConfigChange(
                 ObjectChangeEvent.variableUpdated(
-                        path,
+                        canonicalPath,
                         name,
                         false,
                         true,
@@ -182,8 +183,9 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Cannot delete catalog variable: " + name);
         }
         assertUserVariable(name);
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         if (CatalogSchemaVariables.isIntrinsicSchemaVariable(node, name, blueprintRegistry)) {
             throw new IllegalArgumentException("Cannot delete catalog variable: " + name);
         }
@@ -196,19 +198,19 @@ public class ObjectVariableService {
         Map<String, Object> before = variableSnapshot(existing.get());
         node.removeVariable(name);
         if (variableHistoryService != null) {
-            variableHistoryService.forgetVariable(path, name);
+            variableHistoryService.forgetVariable(canonicalPath, name);
         }
-        variableRepository.deleteByObjectPathAndName(path, name);
+        variableRepository.deleteByObjectPathAndName(canonicalPath, name);
         objectManager.bumpRevision(node);
         objectManager.recordAudit(
-                path,
+                canonicalPath,
                 "DELETE_VARIABLE",
                 name,
                 revisionBefore,
                 node.revision(),
                 mapper.auditDiff(before, null)
         );
-        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(path, name), node);
+        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(canonicalPath, name), node);
     }
 
     @Transactional
@@ -256,10 +258,11 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Reserved variable name: " + name);
         }
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
-        objectManager.assertExpectedRevision(path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         Variable variable = new Variable(
                 name,
@@ -273,20 +276,20 @@ public class ObjectVariableService {
                 writeRoles
         );
         node.addVariable(variable);
-        objectManager.persistVariable(path, variable);
+        objectManager.persistVariable(canonicalPath, variable);
         if (variableHistoryService != null) {
-            variableHistoryService.forgetVariable(path, name);
+            variableHistoryService.forgetVariable(canonicalPath, name);
         }
         objectManager.bumpRevision(node);
         objectManager.recordAudit(
-                path,
+                canonicalPath,
                 "CREATE_VARIABLE",
                 name,
                 revisionBefore,
                 node.revision(),
                 mapper.auditDiff(null, variableSnapshot(variable))
         );
-        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(path, name), node);
+        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(canonicalPath, name), node);
         return node.getVariable(name).orElseThrow();
     }
 
@@ -322,8 +325,9 @@ public class ObjectVariableService {
             List<String> writeRoles,
             DataSchema schema
     ) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
@@ -366,17 +370,17 @@ public class ObjectVariableService {
             );
         }
         node.addVariable(updated);
-        objectManager.persistVariable(path, updated);
+        objectManager.persistVariable(canonicalPath, updated);
         objectManager.bumpRevision(node);
         objectManager.recordAudit(
-                path,
+                canonicalPath,
                 "UPDATE_VARIABLE",
                 name,
                 revisionBefore,
                 node.revision(),
                 mapper.auditDiff(before, variableDefinitionSnapshot(updated))
         );
-        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(path, name), node);
+        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(canonicalPath, name), node);
         return updated;
     }
 
@@ -385,6 +389,8 @@ public class ObjectVariableService {
         if (function == null || function.name() == null || function.name().isBlank()) {
             throw new IllegalArgumentException("Function name is required");
         }
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
         String sourceType;
         try {
             sourceType = canonicalSourceType(function.sourceType());
@@ -422,7 +428,7 @@ public class ObjectVariableService {
                     );
                 }
                 scriptValidator.validate(toSave.sourceBody());
-                scriptValidator.validateResolvedTargets(toSave.sourceBody(), path, objectManager);
+                scriptValidator.validateResolvedTargets(toSave.sourceBody(), canonicalPath, objectManager);
                 if (scriptValidator.containsSqlStep(toSave.sourceBody())) {
                     String canonicalDs = requireSqlDataSource(toSave.dataSourcePath());
                     // Rebuild when trimmed/omitted form differs (incl. whitespace-only → null).
@@ -471,13 +477,12 @@ public class ObjectVariableService {
                 throw new IllegalArgumentException("Function " + function.name() + ": " + ex.getMessage(), ex);
             }
         }
-        objectManager.assertExpectedRevision(path);
-        PlatformObject node = objectManager.tree().require(path);
+        objectManager.assertExpectedRevision(canonicalPath);
         if (pulseConfig != null) {
             String targetPath = pulseConfig.objectPath() != null && !pulseConfig.objectPath().isBlank()
                     ? pulseConfig.objectPath()
-                    : path;
-            PlatformObject target = targetPath.equals(path)
+                    : canonicalPath;
+            PlatformObject target = targetPath.equals(canonicalPath)
                     ? node
                     : objectManager.tree().findByPath(targetPath).orElseThrow(
                             () -> new IllegalArgumentException("Unknown object: " + targetPath));
@@ -488,7 +493,7 @@ public class ObjectVariableService {
         }
         long revisionBefore = node.revision();
         FunctionDescriptor before = node.functions().get(toSave.name());
-        javaFunctionRuntimeService.syncOnSave(path, toSave, before);
+        javaFunctionRuntimeService.syncOnSave(canonicalPath, toSave, before);
         node.addFunction(toSave);
         objectManager.persistNodeConfig(
                 node,
@@ -496,7 +501,7 @@ public class ObjectVariableService {
                 toSave.name(),
                 mapper.auditDiff(before, toSave)
         );
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return toSave;
     }
 
@@ -504,7 +509,7 @@ public class ObjectVariableService {
      * Blank {@code dataSourcePath} is valid — SQL runs on the platform catalog at invoke time.
      * A non-blank path must name an existing {@link ObjectType#DATA_SOURCE}.
      *
-     * @return trimmed path, or {@code null} when omitted
+     * @return trimmed canonical path, or {@code null} when omitted
      */
     private String requireSqlDataSource(String dataSourcePath) {
         if (dataSourcePath == null || dataSourcePath.isBlank()) {
@@ -516,7 +521,7 @@ public class ObjectVariableService {
         if (source.type() != ObjectType.DATA_SOURCE) {
             throw new IllegalArgumentException("Not a data source: " + path + " (type " + source.type() + ")");
         }
-        return path;
+        return canonicalPathOf(source, path);
     }
 
     private static String canonicalSourceType(String sourceType) {
@@ -548,8 +553,9 @@ public class ObjectVariableService {
 
     @Transactional
     public void deleteFunction(String path, String name) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         BlueprintOwnedMember.assertDeletableFunction(node, name);
         FunctionDescriptor before = node.functions().get(name);
         if (before == null) {
@@ -557,9 +563,9 @@ public class ObjectVariableService {
         }
         long revisionBefore = node.revision();
         node.removeFunction(name);
-        javaFunctionRuntimeService.unregister(path, name);
+        javaFunctionRuntimeService.unregister(canonicalPath, name);
         objectManager.persistNodeConfig(node, "DELETE_FUNCTION", name, mapper.auditDiff(before, null));
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
     }
 
     @Transactional
@@ -567,20 +573,22 @@ public class ObjectVariableService {
         if (event == null || event.name() == null || event.name().isBlank()) {
             throw new IllegalArgumentException("Event name is required");
         }
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         EventDescriptor before = node.events().get(event.name());
         node.addEvent(event);
         objectManager.persistNodeConfig(node, "UPSERT_EVENT", event.name(), mapper.auditDiff(before, event));
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return event;
     }
 
     @Transactional
     public void deleteEvent(String path, String name) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         BlueprintOwnedMember.assertDeletableEvent(node, name);
         EventDescriptor before = node.events().get(name);
         if (before == null) {
@@ -589,7 +597,7 @@ public class ObjectVariableService {
         long revisionBefore = node.revision();
         node.removeEvent(name);
         objectManager.persistNodeConfig(node, "DELETE_EVENT", name, mapper.auditDiff(before, null));
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
     }
 
     @Transactional
@@ -624,8 +632,9 @@ public class ObjectVariableService {
             VariableStorageMode storageMode
     ) {
         telemetryPolicyService.validatePublishModeOverride(telemetryPublishMode);
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
@@ -641,27 +650,28 @@ public class ObjectVariableService {
                 telemetryPublishMode
         );
         node.addVariable(updated);
-        objectManager.persistVariable(path, updated);
+        objectManager.persistVariable(canonicalPath, updated);
         objectManager.bumpRevision(node);
-        telemetryPolicyService.invalidateVariable(path, name);
+        telemetryPolicyService.invalidateVariable(canonicalPath, name);
         if (variableHistoryService != null) {
-            variableHistoryService.refreshSamplingPolicy(path, name);
+            variableHistoryService.refreshSamplingPolicy(canonicalPath, name);
         }
         objectManager.recordAudit(
-                path,
+                canonicalPath,
                 "UPDATE_VARIABLE_HISTORY",
                 name,
                 revisionBefore,
                 node.revision(),
                 mapper.auditDiff(before, variableHistorySnapshot(updated))
         );
-        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(path, name), node);
+        objectManager.publishConfigChange(ObjectChangeEvent.variableUpdated(canonicalPath, name), node);
         return updated;
     }
 
     @Transactional
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
         if (variable.writable()) {
@@ -669,8 +679,8 @@ public class ObjectVariableService {
         } else {
             variable.setComputedValue(value);
         }
-        objectManager.persistVariable(path, variable);
-        objectManager.publish(ObjectChangeEvent.variableUpdated(path, name));
+        objectManager.persistVariable(canonicalPath, variable);
+        objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
         return variable;
     }
 
@@ -681,25 +691,31 @@ public class ObjectVariableService {
             DataSchema schema,
             DataRecord value
     ) {
-        synchronized (objectManager.lockForVariable(path, name)) {
-            PlatformObject node = objectManager.tree().require(path);
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        synchronized (objectManager.lockForVariable(canonicalPath, name)) {
+            node = objectManager.tree().require(canonicalPath);
             if (node.getVariable(name).isPresent()) {
-                return setSystemVariableValue(path, name, value);
+                return setSystemVariableValue(canonicalPath, name, value);
             }
-            Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(path, name);
+            Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
             if (persisted.isPresent()) {
                 ObjectVariableEntity entity = persisted.get();
                 node.addVariable(mapper.toVariable(entity));
-                return setSystemVariableValue(path, name, value);
+                return setSystemVariableValue(canonicalPath, name, value);
             }
             Variable created = new Variable(name, schema, false, false, value);
             node.addVariable(created);
             // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
             // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.
-            objectManager.persistVariable(path, created);
-            objectManager.publish(ObjectChangeEvent.variableUpdated(path, name));
+            objectManager.persistVariable(canonicalPath, created);
+            objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
             return created;
         }
+    }
+
+    private static String canonicalPathOf(PlatformObject node, String fallback) {
+        return node != null && node.path() != null ? node.path() : fallback;
     }
 
     private void assertSchemaEditable(PlatformObject node, String name) {

@@ -8,11 +8,14 @@ import com.ispf.server.correlator.EventCorrelator;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Correlator nodes under {@code root.platform.correlators}. Public entry points stay on
- * {@link AutomationTreeService} so transaction boundaries do not move.
+ * Correlator nodes under {@code root.platform.correlators} (both global and tenant partitions).
+ * Public entry points stay on {@link AutomationTreeService} so transaction boundaries do not move.
  */
 final class AutomationCorrelatorCatalog {
 
@@ -24,9 +27,17 @@ final class AutomationCorrelatorCatalog {
 
     List<EventCorrelator> listCorrelators() {
         List<EventCorrelator> correlators = new ArrayList<>();
-        for (PlatformObject node : tree.objectManager.tree().all()) {
-            if (node.type() == ObjectType.CORRELATOR
-                    && node.path().startsWith(AutomationTreeService.CORRELATORS_ROOT + ".")) {
+        Set<String> seen = new HashSet<>();
+        for (PlatformObject node : tree.objectManager.tree().childrenOf(AutomationTreeService.CORRELATORS_ROOT)) {
+            if (node.type() == ObjectType.CORRELATOR && seen.add(node.path())) {
+                correlators.add(toCorrelator(node));
+            }
+        }
+        List<PlatformObject> typed = new ArrayList<>(
+                tree.objectManager.tree().findByTypes(Set.of(ObjectType.CORRELATOR)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
                 correlators.add(toCorrelator(node));
             }
         }
@@ -57,10 +68,10 @@ final class AutomationCorrelatorCatalog {
             boolean enabled
     ) {
         String path = uniqueCorrelatorPath(name);
-        createCorrelatorNode(path, name, targetObjectPath, patternType, eventName, secondEventName,
-                windowSeconds, minOccurrences, cooldownSeconds, sequenceGapSeconds, actionType, actionTarget,
-                payloadFilterExpr, enabled, null);
-        EventCorrelator correlator = getCorrelator(path);
+        String canonicalPath = createCorrelatorNode(path, name, targetObjectPath, patternType, eventName,
+                secondEventName, windowSeconds, minOccurrences, cooldownSeconds, sequenceGapSeconds,
+                actionType, actionTarget, payloadFilterExpr, enabled, null);
+        EventCorrelator correlator = getCorrelator(canonicalPath);
         tree.indexRefresh.afterCorrelatorCreated(correlator);
         return correlator;
     }
@@ -81,49 +92,50 @@ final class AutomationCorrelatorCatalog {
             String payloadFilterExpr,
             Boolean enabled
     ) {
-        EventCorrelator previous = getCorrelator(path);
         PlatformObject node = requireCorrelator(path);
+        String canonicalPath = node.path() != null ? node.path() : path;
+        EventCorrelator previous = toCorrelator(node);
         if (name != null && !name.isBlank()) {
-            tree.objectManager.updateInfo(path, name, node.description());
+            tree.objectManager.updateInfo(canonicalPath, name, node.description());
         }
         if (targetObjectPath != null) {
-            tree.setString(path, "targetObjectPath", targetObjectPath);
+            tree.setString(canonicalPath, "targetObjectPath", targetObjectPath);
         }
         if (patternType != null) {
-            tree.setString(path, "patternType", patternType.name());
+            tree.setString(canonicalPath, "patternType", patternType.name());
         }
         if (eventName != null) {
-            tree.setString(path, "eventName", eventName);
+            tree.setString(canonicalPath, "eventName", eventName);
         }
         if (secondEventName != null) {
-            tree.setString(path, "secondEventName", secondEventName);
+            tree.setString(canonicalPath, "secondEventName", secondEventName);
         }
         if (windowSeconds != null) {
-            tree.setInteger(path, "windowSeconds", windowSeconds);
+            tree.setInteger(canonicalPath, "windowSeconds", windowSeconds);
         }
         if (minOccurrences != null) {
-            tree.setInteger(path, "minOccurrences", minOccurrences);
+            tree.setInteger(canonicalPath, "minOccurrences", minOccurrences);
         }
         if (cooldownSeconds != null) {
-            tree.setInteger(path, "cooldownSeconds", cooldownSeconds);
+            tree.setInteger(canonicalPath, "cooldownSeconds", cooldownSeconds);
         }
         if (sequenceGapSeconds != null) {
-            tree.setInteger(path, "sequenceGapSeconds", sequenceGapSeconds);
+            tree.setInteger(canonicalPath, "sequenceGapSeconds", sequenceGapSeconds);
         }
         if (actionType != null) {
-            tree.setString(path, "actionType", actionType.name());
+            tree.setString(canonicalPath, "actionType", actionType.name());
         }
         if (actionTarget != null) {
-            tree.setString(path, "actionTarget", actionTarget);
+            tree.setString(canonicalPath, "actionTarget", actionTarget);
         }
         if (payloadFilterExpr != null) {
-            tree.setString(path, "payloadFilterExpr", payloadFilterExpr);
+            tree.setString(canonicalPath, "payloadFilterExpr", payloadFilterExpr);
         }
         if (enabled != null) {
-            tree.setBoolean(path, "enabled", enabled);
+            tree.setBoolean(canonicalPath, "enabled", enabled);
         }
-        tree.objectManager.persistNodeTree(path);
-        EventCorrelator correlator = getCorrelator(path);
+        tree.objectManager.persistNodeTree(canonicalPath);
+        EventCorrelator correlator = getCorrelator(canonicalPath);
         tree.indexRefresh.afterCorrelatorUpdated(previous, correlator);
         return correlator;
     }
@@ -140,8 +152,8 @@ final class AutomationCorrelatorCatalog {
 
     void deleteCorrelator(String path) {
         EventCorrelator correlator = getCorrelator(path);
-        tree.correlatorWindowStore.clearCorrelator(path);
-        tree.objectManager.delete(path);
+        tree.correlatorWindowStore.clearCorrelator(correlator.id());
+        tree.objectManager.delete(correlator.id());
         tree.indexRefresh.afterCorrelatorDeleted(correlator);
     }
 
@@ -205,7 +217,7 @@ final class AutomationCorrelatorCatalog {
         );
     }
 
-    void createCorrelatorNode(
+    String createCorrelatorNode(
             String path,
             String displayName,
             String targetObjectPath,
@@ -224,25 +236,27 @@ final class AutomationCorrelatorCatalog {
     ) {
         tree.ensureParent(path);
         String name = AutomationTreeService.leafName(path);
-        tree.objectManager.create(AutomationTreeService.parentPath(path), name, ObjectType.CORRELATOR, displayName,
-                "Event correlator", "correlator-v1");
-        tree.ensureCorrelatorStructureInternal(path);
-        tree.setString(path, "targetObjectPath", targetObjectPath != null ? targetObjectPath : "");
-        tree.setString(path, "patternType", patternType.name());
-        tree.setString(path, "eventName", eventName);
-        tree.setString(path, "secondEventName", secondEventName != null ? secondEventName : "");
-        tree.setInteger(path, "windowSeconds", windowSeconds);
-        tree.setInteger(path, "minOccurrences", minOccurrences);
-        tree.setInteger(path, "cooldownSeconds", cooldownSeconds);
-        tree.setInteger(path, "sequenceGapSeconds", sequenceGapSeconds);
-        tree.setString(path, "actionType", actionType.name());
-        tree.setString(path, "actionTarget", actionTarget);
-        tree.setString(path, "payloadFilterExpr", payloadFilterExpr != null ? payloadFilterExpr : "");
-        tree.setBoolean(path, "enabled", enabled);
+        PlatformObject created = tree.objectManager.create(AutomationTreeService.parentPath(path), name,
+                ObjectType.CORRELATOR, displayName, "Event correlator", "correlator-v1");
+        String canonicalPath = created.path() != null ? created.path() : path;
+        tree.ensureCorrelatorStructureInternal(canonicalPath);
+        tree.setString(canonicalPath, "targetObjectPath", targetObjectPath != null ? targetObjectPath : "");
+        tree.setString(canonicalPath, "patternType", patternType.name());
+        tree.setString(canonicalPath, "eventName", eventName);
+        tree.setString(canonicalPath, "secondEventName", secondEventName != null ? secondEventName : "");
+        tree.setInteger(canonicalPath, "windowSeconds", windowSeconds);
+        tree.setInteger(canonicalPath, "minOccurrences", minOccurrences);
+        tree.setInteger(canonicalPath, "cooldownSeconds", cooldownSeconds);
+        tree.setInteger(canonicalPath, "sequenceGapSeconds", sequenceGapSeconds);
+        tree.setString(canonicalPath, "actionType", actionType.name());
+        tree.setString(canonicalPath, "actionTarget", actionTarget);
+        tree.setString(canonicalPath, "payloadFilterExpr", payloadFilterExpr != null ? payloadFilterExpr : "");
+        tree.setBoolean(canonicalPath, "enabled", enabled);
         if (lastTriggeredAt != null) {
-            tree.setRuntimeString(path, "lastTriggeredAt", lastTriggeredAt.toString());
+            tree.setRuntimeString(canonicalPath, "lastTriggeredAt", lastTriggeredAt.toString());
         }
-        tree.objectManager.persistNodeTree(path);
+        tree.objectManager.persistNodeTree(canonicalPath);
+        return canonicalPath;
     }
 
     private EventCorrelator toCorrelator(PlatformObject node) {

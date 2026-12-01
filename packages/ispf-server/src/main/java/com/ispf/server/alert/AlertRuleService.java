@@ -2,6 +2,7 @@ package com.ispf.server.alert;
 
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.expression.ExpressionEngine;
@@ -85,17 +86,18 @@ public class AlertRuleService {
         validateTiming(request.delaySeconds(), request.pollIntervalMs(), request.deactivateDelaySeconds());
         notificationDispatchService.validateEmailTarget(request.notificationEmailTarget());
         requireExistingVariables(request.objectPath(), request.watchVariable(), true, request.payloadVariable());
-        validateTargetAndExpressions(
+        PlatformObject target = validateTargetAndExpressions(
                 request.objectPath(),
                 request.conditionExpr(),
                 request.anomalyModelId(),
                 request.deactivateExpr()
         );
+        String canonicalTargetPath = target.path() != null ? target.path() : request.objectPath();
         validateNotificationWebhookUrl(request.notificationWebhookUrl());
         requireTriggerMessage(request.triggerMessage());
         AlertRule created = automationTreeService.createAlertRule(
                 request.name(),
-                request.objectPath(),
+                canonicalTargetPath,
                 request.watchVariable(),
                 request.conditionExpr(),
                 request.eventName(),
@@ -135,21 +137,25 @@ public class AlertRuleService {
         AlertRule current = get(id);
         String objectPath = request.objectPath() != null ? request.objectPath() : current.objectPath();
         requireExistingVariables(objectPath, request.watchVariable(), request.watchVariable() != null, request.payloadVariable());
+        String canonicalRequestedObjectPath = null;
         if (request.objectPath() != null || request.conditionExpr() != null
                 || request.deactivateExpr() != null || request.anomalyModelId() != null) {
-            validateTargetAndExpressions(
-                    request.objectPath() != null ? request.objectPath() : current.objectPath(),
+            PlatformObject target = validateTargetAndExpressions(
+                    objectPath,
                     request.conditionExpr() != null ? request.conditionExpr() : current.conditionExpr(),
                     request.anomalyModelId() != null ? request.anomalyModelId() : current.anomalyModelId(),
                     request.deactivateExpr() != null ? request.deactivateExpr() : current.deactivateExpr()
             );
+            if (request.objectPath() != null) {
+                canonicalRequestedObjectPath = target.path() != null ? target.path() : request.objectPath();
+            }
         }
         validateNotificationWebhookUrl(request.notificationWebhookUrl());
         requireTriggerMessage(request.triggerMessage());
         AlertRule updated = automationTreeService.updateAlertRule(
-                id,
+                current.id(),
                 request.name(),
-                request.objectPath(),
+                canonicalRequestedObjectPath,
                 request.watchVariable(),
                 request.conditionExpr(),
                 request.eventName(),
@@ -196,9 +202,11 @@ public class AlertRuleService {
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void evaluateRule(AlertRule rule) {
-        synchronized (ruleLocks.computeIfAbsent(rule.id(), ignored -> new Object())) {
-            evaluateIsolated(rule);
-        }
+        ObjectTreeTenantContext.runForOwnerPath(rule.id(), () -> {
+            synchronized (ruleLocks.computeIfAbsent(rule.id(), ignored -> new Object())) {
+                evaluateIsolated(rule);
+            }
+        });
     }
 
     /** A failing rule is logged and counted; it must not abort the remaining rules of the same fan-out. */
@@ -544,13 +552,13 @@ public class AlertRuleService {
     }
 
     /** Validate target object exists and CEL expressions compile + formal-verify. Events live on the ALERT node. */
-    private void validateTargetAndExpressions(
+    private PlatformObject validateTargetAndExpressions(
             String targetObjectPath,
             String conditionExpr,
             String anomalyModelId,
             String deactivateExpr
     ) {
-        objectManager.require(targetObjectPath);
+        PlatformObject target = objectManager.require(targetObjectPath);
         if (anomalyModelId != null && !anomalyModelId.isBlank()) {
             anomalyAlertRuleEvaluator.requireKnownModel(anomalyModelId);
         } else {
@@ -564,6 +572,7 @@ public class AlertRuleService {
             expressionEngine.requireBooleanAlertDeactivate(deactivateExpr);
             formalVerificationService.requireSafeConditionForApply(deactivateExpr);
         }
+        return target;
     }
 
     private void requireTriggerMessage(String triggerMessage) {

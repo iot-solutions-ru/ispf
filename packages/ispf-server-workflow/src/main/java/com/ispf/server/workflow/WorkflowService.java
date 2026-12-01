@@ -2,6 +2,7 @@ package com.ispf.server.workflow;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.Variable;
@@ -120,7 +121,8 @@ public class WorkflowService {
         if (node.type() != ObjectType.WORKFLOW) {
             throw new IllegalArgumentException("Not a workflow object: " + path);
         }
-        objects.ensureWorkflowStructure(path);
+        String canonical = node.path() != null ? node.path() : path;
+        objects.ensureWorkflowStructure(canonical);
     }
 
     public WorkflowView getWorkflow(String path) {
@@ -128,8 +130,9 @@ public class WorkflowService {
         if (node.type() != ObjectType.WORKFLOW) {
             throw new IllegalArgumentException("Not a workflow object: " + path);
         }
+        String canonical = node.path() != null ? node.path() : path;
         return new WorkflowView(
-                path,
+                canonical,
                 readString(node, "title").orElse(node.displayName()),
                 readLifecycleStatus(node),
                 readString(node, "bpmnXml").orElse(""),
@@ -160,20 +163,23 @@ public class WorkflowService {
 
     @Transactional
     public WorkflowView saveBpmn(String path, String bpmnXml) throws WorkflowException {
+        PlatformObject node = objects.require(path);
+        String canonical = node.path() != null ? node.path() : path;
         BpmnProcess process = workflowEngine.parse(bpmnXml);
         verifySequenceFlowConditions(process);
         objects.setVariableValue(
-                path,
+                canonical,
                 "bpmnXml",
                 DataRecord.single(STRING_VALUE, Map.of("value", bpmnXml))
         );
-        return getWorkflow(path);
+        return getWorkflow(canonical);
     }
 
     @Transactional
     public WorkflowView updateStatus(String path, WorkflowLifecycleStatus status) {
+        PlatformObject node = objects.require(path);
+        String canonical = node.path() != null ? node.path() : path;
         if (status == WorkflowLifecycleStatus.ACTIVE) {
-            PlatformObject node = objects.require(path);
             String bpmnXml = readString(node, "bpmnXml").orElse("");
             if (!bpmnXml.isBlank()) {
                 try {
@@ -183,19 +189,19 @@ public class WorkflowService {
                 }
             }
             WorkflowEventTriggerIndex.parseTrigger(
-                    path,
+                    canonical,
                     readString(node, "triggerJson").orElse("{}"),
                     objectMapper
             );
         }
         objects.setVariableValue(
-                path,
+                canonical,
                 "status",
                 DataRecord.single(STRING_VALUE, Map.of("value", status.name()))
         );
         triggerIndexRefresh.scheduleFullRebuild();
-        webhookIndex.indexPath(path);
-        return getWorkflow(path);
+        webhookIndex.indexPath(canonical);
+        return getWorkflow(canonical);
     }
 
     private void verifySequenceFlowConditions(BpmnProcess process) {
@@ -220,13 +226,15 @@ public class WorkflowService {
 
     @Transactional
     public WorkflowView updateOperatorAppId(String path, String operatorAppId) {
+        PlatformObject node = objects.require(path);
+        String canonical = node.path() != null ? node.path() : path;
         String normalized = operatorAppId != null ? operatorAppId.trim() : "";
         objects.setVariableValue(
-                path,
+                canonical,
                 "operatorAppId",
                 DataRecord.single(STRING_VALUE, Map.of("value", normalized))
         );
-        return getWorkflow(path);
+        return getWorkflow(canonical);
     }
 
     /**
@@ -242,14 +250,16 @@ public class WorkflowService {
             String sideEffectClass,
             String webhookSlug
     ) {
-        ensureWorkflowStructure(path);
-        setStringVarIfPresent(path, "title", title);
-        setStringVarIfPresent(path, "inputSchemaJson", inputSchemaJson);
-        setStringVarIfPresent(path, "outputSchemaJson", outputSchemaJson);
-        setStringVarIfPresent(path, "toolDescription", toolDescription);
-        setStringVarIfPresent(path, "sideEffectClass", sideEffectClass);
-        setStringVarIfPresent(path, "webhookSlug", webhookSlug);
-        webhookIndex.indexPath(path);
+        PlatformObject node = objects.require(path);
+        String canonical = node.path() != null ? node.path() : path;
+        ensureWorkflowStructure(canonical);
+        setStringVarIfPresent(canonical, "title", title);
+        setStringVarIfPresent(canonical, "inputSchemaJson", inputSchemaJson);
+        setStringVarIfPresent(canonical, "outputSchemaJson", outputSchemaJson);
+        setStringVarIfPresent(canonical, "toolDescription", toolDescription);
+        setStringVarIfPresent(canonical, "sideEffectClass", sideEffectClass);
+        setStringVarIfPresent(canonical, "webhookSlug", webhookSlug);
+        webhookIndex.indexPath(canonical);
     }
 
     private void setStringVarIfPresent(String path, String variableName, String value) {
@@ -304,38 +314,54 @@ public class WorkflowService {
             Map<String, String> input
     ) throws WorkflowException {
         automationMetricsRecorder.recordWorkflowStart(trigger);
-        objects.ensureWorkflowStructure(path);
         PlatformObject node = objects.require(path);
-        String bpmnXml = readString(node, "bpmnXml").orElseThrow(() ->
-                new WorkflowException("Workflow BPMN is empty: " + path));
-        try {
-            WorkflowToolContract.validateInput(
-                    objectMapper,
-                    readString(node, "inputSchemaJson").orElse("{}"),
-                    input
-            );
-        } catch (WorkflowToolContract.WorkflowToolContractException e) {
-            throw new WorkflowException(e.getMessage(), e);
-        }
-        BpmnProcess process = workflowEngine.parse(bpmnXml);
-        WorkflowInstance instance = workflowEngine.start(path, process);
-        if (triggerObjectPath != null) {
-            instance.setVariable("triggerObjectPath", triggerObjectPath);
-        }
-        if (input != null) {
-            input.forEach(instance::setVariable);
-        }
+        String canonical = node.path() != null ? node.path() : path;
+        return callInWorkflowOwnerScope(canonical, () -> {
+            String effectiveTriggerPath = triggerObjectPath;
+            if (effectiveTriggerPath != null && !effectiveTriggerPath.isBlank()) {
+                if (!ObjectTreeTenantContext.current().isUnscoped()) {
+                    if (!ObjectTreeTenantContext.isValidPath(effectiveTriggerPath)) {
+                        throw new ObjectNotFoundException(effectiveTriggerPath);
+                    }
+                    String canonicalTrigger = ObjectTreeTenantContext.canonicalizeInputPath(effectiveTriggerPath);
+                    if (!ObjectTreeTenantContext.isCanonicalVisible(canonicalTrigger)) {
+                        throw new ObjectNotFoundException(effectiveTriggerPath);
+                    }
+                    effectiveTriggerPath = canonicalTrigger;
+                }
+            }
+            objects.ensureWorkflowStructure(canonical);
+            String bpmnXml = readString(node, "bpmnXml").orElseThrow(() ->
+                    new WorkflowException("Workflow BPMN is empty: " + canonical));
+            try {
+                WorkflowToolContract.validateInput(
+                        objectMapper,
+                        readString(node, "inputSchemaJson").orElse("{}"),
+                        input
+                );
+            } catch (WorkflowToolContract.WorkflowToolContractException e) {
+                throw new WorkflowException(e.getMessage(), e);
+            }
+            BpmnProcess process = workflowEngine.parse(bpmnXml);
+            WorkflowInstance instance = workflowEngine.start(canonical, process);
+            if (effectiveTriggerPath != null) {
+                instance.setVariable("triggerObjectPath", effectiveTriggerPath);
+            }
+            if (input != null) {
+                input.forEach(instance::setVariable);
+            }
 
-        WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(triggerObjectPath);
-        workflowEngine.runToCompletion(
-                instance,
-                process,
-                taskExecutor::executeServiceTask,
-                taskExecutor::executeMessageTask,
-                evaluator
-        );
-        finishStep(triggerObjectPath, instance, process, input);
-        return instance;
+            WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(effectiveTriggerPath);
+            workflowEngine.runToCompletion(
+                    instance,
+                    process,
+                    taskExecutor::executeServiceTask,
+                    taskExecutor::executeMessageTask,
+                    evaluator
+            );
+            finishStep(effectiveTriggerPath, instance, process, input);
+            return instance;
+        });
     }
 
     @Transactional
@@ -344,28 +370,32 @@ public class WorkflowService {
         if (node.type() != ObjectType.WORKFLOW) {
             throw new WorkflowException("Not a workflow: " + path);
         }
-        objects.ensureWorkflowStructure(path);
-        if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
-            throw new WorkflowException("Workflow tool requires ACTIVE status: " + path);
-        }
-        WorkflowView view = runWorkflow(
-                path,
-                null,
-                WorkflowStartTrigger.MANUAL,
-                input == null ? Map.of() : input
-        );
-        Map<String, String> variables = variablesFromInstanceState(objectMapper, path, view.instanceState());
-        Map<String, String> output = WorkflowToolContract.extractOutput(
-                objectMapper,
-                view.outputSchemaJson(),
-                variables
-        );
-        Map<String, Object> result = new HashMap<>();
-        result.put("status", "OK");
-        result.put("workflow", view);
-        result.put("output", output);
-        result.put("sideEffectClass", view.sideEffectClass());
-        return result;
+        String canonical = node.path() != null ? node.path() : path;
+        return callInWorkflowOwnerScope(canonical, () -> {
+            objects.ensureWorkflowStructure(canonical);
+            if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
+                throw new WorkflowException("Workflow tool requires ACTIVE status: " + canonical);
+            }
+            WorkflowView view = runWorkflow(
+                    canonical,
+                    null,
+                    WorkflowStartTrigger.MANUAL,
+                    input == null ? Map.of() : input
+            );
+            Map<String, String> variables = variablesFromInstanceState(
+                    objectMapper, canonical, view.instanceState());
+            Map<String, String> output = WorkflowToolContract.extractOutput(
+                    objectMapper,
+                    view.outputSchemaJson(),
+                    variables
+            );
+            Map<String, Object> result = new HashMap<>();
+            result.put("status", "OK");
+            result.put("workflow", view);
+            result.put("output", output);
+            result.put("sideEffectClass", view.sideEffectClass());
+            return result;
+        });
     }
 
     /**
@@ -426,7 +456,8 @@ public class WorkflowService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listRuns(String path) {
-        return instanceStore.listRuns(path).stream().map(entity -> {
+        String lookupPath = resolveVisibleWorkflowPathIfScoped(path);
+        return instanceStore.listRuns(lookupPath).stream().map(entity -> {
             Map<String, Object> row = new HashMap<>();
             row.put("instanceId", entity.getId());
             row.put("status", entity.getStatus());
@@ -442,6 +473,14 @@ public class WorkflowService {
     public List<Map<String, Object>> listSteps(String instanceId) {
         if (!instanceStore.exists(instanceId)) {
             throw new WorkflowInstanceNotFoundException(instanceId);
+        }
+        if (!ObjectTreeTenantContext.current().isUnscoped()) {
+            try {
+                String workflowPath = instanceStore.load(instanceId).instance().workflowPath();
+                objects.require(workflowPath);
+            } catch (WorkflowException ex) {
+                throw new WorkflowInstanceNotFoundException(instanceId);
+            }
         }
         return instanceStore.listSteps(instanceId).stream().map(step -> {
             Map<String, Object> row = new HashMap<>();
@@ -463,15 +502,28 @@ public class WorkflowService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listDeadLetters(String path, boolean unresolvedOnly) {
+        String lookupPath = resolveVisibleWorkflowPathIfScoped(path);
         var rows = unresolvedOnly
-                ? deadLetterService.listUnresolvedByPath(path)
-                : deadLetterService.listByPath(path);
+                ? deadLetterService.listUnresolvedByPath(lookupPath)
+                : deadLetterService.listByPath(lookupPath);
         return rows.stream().map(this::toDeadLetterRow).toList();
+    }
+
+    private String resolveVisibleWorkflowPathIfScoped(String path) {
+        if (ObjectTreeTenantContext.current().isUnscoped()) {
+            return path;
+        }
+        PlatformObject node = objects.require(path);
+        return node.path() != null ? node.path() : path;
     }
 
     @Transactional
     public Map<String, Object> resolveDeadLetter(String id) {
-        return toDeadLetterRow(deadLetterService.resolve(id));
+        WorkflowDeadLetterEntity resolved = deadLetterService.resolve(id);
+        if (!ObjectTreeTenantContext.current().isUnscoped()) {
+            objects.require(resolved.getWorkflowPath());
+        }
+        return toDeadLetterRow(resolved);
     }
 
     private Map<String, Object> toDeadLetterRow(WorkflowDeadLetterEntity entity) {
@@ -624,21 +676,26 @@ public class WorkflowService {
     public void handleVariableTrigger(String objectPath, String variableName) {
         List<String> failures = new ArrayList<>();
         for (String workflowPath : eventTriggerIndex.findVariableWorkflows(objectPath, variableName)) {
-            PlatformObject node;
-            try {
-                node = objects.require(workflowPath);
-            } catch (ObjectNotFoundException ex) {
-                log.warn("Skipping variable trigger for missing workflow {}: {}", workflowPath, ex.getMessage());
-                eventTriggerIndex.removeWorkflow(workflowPath);
-                continue;
-            }
-            if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
-                continue;
-            }
-            if (!isTriggerConditionMet(node, objectPath, variableName)) {
-                continue;
-            }
-            startTriggeredWorkflow(workflowPath, objectPath, WorkflowStartTrigger.VARIABLE, "variable", failures);
+            ObjectTreeTenantContext.runForOwnerPath(workflowPath, () -> {
+                PlatformObject node;
+                try {
+                    node = objects.require(workflowPath);
+                } catch (ObjectNotFoundException ex) {
+                    log.warn("Skipping variable trigger for missing workflow {}: {}", workflowPath, ex.getMessage());
+                    eventTriggerIndex.removeWorkflow(workflowPath);
+                    return;
+                }
+                if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
+                    return;
+                }
+                String resolvedObjectPath = node != null && !ObjectTreeTenantContext.current().isUnscoped()
+                        ? ObjectTreeTenantContext.canonicalizeInputPath(objectPath)
+                        : objectPath;
+                if (!isTriggerConditionMet(node, resolvedObjectPath, variableName)) {
+                    return;
+                }
+                startTriggeredWorkflow(workflowPath, resolvedObjectPath, WorkflowStartTrigger.VARIABLE, "variable", failures);
+            });
         }
         failTriggerStart(failures);
     }
@@ -647,18 +704,23 @@ public class WorkflowService {
     public void handleEventTrigger(String objectPath, String eventName) {
         List<String> failures = new ArrayList<>();
         for (String workflowPath : eventTriggerIndex.findEventWorkflows(objectPath, eventName)) {
-            PlatformObject node;
-            try {
-                node = objects.require(workflowPath);
-            } catch (ObjectNotFoundException ex) {
-                log.warn("Skipping event trigger for missing workflow {}: {}", workflowPath, ex.getMessage());
-                eventTriggerIndex.removeWorkflow(workflowPath);
-                continue;
-            }
-            if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
-                continue;
-            }
-            startTriggeredWorkflow(workflowPath, objectPath, WorkflowStartTrigger.EVENT, "event", failures);
+            ObjectTreeTenantContext.runForOwnerPath(workflowPath, () -> {
+                PlatformObject node;
+                try {
+                    node = objects.require(workflowPath);
+                } catch (ObjectNotFoundException ex) {
+                    log.warn("Skipping event trigger for missing workflow {}: {}", workflowPath, ex.getMessage());
+                    eventTriggerIndex.removeWorkflow(workflowPath);
+                    return;
+                }
+                if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
+                    return;
+                }
+                String resolvedObjectPath = !ObjectTreeTenantContext.current().isUnscoped()
+                        ? ObjectTreeTenantContext.canonicalizeInputPath(objectPath)
+                        : objectPath;
+                startTriggeredWorkflow(workflowPath, resolvedObjectPath, WorkflowStartTrigger.EVENT, "event", failures);
+            });
         }
         failTriggerStart(failures);
     }
@@ -864,6 +926,37 @@ public class WorkflowService {
                 .map(record -> record.firstRow().get("value"))
                 .map(Object::toString)
                 .filter(value -> !value.isBlank());
+    }
+
+    private static <T> T callInWorkflowOwnerScope(String ownerPath, WorkflowCallable<T> action)
+            throws WorkflowException {
+        try {
+            return ObjectTreeTenantContext.callForOwnerPath(ownerPath, () -> {
+                try {
+                    return action.call();
+                } catch (WorkflowException ex) {
+                    throw new UncheckedWorkflowException(ex);
+                }
+            });
+        } catch (UncheckedWorkflowException ex) {
+            throw ex.getCause();
+        }
+    }
+
+    @FunctionalInterface
+    private interface WorkflowCallable<T> {
+        T call() throws WorkflowException;
+    }
+
+    private static final class UncheckedWorkflowException extends RuntimeException {
+        private UncheckedWorkflowException(WorkflowException cause) {
+            super(cause);
+        }
+
+        @Override
+        public synchronized WorkflowException getCause() {
+            return (WorkflowException) super.getCause();
+        }
     }
 
     public record WorkflowView(

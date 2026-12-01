@@ -1,13 +1,15 @@
 package com.ispf.server.workflow;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.spi.WorkflowObjectAccess;
 import org.springframework.stereotype.Service;
 
-import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -24,38 +26,63 @@ public class WorkflowWebhookIndex {
     }
 
     public void rebuild() {
-        slugToPath.clear();
-        try {
-            for (PlatformObject child : objects.childrenOf("root.platform.workflows")) {
-                indexNode(child);
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            slugToPath.clear();
+            Set<String> seen = new HashSet<>();
+            try {
+                for (PlatformObject child : objects.childrenOf("root.platform.workflows")) {
+                    if (seen.add(child.path())) {
+                        indexNode(child);
+                    }
+                }
+            } catch (Exception ignored) {
+                // folder may not exist yet
             }
-        } catch (Exception ignored) {
-            // folder may not exist yet
-        }
+            try {
+                for (PlatformObject node : objects.all()) {
+                    if (node.type() == ObjectType.WORKFLOW && seen.add(node.path())) {
+                        indexNode(node);
+                    }
+                }
+            } catch (Exception ignored) {
+                // ignore
+            }
+        });
     }
 
     public void indexPath(String path) {
         if (path == null || path.isBlank()) {
             return;
         }
-        slugToPath.entrySet().removeIf(entry -> path.equals(entry.getValue()));
+        PlatformObject node;
         try {
-            indexNode(objects.require(path));
+            node = objects.require(path);
         } catch (Exception ignored) {
-            // ignore
+            return;
         }
+        String canonicalPath = node.path() != null ? node.path() : path;
+        slugToPath.entrySet().removeIf(entry -> canonicalPath.equals(entry.getValue()) || path.equals(entry.getValue()));
+        indexNode(node);
     }
 
     public Optional<String> resolve(String slug) {
         if (slug == null || slug.isBlank()) {
             return Optional.empty();
         }
-        String path = slugToPath.get(slug.trim());
-        if (path != null) {
-            return Optional.of(path);
+        String key = slug.trim();
+        String path = slugToPath.get(key);
+        if (path == null) {
+            rebuild();
+            path = slugToPath.get(key);
         }
-        rebuild();
-        return Optional.ofNullable(slugToPath.get(slug.trim()));
+        if (path == null) {
+            return Optional.empty();
+        }
+        if (!ObjectTreeTenantContext.current().isUnscoped()
+                && !ObjectTreeTenantContext.isCanonicalVisible(path)) {
+            return Optional.empty();
+        }
+        return Optional.of(path);
     }
 
     private void indexNode(PlatformObject node) {

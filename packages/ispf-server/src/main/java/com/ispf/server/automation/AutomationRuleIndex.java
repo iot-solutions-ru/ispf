@@ -1,5 +1,6 @@
 package com.ispf.server.automation;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.alert.AlertRule;
 import com.ispf.server.correlator.CorrelatorPatternType;
 import com.ispf.server.correlator.EventCorrelator;
@@ -29,23 +30,25 @@ public class AutomationRuleIndex {
     }
 
     public synchronized void rebuild() {
-        Map<String, List<String>> alertRulePathsByTarget = new HashMap<>();
-        Map<String, String> alertRuleKeyByPath = new HashMap<>();
-        for (AlertRule rule : treeService.listAlertRules()) {
-            indexAlertRule(alertRulePathsByTarget, alertRuleKeyByPath, rule);
-        }
-        Map<String, List<String>> correlatorPathsByEventName = new HashMap<>();
-        Map<String, String> correlatorEventKeysByPath = new HashMap<>();
-        for (EventCorrelator correlator : treeService.listCorrelators()) {
-            indexCorrelator(correlatorPathsByEventName, correlatorEventKeysByPath, correlator);
-        }
-        snapshot = new Snapshot(
-                freeze(alertRulePathsByTarget),
-                freeze(correlatorPathsByEventName),
-                Map.copyOf(alertRuleKeyByPath),
-                Map.copyOf(correlatorEventKeysByPath)
-        );
-        touchIndexed();
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            Map<String, List<String>> alertRulePathsByTarget = new HashMap<>();
+            Map<String, String> alertRuleKeyByPath = new HashMap<>();
+            for (AlertRule rule : treeService.listAlertRules()) {
+                indexAlertRule(alertRulePathsByTarget, alertRuleKeyByPath, rule);
+            }
+            Map<String, List<String>> correlatorPathsByEventName = new HashMap<>();
+            Map<String, String> correlatorEventKeysByPath = new HashMap<>();
+            for (EventCorrelator correlator : treeService.listCorrelators()) {
+                indexCorrelator(correlatorPathsByEventName, correlatorEventKeysByPath, correlator);
+            }
+            snapshot = new Snapshot(
+                    freeze(alertRulePathsByTarget),
+                    freeze(correlatorPathsByEventName),
+                    Map.copyOf(alertRuleKeyByPath),
+                    Map.copyOf(correlatorEventKeysByPath)
+            );
+            touchIndexed();
+        });
     }
 
     public synchronized void invalidate() {
@@ -123,9 +126,11 @@ public class AutomationRuleIndex {
     }
 
     public List<AlertRule> findAlertRules(String objectPath, String watchVariable) {
+        String lookupPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         List<String> paths = snapshot.alertRulePathsByTarget().getOrDefault(
-                alertKey(objectPath, watchVariable), List.of());
+                alertKey(lookupPath, watchVariable), List.of());
         return paths.stream()
+                .filter(AutomationRuleIndex::isRuleOrCorrelatorVisible)
                 .map(treeService::getAlertRule)
                 .filter(AlertRule::enabled)
                 .toList();
@@ -136,7 +141,7 @@ public class AutomationRuleIndex {
         Set<String> seen = new LinkedHashSet<>();
         List<EventCorrelator> correlators = new ArrayList<>();
         for (String path : paths) {
-            if (!seen.add(path)) {
+            if (!seen.add(path) || !isRuleOrCorrelatorVisible(path)) {
                 continue;
             }
             EventCorrelator correlator = treeService.getCorrelator(path);
@@ -145,6 +150,14 @@ public class AutomationRuleIndex {
             }
         }
         return correlators;
+    }
+
+    private static boolean isRuleOrCorrelatorVisible(String path) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped()) {
+            return true;
+        }
+        return ObjectTreeTenantContext.isCanonicalVisible(path, scope);
     }
 
     static String alertKey(String objectPath, String watchVariable) {
@@ -176,7 +189,11 @@ public class AutomationRuleIndex {
             Map<String, String> alertRuleKeyByPath,
             AlertRule rule
     ) {
-        String key = alertKey(rule.objectPath(), rule.watchVariable());
+        String targetObjectPath = ObjectTreeTenantContext.extractTenantId(rule.id())
+                .map(tenantId -> ObjectTreeTenantContext.canonicalizeInputPath(
+                        rule.objectPath(), ObjectTreeTenantContext.Scope.tenant(tenantId)))
+                .orElse(rule.objectPath());
+        String key = alertKey(targetObjectPath, rule.watchVariable());
         addPath(alertRulePathsByTarget, key, rule.id());
         alertRuleKeyByPath.put(rule.id(), key);
     }

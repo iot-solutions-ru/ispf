@@ -5,6 +5,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.plugin.blueprint.BlueprintEngine;
@@ -99,9 +100,11 @@ public class ObjectTreeLoadSyncService {
 
     /** Callers hold {@code ObjectManager.treeSyncLock} (write); no additional monitor here. */
     public void reloadFromDatabase(Runnable ensureBootstrapNodes) {
-        clearNonRootNodes();
-        loadFromDatabase();
-        ensureBootstrapNodes.run();
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            clearNonRootNodes();
+            loadFromDatabase();
+            ensureBootstrapNodes.run();
+        });
     }
 
     /** Locking is owned by {@code ObjectManager} (shared tree lock + per-path monitor). */
@@ -114,26 +117,28 @@ public class ObjectTreeLoadSyncService {
      * Removes RAM variables absent in PG; drops the path from RAM when the node no longer exists.
      */
     public void reloadPathFromDatabase(String path) {
-        ObjectTree objectTree = objectManager.tree();
-        if (path == null || path.isBlank() || "root".equals(path)) {
-            return;
-        }
-        Optional<ObjectNodeEntity> entityOpt = nodeRepository.findByPath(path);
-        if (entityOpt.isEmpty()) {
-            objectManager.removePathFromMemoryIfPresent(path);
-            forgetPath(path);
-            return;
-        }
-        List<ObjectVariableEntity> variableEntities =
-                loadVariablesByPath(List.of(path)).getOrDefault(path, List.of());
-        Optional<PlatformObject> existing = objectTree.findByPath(path);
-        if (existing.isEmpty()) {
-            registerNodeFromEntity(entityOpt.get(), variableEntities);
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            ObjectTree objectTree = objectManager.tree();
+            if (path == null || path.isBlank() || "root".equals(path)) {
+                return;
+            }
+            Optional<ObjectNodeEntity> entityOpt = nodeRepository.findByPath(path);
+            if (entityOpt.isEmpty()) {
+                objectManager.removePathFromMemoryIfPresent(path);
+                forgetPath(path);
+                return;
+            }
+            List<ObjectVariableEntity> variableEntities =
+                    loadVariablesByPath(List.of(path)).getOrDefault(path, List.of());
+            Optional<PlatformObject> existing = objectTree.findByPath(path);
+            if (existing.isEmpty()) {
+                registerNodeFromEntity(entityOpt.get(), variableEntities);
+                invalidateRulesCache(path);
+                return;
+            }
+            applyEntityToExistingNode(existing.get(), entityOpt.get(), variableEntities);
             invalidateRulesCache(path);
-            return;
-        }
-        applyEntityToExistingNode(existing.get(), entityOpt.get(), variableEntities);
-        invalidateRulesCache(path);
+        });
     }
 
     /**
@@ -142,112 +147,120 @@ public class ObjectTreeLoadSyncService {
      * @return {@code true} when the whole path was loaded (caller should run {@link #afterPathReloaded})
      */
     public boolean syncVariableFromDatabase(String path, String name) {
-        ObjectTree objectTree = objectManager.tree();
-        if (path == null || path.isBlank() || "root".equals(path) || name == null || name.isBlank()) {
-            return false;
-        }
-        Optional<ObjectVariableEntity> entityOpt = variableRepository.findByObjectPathAndName(path, name);
-        if (entityOpt.isEmpty()) {
-            objectTree.findByPath(path).ifPresent(node -> node.removeVariable(name));
-            forgetVariable(path, name);
+        return ObjectTreeTenantContext.callUnscoped(() -> {
+            ObjectTree objectTree = objectManager.tree();
+            if (path == null || path.isBlank() || "root".equals(path) || name == null || name.isBlank()) {
+                return false;
+            }
+            Optional<ObjectVariableEntity> entityOpt = variableRepository.findByObjectPathAndName(path, name);
+            if (entityOpt.isEmpty()) {
+                objectTree.findByPath(path).ifPresent(node -> node.removeVariable(name));
+                forgetVariable(path, name);
+                if (BindingRulesConstants.RULES_VARIABLE.equals(name)) {
+                    invalidateRulesCache(path);
+                }
+                return false;
+            }
+            if (objectTree.findByPath(path).isEmpty()) {
+                syncPathFromDatabase(path);
+                return true;
+            }
+            upsertVariableFromEntity(objectTree.require(path), entityOpt.get());
             if (BindingRulesConstants.RULES_VARIABLE.equals(name)) {
                 invalidateRulesCache(path);
             }
             return false;
-        }
-        if (objectTree.findByPath(path).isEmpty()) {
-            syncPathFromDatabase(path);
-            return true;
-        }
-        upsertVariableFromEntity(objectTree.require(path), entityOpt.get());
-        if (BindingRulesConstants.RULES_VARIABLE.equals(name)) {
-            invalidateRulesCache(path);
-        }
-        return false;
+        });
     }
 
     /** Refreshes derived rule/function/state indexes outside {@code ObjectManager}'s per-path lock. */
     public void afterPathReloaded(String path) {
-        if (path == null || path.isBlank() || "root".equals(path)) {
-            return;
-        }
-        Optional<PlatformObject> loaded = objectManager.tree().findByPath(path);
-        if (loaded.isEmpty()) {
-            evictSubtreeCaches(path);
-            return;
-        }
-        invalidateRulesCache(path);
-        if (bindingStatePort != null) {
-            bindingStatePort.invalidateCache(path);
-        }
-        if (dependencyIndex != null) {
-            try {
-                dependencyIndex.rebuild(path);
-            } catch (com.ispf.core.object.ObjectNotFoundException ignored) {
-                dependencyIndex.removeSubtree(path);
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            if (path == null || path.isBlank() || "root".equals(path)) {
+                return;
             }
-        }
-        if (javaFunctionRuntimeService != null) {
-            javaFunctionRuntimeService.syncObjectFunctions(path, loaded.get().functions());
-        }
-        if (tagCatalogService != null && loaded.get().getVariable(BindingRulesConstants.RULES_VARIABLE).isPresent()) {
-            tagCatalogService.invalidateCatalog();
-        }
+            Optional<PlatformObject> loaded = objectManager.tree().findByPath(path);
+            if (loaded.isEmpty()) {
+                evictSubtreeCaches(path);
+                return;
+            }
+            invalidateRulesCache(path);
+            if (bindingStatePort != null) {
+                bindingStatePort.invalidateCache(path);
+            }
+            if (dependencyIndex != null) {
+                try {
+                    dependencyIndex.rebuild(path);
+                } catch (com.ispf.core.object.ObjectNotFoundException ignored) {
+                    dependencyIndex.removeSubtree(path);
+                }
+            }
+            if (javaFunctionRuntimeService != null) {
+                javaFunctionRuntimeService.syncObjectFunctions(path, loaded.get().functions());
+            }
+            if (tagCatalogService != null && loaded.get().getVariable(BindingRulesConstants.RULES_VARIABLE).isPresent()) {
+                tagCatalogService.invalidateCatalog();
+            }
+        });
     }
 
     /** Refreshes derived rule/state indexes after a single config variable sync outside the per-path lock. */
     public void afterVariableSynced(String path, String name) {
-        if (path == null || path.isBlank() || "root".equals(path) || name == null || name.isBlank()) {
-            return;
-        }
-        if (BindingRulesConstants.RULES_VARIABLE.equals(name)) {
-            invalidateRulesCache(path);
-            if (dependencyIndex != null) {
-                if (objectManager.tree().findByPath(path).isPresent()) {
-                    try {
-                        dependencyIndex.rebuild(path);
-                    } catch (com.ispf.core.object.ObjectNotFoundException ignored) {
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            if (path == null || path.isBlank() || "root".equals(path) || name == null || name.isBlank()) {
+                return;
+            }
+            if (BindingRulesConstants.RULES_VARIABLE.equals(name)) {
+                invalidateRulesCache(path);
+                if (dependencyIndex != null) {
+                    if (objectManager.tree().findByPath(path).isPresent()) {
+                        try {
+                            dependencyIndex.rebuild(path);
+                        } catch (com.ispf.core.object.ObjectNotFoundException ignored) {
+                            dependencyIndex.removeSubtree(path);
+                        }
+                    } else {
                         dependencyIndex.removeSubtree(path);
                     }
-                } else {
-                    dependencyIndex.removeSubtree(path);
+                }
+                if (tagCatalogService != null) {
+                    tagCatalogService.invalidateCatalog();
+                }
+                return;
+            }
+            if (BindingStateVariables.BINDING_STATE.equals(name) && bindingStatePort != null) {
+                bindingStatePort.invalidateCache(path);
+            }
+        });
+    }
+
+    /** Rebuilds derived caches after a full {@link #reloadFromDatabase} outside the write lock. */
+    public void afterFullReload() {
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            invalidateRulesCache(null);
+            if (bindingStatePort != null) {
+                bindingStatePort.invalidateCache(null);
+            }
+            List<PlatformObject> nodes = objectManager.tree().all();
+            if (dependencyIndex != null) {
+                List<String> rulePaths = nodes.stream()
+                        .filter(node -> node.getVariable(BindingRulesConstants.RULES_VARIABLE).isPresent())
+                        .map(PlatformObject::path)
+                        .toList();
+                dependencyIndex.rebuildAll(rulePaths);
+            }
+            if (javaFunctionRuntimeService != null) {
+                javaFunctionRuntimeService.unregisterSubtree("root");
+                for (PlatformObject node : nodes) {
+                    if (!node.functions().isEmpty()) {
+                        javaFunctionRuntimeService.syncObjectFunctions(node.path(), node.functions());
+                    }
                 }
             }
             if (tagCatalogService != null) {
                 tagCatalogService.invalidateCatalog();
             }
-            return;
-        }
-        if (BindingStateVariables.BINDING_STATE.equals(name) && bindingStatePort != null) {
-            bindingStatePort.invalidateCache(path);
-        }
-    }
-
-    /** Rebuilds derived caches after a full {@link #reloadFromDatabase} outside the write lock. */
-    public void afterFullReload() {
-        invalidateRulesCache(null);
-        if (bindingStatePort != null) {
-            bindingStatePort.invalidateCache(null);
-        }
-        List<PlatformObject> nodes = objectManager.tree().all();
-        if (dependencyIndex != null) {
-            List<String> rulePaths = nodes.stream()
-                    .filter(node -> node.getVariable(BindingRulesConstants.RULES_VARIABLE).isPresent())
-                    .map(PlatformObject::path)
-                    .toList();
-            dependencyIndex.rebuildAll(rulePaths);
-        }
-        if (javaFunctionRuntimeService != null) {
-            javaFunctionRuntimeService.unregisterSubtree("root");
-            for (PlatformObject node : nodes) {
-                if (!node.functions().isEmpty()) {
-                    javaFunctionRuntimeService.syncObjectFunctions(node.path(), node.functions());
-                }
-            }
-        }
-        if (tagCatalogService != null) {
-            tagCatalogService.invalidateCatalog();
-        }
+        });
     }
 
     /** Evicts in-memory derived state for a deleted object path and its descendants ({@code path.*}). */

@@ -7,6 +7,7 @@ import com.ispf.core.dashboard.DashboardContextConstants;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -160,38 +161,44 @@ public class BindingRuleEngine {
     }
 
     private void runRules(String objectPath, Trigger trigger, boolean guardDepth) {
-        if (guardDepth) {
-            int depth = ACTIVATION_DEPTH.get();
-            if (depth >= MAX_DEPTH) {
-                throw truncated(objectPath, "depth limit " + MAX_DEPTH);
-            }
-            ACTIVATION_DEPTH.set(depth + 1);
-        }
-        try {
-            Set<String> changedVariables = new LinkedHashSet<>();
-            // Event rules this chain already emitted; a later pass must not emit them again.
-            Set<String> firedEventRules = new LinkedHashSet<>();
-            boolean changedInPass = false;
-            for (int pass = 0; pass < MAX_PASSES; pass++) {
-                changedInPass = evaluatePass(objectPath, trigger, changedVariables, firedEventRules);
-                if (!changedInPass) {
-                    break;
-                }
-                trigger = Trigger.manual();
-            }
-            if (changedInPass) {
-                throw truncated(objectPath, "pass limit " + MAX_PASSES);
-            }
-            for (String variableName : changedVariables) {
-                if (shouldPublishVariableUpdate(variableName)) {
-                    publicationService.publishVariableChange(objectPath, variableName, null);
-                }
-            }
-        } finally {
+        ObjectTreeTenantContext.runForOwnerPath(objectPath, () -> {
             if (guardDepth) {
-                ACTIVATION_DEPTH.set(Math.max(0, ACTIVATION_DEPTH.get() - 1));
+                int depth = ACTIVATION_DEPTH.get();
+                if (depth >= MAX_DEPTH) {
+                    throw truncated(objectPath, "depth limit " + MAX_DEPTH);
+                }
+                ACTIVATION_DEPTH.set(depth + 1);
             }
-        }
+            try {
+                Set<String> changedVariables = new LinkedHashSet<>();
+                // Event rules this chain already emitted; a later pass must not emit them again.
+                Set<String> firedEventRules = new LinkedHashSet<>();
+                Trigger currentTrigger = trigger;
+                boolean changedInPass = false;
+                for (int pass = 0; pass < MAX_PASSES; pass++) {
+                    changedInPass = evaluatePass(objectPath, currentTrigger, changedVariables, firedEventRules);
+                    if (!changedInPass) {
+                        break;
+                    }
+                    currentTrigger = Trigger.manual();
+                }
+                if (changedInPass) {
+                    throw truncated(objectPath, "pass limit " + MAX_PASSES);
+                }
+                String publishPath = objectManager.tree() != null
+                        ? objectManager.tree().resolveVisiblePath(objectPath).orElse(objectPath)
+                        : objectPath;
+                for (String variableName : changedVariables) {
+                    if (shouldPublishVariableUpdate(variableName)) {
+                        publicationService.publishVariableChange(publishPath, variableName, null);
+                    }
+                }
+            } finally {
+                if (guardDepth) {
+                    ACTIVATION_DEPTH.set(Math.max(0, ACTIVATION_DEPTH.get() - 1));
+                }
+            }
+        });
     }
 
     private static boolean shouldPublishVariableUpdate(String variableName) {
@@ -206,7 +213,8 @@ public class BindingRuleEngine {
             Set<String> firedEventRules
     ) {
         PlatformObject object = objectManager.require(objectPath);
-        List<BindingRule> rules = bindingRulesService.listRules(objectPath).stream()
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
+        List<BindingRule> rules = bindingRulesService.listRules(canonicalPath).stream()
                 .filter(BindingRule::enabled)
                 .filter(BindingRule::isReactive)
                 .sorted(Comparator.comparingInt(BindingRule::order))
@@ -216,11 +224,11 @@ public class BindingRuleEngine {
             if (UnresolvedBindingPlaceholders.blocksEvaluation(rule)) {
                 continue;
             }
-            if (!matchesTrigger(objectPath, rule, trigger)) {
+            if (!matchesTrigger(canonicalPath, rule, trigger)) {
                 continue;
             }
             if (rule.activators().async()) {
-                scheduleAsyncRule(objectPath, rule, trigger);
+                scheduleAsyncRule(canonicalPath, rule, trigger);
                 continue;
             }
             if (evaluateRule(object, rule, changedVariables, firedEventRules, trigger)) {
@@ -231,22 +239,24 @@ public class BindingRuleEngine {
     }
 
     private void scheduleAsyncRule(String objectPath, BindingRule rule, Trigger trigger) {
-        asyncExecutor.schedule(objectPath, rule, () -> runSingleAsyncRule(objectPath, rule, trigger));
+        asyncExecutor.schedule(objectPath, rule, () ->
+                ObjectTreeTenantContext.runForOwnerPath(objectPath, () -> runSingleAsyncRule(objectPath, rule, trigger)));
     }
 
     private void runSingleAsyncRule(String objectPath, BindingRule rule, Trigger trigger) {
         if (UnresolvedBindingPlaceholders.blocksEvaluation(rule)) {
             return;
         }
-        if (!matchesTrigger(objectPath, rule, trigger)) {
+        PlatformObject object = objectManager.require(objectPath);
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
+        if (!matchesTrigger(canonicalPath, rule, trigger)) {
             return;
         }
-        PlatformObject object = objectManager.require(objectPath);
         Set<String> changedVariables = new LinkedHashSet<>();
         if (evaluateRule(object, rule, changedVariables, new LinkedHashSet<>(), trigger)) {
             for (String variableName : changedVariables) {
                 if (shouldPublishVariableUpdate(variableName)) {
-                    publicationService.publishVariableChange(objectPath, variableName, null);
+                    publicationService.publishVariableChange(canonicalPath, variableName, null);
                 }
             }
         }

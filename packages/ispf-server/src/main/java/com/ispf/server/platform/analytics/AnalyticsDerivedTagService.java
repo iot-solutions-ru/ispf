@@ -1,5 +1,6 @@
 package com.ispf.server.platform.analytics;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -87,17 +88,19 @@ public class AnalyticsDerivedTagService {
             Authentication authentication,
             boolean enforceMemberAcl
     ) {
-        PlatformObject node = objectManager.require(devicePath);
-        if (node.type() != ObjectType.DEVICE) {
-            throw new IllegalArgumentException("Not a device: " + devicePath);
-        }
-        if (!isDerivedTagDevice(node)) {
-            return new DerivedTagRefreshResult(devicePath, "skipped", "No analytics derived-tag variables");
-        }
-        if (node.getVariable("oeePct").isPresent()) {
-            return refreshOee(node, observedAt, authentication, enforceMemberAcl);
-        }
-        return refreshScalarDerived(node, observedAt, authentication, enforceMemberAcl);
+        return ObjectTreeTenantContext.callForOwnerPath(devicePath, () -> {
+            PlatformObject node = objectManager.require(devicePath);
+            if (node.type() != ObjectType.DEVICE) {
+                throw new IllegalArgumentException("Not a device: " + devicePath);
+            }
+            if (!isDerivedTagDevice(node)) {
+                return new DerivedTagRefreshResult(devicePath, "skipped", "No analytics derived-tag variables");
+            }
+            if (node.getVariable("oeePct").isPresent()) {
+                return refreshOee(node, observedAt, authentication, enforceMemberAcl);
+            }
+            return refreshScalarDerived(node, observedAt, authentication, enforceMemberAcl);
+        });
     }
 
     @Transactional
@@ -118,7 +121,7 @@ public class AnalyticsDerivedTagService {
             Authentication authentication,
             boolean enforceMemberAcl
     ) {
-        String sourcePath = readString(node, "sourcePath").filter(s -> !s.isBlank()).orElse(node.path());
+        String sourcePath = resolveVisiblePathOrSelf(readString(node, "sourcePath").orElse(""), node.path());
         String sourceVariable = readString(node, "sourceVariable").orElse("");
         if (sourceVariable.isBlank()) {
             return new DerivedTagRefreshResult(node.path(), "skipped", "sourceVariable is empty");
@@ -168,10 +171,10 @@ public class AnalyticsDerivedTagService {
             Authentication authentication,
             boolean enforceMemberAcl
     ) {
-        String sourcePath = readString(node, "sourcePath").filter(s -> !s.isBlank()).orElse(node.path());
+        String sourcePath = resolveVisiblePathOrSelf(readString(node, "sourcePath").orElse(""), node.path());
         String windowBucket = readString(node, "windowBucket").orElse("8h");
         String sourceField = readString(node, "sourceField").orElse("value");
-        String eventFrameScope = readString(node, "eventFrameScope").filter(s -> !s.isBlank()).orElse(sourcePath);
+        String eventFrameScope = resolveVisiblePathOrSelf(readString(node, "eventFrameScope").orElse(""), sourcePath);
         String availabilityVar = readString(node, "availabilityVariable").orElse("");
         String performanceVar = readString(node, "performanceVariable").orElse("");
         String qualityVar = readString(node, "qualityVariable").orElse("");
@@ -246,6 +249,18 @@ public class AnalyticsDerivedTagService {
             }
         }
         return AnalyticsBlueprintBootstrap.ROLLING_AVG_MODEL;
+    }
+
+    private String resolveVisiblePathOrSelf(String configuredPath, String fallbackCanonicalPath) {
+        if (configuredPath == null || configuredPath.isBlank()) {
+            return fallbackCanonicalPath;
+        }
+        String trimmed = configuredPath.trim();
+        if (trimmed.equals(fallbackCanonicalPath)) {
+            return fallbackCanonicalPath;
+        }
+        PlatformObject resolved = objectManager.require(trimmed);
+        return resolved != null && resolved.path() != null ? resolved.path() : trimmed;
     }
 
     private void writeString(String path, String variable, String value, Instant observedAt) {

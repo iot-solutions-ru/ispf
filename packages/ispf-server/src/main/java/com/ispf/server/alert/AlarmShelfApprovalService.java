@@ -1,7 +1,12 @@
 package com.ispf.server.alert;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.server.object.ObjectManager;
 import com.ispf.server.persistence.AlarmShelfRequestRepository;
 import com.ispf.server.persistence.entity.AlarmShelfRequestEntity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,18 +24,46 @@ import java.util.UUID;
 public class AlarmShelfApprovalService {
 
     private final AlarmShelfRequestRepository repository;
+    private final ObjectManager objectManager;
 
     public AlarmShelfApprovalService(AlarmShelfRequestRepository repository) {
+        this(repository, null);
+    }
+
+    @Autowired
+    public AlarmShelfApprovalService(
+            AlarmShelfRequestRepository repository,
+            ObjectManager objectManager
+    ) {
         this.repository = repository;
+        this.objectManager = objectManager;
     }
 
     @Transactional
     public PendingShelfRequest submit(AlarmShelfService.ShelveAlarmRequest request, String requestedBy) {
+        String objectPath = request.objectPath();
+        String alertRulePath = blankToNull(request.alertRulePath());
+        if (objectManager != null) {
+            if (objectPath == null || objectPath.isBlank()) {
+                throw new IllegalArgumentException("objectPath is required");
+            }
+            PlatformObject target = objectManager.require(objectPath.trim());
+            objectPath = target.path() != null ? target.path() : objectPath.trim();
+            if (alertRulePath != null) {
+                String requestedRulePath = alertRulePath;
+                PlatformObject rule = objectManager.tree().findByPath(requestedRulePath)
+                        .filter(node -> node.type() == ObjectType.ALERT)
+                        .orElseThrow(() -> new IllegalArgumentException("Unknown alert rule: " + requestedRulePath));
+                alertRulePath = rule.path() != null ? rule.path() : requestedRulePath;
+            }
+        } else if (objectPath != null) {
+            objectPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath.trim());
+        }
         AlarmShelfRequestEntity entity = new AlarmShelfRequestEntity();
         entity.setId(UUID.randomUUID().toString());
-        entity.setObjectPath(request.objectPath());
+        entity.setObjectPath(objectPath);
         entity.setEventName(request.eventName());
-        entity.setAlertRulePath(blankToNull(request.alertRulePath()));
+        entity.setAlertRulePath(alertRulePath);
         entity.setDurationMinutes(request.durationMinutes());
         entity.setComment(blankToNull(request.comment()));
         entity.setRequestedBy(requestedBy == null || requestedBy.isBlank() ? "system" : requestedBy.trim());
@@ -40,21 +73,33 @@ public class AlarmShelfApprovalService {
 
     @Transactional(readOnly = true)
     public List<PendingShelfRequest> listPending() {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
         return repository.findAllByOrderByRequestedAtDesc().stream()
+                .filter(entity -> isVisible(entity, scope))
                 .map(this::toRecord)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public Optional<PendingShelfRequest> findPending(String id) {
-        return repository.findById(id).map(this::toRecord);
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        return repository.findById(id)
+                .filter(entity -> isVisible(entity, scope))
+                .map(this::toRecord);
     }
 
     @Transactional
     public Optional<PendingShelfRequest> removePending(String id) {
-        Optional<AlarmShelfRequestEntity> existing = repository.findById(id);
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        Optional<AlarmShelfRequestEntity> existing = repository.findById(id)
+                .filter(entity -> isVisible(entity, scope));
         existing.ifPresent(repository::delete);
         return existing.map(this::toRecord);
+    }
+
+    private static boolean isVisible(AlarmShelfRequestEntity entity, ObjectTreeTenantContext.Scope scope) {
+        return scope.isUnscoped()
+                || ObjectTreeTenantContext.isCanonicalVisible(entity.getObjectPath(), scope);
     }
 
     @Transactional

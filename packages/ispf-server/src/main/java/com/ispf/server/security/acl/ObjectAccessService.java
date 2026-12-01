@@ -1,8 +1,10 @@
 package com.ispf.server.security.acl;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.security.RoleScopeAccessService;
 import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRoot;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -40,14 +42,14 @@ public class ObjectAccessService {
     }
 
     public List<ObjectAclStore.ObjectAclEntry> listEntries(String objectPath) {
-        return aclStore.listByPath(objectPath);
+        return aclStore.listByPath(ObjectTreeTenantContext.canonicalizeInputPath(objectPath));
     }
 
     public void replaceEntries(String objectPath, List<ObjectAclStore.ObjectAclEntryDraft> drafts) {
         for (ObjectAclStore.ObjectAclEntryDraft draft : drafts) {
             validateDraft(draft);
         }
-        aclStore.replaceEntries(objectPath, drafts);
+        aclStore.replaceEntries(ObjectTreeTenantContext.canonicalizeInputPath(objectPath), drafts);
     }
 
     public void requireRead(String objectPath, Authentication authentication) {
@@ -172,7 +174,8 @@ public class ObjectAccessService {
         if (requiredRoles == null || requiredRoles.isEmpty()) {
             return true;
         }
-        if (IspfRoles.isGlobalAdmin(authentication) || isTenantOwnerOf(objectPath, authentication)) {
+        String canonical = resolveCanonicalPath(objectPath, authentication);
+        if (IspfRoles.isGlobalAdmin(authentication) || isTenantOwnerOf(canonical, authentication)) {
             return true;
         }
         Set<String> roles = IspfRoles.extractRoles(authentication);
@@ -197,26 +200,28 @@ public class ObjectAccessService {
     }
 
     public boolean canGrant(String objectPath, Authentication authentication) {
+        String canonical = resolveCanonicalPath(objectPath, authentication);
         return IspfRoles.isGlobalAdmin(authentication)
-                || isTenantOwnerOf(objectPath, authentication)
-                || hasPermission(objectPath, "OWNER", authentication);
+                || isTenantOwnerOf(canonical, authentication)
+                || hasPermission(canonical, "OWNER", authentication);
     }
 
     private boolean hasPermission(String objectPath, String permission, Authentication authentication) {
         if (IspfRoles.isGlobalAdmin(authentication)) {
             return true;
         }
+        String canonical = resolveCanonicalPath(objectPath, authentication);
         // tenant-admin: OWNER-level within their tenant branch only (never global admin).
-        if (isTenantOwnerOf(objectPath, authentication)) {
+        if (isTenantOwnerOf(canonical, authentication)) {
             return true;
         }
-        if (!roleScopeAccessService.isPathInRoleScope(objectPath, authentication)) {
+        if (!roleScopeAccessService.isPathInRoleScope(canonical, authentication)) {
             return false;
         }
-        List<ObjectAclStore.ObjectAclEntry> entries = aclStore.findEffectiveEntries(objectPath);
+        List<ObjectAclStore.ObjectAclEntry> entries = aclStore.findEffectiveEntries(canonical);
         if (entries.isEmpty()) {
             // Fail-open for normal solution paths; fail-closed for sensitive platform trees.
-            return !isFailClosedEmptyAclPath(objectPath);
+            return !isFailClosedEmptyAclPath(canonical);
         }
         Set<String> roles = IspfRoles.extractRoles(authentication);
         String username = authentication != null ? authentication.getName() : null;
@@ -234,6 +239,22 @@ public class ObjectAccessService {
             }
         }
         return false;
+    }
+
+    private String resolveCanonicalPath(String objectPath, Authentication authentication) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return objectPath;
+        }
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        if (!ObjectTreeTenantContext.current().isTenant()
+                && authentication != null
+                && tenantScopeService != null) {
+            Optional<String> tenantId = tenantScopeService.resolveTenantId(authentication);
+            if (tenantId.isPresent()) {
+                return TenantVirtualRoot.toCanonical(canonical, tenantId.get());
+            }
+        }
+        return canonical;
     }
 
     private boolean isTenantOwnerOf(String objectPath, Authentication authentication) {

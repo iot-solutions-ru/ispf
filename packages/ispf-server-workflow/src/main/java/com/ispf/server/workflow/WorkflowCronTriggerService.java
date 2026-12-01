@@ -1,6 +1,7 @@
 package com.ispf.server.workflow;
 
 import com.ispf.core.model.DataRecord;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -15,8 +16,12 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Leader-locked poller for WORKFLOW.cronExpression. Due rules match schedule objects:
@@ -62,7 +67,19 @@ public class WorkflowCronTriggerService {
 
     void runDueCrons() {
         try {
+            List<PlatformObject> workflows = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
             for (PlatformObject child : objects.childrenOf("root.platform.workflows")) {
+                if (seen.add(child.path())) {
+                    workflows.add(child);
+                }
+            }
+            for (PlatformObject node : objects.all()) {
+                if (node.type() == ObjectType.WORKFLOW && seen.add(node.path())) {
+                    workflows.add(node);
+                }
+            }
+            for (PlatformObject child : workflows) {
                 if (!leaderLock.isHeld(LOCK_NAME)) {
                     return;
                 }
@@ -77,20 +94,22 @@ public class WorkflowCronTriggerService {
                 if (cron.isBlank()) {
                     continue;
                 }
-                try {
-                    Instant lastRunAt = read(child, "lastRunAt").map(Instant::parse).orElse(null);
-                    if (!WorkflowCronDue.isDue(Instant.now(), lastRunAt, cron)) {
-                        continue;
+                ObjectTreeTenantContext.runForOwnerPath(child.path(), () -> {
+                    try {
+                        Instant lastRunAt = read(child, "lastRunAt").map(Instant::parse).orElse(null);
+                        if (!WorkflowCronDue.isDue(Instant.now(), lastRunAt, cron)) {
+                            return;
+                        }
+                        workflowService.runWorkflow(
+                                child.path(),
+                                null,
+                                WorkflowStartTrigger.EVENT,
+                                Map.of("cronExpression", cron)
+                        );
+                    } catch (Exception e) {
+                        recordCronStartFailure(child.path(), cron, e);
                     }
-                    workflowService.runWorkflow(
-                            child.path(),
-                            null,
-                            WorkflowStartTrigger.EVENT,
-                            Map.of("cronExpression", cron)
-                    );
-                } catch (Exception e) {
-                    recordCronStartFailure(child.path(), cron, e);
-                }
+                });
             }
         } catch (Exception e) {
             log.debug("Workflow cron poll skipped: {}", e.getMessage());

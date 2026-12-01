@@ -14,9 +14,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class EventFilterObjectService {
@@ -58,14 +61,21 @@ public class EventFilterObjectService {
     @Transactional(readOnly = true)
     public List<EventFilterDefinition> list() {
         List<EventFilterDefinition> filters = new ArrayList<>();
-        if (objectManager.tree().findByPath(EVENT_FILTERS_ROOT).isEmpty()) {
-            return filters;
-        }
-        for (PlatformObject child : objectManager.tree().childrenOf(EVENT_FILTERS_ROOT)) {
-            if (child.type() != ObjectType.EVENT_FILTER) {
-                continue;
+        Set<String> seen = new HashSet<>();
+        if (objectManager.tree().findByPath(EVENT_FILTERS_ROOT).isPresent()) {
+            for (PlatformObject child : objectManager.tree().childrenOf(EVENT_FILTERS_ROOT)) {
+                if (child.type() == ObjectType.EVENT_FILTER && seen.add(child.path())) {
+                    toDefinition(child.path(), child).ifPresent(filters::add);
+                }
             }
-            toDefinition(child.path(), child).ifPresent(filters::add);
+        }
+        List<PlatformObject> typed = new ArrayList<>(
+                objectManager.tree().findByTypes(Set.of(ObjectType.EVENT_FILTER)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
+                toDefinition(node.path(), node).ifPresent(filters::add);
+            }
         }
         return filters;
     }
@@ -76,7 +86,9 @@ public class EventFilterObjectService {
         if (node.type() != ObjectType.EVENT_FILTER) {
             throw new IllegalArgumentException("Not an event filter object: " + path);
         }
-        return toDefinition(path, node).orElseThrow(() -> new IllegalArgumentException("Invalid event filter: " + path));
+        String canonicalPath = node.path() != null ? node.path() : path;
+        return toDefinition(canonicalPath, node)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid event filter: " + path));
     }
 
     @Transactional
@@ -95,8 +107,9 @@ public class EventFilterObjectService {
         requireReadableExpression(definition.filterExpression());
         ensureCatalog();
         String path = pathForFilterId(definition.filterId());
-        if (objectManager.tree().findByPath(path).isEmpty()) {
-            objectManager.create(
+        PlatformObject node = objectManager.tree().findByPath(path).orElse(null);
+        if (node == null) {
+            node = objectManager.create(
                     EVENT_FILTERS_ROOT,
                     sanitizeNodeName(definition.filterId()),
                     ObjectType.EVENT_FILTER,
@@ -107,19 +120,22 @@ public class EventFilterObjectService {
                     null
             );
         } else {
-            objectManager.reconcileType(path, ObjectType.EVENT_FILTER);
+            objectManager.reconcileType(node.path() != null ? node.path() : path, ObjectType.EVENT_FILTER);
         }
-        ensureStructure(path);
-        setString(path, "filterId", definition.filterId());
-        setString(path, "eventNamePattern", definition.eventNamePattern() != null ? definition.eventNamePattern() : "*");
-        setString(path, "sourceObjectPathPattern",
+        String canonicalPath = node != null && node.path() != null ? node.path() : path;
+        ensureStructure(canonicalPath);
+        setString(canonicalPath, "filterId", definition.filterId());
+        setString(canonicalPath, "eventNamePattern",
+                definition.eventNamePattern() != null ? definition.eventNamePattern() : "*");
+        setString(canonicalPath, "sourceObjectPathPattern",
                 definition.sourceObjectPathPattern() != null ? definition.sourceObjectPathPattern() : "root.platform.**");
-        setInteger(path, "minSeverity", definition.minSeverity());
-        setInteger(path, "maxSeverity", definition.maxSeverity());
-        setInteger(path, "timeWindowMs", definition.timeWindowMs());
-        setString(path, "filterExpression", definition.filterExpression() != null ? definition.filterExpression() : "");
-        setBoolean(path, "enabled", definition.enabled());
-        return getByPath(path);
+        setInteger(canonicalPath, "minSeverity", definition.minSeverity());
+        setInteger(canonicalPath, "maxSeverity", definition.maxSeverity());
+        setInteger(canonicalPath, "timeWindowMs", definition.timeWindowMs());
+        setString(canonicalPath, "filterExpression",
+                definition.filterExpression() != null ? definition.filterExpression() : "");
+        setBoolean(canonicalPath, "enabled", definition.enabled());
+        return getByPath(canonicalPath);
     }
 
     /**
@@ -187,7 +203,7 @@ public class EventFilterObjectService {
         if (node.type() != ObjectType.EVENT_FILTER) {
             throw new IllegalArgumentException("Not an event filter object: " + path);
         }
-        objectManager.delete(path);
+        objectManager.delete(node.path() != null ? node.path() : path);
     }
 
     private static void validateSeverity(long minSeverity, long maxSeverity) {

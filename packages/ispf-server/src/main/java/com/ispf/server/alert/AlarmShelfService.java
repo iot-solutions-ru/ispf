@@ -1,5 +1,7 @@
 package com.ispf.server.alert;
 
+import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
@@ -28,8 +30,11 @@ public class AlarmShelfService {
 
     @Transactional(readOnly = true)
     public List<AlarmShelf> listActive() {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
         return repository.findByActiveTrueOrderByShelvedAtDesc().stream()
                 .filter(this::stillEffective)
+                .filter(entity -> scope.isUnscoped()
+                        || ObjectTreeTenantContext.isCanonicalVisible(entity.getObjectPath(), scope))
                 .map(this::toRecord)
                 .toList();
     }
@@ -37,7 +42,8 @@ public class AlarmShelfService {
     /** Hot path from alert automation — read-only; expiry handled by {@link #expireStaleScheduled()}. */
     @Transactional(readOnly = true)
     public boolean isShelved(String objectPath, String eventName) {
-        return repository.findActiveShelf(objectPath, eventName, Instant.now()).isPresent();
+        String lookupPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        return repository.findActiveShelf(lookupPath, eventName, Instant.now()).isPresent();
     }
 
     @Scheduled(fixedDelay = 60_000)
@@ -51,8 +57,8 @@ public class AlarmShelfService {
         if (request.durationMinutes() != null && request.durationMinutes() <= 0) {
             throw new IllegalArgumentException("durationMinutes must be positive");
         }
-        validateTarget(request);
-        String objectPath = request.objectPath().trim();
+        ValidatedTarget validated = validateTarget(request);
+        String objectPath = validated.objectPath();
         String eventName = request.eventName().trim();
         expireStale();
         repository.findActiveShelf(objectPath, eventName, Instant.now())
@@ -65,7 +71,7 @@ public class AlarmShelfService {
         entity.setId(UUID.randomUUID().toString());
         entity.setObjectPath(objectPath);
         entity.setEventName(eventName);
-        entity.setAlertRulePath(blankToNull(request.alertRulePath()));
+        entity.setAlertRulePath(validated.alertRulePath());
         entity.setShelvedBy(currentUsername());
         entity.setShelvedAt(Instant.now());
         entity.setExpiresAt(resolveExpiresAt(request.durationMinutes()));
@@ -78,6 +84,11 @@ public class AlarmShelfService {
     public void unshelve(String id) {
         AlarmShelfEntity entity = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown alarm shelf: " + id));
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (!scope.isUnscoped()
+                && !ObjectTreeTenantContext.isCanonicalVisible(entity.getObjectPath(), scope)) {
+            throw new ObjectNotFoundException(id);
+        }
         entity.setActive(false);
         repository.save(entity);
     }
@@ -87,7 +98,7 @@ public class AlarmShelfService {
         repository.deactivateExpired(Instant.now());
     }
 
-    private void validateTarget(ShelveAlarmRequest request) {
+    private ValidatedTarget validateTarget(ShelveAlarmRequest request) {
         String objectPath = request.objectPath();
         if (objectPath == null || objectPath.isBlank()) {
             throw new IllegalArgumentException("objectPath is required");
@@ -103,16 +114,19 @@ public class AlarmShelfService {
         if (object.events().get(event) == null) {
             throw new IllegalArgumentException("Unknown event: " + event);
         }
+        String canonicalObjectPath = object.path() != null ? object.path() : path;
         String rulePath = blankToNull(request.alertRulePath());
         if (rulePath == null) {
-            return;
+            return new ValidatedTarget(canonicalObjectPath, null);
         }
-        boolean rule = objectManager.tree().findByPath(rulePath)
+        PlatformObject rule = objectManager.tree().findByPath(rulePath)
                 .filter(node -> node.type() == ObjectType.ALERT)
-                .isPresent();
-        if (!rule) {
-            throw new IllegalArgumentException("Unknown alert rule: " + rulePath);
-        }
+                .orElseThrow(() -> new IllegalArgumentException("Unknown alert rule: " + rulePath));
+        String canonicalRulePath = rule.path() != null ? rule.path() : rulePath;
+        return new ValidatedTarget(canonicalObjectPath, canonicalRulePath);
+    }
+
+    private record ValidatedTarget(String objectPath, String alertRulePath) {
     }
 
     private boolean stillEffective(AlarmShelfEntity entity) {

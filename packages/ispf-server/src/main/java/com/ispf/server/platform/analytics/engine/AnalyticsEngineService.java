@@ -9,6 +9,7 @@ import com.ispf.analytics.engine.AnalyticsTagDefinition;
 import com.ispf.analytics.engine.HistorianPort;
 import com.ispf.analytics.engine.HistorianTagPaths;
 import com.ispf.analytics.engine.LiveVariablePort;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.AnalyticsProperties;
 import com.ispf.server.platform.analytics.catalog.AnalyticsTagMetadataService;
 import com.ispf.server.platform.analytics.pack.AnalyticsExtensionRegistry;
@@ -176,8 +177,29 @@ public class AnalyticsEngineService {
             List<AnalyticsTagDefinition> tags,
             AnalyticsEvaluationOptions options
     ) {
+        if (tags.isEmpty()) {
+            return List.of();
+        }
         LiveVariablePort sessionPort = new EvaluationSessionLiveVariablePort(liveVariablePort);
-        return analyticsEngine.evaluate(tags, historianPort, sessionPort, options);
+        Map<ObjectTreeTenantContext.Scope, List<AnalyticsTagDefinition>> byScope = new java.util.LinkedHashMap<>();
+        for (AnalyticsTagDefinition tag : tags) {
+            byScope.computeIfAbsent(
+                    ObjectTreeTenantContext.scopeForOwnerPath(tag.objectPath()),
+                    ignored -> new ArrayList<>()
+            ).add(tag);
+        }
+        if (byScope.size() == 1) {
+            String owner = tags.getFirst().objectPath();
+            return ObjectTreeTenantContext.callForOwnerPath(owner,
+                    () -> analyticsEngine.evaluate(tags, historianPort, sessionPort, options));
+        }
+        List<AnalyticsEvaluationResult> combined = new ArrayList<>(tags.size());
+        for (List<AnalyticsTagDefinition> group : byScope.values()) {
+            String owner = group.getFirst().objectPath();
+            combined.addAll(ObjectTreeTenantContext.callForOwnerPath(owner,
+                    () -> analyticsEngine.evaluate(group, historianPort, sessionPort, options)));
+        }
+        return combined;
     }
 
     private int applyEngineResults(List<AnalyticsEvaluationResult> results, Instant observedAt) {
@@ -187,14 +209,16 @@ public class AnalyticsEngineService {
                 continue;
             }
             String objectPath = HistorianTagPaths.objectPath(result.tagPath());
-            for (Map.Entry<String, Double> entry : result.outputs().entrySet()) {
-                derivedValueWriter.write(
-                        objectPath,
-                        entry.getKey(),
-                        entry.getValue(),
-                        observedAt
-                );
-            }
+            ObjectTreeTenantContext.runForOwnerPath(objectPath, () -> {
+                for (Map.Entry<String, Double> entry : result.outputs().entrySet()) {
+                    derivedValueWriter.write(
+                            objectPath,
+                            entry.getKey(),
+                            entry.getValue(),
+                            observedAt
+                    );
+                }
+            });
             updated++;
         }
         return updated;
