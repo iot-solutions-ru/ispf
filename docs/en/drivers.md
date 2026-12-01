@@ -309,11 +309,19 @@ Write (`writePoint`):
 
 | Type | Modbus function | Field in `DataRecord` |
 |------|-----------------|----------------------|
-| `HOLDING` | Write Single Register (FC6) | `raw` or `value` (number) |
-| `COIL` | Write Single Coil (FC5) | `value` (boolean) |
+| `HOLDING` | FC16 Write Multiple Registers by default; set `holdingWriteFc=6` for FC06 per word | Prefers `value`, then `raw` (number or numeric string). Typed mappings encode with the point byte order. `INT16`/`UINT16` use `Math.rint` (e.g. `250.7` → `251`). `RAW` writes allow exactly one register. |
+| `COIL` | Write Single Coil (FC5); with a negative `coilFrameOffset`, FC15 read-modify-write of the frame lead-in | `value` (boolean / 0/1) |
 | `INPUT`, `DISCRETE` | — | read-only, error |
 
-Config: `host`, `port`, `timeoutMs`, `pollIntervalMs`.
+Config: `host`, `port`, `timeoutMs`, `pollIntervalMs`, plus:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `holdingWriteFc` | `16` | `6` = FC06 per register word; `16` = FC16 multi-register (typical for FLOAT32) |
+| `pollMaxGap` | `0` | Max unused addresses between tags in one FC read frame. `0` = abutting only (safe for PLCs that reject holes with exception 02). Raise (e.g. `16`) for dense maps to cut transaction count |
+| `holdingFrameOffset` / `inputFrameOffset` / `coilFrameOffset` / `discreteFrameOffset` | `0` | Non-positive PDU start shift (`-N..0`). `0` starts at the first tag. A negative offset makes writes read-modify-write the lead-in words/bits — concurrent PLC updates to those addresses can be overwritten |
+
+Dense-map tip: set `pollMaxGap` to a small positive value only when register holes are known to be readable.
 
 ### modbus-rtu (`ispf-driver-modbus-rtu`)
 

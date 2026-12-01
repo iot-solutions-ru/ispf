@@ -15,6 +15,7 @@ import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -93,6 +94,9 @@ class EventCorrelatorServiceInvalidPayloadFilterTest {
 
     @Mock
     private EventFilterObjectService eventFilterObjectService;
+
+    @Mock
+    private ObjectVariableService objectVariableService;
 
     @Test
     void unreadablePayloadFilterIsRejectedBeforeSave() {
@@ -216,6 +220,7 @@ class EventCorrelatorServiceInvalidPayloadFilterTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
+                objectVariableService,
                 service()
         );
     }

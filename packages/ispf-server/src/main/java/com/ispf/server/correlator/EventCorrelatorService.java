@@ -761,6 +761,63 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already check the window and then store it themselves.
+     */
+    public void validateExternalWindow(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"windowSeconds".equals(name)) {
+            return;
+        }
+        Long window = readWindow(value.firstRow().get("value"));
+        if (window == null) {
+            return;
+        }
+        if (window < 0) {
+            throw new IllegalArgumentException("windowSeconds must be >= 0");
+        }
+        if (window > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("windowSeconds must be <= " + Integer.MAX_VALUE);
+        }
+        if (window == 0) {
+            String pattern = patternName(node);
+            if ("SEQUENCE".equals(pattern)) {
+                throw new IllegalArgumentException("windowSeconds must be > 0 for SEQUENCE pattern");
+            }
+            if ("WINDOW".equals(pattern)) {
+                throw new IllegalArgumentException("windowSeconds must be > 0 for WINDOW pattern");
+            }
+        }
+    }
+
+    private static String patternName(PlatformObject node) {
+        return node.getVariable("patternType")
+                .flatMap(variable -> variable.value())
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("COUNT");
+    }
+
+    private static Long readWindow(Object raw) {
+        if (raw instanceof Integer number) {
+            return number.longValue();
+        }
+        if (raw instanceof Long number) {
+            return number;
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Long.valueOf(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
