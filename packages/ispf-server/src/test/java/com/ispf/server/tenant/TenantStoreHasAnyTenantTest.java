@@ -6,6 +6,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -51,7 +52,7 @@ class TenantStoreHasAnyTenantTest {
     }
 
     @Test
-    void positiveAnswerIsCachedAndLookupFailureFailsClosed() {
+    void positiveAnswerIsCachedAndLookupFailureIsReportedAsUnavailable() {
         when(jdbc.queryForObject(any(String.class), eq(Long.class))).thenReturn(2L);
         TenantStore store = store();
         assertThat(store.hasAnyTenant()).isTrue();
@@ -61,6 +62,7 @@ class TenantStoreHasAnyTenantTest {
         JdbcTemplate failing = mock(JdbcTemplate.class);
         when(failing.queryForObject(any(String.class), eq(Long.class)))
                 .thenThrow(new DataAccessResourceFailureException("db down"));
-        assertThat(new TenantStore(failing, catalog).hasAnyTenant()).isTrue();
+        assertThatThrownBy(() -> new TenantStore(failing, catalog).hasAnyTenant())
+                .isInstanceOf(TenantDirectoryUnavailableException.class);
     }
 }

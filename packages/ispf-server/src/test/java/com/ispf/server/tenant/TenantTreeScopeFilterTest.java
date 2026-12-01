@@ -66,6 +66,20 @@ class TenantTreeScopeFilterTest {
     }
 
     @Test
+    void unreadableTenantDirectoryGives503NotForbidden() throws Exception {
+        authenticate("legacy-operator", "ROLE_operator");
+        when(scopeService.resolveTenantId(any())).thenReturn(Optional.empty());
+        when(scopeService.isTenantIsolationEnforced())
+                .thenThrow(new TenantDirectoryUnavailableException("db down", null));
+
+        Captured captured = runAndCaptureScope("/api/v1/objects/root", 503);
+
+        assertThat(captured.chainInvoked).isFalse();
+        assertThat(runAndCaptureScope("/api/v1/auth/me", 200).scope)
+                .isEqualTo(ObjectTreeTenantContext.Scope.globalPlatform());
+    }
+
+    @Test
     void nonAdminWithoutTenantKeepsSingleTenantBehaviourWhenNoTenantExists() throws Exception {
         authenticate("operator", "ROLE_operator");
         when(scopeService.resolveTenantId(any())).thenReturn(Optional.empty());

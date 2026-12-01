@@ -5,6 +5,7 @@ import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
+import com.ispf.server.tenant.TenantDirectoryUnavailableException;
 import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
 import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.springframework.core.NestedRuntimeException;
@@ -53,6 +54,13 @@ public class ApiExceptionHandler {
     public ProblemDetail handleWorkflowWebhookIndexUnavailable(WorkflowWebhookIndexUnavailableException exception) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
         detail.setTitle("Workflow webhook index unavailable");
+        return detail;
+    }
+
+    @ExceptionHandler(TenantDirectoryUnavailableException.class)
+    public ProblemDetail handleTenantDirectoryUnavailable(TenantDirectoryUnavailableException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        detail.setTitle("Tenant directory unavailable");
         return detail;
     }
 

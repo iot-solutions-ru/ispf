@@ -48,6 +48,13 @@ public class TenantTreeScopeFilter extends OncePerRequestFilter {
                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Tenant assignment required");
                 return;
             }
+        } catch (TenantDirectoryUnavailableException unavailable) {
+            if (isAlwaysAllowed(requestPath(request))) {
+                scope = ObjectTreeTenantContext.Scope.globalPlatform();
+            } else {
+                response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Tenant directory unavailable");
+                return;
+            }
         }
         ObjectTreeTenantContext.Scope previous = ObjectTreeTenantContext.set(scope);
         try {

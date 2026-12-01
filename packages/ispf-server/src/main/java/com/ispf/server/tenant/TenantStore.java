@@ -62,7 +62,7 @@ public class TenantStore {
             Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM %s".formatted(tenantsTable), Long.class);
             present = count != null && count > 0;
         } catch (RuntimeException ex) {
-            return true;
+            throw new TenantDirectoryUnavailableException("Tenant directory unavailable; retry later", ex);
         }
         if (presenceGeneration.get() == generationBefore) {
             presence = new PresenceState(present, now, generationBefore);
