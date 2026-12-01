@@ -801,19 +801,35 @@ public class ObjectVariableService {
     }
 
     /**
-     * Condition check for a direct variable write. Rule create, update, and legacy restore write
-     * {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * Direct variable write. Rule create, update, and legacy restore write these fields themselves
+     * after their own checks and must not pass through this method.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
-                || (!"conditionExpr".equals(name) && !"deactivateExpr".equals(name))) {
+                || (!"conditionExpr".equals(name)
+                && !"deactivateExpr".equals(name)
+                && !"triggerMessage".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
+            return;
+        }
+        if ("triggerMessage".equals(name)) {
+            if (text.isBlank()) {
+                return;
+            }
+            if (expressionEngine == null) {
+                throw new IllegalStateException("Alert condition checks are not configured");
+            }
+            try {
+                expressionEngine.validateCelCompile(text);
+            } catch (ExpressionException ex) {
+                throw new IllegalArgumentException("triggerMessage: " + ex.getMessage(), ex);
+            }
             return;
         }
         if ("deactivateExpr".equals(name)) {
