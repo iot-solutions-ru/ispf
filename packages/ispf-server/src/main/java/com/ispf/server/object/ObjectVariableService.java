@@ -21,6 +21,7 @@ import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
 import com.ispf.server.function.PulseVariableFunctionHandler;
+import com.ispf.server.ml.AnomalyAlertRuleEvaluator;
 import com.ispf.server.report.ReportService;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import com.ispf.server.history.VariableHistoryService;
@@ -76,6 +77,7 @@ public class ObjectVariableService {
     private final VariableHistoryService variableHistoryService;
     private final ExpressionEngine expressionEngine;
     private final ExpressionFormalVerificationService formalVerificationService;
+    private final AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
 
     public ObjectVariableService(
@@ -102,7 +104,6 @@ public class ObjectVariableService {
         );
     }
 
-    @Autowired
     public ObjectVariableService(
             @Lazy ObjectManager objectManager,
             ObjectVariableRepository variableRepository,
@@ -115,6 +116,35 @@ public class ObjectVariableService {
             ExpressionEngine expressionEngine,
             ExpressionFormalVerificationService formalVerificationService
     ) {
+        this(
+                objectManager,
+                variableRepository,
+                mapper,
+                telemetryPolicyService,
+                javaFunctionRuntimeService,
+                scriptValidator,
+                blueprintRegistry,
+                variableHistoryService,
+                expressionEngine,
+                formalVerificationService,
+                null
+        );
+    }
+
+    @Autowired
+    public ObjectVariableService(
+            @Lazy ObjectManager objectManager,
+            ObjectVariableRepository variableRepository,
+            ObjectEntityMapper mapper,
+            @Lazy DeviceTelemetryPolicy telemetryPolicyService,
+            JavaFunctionRuntimeService javaFunctionRuntimeService,
+            FunctionScriptValidator scriptValidator,
+            @Lazy BlueprintRegistry blueprintRegistry,
+            @Lazy VariableHistoryService variableHistoryService,
+            ExpressionEngine expressionEngine,
+            ExpressionFormalVerificationService formalVerificationService,
+            @Lazy AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator
+    ) {
         this.objectManager = objectManager;
         this.variableRepository = variableRepository;
         this.mapper = mapper;
@@ -125,6 +155,7 @@ public class ObjectVariableService {
         this.variableHistoryService = variableHistoryService;
         this.expressionEngine = expressionEngine;
         this.formalVerificationService = formalVerificationService;
+        this.anomalyAlertRuleEvaluator = anomalyAlertRuleEvaluator;
     }
 
     @Transactional
@@ -809,11 +840,23 @@ public class ObjectVariableService {
                 || node.type() != ObjectType.ALERT
                 || value == null
                 || value.rowCount() == 0
-                || (!"conditionExpr".equals(name) && !"deactivateExpr".equals(name))) {
+                || (!"conditionExpr".equals(name)
+                && !"deactivateExpr".equals(name)
+                && !"anomalyModelId".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
+            return;
+        }
+        if ("anomalyModelId".equals(name)) {
+            if (text.isBlank()) {
+                return;
+            }
+            if (anomalyAlertRuleEvaluator == null) {
+                throw new IllegalStateException("Alert anomaly checks are not configured");
+            }
+            anomalyAlertRuleEvaluator.requireKnownModel(text);
             return;
         }
         if ("deactivateExpr".equals(name)) {
