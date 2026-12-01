@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -77,6 +78,28 @@ class ClusterStructureReplicaApplierTest {
         applier.apply(ObjectChangeType.CREATED, tenantPath, null);
 
         verify(eventPublisher).publishEvent(new com.ispf.server.tenant.TenantNamespaceChangedEvent(tenantPath));
+    }
+
+    @Test
+    void changesBelowATenantPartitionRootDoNotDropTheTenantPresenceCache() {
+        String deep = "root.tenant.acme.platform.devices.pump";
+        when(structureSubscriptionRegistry.interest(any(), eq(deep))).thenReturn(interest);
+        when(interest.liveObserver()).thenReturn(false);
+
+        applier.apply(ObjectChangeType.CREATED, deep, null);
+        applier.apply(ObjectChangeType.VARIABLE_UPDATED, deep, "value");
+
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void onlyCreateAndDeleteOfTenantPartitionRootsCount() {
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.tenant")).isTrue();
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.tenant.acme")).isTrue();
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.tenant.acme.platform")).isTrue();
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.tenant.acme.platform.x")).isFalse();
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.tenant.acme.other")).isFalse();
+        assertThat(ClusterStructureReplicaApplier.isTenantPartitionRoot("root.platform")).isFalse();
     }
 
     @Test
