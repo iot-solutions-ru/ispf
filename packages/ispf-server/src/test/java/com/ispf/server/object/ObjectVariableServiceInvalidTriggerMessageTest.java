@@ -7,14 +7,11 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.expression.ExpressionEngine;
-import com.ispf.expression.ExpressionException;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
-import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.federation.FederationProxyService;
-import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -25,9 +22,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
@@ -81,20 +80,18 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
     @Mock
     private EventFilterObjectService eventFilterObjectService;
 
-    @Mock
-    private ExpressionFormalVerificationService formalVerificationService;
-
     @Test
     void unreadableTriggerMessageVariableIsRejected() {
         when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
         when(objectManager.require(ALERT_PATH)).thenReturn(alertNode());
 
-        ExpressionException exception = assertThrows(
-                ExpressionException.class,
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
                 () -> controller().setVariable(ALERT_PATH, "triggerMessage", text("{"), ADMIN, HttpHeaders.EMPTY)
         );
 
-        assertEquals("Invalid expression: {", exception.getMessage());
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("triggerMessage: Invalid expression: {", exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("triggerMessage"), any());
     }
 
@@ -117,6 +114,27 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
 
         assertEquals("triggerMessage", result.name());
         verify(objectManager).setVariableValue(ALERT_PATH, "triggerMessage", blank);
+    }
+
+    @Test
+    void literalTriggerMessageVariableReachesSetVariableValue() {
+        PlatformObject alert = alertNode();
+        when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
+        when(objectManager.require(ALERT_PATH)).thenReturn(alert);
+        DataRecord literal = text("'alarm'");
+        when(objectManager.setVariableValue(ALERT_PATH, "triggerMessage", literal))
+                .thenReturn(alert.getVariable("triggerMessage").orElseThrow());
+
+        VariableDto result = controller().setVariable(
+                ALERT_PATH,
+                "triggerMessage",
+                literal,
+                ADMIN,
+                HttpHeaders.EMPTY
+        );
+
+        assertEquals("triggerMessage", result.name());
+        verify(objectManager).setVariableValue(ALERT_PATH, "triggerMessage", literal);
     }
 
     private ObjectVariableController controller() {
@@ -142,7 +160,7 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
                         null,
                         null,
                         new ExpressionEngine(),
-                        formalVerificationService
+                        null
                 )
         );
     }

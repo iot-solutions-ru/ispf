@@ -822,8 +822,14 @@ public class ObjectVariableService {
             if (text.isBlank()) {
                 return;
             }
-            requireAlertEngines();
-            expressionEngine.validateCelCompile(text);
+            if (expressionEngine == null) {
+                throw new IllegalStateException("Alert condition checks are not configured");
+            }
+            try {
+                expressionEngine.validateCelCompile(text);
+            } catch (ExpressionException ex) {
+                throw new IllegalArgumentException("triggerMessage: " + ex.getMessage(), ex);
+            }
             return;
         }
         if ("deactivateExpr".equals(name)) {
