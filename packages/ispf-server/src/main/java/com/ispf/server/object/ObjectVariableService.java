@@ -146,7 +146,6 @@ public class ObjectVariableService {
         rejectMissingProcessProgramTarget(node, name, value);
         rejectInvalidReportQuery(node, name, value);
         rejectNonPositiveReportMaxRows(node, name, value);
-        rejectInvalidAlertCondition(node, name, value);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
         node.setVariableValue(name, value);
@@ -802,21 +801,28 @@ public class ObjectVariableService {
     }
 
     /**
-     * Same condition check as alert-rule create: a blank condition is required when no anomaly
-     * model is set, and a non-blank condition must be a boolean CEL expression.
+     * Condition check for a direct variable write. Rule create, update, and legacy restore write
+     * {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
      */
-    private void rejectInvalidAlertCondition(PlatformObject node, String name, DataRecord value) {
-        if (expressionEngine == null || formalVerificationService == null) {
-            return;
-        }
-        if (node.type() != ObjectType.ALERT
-                || !"conditionExpr".equals(name)
+    public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.ALERT
                 || value == null
-                || value.rowCount() == 0) {
+                || value.rowCount() == 0
+                || (!"conditionExpr".equals(name) && !"deactivateExpr".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
+            return;
+        }
+        if ("deactivateExpr".equals(name)) {
+            if (text.isBlank()) {
+                return;
+            }
+            requireAlertEngines();
+            expressionEngine.requireBooleanAlertDeactivate(text);
+            formalVerificationService.requireSafeConditionForApply(text);
             return;
         }
         if (hasAnomalyModel(node)) {
@@ -825,8 +831,15 @@ public class ObjectVariableService {
         if (text.isBlank()) {
             throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
         }
+        requireAlertEngines();
         expressionEngine.requireBooleanAlertCondition(text);
         formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private void requireAlertEngines() {
+        if (expressionEngine == null || formalVerificationService == null) {
+            throw new IllegalStateException("Alert condition checks are not configured");
+        }
     }
 
     private static boolean hasAnomalyModel(PlatformObject node) {
