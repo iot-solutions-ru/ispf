@@ -56,7 +56,8 @@ class BlueprintControllerMissingIdTest {
                 blueprintApplicationService,
                 analyticsFormulaService,
                 blueprintAnalyticsFormulaSupport,
-                blueprintBindingRulesMerger
+                blueprintBindingRulesMerger,
+                null
         );
     }
 

@@ -55,7 +55,8 @@ class BlueprintControllerMissingObjectAttachmentsTest {
                 blueprintApplicationService,
                 analyticsFormulaService,
                 blueprintAnalyticsFormulaSupport,
-                blueprintBindingRulesMerger
+                blueprintBindingRulesMerger,
+                null
         );
     }
 
