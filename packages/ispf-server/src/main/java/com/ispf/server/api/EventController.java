@@ -7,6 +7,7 @@ import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.event.EventService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.tenant.TenantPaths;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/events")
@@ -103,7 +105,13 @@ public class EventController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "olderThan is required");
         }
         String canonical = canonicalizeOptional(request.objectPath(), authentication);
-        if (canonical == null || canonical.isBlank()) {
+        Optional<String> tenantId = tenantScopeService.resolveTenantId(authentication);
+        if (tenantId.isPresent()) {
+            if (!com.ispf.server.config.IspfRoles.isTenantAdmin(authentication)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin access required");
+            }
+            canonical = tenantPurgeScope(canonical, TenantPaths.tenantRoot(tenantId.get()));
+        } else if (canonical == null || canonical.isBlank()) {
             objectAccessService.requireAdmin(authentication);
         } else {
             tenantScopeService.requirePathInScope(canonical, authentication);
@@ -127,6 +135,24 @@ public class EventController {
     }
 
     public record PurgeJournalRequest(Instant olderThan, String objectPath) {
+    }
+
+    /**
+     * A tenant purges only its own subtree: a blank path or an ancestor of the tenant root (such as
+     * {@code root}) means the whole tenant, and any other path outside the tenant is refused.
+     */
+    static String tenantPurgeScope(String canonical, String tenantRoot) {
+        if (canonical == null || canonical.isBlank()) {
+            return tenantRoot;
+        }
+        String path = canonical.trim();
+        if (path.equals(tenantRoot) || path.startsWith(tenantRoot + ".")) {
+            return path;
+        }
+        if (tenantRoot.startsWith(path + ".")) {
+            return tenantRoot;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "objectPath is outside the tenant");
     }
 
     @PostMapping("/fire")
