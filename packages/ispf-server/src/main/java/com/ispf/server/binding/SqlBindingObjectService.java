@@ -35,6 +35,10 @@ public class SqlBindingObjectService {
 
     public static final String BINDINGS_ROOT = "root.platform.bindings";
 
+    private static final Set<String> REFRESH_MODES = Set.of(
+            "manual", "on_schedule", "on_event", "on_function_success", "interval"
+    );
+
     /** Binding paths already soft-disabled after a missing target; skip refresh for JVM lifetime. */
     private final Set<String> disabledOrphanBindingPaths = ConcurrentHashMap.newKeySet();
 
@@ -85,6 +89,7 @@ public class SqlBindingObjectService {
 
     @Transactional
     public void upsert(BindingDefinition definition) {
+        requireRefreshMode(definition.refresh());
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
         requireExistingTarget(definition.targetObjectPath());
         tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
@@ -479,9 +484,23 @@ public class SqlBindingObjectService {
         ));
     }
 
+    /** Rejects a refresh token that save cannot store. Blank stays allowed and means on_schedule. */
+    static void requireRefreshMode(String refresh) {
+        if (refresh == null || refresh.isBlank()) {
+            return;
+        }
+        if (!REFRESH_MODES.contains(refresh)) {
+            throw new IllegalArgumentException(
+                    "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success"
+            );
+        }
+    }
+
     /**
      * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
-     * Normalize aliases so KPI SQL bindings actually refresh.
+     * The {@code interval} alias, {@code on_schedule}, and an unknown token already stored all
+     * read as on_schedule (the default branch) so KPI SQL bindings actually refresh; save
+     * rejects an unknown token in {@link #requireRefreshMode}.
      */
     static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
@@ -491,7 +510,7 @@ public class SqlBindingObjectService {
             case "on_function_success" -> "on_function_success";
             case "on_event" -> "on_event";
             case "manual" -> "manual";
-            default -> "on_schedule"; // on_schedule, interval, unknown
+            default -> "on_schedule";
         };
     }
 
