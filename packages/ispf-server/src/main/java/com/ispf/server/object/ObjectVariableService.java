@@ -15,7 +15,9 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.core.object.VariableStorageMode;
 import com.ispf.expression.BindingExpressionValidator;
+import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
+import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
 import com.ispf.server.function.PulseVariableFunctionHandler;
@@ -30,6 +32,7 @@ import com.ispf.server.workflow.WorkflowRuntimeFields;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectVariableRepository;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +74,8 @@ public class ObjectVariableService {
     private final FunctionScriptValidator scriptValidator;
     private final BlueprintRegistry blueprintRegistry;
     private final VariableHistoryService variableHistoryService;
+    private final ExpressionEngine expressionEngine;
+    private final ExpressionFormalVerificationService formalVerificationService;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
 
     public ObjectVariableService(
@@ -83,6 +88,33 @@ public class ObjectVariableService {
             @Lazy BlueprintRegistry blueprintRegistry,
             @Lazy VariableHistoryService variableHistoryService
     ) {
+        this(
+                objectManager,
+                variableRepository,
+                mapper,
+                telemetryPolicyService,
+                javaFunctionRuntimeService,
+                scriptValidator,
+                blueprintRegistry,
+                variableHistoryService,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public ObjectVariableService(
+            @Lazy ObjectManager objectManager,
+            ObjectVariableRepository variableRepository,
+            ObjectEntityMapper mapper,
+            @Lazy DeviceTelemetryPolicy telemetryPolicyService,
+            JavaFunctionRuntimeService javaFunctionRuntimeService,
+            FunctionScriptValidator scriptValidator,
+            @Lazy BlueprintRegistry blueprintRegistry,
+            @Lazy VariableHistoryService variableHistoryService,
+            ExpressionEngine expressionEngine,
+            ExpressionFormalVerificationService formalVerificationService
+    ) {
         this.objectManager = objectManager;
         this.variableRepository = variableRepository;
         this.mapper = mapper;
@@ -91,6 +123,8 @@ public class ObjectVariableService {
         this.scriptValidator = scriptValidator;
         this.blueprintRegistry = blueprintRegistry;
         this.variableHistoryService = variableHistoryService;
+        this.expressionEngine = expressionEngine;
+        this.formalVerificationService = formalVerificationService;
     }
 
     @Transactional
@@ -112,6 +146,7 @@ public class ObjectVariableService {
         rejectMissingProcessProgramTarget(node, name, value);
         rejectInvalidReportQuery(node, name, value);
         rejectNonPositiveReportMaxRows(node, name, value);
+        rejectInvalidAlertCondition(node, name, value);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
         node.setVariableValue(name, value);
@@ -764,6 +799,46 @@ public class ObjectVariableService {
             return;
         }
         ReportService.requireSelectQuery(text.trim());
+    }
+
+    /**
+     * Same condition check as alert-rule create: a blank condition is required when no anomaly
+     * model is set, and a non-blank condition must be a boolean CEL expression.
+     */
+    private void rejectInvalidAlertCondition(PlatformObject node, String name, DataRecord value) {
+        if (expressionEngine == null || formalVerificationService == null) {
+            return;
+        }
+        if (node.type() != ObjectType.ALERT
+                || !"conditionExpr".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        if (hasAnomalyModel(node)) {
+            return;
+        }
+        if (text.isBlank()) {
+            throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
+        }
+        expressionEngine.requireBooleanAlertCondition(text);
+        formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private static boolean hasAnomalyModel(PlatformObject node) {
+        Optional<Variable> variable = node.getVariable("anomalyModelId");
+        if (variable == null || variable.isEmpty()) {
+            return false;
+        }
+        return variable.flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .filter(text -> !text.isBlank())
+                .isPresent();
     }
 
     private static void rejectNonPositiveReportMaxRows(PlatformObject node, String name, DataRecord value) {
