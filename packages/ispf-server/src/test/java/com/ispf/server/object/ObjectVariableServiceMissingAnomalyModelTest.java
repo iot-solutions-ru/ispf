@@ -12,7 +12,9 @@ import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
 import com.ispf.server.config.MlAnomalyProperties;
 import com.ispf.server.correlator.EventCorrelatorService;
+import com.ispf.expression.ExpressionEngine;
 import com.ispf.server.eventfilter.EventFilterObjectService;
+import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.ml.AnomalyAlertRuleEvaluator;
 import com.ispf.server.security.PlatformUserService;
@@ -22,7 +24,9 @@ import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -87,6 +91,18 @@ class ObjectVariableServiceMissingAnomalyModelTest {
     @Mock
     private EventCorrelatorService eventCorrelatorService;
 
+    @Mock
+    private ExpressionEngine expressionEngine;
+
+    @Mock
+    private ExpressionFormalVerificationService formalVerificationService;
+
+    @Spy
+    private AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator = evaluator();
+
+    @InjectMocks
+    private ObjectVariableService variableService;
+
     @Test
     void unknownAnomalyModelVariableIsRejected() {
         when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
@@ -123,6 +139,60 @@ class ObjectVariableServiceMissingAnomalyModelTest {
         verify(objectManager).setVariableValue(ALERT_PATH, "anomalyModelId", loaded);
     }
 
+    @Test
+    void nonStringAnomalyModelVariableIsRejected() {
+        when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
+        when(objectManager.require(ALERT_PATH)).thenReturn(alertNode());
+        DataSchema numberSchema = DataSchema.builder("anomalyModelId").field("value", FieldType.INTEGER).build();
+        DataRecord number = DataRecord.single(numberSchema, Map.of("value", 7));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(ALERT_PATH, "anomalyModelId", number, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("anomalyModelId must be a string", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("anomalyModelId"), any());
+    }
+
+    @Test
+    void clearingAnomalyModelWithoutConditionIsRejected() {
+        when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
+        when(objectManager.require(ALERT_PATH)).thenReturn(alertNode("", ""));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(ALERT_PATH, "anomalyModelId", model(""), ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("conditionExpr is required when anomalyModelId is empty", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("anomalyModelId"), any());
+    }
+
+    @Test
+    void clearingAnomalyModelWithStoredConditionReachesSetVariableValue() {
+        PlatformObject alert = alertNode("noop", "self.temp[\"value\"] > 1000");
+        when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
+        when(objectManager.require(ALERT_PATH)).thenReturn(alert);
+        DataRecord cleared = model("");
+        when(objectManager.setVariableValue(ALERT_PATH, "anomalyModelId", cleared))
+                .thenReturn(alert.getVariable("anomalyModelId").orElseThrow());
+
+        VariableDto result = controller().setVariable(
+                ALERT_PATH,
+                "anomalyModelId",
+                cleared,
+                ADMIN,
+                HttpHeaders.EMPTY
+        );
+
+        assertEquals("anomalyModelId", result.name());
+        verify(expressionEngine).requireBooleanAlertCondition("self.temp[\"value\"] > 1000");
+        verify(objectManager).setVariableValue(ALERT_PATH, "anomalyModelId", cleared);
+    }
+
     private ObjectVariableController controller() {
         return new ObjectVariableController(
                 objectManager,
@@ -136,19 +206,7 @@ class ObjectVariableServiceMissingAnomalyModelTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
-                new ObjectVariableService(
-                        objectManager,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        evaluator()
-                ),
+                variableService,
                 eventCorrelatorService
         );
     }
@@ -160,6 +218,10 @@ class ObjectVariableServiceMissingAnomalyModelTest {
     }
 
     private static PlatformObject alertNode() {
+        return alertNode("", null);
+    }
+
+    private static PlatformObject alertNode(String modelId, String condition) {
         PlatformObject node = new PlatformObject(
                 "anomaly-proof",
                 ALERT_PATH,
@@ -168,7 +230,17 @@ class ObjectVariableServiceMissingAnomalyModelTest {
                 "",
                 null
         );
-        node.addVariable(new Variable("anomalyModelId", modelSchema(), true, true, model("")));
+        node.addVariable(new Variable("anomalyModelId", modelSchema(), true, true, model(modelId)));
+        if (condition != null) {
+            DataSchema conditionSchema = DataSchema.builder("conditionExpr").field("value", FieldType.STRING).build();
+            node.addVariable(new Variable(
+                    "conditionExpr",
+                    conditionSchema,
+                    true,
+                    true,
+                    DataRecord.single(conditionSchema, Map.of("value", condition))
+            ));
+        }
         return node;
     }
 

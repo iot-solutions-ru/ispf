@@ -832,8 +832,11 @@ public class ObjectVariableService {
     }
 
     /**
-     * Condition check for a direct variable write. Rule create, update, and legacy restore write
-     * {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * Direct variable write checks for an alert rule. Rule create, update, and legacy restore
+     * write {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * {@code anomalyModelId} uses the same lookup as rule save. A non-string is rejected. A blank id
+     * stays only when the stored condition is a safe boolean expression. A non-blank id must be the
+     * loaded model.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -846,17 +849,21 @@ public class ObjectVariableService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
-            return;
-        }
         if ("anomalyModelId".equals(name)) {
+            if (!(raw instanceof String text)) {
+                throw new IllegalArgumentException("anomalyModelId must be a string");
+            }
             if (text.isBlank()) {
+                requireStoredConditionWhenModelCleared(node);
                 return;
             }
             if (anomalyAlertRuleEvaluator == null) {
                 throw new IllegalStateException("Alert anomaly checks are not configured");
             }
             anomalyAlertRuleEvaluator.requireKnownModel(text);
+            return;
+        }
+        if (!(raw instanceof String text)) {
             return;
         }
         if ("deactivateExpr".equals(name)) {
@@ -872,6 +879,19 @@ public class ObjectVariableService {
             return;
         }
         if (text.isBlank()) {
+            throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
+        }
+        requireAlertEngines();
+        expressionEngine.requireBooleanAlertCondition(text);
+        formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private void requireStoredConditionWhenModelCleared(PlatformObject node) {
+        Object stored = node.getVariable("conditionExpr")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .orElse(null);
+        if (!(stored instanceof String text) || text.isBlank()) {
             throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
         }
         requireAlertEngines();
