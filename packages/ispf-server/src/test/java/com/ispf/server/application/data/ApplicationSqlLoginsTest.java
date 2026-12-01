@@ -1,0 +1,173 @@
+package com.ispf.server.application.data;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ApplicationSqlLoginsTest {
+
+    @Test
+    void loginNamesFitPostgresIdentifiersAndStayDistinct() {
+        assertThat(ApplicationSqlLogins.loginName("App_Demo")).isEqualTo("ispf_app_app_demo");
+        String longA = "app_" + "a".repeat(70);
+        String longB = "app_" + "a".repeat(69) + "b";
+        assertThat(ApplicationSqlLogins.loginName(longA)).hasSizeLessThanOrEqualTo(63);
+        assertThat(ApplicationSqlLogins.loginName(longA)).isNotEqualTo(ApplicationSqlLogins.loginName(longB));
+    }
+
+    @Test
+    void platformAndLoginSchemasAreReserved() {
+        assertThat(ApplicationSqlLogins.isReservedSchema("public", "public")).isTrue();
+        assertThat(ApplicationSqlLogins.isReservedSchema("ispf", "ispf")).isTrue();
+        assertThat(ApplicationSqlLogins.isReservedSchema("pg_catalog", "public")).isTrue();
+        assertThat(ApplicationSqlLogins.isReservedSchema("information_schema", "public")).isTrue();
+        assertThat(ApplicationSqlLogins.isReservedSchema("ispf_app_other", "public")).isTrue();
+        assertThat(ApplicationSqlLogins.isReservedSchema("app_demo", "public")).isFalse();
+    }
+
+    @Test
+    void confinedUrlDropsCredentialsAndAdminOnlyH2Settings() {
+        assertThat(ApplicationSqlLogins.confinedJdbcUrl(
+                "jdbc:h2:mem:ispf;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"))
+                .isEqualTo("jdbc:h2:mem:ispf;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;IFEXISTS=TRUE");
+        assertThat(ApplicationSqlLogins.confinedJdbcUrl(
+                "jdbc:postgresql://db:5432/ispf?user=ispf&password=secret&reWriteBatchedInserts=true"))
+                .isEqualTo("jdbc:postgresql://db:5432/ispf?reWriteBatchedInserts=true");
+    }
+
+    @Test
+    void derivedPasswordsDependOnSecretAndLogin() {
+        String a = ApplicationSqlLogins.derivePassword("k1", "ispf_app_a");
+        assertThat(a).isEqualTo(ApplicationSqlLogins.derivePassword("k1", "ispf_app_a"));
+        assertThat(a).isNotEqualTo(ApplicationSqlLogins.derivePassword("k2", "ispf_app_a"));
+        assertThat(a).isNotEqualTo(ApplicationSqlLogins.derivePassword("k1", "ispf_app_b"));
+    }
+
+    @Test
+    void h2LoginOwnsItsSchemaAndCannotReachPlatformTables() throws Exception {
+        String url = "jdbc:h2:mem:logins-" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
+        try (Connection platform = DriverManager.getConnection(url + ";DB_CLOSE_DELAY=-1", "sa", "")) {
+            exec(platform, "CREATE TABLE public.platform_users (username VARCHAR(64), password_hash VARCHAR(255))");
+            exec(platform, "INSERT INTO public.platform_users VALUES ('admin', 'h')");
+            exec(platform, "CREATE TABLE public.application_outbox (id VARCHAR(64), app_id VARCHAR(128),"
+                    + " connector_id VARCHAR(128), message_id VARCHAR(256), body VARCHAR(1000), status VARCHAR(32),"
+                    + " attempts INT, created_at TIMESTAMP)");
+            exec(platform, "INSERT INTO public.application_outbox VALUES"
+                    + " ('1', 'demo', 'erp', 'm1', 'b', 'SENT', 1, CURRENT_TIMESTAMP),"
+                    + " ('2', 'other', 'erp', 'm2', 'b', 'SENT', 1, CURRENT_TIMESTAMP)");
+
+            String login = ApplicationSqlLogins.loginName("app_demo");
+            String password = ApplicationSqlLogins.derivePassword("k", login);
+            assertThat(ApplicationSqlLogins.provisionH2(platform, "app_demo", login, password)).isTrue();
+            assertThat(ApplicationSqlLogins.ensureOutboxView(
+                    platform, false, "app_demo", login, "public", List.of("demo"))).isTrue();
+
+            try (Connection app = DriverManager.getConnection(ApplicationSqlLogins.confinedJdbcUrl(url), login, password)) {
+                exec(app, "SET SCHEMA app_demo");
+                exec(app, "CREATE TABLE demo_item (id INT PRIMARY KEY)");
+                exec(app, "INSERT INTO demo_item VALUES (1)");
+                assertThat(count(app, "SELECT COUNT(*) FROM application_outbox")).isEqualTo(1);
+                assertThatThrownBy(() -> exec(app, "SELECT * FROM public.platform_users"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("Not enough rights");
+                assertThatThrownBy(() -> exec(app, "UPDATE public.platform_users SET password_hash = 'x'"))
+                        .isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> exec(app, "SELECT * FROM public.application_outbox"))
+                        .isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> exec(app, "CREATE SCHEMA app_other"))
+                        .isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> exec(app, "CREATE TABLE public.leak (id INT)"))
+                        .isInstanceOf(SQLException.class);
+            }
+        }
+    }
+
+    /**
+     * Needs a PostgreSQL user with {@code CREATEROLE}, for example
+     * {@code ISPF_TEST_PG_URL=jdbc:postgresql://localhost:5432/ispf ISPF_TEST_PG_USER=ispf ISPF_TEST_PG_PASSWORD=ispf}.
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "ISPF_TEST_PG_URL", matches = ".+")
+    void postgresLoginOwnsItsSchemaAndCannotReachPlatformTables() throws Exception {
+        String url = System.getenv("ISPF_TEST_PG_URL");
+        String user = System.getenv().getOrDefault("ISPF_TEST_PG_USER", "ispf");
+        String secret = System.getenv().getOrDefault("ISPF_TEST_PG_PASSWORD", "ispf");
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String schema = "app_it_" + suffix;
+        String platformTable = "it_users_" + suffix;
+        String outbox = "application_outbox";
+        String login = ApplicationSqlLogins.loginName(schema);
+        String password = ApplicationSqlLogins.derivePassword("k", login);
+        try (Connection platform = DriverManager.getConnection(url, user, secret)) {
+            platform.setAutoCommit(true);
+            exec(platform, "CREATE TABLE public." + platformTable + " (username TEXT, password_hash TEXT)");
+            exec(platform, "INSERT INTO public." + platformTable + " VALUES ('admin', 'h')");
+            exec(platform, "CREATE TABLE IF NOT EXISTS public." + outbox + " (id VARCHAR(64) PRIMARY KEY,"
+                    + " app_id VARCHAR(128) NOT NULL, connector_id VARCHAR(128) NOT NULL,"
+                    + " message_id VARCHAR(256) NOT NULL, body TEXT NOT NULL, status VARCHAR(32) NOT NULL,"
+                    + " attempts INT NOT NULL, created_at TIMESTAMP NOT NULL)");
+            exec(platform, "INSERT INTO public." + outbox + " VALUES ('it-" + suffix + "-1', 'it" + suffix
+                    + "', 'erp', 'm1', '{}', 'SENT', 1, now()), ('it-" + suffix + "-2', 'other', 'erp', 'm2', '{}',"
+                    + " 'SENT', 1, now())");
+            try {
+                ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
+                ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
+                assertThat(ApplicationSqlLogins.ensureOutboxView(
+                        platform, true, schema, login, "public", List.of("it" + suffix))).isTrue();
+                ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
+
+                try (Connection app = DriverManager.getConnection(
+                        ApplicationSqlLogins.confinedJdbcUrl(url), login, password)) {
+                    exec(app, "SET search_path TO " + schema + ", public");
+                    exec(app, "CREATE TABLE demo_item (id INT PRIMARY KEY)");
+                    exec(app, "INSERT INTO demo_item VALUES (1)");
+                    assertThat(count(app, "SELECT COUNT(*) FROM application_outbox")).isEqualTo(1);
+                    assertThatThrownBy(() -> exec(app, "SELECT * FROM public." + platformTable))
+                            .isInstanceOf(SQLException.class)
+                            .hasMessageContaining("permission denied");
+                    assertThatThrownBy(() -> exec(app, "UPDATE public." + platformTable + " SET password_hash = 'x'"))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "SELECT * FROM public." + outbox))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "CREATE TABLE public.leak_" + suffix + " (id INT)"))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "CREATE OR REPLACE VIEW application_outbox AS"
+                            + " SELECT app_id, connector_id, message_id, status, attempts, created_at FROM public."
+                            + outbox)).isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "RESET ROLE; SELECT * FROM public." + platformTable))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "SET ROLE " + user))
+                            .isInstanceOf(SQLException.class);
+                }
+            } finally {
+                exec(platform, "DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+                exec(platform, "DROP ROLE IF EXISTS " + login);
+                exec(platform, "DROP TABLE IF EXISTS public." + platformTable);
+                exec(platform, "DELETE FROM public." + outbox + " WHERE id LIKE 'it-" + suffix + "-%'");
+            }
+        }
+    }
+
+    private static void exec(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static int count(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             var rs = statement.executeQuery(sql)) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+}
