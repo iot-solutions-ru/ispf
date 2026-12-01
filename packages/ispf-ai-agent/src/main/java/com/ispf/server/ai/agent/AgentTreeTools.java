@@ -90,7 +90,8 @@ final class AgentTreeTools {
                         deviceProvisioningService,
                         federationBindService,
                         objectUiIconService,
-                        platformUserService
+                        platformUserService,
+                        tenantScopeService
                 ),
                 deleteObjectTool(
                         objectTreePort,
@@ -203,7 +204,8 @@ final class AgentTreeTools {
             DeviceProvisioningService deviceProvisioningService,
             FederationBindService federationBindService,
             ObjectUiIconService objectUiIconService,
-            PlatformUserService platformUserService
+            PlatformUserService platformUserService,
+            TenantScopeService tenantScopeService
     ) {
         return new PlatformAgentTool() {
             @Override
@@ -259,6 +261,10 @@ final class AgentTreeTools {
                     return AgentObjectReuse.alreadyExistsOk(fullPath, typeRaw);
                 }
                 String templateId = optionalString(arguments, "templateId");
+                String tenantId = tenantScopeService == null ? null : tenantScopeService.resolveTenantId(auth).orElse(null);
+                if (!objectTemplateService.isTemplateVisibleTo(templateId, tenantId)) {
+                    return Map.of("status", "ERROR", "error", "Unknown templateId: " + templateId);
+                }
                 String description = optionalString(arguments, "description");
                 PlatformObject node = objectTreePort.create(
                         parentPath,

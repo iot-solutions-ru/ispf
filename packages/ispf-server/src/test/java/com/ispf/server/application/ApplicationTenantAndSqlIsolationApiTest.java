@@ -188,11 +188,54 @@ class ApplicationTenantAndSqlIsolationApiTest {
         mockMvc.perform(delete("/api/v1/blueprints/" + globalId).header("Authorization", "Bearer " + alpha))
                 .andExpect(status().isForbidden());
 
+        createObject(beta, "iso-dev-" + suffix, alphaName)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Unknown templateId: " + alphaName));
+        createObject(beta, "iso-dev-id-" + suffix, alphaId)
+                .andExpect(status().isBadRequest());
+        assertThat(objectManager.tree().findByPath("root.tenant.bbeta" + suffix + ".platform.iso-dev-" + suffix))
+                .isEmpty();
+        createObject(alpha, "iso-dev-" + suffix, alphaName)
+                .andExpect(status().isOk());
+
         mockMvc.perform(get("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + alpha))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(alphaName));
-        mockMvc.perform(delete("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + alpha))
+    }
+
+    @Test
+    void platformReadsOfApplicationTablesRunAsTheApplicationLogin() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        createTenant(admin, "delta" + suffix);
+        String appId = "isom" + suffix;
+        register(admin, appId).andExpect(status().isOk());
+        migrate(admin, appId, "CREATE VIEW mes_oee_shift AS SELECT 'shift-1' AS id, CURRENT_USER AS line_code,"
+                + " 'Early' AS shift_label, 60 AS planned_minutes, 0 AS downtime_minutes")
                 .andExpect(status().isOk());
+
+        String body = mockMvc.perform(post("/api/v1/platform/analytics/frames/open-shift")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("shiftId", "shift-1")
+                        .param("scopePath", DEMO_DEVICE + "-" + suffix)
+                        .param("applicationId", appId))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String lineCode = body.replaceAll("(?s).*\"lineCode\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+        assertThat(lineCode.toLowerCase(java.util.Locale.ROOT)).startsWith("ispf_app_");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions createObject(String token, String name, String templateId)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/objects")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"parentPath":"root.platform","name":"%s","type":"DEVICE","templateId":"%s",
+                         "autoApplyMixinBlueprints":false}
+                        """.formatted(name, templateId)));
     }
 
     private org.springframework.test.web.servlet.ResultActions register(String token, String appId) throws Exception {

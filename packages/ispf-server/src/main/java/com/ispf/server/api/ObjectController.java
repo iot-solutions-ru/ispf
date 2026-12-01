@@ -420,6 +420,7 @@ public class ObjectController {
         if (objectManager.tree().findByPath(fullPath).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Object exists: " + fullPath);
         }
+        objectTemplateService.requireUsableTemplate(request.templateId());
         PlatformObject node = objectManager.create(
                 parentPath,
                 request.name(),

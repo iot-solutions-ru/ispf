@@ -10,6 +10,7 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.plugin.blueprint.BlueprintApplicationService;
+import com.ispf.server.plugin.blueprint.BlueprintTenantOwnership;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.tenant.TenantScopeService;
 
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Agent tools for MIXINs, INSTANCE types, and SINGLETON semantics hubs.
@@ -36,10 +38,10 @@ final class AgentBlueprintTools {
             TenantScopeService tenantScopeService
     ) {
         return List.of(
-                listMixinBlueprintsTool(blueprintRegistry),
-                listInstanceTypesTool(blueprintRegistry),
-                listSingletonBlueprintsTool(blueprintRegistry),
-                getObjectBlueprintTool(blueprintRegistry),
+                listMixinBlueprintsTool(blueprintRegistry, tenantScopeService),
+                listInstanceTypesTool(blueprintRegistry, tenantScopeService),
+                listSingletonBlueprintsTool(blueprintRegistry, tenantScopeService),
+                getObjectBlueprintTool(blueprintRegistry, tenantScopeService),
                 applyMixinBlueprintTool(
                         blueprintRegistry,
                         blueprintApplicationService,
@@ -63,7 +65,10 @@ final class AgentBlueprintTools {
         );
     }
 
-    private static PlatformAgentTool listMixinBlueprintsTool(BlueprintRegistry blueprintRegistry) {
+    private static PlatformAgentTool listMixinBlueprintsTool(
+            BlueprintRegistry blueprintRegistry,
+            TenantScopeService tenantScopeService
+    ) {
         return new PlatformAgentTool() {
             @Override
             public String name() {
@@ -79,12 +84,16 @@ final class AgentBlueprintTools {
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
-                return listBlueprintsByType(blueprintRegistry, BlueprintType.MIXIN, arguments, true);
+                return listBlueprintsByType(blueprintRegistry, BlueprintType.MIXIN, arguments, true,
+                        visibleTo(tenantScopeService, context));
             }
         };
     }
 
-    private static PlatformAgentTool listInstanceTypesTool(BlueprintRegistry blueprintRegistry) {
+    private static PlatformAgentTool listInstanceTypesTool(
+            BlueprintRegistry blueprintRegistry,
+            TenantScopeService tenantScopeService
+    ) {
         return new PlatformAgentTool() {
             @Override
             public String name() {
@@ -100,7 +109,8 @@ final class AgentBlueprintTools {
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
-                Map<String, Object> result = listBlueprintsByType(blueprintRegistry, BlueprintType.INSTANCE, arguments, false);
+                Map<String, Object> result = listBlueprintsByType(blueprintRegistry, BlueprintType.INSTANCE, arguments, false,
+                        visibleTo(tenantScopeService, context));
                 result.put(
                         "hint",
                         "Create with instantiate_instance_type parentPath=... instanceName=... blueprintName=<name>"
@@ -110,7 +120,10 @@ final class AgentBlueprintTools {
         };
     }
 
-    private static PlatformAgentTool listSingletonBlueprintsTool(BlueprintRegistry blueprintRegistry) {
+    private static PlatformAgentTool listSingletonBlueprintsTool(
+            BlueprintRegistry blueprintRegistry,
+            TenantScopeService tenantScopeService
+    ) {
         return new PlatformAgentTool() {
             @Override
             public String name() {
@@ -126,7 +139,8 @@ final class AgentBlueprintTools {
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
-                Map<String, Object> result = listBlueprintsByType(blueprintRegistry, BlueprintType.SINGLETON, arguments, false);
+                Map<String, Object> result = listBlueprintsByType(blueprintRegistry, BlueprintType.SINGLETON, arguments, false,
+                        visibleTo(tenantScopeService, context));
                 result.put(
                         "hint",
                         "Use ensure_singleton_instance blueprintName=<name> — never instantiate twice (409 if exists)"
@@ -140,7 +154,8 @@ final class AgentBlueprintTools {
             BlueprintRegistry blueprintRegistry,
             BlueprintType type,
             Map<String, Object> arguments,
-            boolean excludeIntrinsic
+            boolean excludeIntrinsic,
+            Predicate<BlueprintDefinition> visible
     ) {
         String query = stringArg(arguments, "query").toLowerCase(Locale.ROOT);
         String targetFilter = stringArg(arguments, "targetObjectType").toUpperCase(Locale.ROOT);
@@ -149,7 +164,7 @@ final class AgentBlueprintTools {
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (BlueprintDefinition model : blueprintRegistry.all()) {
-            if (model.type() != type) {
+            if (model.type() != type || !visible.test(model)) {
                 continue;
             }
             if (excludeIntrinsic && SystemIntrinsicBlueprints.isIntrinsic(model)) {
@@ -175,7 +190,10 @@ final class AgentBlueprintTools {
         return result;
     }
 
-    private static PlatformAgentTool getObjectBlueprintTool(BlueprintRegistry blueprintRegistry) {
+    private static PlatformAgentTool getObjectBlueprintTool(
+            BlueprintRegistry blueprintRegistry,
+            TenantScopeService tenantScopeService
+    ) {
         return new PlatformAgentTool() {
             @Override
             public String name() {
@@ -191,7 +209,7 @@ final class AgentBlueprintTools {
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 String ref = firstBlueprintRef(arguments);
-                Optional<BlueprintDefinition> model = resolveBlueprint(blueprintRegistry, arguments);
+                Optional<BlueprintDefinition> model = resolveBlueprint(blueprintRegistry, arguments, visibleTo(tenantScopeService, context));
                 if (model.isEmpty()) {
                     if (ref.isBlank()) {
                         return AgentToolErrors.error(
@@ -254,7 +272,7 @@ final class AgentBlueprintTools {
                 if (objectPath.isBlank()) {
                     return Map.of("status", "ERROR", "error", "objectPath is required");
                 }
-                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments);
+                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments, visibleTo(tenantScopeService, context));
                 if (modelOpt.isEmpty()) {
                     return Map.of("status", "ERROR", "error", "blueprintName or blueprintId is required");
                 }
@@ -377,7 +395,7 @@ final class AgentBlueprintTools {
                 if (parentPath.isBlank() || instanceName.isBlank()) {
                     return Map.of("status", "ERROR", "error", "parentPath and instanceName are required");
                 }
-                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments);
+                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments, visibleTo(tenantScopeService, context));
                 if (modelOpt.isEmpty()) {
                     return Map.of("status", "ERROR", "error", "blueprintName or blueprintId is required");
                 }
@@ -452,7 +470,7 @@ final class AgentBlueprintTools {
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
-                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments);
+                Optional<BlueprintDefinition> modelOpt = resolveBlueprint(blueprintRegistry, arguments, visibleTo(tenantScopeService, context));
                 if (modelOpt.isEmpty()) {
                     return Map.of("status", "ERROR", "error", "blueprintName or blueprintId is required");
                 }
@@ -493,35 +511,56 @@ final class AgentBlueprintTools {
         };
     }
 
+    /** Same visibility as the REST blueprint API: a tenant sees its own and unowned platform blueprints. */
+    static Predicate<BlueprintDefinition> visibleTo(TenantScopeService tenantScopeService, AgentContext context) {
+        String tenantId = tenantScopeService == null || context == null
+                ? null
+                : tenantScopeService.resolveTenantId(context.authentication()).orElse(null);
+        return model -> BlueprintTenantOwnership.isVisibleTo(model, tenantId);
+    }
+
     private static Optional<BlueprintDefinition> resolveBlueprint(
             BlueprintRegistry blueprintRegistry,
-            Map<String, Object> arguments
+            Map<String, Object> arguments,
+            Predicate<BlueprintDefinition> visible
     ) {
         String modelId = stringArg(arguments, "blueprintId");
         if (modelId.isBlank()) {
             modelId = stringArg(arguments, "id");
         }
         if (!modelId.isBlank()) {
-            final String idRef = modelId;
-            return blueprintRegistry.findById(idRef).or(() -> blueprintRegistry.findByName(idRef));
+            return findVisible(blueprintRegistry, modelId, true, visible);
         }
         String modelName = stringArg(arguments, "blueprintName");
         if (modelName.isBlank()) {
             modelName = stringArg(arguments, "name");
         }
         if (!modelName.isBlank()) {
-            final String nameRef = modelName;
-            return blueprintRegistry.findByName(nameRef).or(() -> blueprintRegistry.findById(nameRef));
+            return findVisible(blueprintRegistry, modelName, false, visible);
         }
         String model = stringArg(arguments, "model");
         if (!model.isBlank()) {
-            return blueprintRegistry.findByName(model).or(() -> blueprintRegistry.findById(model));
+            return findVisible(blueprintRegistry, model, false, visible);
         }
         String templateId = stringArg(arguments, "templateId");
         if (!templateId.isBlank()) {
-            return blueprintRegistry.findByName(templateId).or(() -> blueprintRegistry.findById(templateId));
+            return findVisible(blueprintRegistry, templateId, false, visible);
         }
         return Optional.empty();
+    }
+
+    private static Optional<BlueprintDefinition> findVisible(
+            BlueprintRegistry blueprintRegistry,
+            String ref,
+            boolean idFirst,
+            Predicate<BlueprintDefinition> visible
+    ) {
+        if (idFirst) {
+            return blueprintRegistry.findById(ref).filter(visible)
+                    .or(() -> blueprintRegistry.findByName(ref).filter(visible));
+        }
+        return blueprintRegistry.findByName(ref).filter(visible)
+                .or(() -> blueprintRegistry.findById(ref).filter(visible));
     }
 
     private static String firstBlueprintRef(Map<String, Object> arguments) {
