@@ -11,6 +11,7 @@ import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.api.support.ObjectCollaborationSupport;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.federation.FederationProxyService;
+import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.PlatformUserService;
@@ -62,6 +63,7 @@ public class ObjectVariableController {
     private final ObjectMapper objectMapper;
     private final ObjectEditLeaseService editLeaseService;
     private final AuditEventService auditEventService;
+    private final EventFilterObjectService eventFilterObjectService;
 
     public ObjectVariableController(
             ObjectManager objectManager,
@@ -73,7 +75,8 @@ public class ObjectVariableController {
             FederationProxyService federationProxyService,
             ObjectMapper objectMapper,
             ObjectEditLeaseService editLeaseService,
-            AuditEventService auditEventService
+            AuditEventService auditEventService,
+            EventFilterObjectService eventFilterObjectService
     ) {
         this.objectManager = objectManager;
         this.platformUserService = platformUserService;
@@ -85,6 +88,7 @@ public class ObjectVariableController {
         this.objectMapper = objectMapper;
         this.editLeaseService = editLeaseService;
         this.auditEventService = auditEventService;
+        this.eventFilterObjectService = eventFilterObjectService;
     }
 
     @GetMapping("/by-path/variables")
@@ -212,6 +216,7 @@ public class ObjectVariableController {
             Variable existing = node.getVariable(name)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             variableMemberAccessService.requireWrite(existing, path, authentication);
+            eventFilterObjectService.validateExternalExpression(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);

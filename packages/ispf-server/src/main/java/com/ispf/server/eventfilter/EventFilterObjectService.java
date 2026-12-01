@@ -97,11 +97,7 @@ public class EventFilterObjectService {
             throw new IllegalArgumentException("sourceObjectPathPattern must not be blank");
         }
         validateSeverity(definition.minSeverity(), definition.maxSeverity());
-        try {
-            eventFilterMatcher.validateExpression(definition.filterExpression());
-        } catch (ExpressionException ex) {
-            throw new IllegalArgumentException("filterExpression: " + ex.getMessage(), ex);
-        }
+        requireReadableExpression(definition.filterExpression());
         ensureCatalog();
         String path = pathForFilterId(definition.filterId());
         if (objectManager.tree().findByPath(path).isEmpty()) {
@@ -129,6 +125,32 @@ public class EventFilterObjectService {
         setString(path, "filterExpression", definition.filterExpression() != null ? definition.filterExpression() : "");
         setBoolean(path, "enabled", definition.enabled());
         return getByPath(path);
+    }
+
+    /**
+     * Direct variable write. Upsert validates the expression and then stores it itself.
+     */
+    public void validateExternalExpression(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.EVENT_FILTER
+                || !"filterExpression".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        requireReadableExpression(text);
+    }
+
+    private void requireReadableExpression(String expression) {
+        try {
+            eventFilterMatcher.validateExpression(expression);
+        } catch (ExpressionException ex) {
+            throw new IllegalArgumentException("filterExpression: " + ex.getMessage(), ex);
+        }
     }
 
     @Transactional
