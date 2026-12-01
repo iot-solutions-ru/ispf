@@ -31,6 +31,8 @@ public class ApiExceptionHandler {
     private static final String PG_INSUFFICIENT_PRIVILEGE = "42501";
     /** H2 {@code NOT_ENOUGH_RIGHTS_FOR_1}. */
     private static final int H2_NOT_ENOUGH_RIGHTS = 90096;
+    /** H2 {@code ADMIN_RIGHTS_REQUIRED}. */
+    private static final int H2_ADMIN_RIGHTS_REQUIRED = 90040;
 
     @ExceptionHandler(ObjectNotFoundException.class)
     public ProblemDetail handleObjectNotFound(ObjectNotFoundException exception) {
@@ -188,7 +190,8 @@ public class ApiExceptionHandler {
         for (int depth = 0; current != null && depth < 16; depth++) {
             if (current instanceof SQLException sql
                     && (PG_INSUFFICIENT_PRIVILEGE.equals(sql.getSQLState())
-                    || sql.getErrorCode() == H2_NOT_ENOUGH_RIGHTS)) {
+                    || sql.getErrorCode() == H2_NOT_ENOUGH_RIGHTS
+                    || sql.getErrorCode() == H2_ADMIN_RIGHTS_REQUIRED)) {
                 return true;
             }
             Throwable cause = current.getCause();

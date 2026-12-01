@@ -101,6 +101,8 @@ class ApplicationTenantAndSqlIsolationApiTest {
                 .andExpect(status().isForbidden());
         migrate(admin, appId, "INSERT INTO iso_item (id, label) SELECT 2, username FROM public.platform_users")
                 .andExpect(status().isForbidden());
+        migrate(admin, appId, "CREATE TABLE iso_file AS SELECT FILE_READ('/etc/hostname') AS content")
+                .andExpect(status().isForbidden());
         deployBinding(admin, appId, "isoHashProbe",
                 "SELECT COUNT(*) AS cnt FROM public.platform_users WHERE password_hash IS NOT NULL")
                 .andExpect(status().isForbidden());
