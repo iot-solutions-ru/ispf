@@ -17,6 +17,15 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ## [Unreleased]
 
+### Added
+
+- **modbus-tcp SCADA write/poll** — typed HOLDING writes encode FLOAT/INT/DOUBLE with byte order via `encodeValue`; `holdingWriteFc` chooses FC06 or FC16 (default 16). Dense maps can batch FC01–FC04 reads with `pollMaxGap` (default `0` for install compatibility). Optional non-positive `*FrameOffset` aligns PDU starts with Modbus Poll-style frames. Partial poll success keeps the device RUNNING when at least one point reads; write verify + short holdoff reduce poll overwrite of a lagging PLC image.
+
+### Changed
+
+- **modbus-tcp write field preference** — `writePoint` prefers `value` over `raw` when both are present (previously `raw` first). Numeric strings still accepted. `INT16`/`UINT16` encode with `Math.rint` (e.g. `250.7` → `251`) instead of truncating toward zero.
+- **modbus-tcp RAW multi-register write** — `RAW` mappings with `count > 1` are rejected on write (single-register RAW only).
+
 ### Fixed
 
 - **Alert rule variable writes** — `PUT /api/v1/objects/by-path/variables` for `conditionExpr` and `deactivateExpr` on an `ALERT` rule now runs the same condition check as rule create (boolean CEL expression plus the formal-verification safety check). An unreadable expression is rejected with HTTP 400 and the stored value stays unchanged; a blank `conditionExpr` is rejected unless the rule has an `anomalyModelId`, and a blank `deactivateExpr` is still allowed. Internal writes from `AutomationTreeService` (rule create/update and legacy-table restore, including anomaly-model rules) do not go through this check and are unchanged.

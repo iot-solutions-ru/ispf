@@ -9,6 +9,14 @@ Changelog отдельных application bundles — в манифестах п�
 
 ## [Unreleased]
 
+### Добавлено
+
+- **modbus-tcp SCADA write/poll** — типизированная запись HOLDING (FLOAT/INT/DOUBLE + byte order), `holdingWriteFc` 6/16 (по умолчанию 16), пакетное чтение с `pollMaxGap` (по умолчанию `0`), опциональные неположительные `*FrameOffset`, частичный успех poll и holdoff после write.
+
+### Изменено
+
+- **modbus-tcp write** — при наличии обоих полей предпочтение `value`, затем `raw`; `INT16`/`UINT16` через `Math.rint` (`250.7` → `251`). `RAW` с `count > 1` на запись отклоняется.
+
 ### Исправлено
 
 - Запись переменных правила тревоги: `PUT /api/v1/objects/by-path/variables` для `conditionExpr` и `deactivateExpr` у `ALERT` теперь проходит ту же проверку условия, что и создание правила (булево CEL-выражение и проверка безопасности formal verification). Нечитаемое выражение отклоняется с HTTP 400, сохранённое значение не меняется; пустой `conditionExpr` отклоняется, если у правила нет `anomalyModelId`, пустой `deactivateExpr` по-прежнему допустим. Внутренние записи из `AutomationTreeService` (создание/обновление правил и восстановление из legacy-таблиц, включая правила по модели аномалий) эту проверку не проходят и не затронуты.

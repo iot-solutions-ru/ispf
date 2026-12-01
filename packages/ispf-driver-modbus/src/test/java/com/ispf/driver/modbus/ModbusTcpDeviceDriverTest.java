@@ -361,6 +361,18 @@ class ModbusTcpDeviceDriverTest {
     }
 
     @Test
+    void rejectsPositiveHoldingFrameOffset() {
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", "502",
+                "timeoutMs", "3000",
+                "holdingFrameOffset", "1"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        assertThrows(IllegalArgumentException.class, () -> driver.initialize(driverObject));
+    }
+
+    @Test
     void pollBatchesDenseHoldingRegistersInOneFrame() throws Exception {
         int port = freePort();
         SimpleProcessImage image = new SimpleProcessImage();

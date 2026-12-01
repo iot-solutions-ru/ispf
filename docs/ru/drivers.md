@@ -274,11 +274,17 @@ Write (`writePoint`):
 
 | Тип | Modbus function | Поле в `DataRecord` |
 |-----|-----------------|---------------------|
-| `HOLDING` | Write Single Register (FC6) | `raw` или `value` (число) |
-| `COIL` | Write Single Coil (FC5) | `value` (boolean) |
+| `HOLDING` | по умолчанию FC16; `holdingWriteFc=6` — FC06 на слово | Сначала `value`, затем `raw` (число или числовая строка). Типизированные mapping кодируются с byte order. `INT16`/`UINT16` — `Math.rint` (`250.7` → `251`). `RAW` — ровно один регистр |
+| `COIL` | FC5; при отрицательном `coilFrameOffset` — FC15 read-modify-write lead-in | `value` (boolean / 0/1) |
 | `INPUT`, `DISCRETE` | — | только чтение, ошибка |
 
-Конфиг: `host`, `port`, `timeoutMs`, `pollIntervalMs`.
+Конфиг: `host`, `port`, `timeoutMs`, `pollIntervalMs`, плюс:
+
+| Ключ | По умолчанию | Смысл |
+|------|--------------|--------|
+| `holdingWriteFc` | `16` | `6` = FC06 на слово; `16` = FC16 (обычно для FLOAT32) |
+| `pollMaxGap` | `0` | Макс. дыра между тегами в одном FC-кадре. `0` — только стык встык (безопасно для ПЛК с exception 02 на дырах). Для плотных карт можно поднять (например `16`) |
+| `holdingFrameOffset` / `inputFrameOffset` / `coilFrameOffset` / `discreteFrameOffset` | `0` | Неположительный сдвиг старта PDU (`-N..0`). Отрицательный offset на записи делает read-modify-write lead-in — параллельные правки ПЛК в эти адреса могут быть перезаписаны |
 
 ### modbus-rtu (`ispf-driver-modbus-rtu`)
 

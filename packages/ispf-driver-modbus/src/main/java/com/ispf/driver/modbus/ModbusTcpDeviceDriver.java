@@ -49,12 +49,12 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                     "port", "502",
                     "timeoutMs", "3000",
                     "pollIntervalMs", "1000",
-                    // Max unused addresses between tags in one FC frame. 0 = only abutting/overlapping.
-                    "pollMaxGap", "16",
+                    // Max unused addresses between tags in one FC frame. 0 = only abutting/overlapping (safe default).
+                    "pollMaxGap", "0",
                     // 6 = FC06 per word; 16 = FC16 Write Multiple Registers (Modbus Poll default for a 32-bit value)
                     "holdingWriteFc", "16",
-                    // PDU start shift for each read function. 0: the frame starts at the first tag.
-                    // Writes use the same shift as the read of that table (FC05/FC15 ← FC01, FC06/FC16 ← FC03).
+                    // Non-positive PDU start shift for each read function. 0: frame starts at the first tag.
+                    // Negative offsets enable a read-modify-write of the lead-in words/bits on write — see docs.
                     "coilFrameOffset", "0",
                     "discreteFrameOffset", "0",
                     "holdingFrameOffset", "0",
@@ -80,9 +80,10 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
     private int holdingWriteFc = 16;
     /**
      * Max hole (unused addresses) allowed between consecutive tags in one poll frame.
-     * Dense SCADA maps stay batched; sparse maps split instead of reading huge gaps.
+     * Default 0 keeps prior one-transaction-per-tag behaviour (safe for PLCs that reject holes).
+     * Raise for dense maps so adjacent tags share one FC frame.
      */
-    private int pollMaxGap = 16;
+    private int pollMaxGap = 0;
     /** FC03 Read Holding Registers quantity, same limit as Modbus Poll. */
     private static final int FC03_MAX_QUANTITY = 125;
     /** FC16 Write Multiple Registers quantity, same limit as Modbus Poll. */
@@ -102,6 +103,8 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
 
     private record ModbusFrame(int start, int quantity) {}
     private final Map<String, ModbusPoint> points = new ConcurrentHashMap<>();
+    /** Poll/write frames rebuilt in {@link #replacePoints} — one pass per mapping change. */
+    private final Map<String, ModbusFrame> framesByPointId = new ConcurrentHashMap<>();
     /** Skip poll overwrites briefly after a successful write (slow PLC image update). */
     private final Map<String, Instant> writeHoldoffUntil = new ConcurrentHashMap<>();
     private static final long WRITE_HOLDOFF_MS = 1500L;
@@ -140,8 +143,9 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
 
     private static int parseFrameOffset(String name, String value, int limit) {
         int offset = Integer.parseInt(value.trim());
-        if (offset < -limit || offset > limit) {
-            throw new IllegalArgumentException(name + " must be -" + limit + ".." + limit + ", got " + value);
+        // Positive offsets place the PDU start after the tag and break slice/write math.
+        if (offset > 0 || offset < -limit) {
+            throw new IllegalArgumentException(name + " must be -" + limit + "..0, got " + value);
         }
         return offset;
     }
@@ -195,13 +199,13 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
             Instant holdoff = writeHoldoffUntil.get(entry.getKey());
             if (holdoff != null) {
                 if (now.isBefore(holdoff)) {
-                    ok++;
+                    // Holdoff skips I/O — do not count as a successful poll of the PLC.
                     continue;
                 }
                 writeHoldoffUntil.remove(entry.getKey(), holdoff);
             }
             try {
-                DataRecord record = readPoint(entry.getValue(), pollBlocks);
+                DataRecord record = readPoint(entry.getKey(), entry.getValue(), pollBlocks);
                 driverObject.updateVariable(entry.getKey(), record, observedAt);
                 ok++;
             } catch (DriverException e) {
@@ -234,11 +238,11 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                 case HOLDING -> {
                     double numeric = extractWriteNumber(value);
                     int[] words = ModbusValueCodec.encodeValue(numeric, point);
-                    writeHoldingRegisters(point, words);
+                    writeHoldingRegisters(pointId, point, words);
                     // Prefer PLC readback; fall back to encoded echo if image lags.
                     DataRecord written = toRegisterRecord(words, point);
                     try {
-                        DataRecord readback = readPoint(point, null);
+                        DataRecord readback = readPoint(pointId, point, null);
                         double got = ((Number) readback.firstRow().get("value")).doubleValue();
                         if (Math.abs(got - numeric) <= Math.max(1e-4, Math.abs(numeric) * 1e-4)) {
                             written = readback;
@@ -263,7 +267,7 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                 }
                 case COIL -> {
                     boolean coilValue = coilWriteValue(value);
-                    writeCoil(point, coilValue);
+                    writeCoil(pointId, point, coilValue);
                     driverObject.updateVariable(
                             pointId,
                             DataRecord.single(COIL_SCHEMA, Map.of("value", coilValue)),
@@ -279,12 +283,16 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         }
     }
 
-    private void writeHoldingRegisters(ModbusPoint point, int[] words) throws Exception {
+    /**
+     * With a negative holdingFrameOffset the write may read-modify-write lead-in registers
+     * in the same PDU frame. Concurrent PLC updates to those registers can be overwritten.
+     */
+    private void writeHoldingRegisters(String pointId, ModbusPoint point, int[] words) throws Exception {
         if (words.length > FC16_MAX_QUANTITY) {
             throw new IllegalArgumentException(
                     "FC16 quantity must be 1.." + FC16_MAX_QUANTITY + ", got " + words.length);
         }
-        ModbusFrame frame = frameFor(point);
+        ModbusFrame frame = frameFor(pointId, point);
         if (holdingFrameOffset == 0 || frame.start() == point.address()) {
             writeHoldingFrame(point.slaveId(), point.address(), words);
             driverObject.log(
@@ -295,7 +303,7 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         }
         int lead = point.address() - frame.start();
         int quantity = lead + words.length;
-        if (quantity > FC16_MAX_QUANTITY) {
+        if (lead < 0 || quantity > FC16_MAX_QUANTITY) {
             throw new IllegalArgumentException(
                     "FC16 quantity must be 1.." + FC16_MAX_QUANTITY + ", got " + quantity);
         }
@@ -306,7 +314,8 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         driverObject.log(
                 DriverLogLevel.INFO,
                 "Modbus FC" + holdingWriteFc + " write " + point.address()
-                        + " frameStart=" + frame.start() + " count=" + words.length);
+                        + " frameStart=" + frame.start() + " count=" + words.length
+                        + " (read-modify-write lead-in)");
     }
 
     private void writeHoldingFrame(int slaveId, int address, int[] words) throws Exception {
@@ -327,16 +336,65 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
     private void replacePoints(Map<String, ModbusPoint> next) {
         points.keySet().retainAll(next.keySet());
         points.putAll(next);
+        framesByPointId.keySet().retainAll(next.keySet());
+        rebuildFrames(next);
     }
 
-    private DataRecord readPoint(ModbusPoint point, Map<Long, Object> holdingBlocks) throws DriverException {
+    private void rebuildFrames(Map<String, ModbusPoint> mapped) {
+        framesByPointId.clear();
+        Map<String, List<Map.Entry<String, ModbusPoint>>> groups = new HashMap<>();
+        for (Map.Entry<String, ModbusPoint> entry : mapped.entrySet()) {
+            ModbusPoint point = entry.getValue();
+            String groupKey = point.type().name() + ":" + point.slaveId();
+            groups.computeIfAbsent(groupKey, ignored -> new ArrayList<>()).add(entry);
+        }
+        for (List<Map.Entry<String, ModbusPoint>> group : groups.values()) {
+            group.sort(Comparator.comparingInt(entry -> entry.getValue().address()));
+            ModbusPoint.RegisterType type = group.get(0).getValue().type();
+            int offset = frameOffset(type);
+            int limit = frameLimit(type, offset);
+            int index = 0;
+            while (index < group.size()) {
+                int first = group.get(index).getValue().address();
+                int start = first + offset;
+                if (start < 0 || start > 65535) {
+                    throw new IllegalArgumentException(
+                            type + " frame start " + start + " is outside 0..65535 (offset " + offset + ")");
+                }
+                int end = first + Math.max(1, group.get(index).getValue().count());
+                int next = index + 1;
+                while (next < group.size()) {
+                    ModbusPoint candidate = group.get(next).getValue();
+                    int nextAddress = candidate.address();
+                    int gap = nextAddress - end;
+                    if (gap > pollMaxGap) {
+                        break;
+                    }
+                    int nextEnd = nextAddress + Math.max(1, candidate.count());
+                    if (nextEnd - start > limit || nextEnd - 1 > 65535) {
+                        break;
+                    }
+                    end = nextEnd;
+                    next++;
+                }
+                ModbusFrame frame = new ModbusFrame(start, end - start);
+                for (int i = index; i < next; i++) {
+                    framesByPointId.put(group.get(i).getKey(), frame);
+                }
+                index = next;
+            }
+        }
+    }
+
+    private DataRecord readPoint(String pointId, ModbusPoint point, Map<Long, Object> holdingBlocks)
+            throws DriverException {
         try {
             int count = Math.max(1, point.count());
             return switch (point.type()) {
-                case HOLDING -> readRegisters(point, count, holdingBlocks, true);
-                case INPUT -> readRegisters(point, count, holdingBlocks, false);
+                case HOLDING -> readRegisters(pointId, point, count, holdingBlocks, true);
+                case INPUT -> readRegisters(pointId, point, count, holdingBlocks, false);
                 case COIL, DISCRETE -> {
-                    ModbusFrame frame = frameFor(point);
+                    ModbusFrame frame = frameFor(pointId, point);
                     BitVector bits = readBits(point, frame.start(), frame.quantity(), holdingBlocks);
                     yield DataRecord.single(COIL_SCHEMA, Map.of("value", bits.getBit(point.address() - frame.start())));
                 }
@@ -347,54 +405,25 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
     }
 
     /**
-     * One read span for this point's function. Start is the first tag of the group plus that function's offset.
-     * Consecutive tags join the same frame while the hole between them is ≤ {@link #pollMaxGap}
-     * and the PDU quantity stays within the FC limit.
+     * Cached read/write span for this point. Start is the first tag of the group plus that function's
+     * non-positive offset. Consecutive tags join the same frame while the hole between them is
+     * ≤ {@link #pollMaxGap} and the PDU quantity stays within the FC limit.
      */
-    private ModbusFrame frameFor(ModbusPoint point) {
+    private ModbusFrame frameFor(String pointId, ModbusPoint point) {
+        ModbusFrame cached = framesByPointId.get(pointId);
+        if (cached != null) {
+            return cached;
+        }
         int offset = frameOffset(point.type());
-        List<ModbusPoint> same = new ArrayList<>();
-        for (ModbusPoint other : points.values()) {
-            if (other.type() == point.type() && other.slaveId() == point.slaveId()) {
-                same.add(other);
-            }
-        }
-        if (same.stream().noneMatch(other -> other.address() == point.address() && other.count() == point.count())) {
-            same.add(point);
-        }
-        same.sort(Comparator.comparingInt(ModbusPoint::address));
-        int limit = frameLimit(point.type(), offset);
-        int index = 0;
-        while (index < same.size()) {
-            int first = same.get(index).address();
-            int start = first + offset;
-            if (start < 0 || start > 65535) {
-                throw new IllegalArgumentException(
-                        point.type() + " frame start " + start + " is outside 0..65535 (offset " + offset + ")");
-            }
-            int end = first + Math.max(1, same.get(index).count());
-            int next = index + 1;
-            while (next < same.size()) {
-                int nextAddress = same.get(next).address();
-                int gap = nextAddress - end;
-                if (gap > pollMaxGap) {
-                    break;
-                }
-                int nextEnd = nextAddress + Math.max(1, same.get(next).count());
-                if (nextEnd - start > limit || nextEnd - 1 > 65535) {
-                    break;
-                }
-                end = nextEnd;
-                next++;
-            }
-            if (point.address() >= first && point.address() < end) {
-                return new ModbusFrame(start, end - start);
-            }
-            index = next;
-        }
         int start = point.address() + offset;
+        if (start < 0 || start > 65535) {
+            throw new IllegalArgumentException(
+                    point.type() + " frame start " + start + " is outside 0..65535 (offset " + offset + ")");
+        }
         // Negative frame offset extends quantity so the PDU still covers the tag words/bits.
-        return new ModbusFrame(start, Math.max(1, point.count()) - offset);
+        ModbusFrame solo = new ModbusFrame(start, Math.max(1, point.count()) - offset);
+        framesByPointId.put(pointId, solo);
+        return solo;
     }
 
     private int frameOffset(ModbusPoint.RegisterType type) {
@@ -415,22 +444,26 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         };
     }
 
-    private DataRecord readRegisters(ModbusPoint point, int count, Map<Long, Object> blocks, boolean holding)
-            throws Exception {
-        ModbusFrame frame = frameFor(point);
+    private DataRecord readRegisters(
+            String pointId, ModbusPoint point, int count, Map<Long, Object> blocks, boolean holding) throws Exception {
+        ModbusFrame frame = frameFor(pointId, point);
         int[] block = registerWords(point, frame.start(), frame.quantity(), blocks, holding);
         return toRegisterRecord(sliceWords(block, point.address() - frame.start(), count), point);
     }
 
-    private void writeCoil(ModbusPoint point, boolean value) throws Exception {
-        ModbusFrame frame = frameFor(point);
+    /**
+     * With a negative coilFrameOffset the write may read-modify-write lead-in coils in the same
+     * FC15 frame. Concurrent PLC updates to those coils can be overwritten.
+     */
+    private void writeCoil(String pointId, ModbusPoint point, boolean value) throws Exception {
+        ModbusFrame frame = frameFor(pointId, point);
         if (coilFrameOffset == 0 || frame.start() == point.address()) {
             master.writeCoil(point.slaveId(), point.address(), value);
             driverObject.log(DriverLogLevel.INFO, "Modbus FC05 write " + point.address());
             return;
         }
         int quantity = point.address() - frame.start() + 1;
-        if (quantity > FC15_MAX_QUANTITY) {
+        if (quantity < 1 || quantity > FC15_MAX_QUANTITY) {
             throw new IllegalArgumentException("FC15 quantity must be 1.." + FC15_MAX_QUANTITY + ", got " + quantity);
         }
         BitVector bits = master.readCoils(point.slaveId(), frame.start(), quantity);
@@ -438,7 +471,8 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         master.writeMultipleCoils(point.slaveId(), frame.start(), bits);
         driverObject.log(
                 DriverLogLevel.INFO,
-                "Modbus FC15 write " + point.address() + " frameStart=" + frame.start());
+                "Modbus FC15 write " + point.address() + " frameStart=" + frame.start()
+                        + " (read-modify-write lead-in)");
     }
 
     private int[] registerWords(

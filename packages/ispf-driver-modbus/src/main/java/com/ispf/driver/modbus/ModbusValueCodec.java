@@ -99,7 +99,14 @@ final class ModbusValueCodec {
     static int[] encodeValue(double value, ModbusPoint point) {
         int wordCount = Math.max(1, point.count());
         return switch (point.dataType()) {
-            case RAW, UINT16 -> new int[] { ((int) Math.rint(value)) & 0xFFFF };
+            case RAW -> {
+                if (wordCount != 1) {
+                    throw new IllegalArgumentException(
+                            "RAW write supports exactly 1 register; got count=" + wordCount);
+                }
+                yield new int[] { ((int) Math.rint(value)) & 0xFFFF };
+            }
+            case UINT16 -> new int[] { ((int) Math.rint(value)) & 0xFFFF };
             case INT16 -> new int[] { ((short) Math.rint(value)) & 0xFFFF };
             case UINT32 -> wordsFromHostBits(((long) Math.rint(value)) & 0xFFFF_FFFFL, wordCount, point.byteOrder());
             case INT32 -> wordsFromHostBits((int) Math.rint(value), wordCount, point.byteOrder());
@@ -153,10 +160,11 @@ final class ModbusValueCodec {
             byte f = host[5];
             byte g = host[6];
             byte h = host[7];
+            // CDAB is an involution (same as rearrangeBytes): swap each 16-bit word pair.
             return switch (byteOrder) {
                 case ABCD -> new byte[] { a, b, c, d, e, f, g, h };
                 case BADC -> new byte[] { b, a, d, c, f, e, h, g };
-                case CDAB -> new byte[] { e, f, g, h, a, b, c, d };
+                case CDAB -> new byte[] { c, d, a, b, g, h, e, f };
                 case DCBA -> new byte[] { h, g, f, e, d, c, b, a };
             };
         }
