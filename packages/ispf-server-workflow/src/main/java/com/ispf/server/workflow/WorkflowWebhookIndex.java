@@ -48,6 +48,8 @@ public class WorkflowWebhookIndex {
 
     private final WorkflowObjectAccess objects;
     private final LeaderLock clusterLock;
+    private static final ThreadLocal<Set<String>> GUARDED_WRITES = ThreadLocal.withInitial(HashSet::new);
+
     private final Object writeLock = new Object();
     private volatile Map<String, Set<String>> slugToPaths = Map.of();
 
@@ -171,6 +173,7 @@ public class WorkflowWebhookIndex {
                     }
                 }
             }
+            boolean marked = GUARDED_WRITES.get().add(workflowPath);
             try {
                 write.run();
             } catch (RuntimeException | Error ex) {
@@ -178,6 +181,10 @@ public class WorkflowWebhookIndex {
                     releaseQuietly(lockName);
                 }
                 throw ex;
+            } finally {
+                if (marked) {
+                    GUARDED_WRITES.get().remove(workflowPath);
+                }
             }
             indexPath(workflowPath);
             for (String previous : previousSlugs) {
@@ -186,6 +193,14 @@ public class WorkflowWebhookIndex {
                 }
             }
         }
+    }
+
+    /**
+     * Whether this thread is inside the {@code write} of a {@link #guardedWrite} for {@code workflowPath}: variable
+     * writes it makes on that workflow are already checked and must not be guarded a second time.
+     */
+    public static boolean isGuardedWriteInProgress(String workflowPath) {
+        return workflowPath != null && GUARDED_WRITES.get().contains(workflowPath);
     }
 
     static String slugClaimLockName(String slug) {

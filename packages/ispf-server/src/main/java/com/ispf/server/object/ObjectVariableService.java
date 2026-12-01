@@ -30,9 +30,13 @@ import com.ispf.server.workflow.WorkflowStoredJson;
 import com.ispf.server.spi.DeviceTelemetryPolicy;
 import com.ispf.server.function.java.JavaFunctionRuntimeService;
 import com.ispf.server.workflow.WorkflowRuntimeFields;
+import com.ispf.server.workflow.WorkflowService;
+import com.ispf.server.workflow.WorkflowWebhookIndex;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectVariableRepository;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -48,6 +52,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Variable / function / event config ops used widely across the platform.
@@ -78,6 +83,7 @@ public class ObjectVariableService {
     private final ExpressionEngine expressionEngine;
     private final ExpressionFormalVerificationService formalVerificationService;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
+    private ObjectProvider<WorkflowService> workflowService;
 
     public ObjectVariableService(
             @Lazy ObjectManager objectManager,
@@ -133,10 +139,37 @@ public class ObjectVariableService {
         return setVariableValue(path, name, value, null);
     }
 
+    @Autowired(required = false)
+    void setWorkflowService(ObjectProvider<WorkflowService> workflowService) {
+        this.workflowService = workflowService;
+    }
+
+    /**
+     * Runs {@code write} under the workflow webhook-slug guard when it changes a workflow's {@code webhookSlug} or
+     * {@code status}, whatever the caller (REST, agent tools, refs, binding rules, scripts, bundles); any other
+     * write runs as is. Refused with 503 when the workflow service is missing, so the check cannot be skipped.
+     */
+    public <T> T guardWorkflowWrite(PlatformObject node, String name, DataRecord value, Supplier<T> write) {
+        if (!WorkflowService.guardsExternalVariableWrite(node, name)
+                || WorkflowWebhookIndex.isGuardedWriteInProgress(node.path())) {
+            return write.get();
+        }
+        WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
+        if (workflows == null) {
+            throw new WorkflowWebhookIndexUnavailableException(
+                    "Workflow service unavailable; " + name + " writes on workflows are refused", null);
+        }
+        return workflows.applyExternalVariableWrite(node, name, value, write);
+    }
+
     @Transactional
     public Variable setVariableValue(String path, String name, DataRecord value, Instant observedAt) {
         assertUserVariable(name);
         PlatformObject node = objectManager.tree().require(path);
+        if (WorkflowService.guardsExternalVariableWrite(node, name)
+                && !WorkflowWebhookIndex.isGuardedWriteInProgress(node.path())) {
+            return guardWorkflowWrite(node, name, value, () -> setVariableValue(path, name, value, observedAt));
+        }
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
         rejectNonPositiveRefreshInterval(node, name, value);
@@ -258,6 +291,12 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Reserved variable name: " + name);
         }
         PlatformObject node = objectManager.tree().require(path);
+        if (initialValue != null && WorkflowService.guardsExternalVariableWrite(node, name)
+                && !WorkflowWebhookIndex.isGuardedWriteInProgress(node.path())) {
+            return guardWorkflowWrite(node, name, initialValue, () -> createVariable(
+                    path, name, schema, readable, writable, initialValue, historyEnabled, historyRetentionDays,
+                    readRoles, writeRoles));
+        }
         String canonicalPath = canonicalPathOf(node, path);
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);

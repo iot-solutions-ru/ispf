@@ -293,9 +293,22 @@ public class ObjectManager {
                 .orElse(value);
     }
 
+    /** See {@link ObjectVariableService#guardWorkflowWrite}. */
+    public <T> T guardWorkflowWrite(PlatformObject node, String name, DataRecord value, java.util.function.Supplier<T> write) {
+        return variableService.guardWorkflowWrite(node, name, value, write);
+    }
+
     /** In-memory variable update for high-frequency driver/runtime data (no DB flush per tick). */
     public Variable setRuntimeVariableValue(String path, String name, DataRecord value, boolean publishEvent) {
         PlatformObject node = objectTree.require(path);
+        if (node.type() == ObjectType.WORKFLOW) {
+            return variableService.guardWorkflowWrite(
+                    node, name, value, () -> applyRuntimeVariableValue(node, name, value, publishEvent));
+        }
+        return applyRuntimeVariableValue(node, name, value, publishEvent);
+    }
+
+    private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
         String canonicalPath = node.path();
         Variable variable = node.getVariable(name).orElseGet(() -> {
             Variable created = new Variable(name, value.schema(), true, false, null);

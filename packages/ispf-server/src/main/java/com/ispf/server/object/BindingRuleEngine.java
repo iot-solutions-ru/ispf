@@ -27,6 +27,7 @@ import com.ispf.server.persistence.ObjectEntityMapper;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.server.object.pubsub.ObjectChangePublicationService;
 import com.ispf.server.plugin.blueprint.UnresolvedBindingPlaceholders;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -341,20 +342,25 @@ public class BindingRuleEngine {
             previous = target.variable().value().orElse(null);
             next = nextValue;
             if (!BindingExpressionEvaluator.recordsEqual(previous, nextValue)) {
-                if (target.objectPath().equals(object.path())) {
-                    target.variable().setComputedValue(nextValue);
-                    objectManager.persistBindingRuleTarget(object.path(), target.variable());
-                    changedVariables.add(target.evalVariableName());
-                } else {
-                    target.variable().setComputedValue(nextValue);
-                    objectManager.persistBindingRuleTarget(target.objectPath(), target.variable());
-                    if (shouldPublishVariableUpdate(target.evalVariableName())) {
-                        publicationService.publishVariableChange(
-                                target.objectPath(),
+                if (target.node().type() == ObjectType.WORKFLOW) {
+                    try {
+                        objectManager.guardWorkflowWrite(
+                                target.node(),
                                 target.evalVariableName(),
-                                null
+                                nextValue,
+                                () -> {
+                                    applyVariableTarget(object, target, nextValue, changedVariables);
+                                    return null;
+                                }
                         );
+                    } catch (IllegalArgumentException | WorkflowWebhookIndexUnavailableException ex) {
+                        success = false;
+                        error = ex.getMessage();
+                        log.warn("Binding rule {} on {}: {}", rule.id(), object.path(), error);
+                        return false;
                     }
+                } else {
+                    applyVariableTarget(object, target, nextValue, changedVariables);
                 }
                 changed = true;
                 return true;
@@ -378,6 +384,29 @@ public class BindingRuleEngine {
         }
     }
 
+    private void applyVariableTarget(
+            PlatformObject object,
+            ResolvedVariableTarget target,
+            DataRecord nextValue,
+            Set<String> changedVariables
+    ) {
+        if (target.objectPath().equals(object.path())) {
+            target.variable().setComputedValue(nextValue);
+            objectManager.persistBindingRuleTarget(object.path(), target.variable());
+            changedVariables.add(target.evalVariableName());
+        } else {
+            target.variable().setComputedValue(nextValue);
+            objectManager.persistBindingRuleTarget(target.objectPath(), target.variable());
+            if (shouldPublishVariableUpdate(target.evalVariableName())) {
+                publicationService.publishVariableChange(
+                        target.objectPath(),
+                        target.evalVariableName(),
+                        null
+                );
+            }
+        }
+    }
+
     private ResolvedVariableTarget resolveVariableTarget(String ruleObjectPath, BindingTarget target) {
         if (target.ref() != null && !target.ref().isBlank()) {
             PlatformRef ref = PlatformRefResolver.resolve(
@@ -386,7 +415,7 @@ public class BindingRuleEngine {
             );
             return objectManager.tree().findByPath(ref.object())
                     .flatMap(node -> node.getVariable(ref.name())
-                            .map(variable -> new ResolvedVariableTarget(ref.object(), variable, ref.name())))
+                            .map(variable -> new ResolvedVariableTarget(node, ref.object(), variable, ref.name())))
                     .orElse(null);
         }
         if (target.variableName() == null || target.variableName().isBlank()) {
@@ -394,7 +423,8 @@ public class BindingRuleEngine {
         }
         return objectManager.tree().findByPath(ruleObjectPath)
                 .flatMap(node -> node.getVariable(target.variableName())
-                        .map(variable -> new ResolvedVariableTarget(ruleObjectPath, variable, target.variableName())))
+                        .map(variable -> new ResolvedVariableTarget(
+                                node, ruleObjectPath, variable, target.variableName())))
                 .orElse(null);
     }
 
@@ -405,7 +435,12 @@ public class BindingRuleEngine {
         return target.variableName();
     }
 
-    private record ResolvedVariableTarget(String objectPath, Variable variable, String evalVariableName) {
+    private record ResolvedVariableTarget(
+            PlatformObject node,
+            String objectPath,
+            Variable variable,
+            String evalVariableName
+    ) {
     }
 
     private boolean evaluateContextRule(
