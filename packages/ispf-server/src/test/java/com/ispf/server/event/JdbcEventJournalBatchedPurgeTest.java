@@ -3,6 +3,7 @@ package com.ispf.server.event;
 import com.ispf.server.history.TimescaleHypertableInitializer;
 import com.ispf.server.relational.MssqlDialect;
 import com.ispf.server.relational.MysqlDialect;
+import com.ispf.server.relational.H2Dialect;
 import com.ispf.server.relational.RelationalDialect;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -74,6 +75,25 @@ class JdbcEventJournalBatchedPurgeTest {
         assertThat(fixture.count()).isEqualTo(5);
         assertThat(fixture.store.deleteOlderThan(CUTOFF, null)).isEqualTo(2);
         assertThat(fixture.count()).isEqualTo(3);
+    }
+
+    @Test
+    void scopedPurgeTreatsUnderscoreAndPercentInAPathAsLiterals() {
+        for (Fixture fixture : List.of(
+                fixture("MySQL", new MysqlDialect()),
+                fixture("MSSQLServer", new MssqlDialect()),
+                fixture("Regular", new H2Dialect()))) {
+            fixture.seed("root.tenant.a_b.platform.dev", 2, CUTOFF.minusSeconds(60));
+            fixture.seed("root.tenant.axb.platform.dev", 3, CUTOFF.minusSeconds(60));
+            fixture.seed("root.tenant.a%.platform.dev", 4, CUTOFF.minusSeconds(60));
+            fixture.seed("root.tenant.abc.platform.dev", 5, CUTOFF.minusSeconds(60));
+            fixture.seed("root.tenant.a!b.platform.dev", 6, CUTOFF.minusSeconds(60));
+
+            assertThat(fixture.store.deleteOlderThan(CUTOFF, "root.tenant.a_b")).isEqualTo(2);
+            assertThat(fixture.store.deleteOlderThan(CUTOFF, "root.tenant.a%")).isEqualTo(4);
+            assertThat(fixture.store.deleteOlderThan(CUTOFF, "root.tenant.a!b")).isEqualTo(6);
+            assertThat(fixture.count()).isEqualTo(8);
+        }
     }
 
     private static Fixture fixture(String h2Mode, RelationalDialect dialect) {

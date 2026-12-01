@@ -343,7 +343,7 @@ public class EventService implements WorkflowEventPublish {
         }
         if (objectPath != null && !objectPath.isBlank()) {
             String path = objectPath.trim();
-            if (path.indexOf('%') >= 0 || path.indexOf('_') >= 0 || path.indexOf('\'') >= 0 || path.indexOf(';') >= 0) {
+            if (path.indexOf('\'') >= 0 || path.indexOf(';') >= 0) {
                 throw new IllegalArgumentException("Invalid objectPath");
             }
         }

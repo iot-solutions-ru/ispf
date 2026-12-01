@@ -172,6 +172,37 @@ class ApplicationTenantAndSqlIsolationApiTest {
     }
 
     @Test
+    void tenantJournalPurgeTreatsUnderscoreInAPathLiterally() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        String tenantId = "pu" + suffix;
+        String otherId = "pv" + suffix;
+        String tenant = createTenant(admin, tenantId);
+        createTenant(admin, otherId);
+
+        Instant old = Instant.parse("2020-01-01T00:00:00Z");
+        String base = "root.tenant." + tenantId + ".platform.devices.";
+        String ownPath = base + "dev_a" + suffix;
+        String lookalikePath = base + "devxa" + suffix;
+        String otherTenantPath = "root.tenant." + otherId + ".platform.devices.dev_a" + suffix;
+        eventJournalStore.appendBatch(List.of(
+                record(ownPath, old), record(lookalikePath, old), record(otherTenantPath, old)));
+
+        mockMvc.perform(post("/api/v1/events/journal/purge")
+                        .header("Authorization", "Bearer " + tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"olderThan":"2024-01-01T00:00:00Z","objectPath":"root.platform.devices.dev_a%s"}
+                                """.formatted(suffix)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(1));
+
+        assertThat(eventJournalStore.queryRecent(ownPath, 10)).isEmpty();
+        assertThat(eventJournalStore.queryRecent(lookalikePath, 10)).hasSize(1);
+        assertThat(eventJournalStore.queryRecent(otherTenantPath, 10)).hasSize(1);
+    }
+
+    @Test
     void blueprintsCreatedByATenantAreHiddenFromOtherTenants() throws Exception {
         String suffix = suffix();
         String admin = login("admin", "admin");
