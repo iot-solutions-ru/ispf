@@ -76,6 +76,14 @@ class ApplicationSqlLoginsTest {
                 exec(app, "CREATE TABLE demo_item (id INT PRIMARY KEY)");
                 exec(app, "INSERT INTO demo_item VALUES (1)");
                 assertThat(count(app, "SELECT COUNT(*) FROM application_outbox")).isEqualTo(1);
+                assertThatThrownBy(() -> exec(app, "UPDATE application_outbox SET status = 'X'"))
+                        .isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> exec(app, "DELETE FROM application_outbox"))
+                        .isInstanceOf(SQLException.class);
+                assertThatThrownBy(() -> exec(app, "CREATE TRIGGER t BEFORE INSERT ON demo_item FOR EACH ROW"
+                        + " CALL 'org.h2.tools.TriggerAdapter'"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("Admin rights");
                 assertThatThrownBy(() -> exec(app, "SELECT * FROM public.platform_users"))
                         .isInstanceOf(SQLException.class)
                         .hasMessageContaining("Not enough rights");
@@ -120,10 +128,19 @@ class ApplicationSqlLoginsTest {
                     + " 'SENT', 1, now())");
             try {
                 ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
+                exec(platform, "ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON TABLES TO " + login);
+                exec(platform, "CREATE VIEW " + schema + ".application_outbox AS SELECT app_id, connector_id,"
+                        + " message_id, status, attempts, created_at FROM public." + outbox);
                 ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
                 assertThat(ApplicationSqlLogins.ensureOutboxView(
                         platform, true, schema, login, "public", List.of("it" + suffix))).isTrue();
                 ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public");
+                assertThat(count(platform, "SELECT COUNT(*) FROM information_schema.table_privileges"
+                        + " WHERE table_schema = '" + schema + "' AND table_name = 'application_outbox'"
+                        + " AND grantee = '" + login + "' AND privilege_type <> 'SELECT'")).isZero();
+                assertThat(count(platform, "SELECT COUNT(*) FROM information_schema.views WHERE table_schema = '"
+                        + schema + "' AND table_name = 'application_outbox' AND is_updatable = 'NO'"
+                        + " AND is_insertable_into = 'NO'")).isEqualTo(1);
 
                 try (Connection app = DriverManager.getConnection(
                         ApplicationSqlLogins.confinedJdbcUrl(url), login, password)) {
@@ -131,6 +148,14 @@ class ApplicationSqlLoginsTest {
                     exec(app, "CREATE TABLE demo_item (id INT PRIMARY KEY)");
                     exec(app, "INSERT INTO demo_item VALUES (1)");
                     assertThat(count(app, "SELECT COUNT(*) FROM application_outbox")).isEqualTo(1);
+                    assertThatThrownBy(() -> exec(app, "UPDATE application_outbox SET status = 'X'"))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "DELETE FROM application_outbox"))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "INSERT INTO application_outbox (app_id) VALUES ('x')"))
+                            .isInstanceOf(SQLException.class);
+                    assertThatThrownBy(() -> exec(app, "CREATE RULE r AS ON UPDATE TO application_outbox"
+                            + " DO INSTEAD NOTHING")).isInstanceOf(SQLException.class);
                     assertThatThrownBy(() -> exec(app, "SELECT * FROM public." + platformTable))
                             .isInstanceOf(SQLException.class)
                             .hasMessageContaining("permission denied");

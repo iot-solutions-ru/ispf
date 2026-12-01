@@ -116,9 +116,10 @@ final class ApplicationSqlLogins {
                 statement.execute(alter);
             }
             statement.execute("REVOKE ALL ON SCHEMA " + schema + " FROM PUBLIC");
-            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON TABLES TO " + role);
-            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON SEQUENCES TO " + role);
-            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON FUNCTIONS TO " + role);
+            // The login owns what it creates; defaults would also grant it the objects the platform creates here.
+            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " REVOKE ALL ON TABLES FROM " + role);
+            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " REVOKE ALL ON SEQUENCES FROM " + role);
+            statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " REVOKE ALL ON FUNCTIONS FROM " + role);
         }
         List<String> revoked = revokePublicCreate(platform, schemaName.toLowerCase(Locale.ROOT));
         verifyPostgresConfinement(platform, schemaName.toLowerCase(Locale.ROOT), login, platformSchema);
@@ -325,12 +326,19 @@ final class ApplicationSqlLogins {
             ids.append('\'').append(appId.replace("'", "''")).append('\'');
         }
         String view = ApplicationSchemaSupport.quoteIdentifier(schemaKey) + "." + OUTBOX_VIEW;
+        String role = ApplicationSchemaSupport.quoteIdentifier(login);
         try (Statement statement = platform.createStatement()) {
+            // Selecting from a subquery keeps the view from being auto-updatable on PostgreSQL.
             statement.execute("CREATE OR REPLACE VIEW " + view + (postgres ? " WITH (security_barrier = true)" : "")
-                    + " AS SELECT app_id, connector_id, message_id, status, attempts, created_at FROM "
+                    + " AS SELECT o.app_id, o.connector_id, o.message_id, o.status, o.attempts, o.created_at FROM"
+                    + " (SELECT app_id, connector_id, message_id, status, attempts, created_at FROM "
                     + ApplicationSchemaSupport.quoteIdentifier(platformSchema) + ".application_outbox"
-                    + " WHERE app_id IN (" + ids + ")");
-            statement.execute("GRANT SELECT ON " + view + " TO " + ApplicationSchemaSupport.quoteIdentifier(login));
+                    + " WHERE app_id IN (" + ids + ")) o");
+            statement.execute("REVOKE ALL ON " + view + " FROM " + role);
+            if (postgres) {
+                statement.execute("REVOKE ALL ON " + view + " FROM PUBLIC");
+            }
+            statement.execute("GRANT SELECT ON " + view + " TO " + role);
         }
         return true;
     }
