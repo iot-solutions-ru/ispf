@@ -11,6 +11,7 @@ Changelog отдельных application bundles — в манифестах п�
 
 ### Исправлено
 
+- Шаблон Driver DDK: `ispfVersion` в `packages/ispf-driver-ddk/template/gradle.properties` поднят до `1.0.19`, как `version` платформы; после выпуска 1.0.19 там оставался `1.0.0`, и `DriverDdkTemplateTest` падал в задаче `driver-packs`.
 - Запись переменных отчёта: `maxRows` отклоняет неположительные числа и числовые строки; `refreshIntervalMs` у dashboard/mimic/report — то же для строк и значений выше `Integer.MAX_VALUE`.
 - Валидация определения отчёта: save/deploy отклоняют пустой title, пустой `field` колонки, пустое имя параметра (имена обрезаются), нескалярные `defaultParameters` и `dataSourcePath` без существующего `DATA_SOURCE` (сначала tenant allow, затем lookup по каноническому пути; run/list — только allow). SQL отчёта отклоняет `;` вне кавычек/комментариев; завершающая `;` снимается при validate/store/run.
 - Binding `call`/`fire`/`queryRows`/`queryScalar`: possessive-захваты аргументов против polynomial ReDoS; `call(fn, )` и `queryRows( )` по-прежнему матчятся.
