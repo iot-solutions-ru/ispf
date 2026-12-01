@@ -17,6 +17,7 @@ import com.ispf.core.object.VariableStorageMode;
 import com.ispf.expression.BindingExpressionValidator;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
+import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
@@ -801,12 +802,14 @@ public class ObjectVariableService {
     }
 
     /**
-     * Rule checks for a direct write of {@code conditionExpr}, {@code deactivateExpr},
-     * {@code triggerMessage} or {@code targetObjectPath} on an alert. Rule create, update, and
-     * legacy restore write these fields themselves after their own checks and must not pass
-     * through this method.
+     * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
+     * {@code pollIntervalMs}, {@code deactivateDelaySeconds}), {@code conditionExpr},
+     * {@code deactivateExpr}, {@code triggerMessage} or {@code targetObjectPath}. Rule create,
+     * update, and legacy restore write these fields themselves after their own checks and must not
+     * pass through this method.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
+        AlertRuleService.validateExternalTiming(node, name, value);
         if (node == null
                 || node.type() != ObjectType.ALERT
                 || value == null
