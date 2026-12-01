@@ -4,15 +4,22 @@ import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
+import com.ispf.server.spi.LeaderLock;
 import com.ispf.server.spi.WorkflowObjectAccess;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -22,19 +29,30 @@ import java.util.Set;
  * <p>A webhook URL carries only the slug, so a slug is global across tenants. The index keeps every path that
  * claims a slug (never "last one wins"); a slug that is ambiguous for the caller resolves to nothing, so a webhook
  * can never start another tenant's workflow. New claims on a slug that is already taken are rejected when the
- * workflow is activated ({@link #requireSlugAvailable}).
+ * workflow is activated ({@link #claimSlug}).
+ *
+ * <p>Uniqueness holds across cluster replicas: besides the local check, an activation takes a short database lease
+ * on the slug ({@link LeaderLock}). Another replica cannot claim the same slug while that lease lives, and the lease
+ * outlives the time the activation takes to reach the other replicas' trees, after which their local check sees it.
+ * If both still end up ACTIVE (for example after a replication outage longer than the lease), the slug is
+ * ambiguous and the webhook stays disabled.
  */
 @Service
 public class WorkflowWebhookIndex {
 
     private static final Logger log = LoggerFactory.getLogger(WorkflowWebhookIndex.class);
 
+    static final Duration SLUG_CLAIM_TTL = Duration.ofMinutes(2);
+    static final String SLUG_CLAIM_LOCK_PREFIX = "workflow-webhook-slug:";
+
     private final WorkflowObjectAccess objects;
+    private final LeaderLock clusterLock;
     private final Object writeLock = new Object();
     private volatile Map<String, Set<String>> slugToPaths = Map.of();
 
-    public WorkflowWebhookIndex(WorkflowObjectAccess objects) {
+    public WorkflowWebhookIndex(WorkflowObjectAccess objects, LeaderLock clusterLock) {
         this.objects = objects;
+        this.clusterLock = Objects.requireNonNull(clusterLock, "clusterLock");
     }
 
     /** Builds a fresh index off to the side and swaps it in, so readers never see a half-built or empty index. */
@@ -47,24 +65,12 @@ public class WorkflowWebhookIndex {
     private Map<String, Set<String>> buildFromTree() {
         Map<String, Set<String>> fresh = new HashMap<>();
         ObjectTreeTenantContext.runUnscoped(() -> {
-            Set<String> seen = new HashSet<>();
             try {
-                for (PlatformObject child : objects.childrenOf("root.platform.workflows")) {
-                    if (seen.add(child.path())) {
-                        indexNode(fresh, child);
-                    }
+                for (PlatformObject node : objects.findByType(ObjectType.WORKFLOW)) {
+                    indexNode(fresh, node);
                 }
             } catch (Exception ignored) {
-                // folder may not exist yet
-            }
-            try {
-                for (PlatformObject node : objects.all()) {
-                    if (node.type() == ObjectType.WORKFLOW && seen.add(node.path())) {
-                        indexNode(fresh, node);
-                    }
-                }
-            } catch (Exception ignored) {
-                // ignore
+                // tree not loaded yet
             }
         });
         return fresh;
@@ -91,29 +97,56 @@ public class WorkflowWebhookIndex {
     }
 
     /**
-     * Rejects activation when another workflow (in any tenant) already owns {@code slug}. The message does not
-     * name the other workflow.
-     */
-    public void requireSlugAvailable(String workflowPath, String slug) {
-        claimSlug(workflowPath, slug, () -> { });
-    }
-
-    /**
-     * Atomic check-and-claim: under one lock the index is rebuilt from the tree, the slug is checked against every
-     * other workflow, and {@code activation} (which makes this workflow ACTIVE) runs, so two concurrent
-     * activations of one slug cannot both pass. A blank slug runs {@code activation} without a check.
+     * Atomic check-and-claim: under one lock the index is rebuilt from the tree and the slug is checked against
+     * every other workflow (in any tenant); then the cluster lease on the slug is taken and {@code activation}
+     * (which makes this workflow ACTIVE) runs. Two concurrent activations of one slug, on this replica or on two
+     * replicas, cannot both pass. A blank slug runs {@code activation} without a check. The rejection message
+     * does not name the other workflow; a lease that cannot be read (database down) also rejects.
      */
     public void claimSlug(String workflowPath, String slug, Runnable activation) {
         synchronized (writeLock) {
-            if (slug != null && !slug.isBlank()) {
-                Map<String, Set<String>> current = buildFromTree();
-                slugToPaths = current;
-                Set<String> owners = current.get(slug.trim());
-                if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
-                    throw new IllegalArgumentException("webhookSlug is already in use: " + slug.trim());
-                }
+            if (slug == null || slug.isBlank()) {
+                activation.run();
+                return;
             }
-            activation.run();
+            String key = slug.trim();
+            Map<String, Set<String>> current = buildFromTree();
+            slugToPaths = current;
+            Set<String> owners = current.get(key);
+            if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
+                throw slugInUse(key);
+            }
+            String lockName = slugClaimLockName(key);
+            if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
+                throw slugInUse(key);
+            }
+            try {
+                activation.run();
+            } catch (RuntimeException | Error ex) {
+                releaseQuietly(lockName);
+                throw ex;
+            }
+        }
+    }
+
+    static String slugClaimLockName(String slug) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(slug.getBytes(StandardCharsets.UTF_8));
+            return SLUG_CLAIM_LOCK_PREFIX + HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+
+    private static IllegalArgumentException slugInUse(String slug) {
+        return new IllegalArgumentException("webhookSlug is already in use: " + slug);
+    }
+
+    private void releaseQuietly(String lockName) {
+        try {
+            clusterLock.release(lockName);
+        } catch (RuntimeException ex) {
+            log.debug("Webhook slug lease {} not released: {}", lockName, ex.getMessage());
         }
     }
 

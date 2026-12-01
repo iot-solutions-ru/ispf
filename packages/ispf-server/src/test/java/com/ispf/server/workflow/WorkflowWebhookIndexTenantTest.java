@@ -32,12 +32,13 @@ class WorkflowWebhookIndexTenantTest {
 
     private final FakeWorkflowObjectAccess access = new FakeWorkflowObjectAccess();
     private final Map<String, PlatformObject> nodes = access.nodes;
+    private final FakeClusterLeases leases = new FakeClusterLeases();
     private WorkflowWebhookIndex index;
 
     @BeforeEach
     void setUp() {
         ObjectTreeTenantContext.clear();
-        index = new WorkflowWebhookIndex(access);
+        index = new WorkflowWebhookIndex(access, leases.replica("node-a"));
     }
 
     @AfterEach
@@ -87,13 +88,13 @@ class WorkflowWebhookIndexTenantTest {
         workflow(ALPHA, "orders", "ACTIVE");
         index.rebuild();
 
-        assertThatThrownBy(() -> index.requireSlugAvailable(BETA, "orders"))
+        assertThatThrownBy(() -> index.claimSlug(BETA, "orders", () -> { }))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("webhookSlug is already in use: orders")
                 .satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("alpha"));
-        index.requireSlugAvailable(ALPHA, "orders");
-        index.requireSlugAvailable(BETA, "free-slug");
-        index.requireSlugAvailable(BETA, "");
+        index.claimSlug(ALPHA, "orders", () -> { });
+        index.claimSlug(BETA, "free-slug", () -> { });
+        index.claimSlug(BETA, "", () -> { });
     }
 
     @Test
@@ -163,6 +164,81 @@ class WorkflowWebhookIndexTenantTest {
             assertThat(rejected.get()).as("round %d rejected", round).isEqualTo(1);
             assertThat(index.resolve(slug)).isPresent();
         }
+    }
+
+    @Test
+    void twoReplicasThatDoNotYetSeeEachOthersActivationCannotBothClaimOneSlug() {
+        FakeWorkflowObjectAccess replicaBTree = new FakeWorkflowObjectAccess();
+        WorkflowWebhookIndex replicaB = new WorkflowWebhookIndex(replicaBTree, leases.replica("node-b"));
+        workflow(ALPHA, "orders", "DRAFT");
+        replicaBTree.nodes.put(BETA, draft(BETA, "orders"));
+
+        index.claimSlug(ALPHA, "orders", () -> activate(nodes, ALPHA));
+
+        assertThatThrownBy(() -> replicaB.claimSlug(BETA, "orders", () -> activate(replicaBTree.nodes, BETA)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("webhookSlug is already in use: orders");
+        assertThat(replicaBTree.nodes.get(BETA).getVariable("status").orElseThrow().value().orElseThrow()
+                .firstRow().get("value")).isEqualTo("DRAFT");
+
+        index.claimSlug(ALPHA, "orders", () -> { });
+        replicaB.claimSlug(BETA, "other", () -> { });
+    }
+
+    @Test
+    void slugLeaseLapsesAfterItsTtlSoTheLocalCheckTakesOverOnceTheActivationHasReplicated() {
+        FakeWorkflowObjectAccess replicaBTree = new FakeWorkflowObjectAccess();
+        WorkflowWebhookIndex replicaB = new WorkflowWebhookIndex(replicaBTree, leases.replica("node-b"));
+        workflow(ALPHA, "orders", "DRAFT");
+        index.claimSlug(ALPHA, "orders", () -> activate(nodes, ALPHA));
+
+        leases.nowMs.addAndGet(WorkflowWebhookIndex.SLUG_CLAIM_TTL.toMillis() + 1);
+        replicaBTree.nodes.put(ALPHA, nodes.get(ALPHA));
+        replicaBTree.nodes.put(BETA, draft(BETA, "orders"));
+
+        assertThatThrownBy(() -> replicaB.claimSlug(BETA, "orders", () -> activate(replicaBTree.nodes, BETA)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        replicaBTree.nodes.get(ALPHA).setVariableValue("status", text("DRAFT"));
+        replicaB.claimSlug(BETA, "orders", () -> activate(replicaBTree.nodes, BETA));
+    }
+
+    @Test
+    void aFailedActivationReleasesTheSlugLease() {
+        workflow(ALPHA, "orders", "DRAFT");
+        String lockName = WorkflowWebhookIndex.slugClaimLockName("orders");
+
+        assertThatThrownBy(() -> index.claimSlug(ALPHA, "orders", () -> {
+            throw new IllegalStateException("write failed");
+        })).hasMessage("write failed");
+
+        assertThat(leases.isLeased(lockName)).isFalse();
+    }
+
+    @Test
+    void anUnreadableLeaseTableRejectsTheActivation() {
+        workflow(ALPHA, "orders", "DRAFT");
+        leases.failing = true;
+        boolean[] ran = {false};
+
+        assertThatThrownBy(() -> index.claimSlug(ALPHA, "orders", () -> ran[0] = true))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(ran[0]).isFalse();
+    }
+
+    private static void activate(Map<String, PlatformObject> tree, String path) {
+        tree.get(path).setVariableValue("status", text("ACTIVE"));
+    }
+
+    private PlatformObject draft(String path, String slug) {
+        PlatformObject node = new PlatformObject(path, path, ObjectType.WORKFLOW, path, "", null);
+        node.addVariable(variable("webhookSlug", slug));
+        node.addVariable(variable("status", "DRAFT"));
+        return node;
+    }
+
+    private static DataRecord text(String value) {
+        return DataRecord.single(STRING_VALUE, Map.of("value", value));
     }
 
     private void workflow(String path, String slug, String status) {

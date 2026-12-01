@@ -36,7 +36,7 @@ class WorkflowExternalSlugWriteTest {
 
     @BeforeEach
     void setUp() {
-        index = new WorkflowWebhookIndex(access);
+        index = new WorkflowWebhookIndex(access, new FakeClusterLeases().replica("node-a"));
         @SuppressWarnings("unchecked")
         ObjectProvider<WorkflowService> self = mock(ObjectProvider.class);
         service = new WorkflowService(
