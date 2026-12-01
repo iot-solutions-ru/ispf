@@ -194,19 +194,17 @@ public class WorkflowService {
                     objectMapper
             );
         }
-        Runnable applyStatus = () -> {
-            objects.setVariableValue(
-                    canonical,
-                    "status",
-                    DataRecord.single(STRING_VALUE, Map.of("value", status.name()))
-            );
-            webhookIndex.indexPath(canonical);
-        };
-        if (status == WorkflowLifecycleStatus.ACTIVE) {
-            webhookIndex.claimSlug(canonical, readString(node, "webhookSlug").orElse(""), applyStatus);
-        } else {
-            applyStatus.run();
-        }
+        webhookIndex.guardedWrite(
+                canonical,
+                () -> status == WorkflowLifecycleStatus.ACTIVE
+                        ? readString(objects.require(canonical), "webhookSlug").orElse("")
+                        : "",
+                () -> objects.setVariableValue(
+                        canonical,
+                        "status",
+                        DataRecord.single(STRING_VALUE, Map.of("value", status.name()))
+                )
+        );
         triggerIndexRefresh.scheduleFullRebuild();
         return getWorkflow(canonical);
     }
@@ -265,22 +263,21 @@ public class WorkflowService {
         setStringVarIfPresent(canonical, "outputSchemaJson", outputSchemaJson);
         setStringVarIfPresent(canonical, "toolDescription", toolDescription);
         setStringVarIfPresent(canonical, "sideEffectClass", sideEffectClass);
-        Runnable applySlug = () -> {
-            setStringVarIfPresent(canonical, "webhookSlug", webhookSlug);
-            webhookIndex.indexPath(canonical);
-        };
-        if (webhookSlug != null && !webhookSlug.isBlank()
-                && "ACTIVE".equalsIgnoreCase(readString(node, "status").orElse("DRAFT"))) {
-            webhookIndex.claimSlug(canonical, webhookSlug.trim(), applySlug);
-        } else {
-            applySlug.run();
+        if (webhookSlug == null || webhookSlug.isBlank()) {
+            return;
         }
+        webhookIndex.guardedWrite(
+                canonical,
+                () -> isActive(objects.require(canonical)) ? webhookSlug.trim() : "",
+                () -> setStringVarIfPresent(canonical, "webhookSlug", webhookSlug)
+        );
     }
 
     /**
      * Direct variable write on a workflow ({@code PUT /by-path/variables}). A change of {@code webhookSlug} or
-     * {@code status} that would leave an ACTIVE workflow with a slug owned by another workflow is rejected, with
-     * the check and the write under one lock; the webhook index follows the write.
+     * {@code status} that would leave an ACTIVE workflow with a slug owned by another workflow is rejected. The
+     * other of the two values is re-read under the index lock, so the check and the write are atomic with every
+     * other slug or status change; the webhook index follows the write.
      */
     public <T> T applyExternalVariableWrite(PlatformObject node, String name, DataRecord value, java.util.function.Supplier<T> write) {
         if (!guardsExternalVariableWrite(node, name)) {
@@ -290,19 +287,22 @@ public class WorkflowService {
         String incoming = value == null || value.rowCount() == 0 || value.firstRow().get("value") == null
                 ? ""
                 : value.firstRow().get("value").toString().trim();
-        String slug = "webhookSlug".equals(name) ? incoming : readString(node, "webhookSlug").orElse("");
-        String status = "status".equals(name) ? incoming : readString(node, "status").orElse("DRAFT");
         java.util.concurrent.atomic.AtomicReference<T> result = new java.util.concurrent.atomic.AtomicReference<>();
-        Runnable doWrite = () -> {
-            result.set(write.get());
-            webhookIndex.indexPath(path);
-        };
-        if ("ACTIVE".equalsIgnoreCase(status) && !slug.isBlank()) {
-            webhookIndex.claimSlug(path, slug, doWrite);
-        } else {
-            doWrite.run();
-        }
+        webhookIndex.guardedWrite(
+                path,
+                () -> {
+                    PlatformObject current = objects.require(path);
+                    String slug = "webhookSlug".equals(name) ? incoming : readString(current, "webhookSlug").orElse("");
+                    String status = "status".equals(name) ? incoming : readString(current, "status").orElse("DRAFT");
+                    return "ACTIVE".equalsIgnoreCase(status) ? slug : "";
+                },
+                () -> result.set(write.get())
+        );
         return result.get();
+    }
+
+    private static boolean isActive(PlatformObject node) {
+        return "ACTIVE".equalsIgnoreCase(readString(node, "status").orElse("DRAFT"));
     }
 
     /** Whether a direct write of {@code name} on {@code node} must go through {@link #applyExternalVariableWrite}. */

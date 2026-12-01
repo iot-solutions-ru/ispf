@@ -1,6 +1,5 @@
 package com.ispf.server.api;
 
-import com.ispf.server.workflow.WorkflowService;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
@@ -23,10 +22,12 @@ import com.ispf.server.security.acl.VariableMemberAccessService;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.workflow.WorkflowService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -70,7 +71,7 @@ public class ObjectVariableController {
     private final EventFilterObjectService eventFilterObjectService;
     private final ObjectVariableService objectVariableService;
     private final EventCorrelatorService eventCorrelatorService;
-    private WorkflowService workflowService;
+    private ObjectProvider<WorkflowService> workflowService;
 
     public ObjectVariableController(
             ObjectManager objectManager,
@@ -103,11 +104,11 @@ public class ObjectVariableController {
     }
 
     /**
-     * Required: the context does not start without it. Setter injection keeps the constructor stable for tests
-     * that build the controller by hand; there a guarded workflow write is refused instead of skipping the check.
+     * Looked up per write so contexts without the workflow module still start; a guarded workflow write with no
+     * workflow service is refused instead of skipping the slug check.
      */
     @org.springframework.beans.factory.annotation.Autowired
-    void setWorkflowService(WorkflowService workflowService) {
+    void setWorkflowService(ObjectProvider<WorkflowService> workflowService) {
         this.workflowService = workflowService;
     }
 
@@ -242,9 +243,10 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
+            WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
             Variable variable;
-            if (workflowService != null) {
-                variable = workflowService.applyExternalVariableWrite(node, name, value, write);
+            if (workflows != null) {
+                variable = workflows.applyExternalVariableWrite(node, name, value, write);
             } else if (WorkflowService.guardsExternalVariableWrite(node, name)) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                         "Workflow service unavailable; cannot validate " + name);

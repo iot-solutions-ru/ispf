@@ -15,8 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,12 +36,13 @@ class WorkflowExternalSlugWriteTest {
     private static final String BETA = "root.tenant.beta.platform.workflows.hook";
 
     private final FakeWorkflowObjectAccess access = new FakeWorkflowObjectAccess();
+    private final FakeClusterLeases leases = new FakeClusterLeases();
     private WorkflowWebhookIndex index;
     private WorkflowService service;
 
     @BeforeEach
     void setUp() {
-        index = new WorkflowWebhookIndex(access, new FakeClusterLeases().replica("node-a"));
+        index = new WorkflowWebhookIndex(access, leases.replica("node-a"));
         @SuppressWarnings("unchecked")
         ObjectProvider<WorkflowService> self = mock(ObjectProvider.class);
         service = new WorkflowService(
@@ -112,6 +118,106 @@ class WorkflowExternalSlugWriteTest {
         service.applyExternalVariableWrite(access.nodes.get(ALPHA), "title", value("x"), writes::incrementAndGet);
 
         assertThat(writes).hasValue(2);
+    }
+
+    @Test
+    void aSlugWriteThatArrivesWhileAnActivationIsInFlightSeesTheActivation() throws Exception {
+        workflow(BETA, "billing", "DRAFT");
+        CountDownLatch activationInside = new CountDownLatch(1);
+        CountDownLatch finishActivation = new CountDownLatch(1);
+        AtomicReference<Throwable> slugWriteError = new AtomicReference<>();
+
+        Thread activation = new Thread(() -> service.applyExternalVariableWrite(
+                access.nodes.get(BETA), "status", value("ACTIVE"), () -> {
+                    activationInside.countDown();
+                    await(finishActivation);
+                    return write(BETA, "status", "ACTIVE");
+                }));
+        activation.start();
+        assertThat(activationInside.await(5, TimeUnit.SECONDS)).isTrue();
+
+        Thread slugWrite = new Thread(() -> {
+            try {
+                service.applyExternalVariableWrite(access.nodes.get(BETA), "webhookSlug", value("orders"),
+                        () -> write(BETA, "webhookSlug", "orders"));
+            } catch (Throwable ex) {
+                slugWriteError.set(ex);
+            }
+        });
+        slugWrite.start();
+        Thread.sleep(150);
+        finishActivation.countDown();
+        activation.join(5_000);
+        slugWrite.join(5_000);
+
+        assertThat(slugWriteError.get())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("webhookSlug is already in use: orders");
+        assertThat(text(BETA, "webhookSlug")).isEqualTo("billing");
+        assertThat(text(BETA, "status")).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void concurrentSlugAndStatusWritesNeverLeaveTwoActiveWorkflowsWithOneSlug() throws Exception {
+        for (int round = 0; round < 50; round++) {
+            workflow(BETA, "billing", "DRAFT");
+            index.rebuild();
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            List<Thread> threads = List.of(
+                    new Thread(() -> quietly(barrier, () -> service.applyExternalVariableWrite(
+                            access.nodes.get(BETA), "status", value("ACTIVE"),
+                            () -> write(BETA, "status", "ACTIVE")))),
+                    new Thread(() -> quietly(barrier, () -> service.applyExternalVariableWrite(
+                            access.nodes.get(BETA), "webhookSlug", value("orders"),
+                            () -> write(BETA, "webhookSlug", "orders"))))
+            );
+            threads.forEach(Thread::start);
+            for (Thread thread : threads) {
+                thread.join(5_000);
+            }
+            boolean duplicate = "ACTIVE".equals(text(BETA, "status")) && "orders".equals(text(BETA, "webhookSlug"));
+            assertThat(duplicate).as("round %d left BETA ACTIVE on ALPHA's slug", round).isFalse();
+        }
+    }
+
+    @Test
+    void deactivationReleasesTheSlugLeaseSoAnotherReplicaCanClaimItAtOnce() {
+        workflow(BETA, "invoices", "DRAFT");
+        service.applyExternalVariableWrite(access.nodes.get(BETA), "status", value("ACTIVE"),
+                () -> write(BETA, "status", "ACTIVE"));
+        assertThat(leases.isLeased(WorkflowWebhookIndex.slugClaimLockName("invoices"))).isTrue();
+
+        service.applyExternalVariableWrite(access.nodes.get(BETA), "status", value("DRAFT"),
+                () -> write(BETA, "status", "DRAFT"));
+
+        assertThat(leases.isLeased(WorkflowWebhookIndex.slugClaimLockName("invoices"))).isFalse();
+        FakeWorkflowObjectAccess otherTree = new FakeWorkflowObjectAccess();
+        WorkflowWebhookIndex otherReplica = new WorkflowWebhookIndex(otherTree, leases.replica("node-b"));
+        otherReplica.claimSlug("root.tenant.gamma.platform.workflows.hook", "invoices", () -> { });
+    }
+
+    private String text(String path, String name) {
+        return String.valueOf(access.nodes.get(path).getVariable(name).orElseThrow().value().orElseThrow()
+                .firstRow().get("value"));
+    }
+
+    private static void quietly(CyclicBarrier barrier, Runnable action) {
+        try {
+            barrier.await(5, TimeUnit.SECONDS);
+            action.run();
+        } catch (IllegalArgumentException expected) {
+            // the losing write is rejected
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private Object write(String path, String name, String text) {

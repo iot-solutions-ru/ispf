@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Maps webhookSlug → ACTIVE workflow paths.
@@ -29,7 +30,7 @@ import java.util.Set;
  * <p>A webhook URL carries only the slug, so a slug is global across tenants. The index keeps every path that
  * claims a slug (never "last one wins"); a slug that is ambiguous for the caller resolves to nothing, so a webhook
  * can never start another tenant's workflow. New claims on a slug that is already taken are rejected when the
- * workflow is activated ({@link #claimSlug}).
+ * workflow is activated ({@link #guardedWrite}).
  *
  * <p>Uniqueness holds across cluster replicas: besides the local check, an activation takes a short database lease
  * on the slug ({@link LeaderLock}). Another replica cannot claim the same slug while that lease lives, and the lease
@@ -96,35 +97,61 @@ public class WorkflowWebhookIndex {
         }
     }
 
-    /**
-     * Atomic check-and-claim: under one lock the index is rebuilt from the tree and the slug is checked against
-     * every other workflow (in any tenant); then the cluster lease on the slug is taken and {@code activation}
-     * (which makes this workflow ACTIVE) runs. Two concurrent activations of one slug, on this replica or on two
-     * replicas, cannot both pass. A blank slug runs {@code activation} without a check. The rejection message
-     * does not name the other workflow; a lease that cannot be read (database down) also rejects.
-     */
+    /** {@link #guardedWrite} with a slug known up front; a blank slug runs {@code activation} without a check. */
     public void claimSlug(String workflowPath, String slug, Runnable activation) {
+        guardedWrite(workflowPath, () -> slug, activation);
+    }
+
+    /**
+     * Atomic check-and-write for anything that can change a workflow's slug or ACTIVE status. Under one lock the
+     * index is rebuilt from the tree, {@code slugToClaim} is evaluated (it must read the workflow's current state
+     * itself and return the slug the workflow will hold while ACTIVE after {@code write}, or blank when it will
+     * not be ACTIVE with a slug), that slug is checked against every other workflow (in any tenant), the cluster
+     * lease on it is taken, and {@code write} runs. Two concurrent writes, on this replica or on two replicas,
+     * cannot leave two ACTIVE workflows with one slug. The rejection message does not name the other workflow; a
+     * lease that cannot be read (database down) also rejects.
+     *
+     * <p>The lease belongs to the replica and lives {@link #SLUG_CLAIM_TTL}, long enough for the activation to
+     * reach the other replicas' trees. It is released at once when the activation fails or when this replica
+     * later takes the slug away from its last ACTIVE owner; a slug given up on another replica can be claimed
+     * elsewhere only after the lease lapses.
+     */
+    public void guardedWrite(String workflowPath, Supplier<String> slugToClaim, Runnable write) {
         synchronized (writeLock) {
-            if (slug == null || slug.isBlank()) {
-                activation.run();
-                return;
-            }
-            String key = slug.trim();
             Map<String, Set<String>> current = buildFromTree();
             slugToPaths = current;
-            Set<String> owners = current.get(key);
-            if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
-                throw slugInUse(key);
-            }
-            String lockName = slugClaimLockName(key);
-            if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
-                throw slugInUse(key);
+            Set<String> previousSlugs = new HashSet<>();
+            current.forEach((slug, owners) -> {
+                if (owners.contains(workflowPath)) {
+                    previousSlugs.add(slug);
+                }
+            });
+            String claimed = slugToClaim.get();
+            String key = claimed == null ? "" : claimed.trim();
+            String lockName = null;
+            if (!key.isEmpty()) {
+                Set<String> owners = current.get(key);
+                if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
+                    throw slugInUse(key);
+                }
+                lockName = slugClaimLockName(key);
+                if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
+                    throw slugInUse(key);
+                }
             }
             try {
-                activation.run();
+                write.run();
             } catch (RuntimeException | Error ex) {
-                releaseQuietly(lockName);
+                if (lockName != null && !previousSlugs.contains(key)) {
+                    releaseQuietly(lockName);
+                }
                 throw ex;
+            }
+            indexPath(workflowPath);
+            for (String previous : previousSlugs) {
+                if (!previous.equals(key) && !slugToPaths.containsKey(previous)) {
+                    releaseQuietly(slugClaimLockName(previous));
+                }
             }
         }
     }
