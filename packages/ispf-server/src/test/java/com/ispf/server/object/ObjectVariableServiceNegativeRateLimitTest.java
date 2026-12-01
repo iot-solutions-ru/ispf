@@ -19,6 +19,7 @@ import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
@@ -83,6 +84,9 @@ class ObjectVariableServiceNegativeRateLimitTest {
     @Mock
     private EventCorrelatorService eventCorrelatorService;
 
+    @InjectMocks
+    private ObjectVariableService variableService;
+
     @Test
     void negativeRateLimitVariableIsRejected() {
         when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
@@ -95,6 +99,23 @@ class ObjectVariableServiceNegativeRateLimitTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("rateLimitSeconds must not be negative", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("rateLimitSeconds"), any());
+    }
+
+    @Test
+    void nonIntegerRateLimitVariableIsRejected() {
+        when(tenantVirtualRootService.toCanonical(ALERT_PATH, ADMIN)).thenReturn(ALERT_PATH);
+        when(objectManager.require(ALERT_PATH)).thenReturn(alertNode());
+        DataSchema textSchema = DataSchema.builder("rateLimitSeconds").field("value", FieldType.STRING).build();
+        DataRecord text = DataRecord.single(textSchema, Map.of("value", "abc"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(ALERT_PATH, "rateLimitSeconds", text, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("rateLimitSeconds must be an integer", exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(ALERT_PATH), eq("rateLimitSeconds"), any());
     }
 
@@ -132,18 +153,7 @@ class ObjectVariableServiceNegativeRateLimitTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
-                new ObjectVariableService(
-                        objectManager,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null
-                ),
+                variableService,
                 eventCorrelatorService
         );
     }

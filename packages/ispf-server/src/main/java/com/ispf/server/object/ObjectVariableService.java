@@ -801,8 +801,10 @@ public class ObjectVariableService {
     }
 
     /**
-     * Condition check for a direct variable write. Rule create, update, and legacy restore write
-     * {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * Direct variable write checks for an alert rule. Rule create, update, and legacy restore
+     * write {@code conditionExpr} before {@code anomalyModelId} and must not pass through this method.
+     * {@code rateLimitSeconds} uses the same rule as rule save: a negative integer is rejected,
+     * zero stays allowed, and a value that is not an integer is rejected.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -817,6 +819,9 @@ public class ObjectVariableService {
         Object raw = value.firstRow().get("value");
         if ("rateLimitSeconds".equals(name)) {
             Integer rateLimit = readAlertTiming(raw);
+            if (raw != null && rateLimit == null) {
+                throw new IllegalArgumentException("rateLimitSeconds must be an integer");
+            }
             if (rateLimit != null && rateLimit < 0) {
                 throw new IllegalArgumentException("rateLimitSeconds must not be negative");
             }
