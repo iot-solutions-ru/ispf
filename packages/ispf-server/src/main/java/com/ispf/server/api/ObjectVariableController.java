@@ -102,8 +102,11 @@ public class ObjectVariableController {
         this.eventCorrelatorService = eventCorrelatorService;
     }
 
-    /** Setter injection keeps the constructor stable; without it direct workflow writes skip the slug guard. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    /**
+     * Required: the context does not start without it. Setter injection keeps the constructor stable for tests
+     * that build the controller by hand; there a guarded workflow write is refused instead of skipping the check.
+     */
+    @org.springframework.beans.factory.annotation.Autowired
     void setWorkflowService(WorkflowService workflowService) {
         this.workflowService = workflowService;
     }
@@ -239,9 +242,15 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
-            Variable variable = workflowService != null
-                    ? workflowService.applyExternalVariableWrite(node, name, value, write)
-                    : write.get();
+            Variable variable;
+            if (workflowService != null) {
+                variable = workflowService.applyExternalVariableWrite(node, name, value, write);
+            } else if (WorkflowService.guardsExternalVariableWrite(node, name)) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Workflow service unavailable; cannot validate " + name);
+            } else {
+                variable = write.get();
+            }
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);
             }

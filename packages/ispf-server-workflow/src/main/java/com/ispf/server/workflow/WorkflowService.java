@@ -283,8 +283,7 @@ public class WorkflowService {
      * the check and the write under one lock; the webhook index follows the write.
      */
     public <T> T applyExternalVariableWrite(PlatformObject node, String name, DataRecord value, java.util.function.Supplier<T> write) {
-        if (node == null || node.type() != ObjectType.WORKFLOW
-                || (!"webhookSlug".equals(name) && !"status".equals(name))) {
+        if (!guardsExternalVariableWrite(node, name)) {
             return write.get();
         }
         String path = node.path();
@@ -304,6 +303,12 @@ public class WorkflowService {
             doWrite.run();
         }
         return result.get();
+    }
+
+    /** Whether a direct write of {@code name} on {@code node} must go through {@link #applyExternalVariableWrite}. */
+    public static boolean guardsExternalVariableWrite(PlatformObject node, String name) {
+        return node != null && node.type() == ObjectType.WORKFLOW
+                && ("webhookSlug".equals(name) || "status".equals(name));
     }
 
     private void setStringVarIfPresent(String path, String variableName, String value) {
