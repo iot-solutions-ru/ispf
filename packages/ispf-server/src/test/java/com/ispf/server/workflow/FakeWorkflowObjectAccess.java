@@ -18,6 +18,7 @@ final class FakeWorkflowObjectAccess implements WorkflowObjectAccess {
     final Map<String, PlatformObject> nodes = new LinkedHashMap<>();
     final AtomicInteger allCalls = new AtomicInteger();
     volatile long allDelayMs;
+    volatile boolean scanFails;
 
     @Override
     public boolean isInitialized() {
@@ -27,6 +28,9 @@ final class FakeWorkflowObjectAccess implements WorkflowObjectAccess {
     @Override
     public List<PlatformObject> all() {
         allCalls.incrementAndGet();
+        if (scanFails) {
+            throw new IllegalStateException("tree scan failed");
+        }
         if (allDelayMs > 0) {
             try {
                 Thread.sleep(allDelayMs);

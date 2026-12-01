@@ -56,22 +56,26 @@ public class WorkflowWebhookIndex {
         this.clusterLock = Objects.requireNonNull(clusterLock, "clusterLock");
     }
 
-    /** Builds a fresh index off to the side and swaps it in, so readers never see a half-built or empty index. */
+    /**
+     * Builds a fresh index off to the side and swaps it in, so readers never see a half-built or empty index. A
+     * failed tree scan keeps the previous index.
+     */
     public void rebuild() {
         synchronized (writeLock) {
-            slugToPaths = buildFromTree();
+            try {
+                slugToPaths = buildFromTree();
+            } catch (RuntimeException ex) {
+                log.warn("Webhook slug index rebuild failed; keeping the previous index: {}", ex.getMessage());
+            }
         }
     }
 
+    /** Throws when the tree cannot be scanned: a partial map would hide slug owners from the uniqueness check. */
     private Map<String, Set<String>> buildFromTree() {
         Map<String, Set<String>> fresh = new HashMap<>();
         ObjectTreeTenantContext.runUnscoped(() -> {
-            try {
-                for (PlatformObject node : objects.findByType(ObjectType.WORKFLOW)) {
-                    indexNode(fresh, node);
-                }
-            } catch (Exception ignored) {
-                // tree not loaded yet
+            for (PlatformObject node : objects.findByType(ObjectType.WORKFLOW)) {
+                indexNode(fresh, node);
             }
         });
         return fresh;
@@ -122,7 +126,12 @@ public class WorkflowWebhookIndex {
      */
     public void guardedWrite(String workflowPath, Supplier<String> slugToClaim, Runnable write) {
         synchronized (writeLock) {
-            Map<String, Set<String>> current = buildFromTree();
+            Map<String, Set<String>> current;
+            try {
+                current = buildFromTree();
+            } catch (RuntimeException ex) {
+                throw new IllegalStateException("Workflow webhook index unavailable; retry later", ex);
+            }
             slugToPaths = current;
             Set<String> previousSlugs = new HashSet<>();
             current.forEach((slug, owners) -> {

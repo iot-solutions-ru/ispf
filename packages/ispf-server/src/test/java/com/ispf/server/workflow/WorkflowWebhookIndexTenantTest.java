@@ -226,6 +226,29 @@ class WorkflowWebhookIndexTenantTest {
         assertThat(ran[0]).isFalse();
     }
 
+    @Test
+    void aFailedTreeScanKeepsTheIndexAndRejectsGuardedWritesInsteadOfSeeingNoOwners() {
+        workflow(ALPHA, "orders", "ACTIVE");
+        workflow(BETA, "orders", "DRAFT");
+        index.rebuild();
+        access.scanFails = true;
+
+        index.rebuild();
+        assertThat(index.resolve("orders")).contains(ALPHA);
+
+        boolean[] wrote = {false};
+        assertThatThrownBy(() -> index.claimSlug(BETA, "orders", () -> wrote[0] = true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Workflow webhook index unavailable; retry later");
+        assertThat(wrote[0]).isFalse();
+        assertThat(index.resolve("orders")).contains(ALPHA);
+        assertThat(leases.isLeased(WorkflowWebhookIndex.slugClaimLockName("orders"))).isFalse();
+
+        access.scanFails = false;
+        assertThatThrownBy(() -> index.claimSlug(BETA, "orders", () -> wrote[0] = true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static void activate(Map<String, PlatformObject> tree, String path) {
         tree.get(path).setVariableValue("status", text("ACTIVE"));
     }
