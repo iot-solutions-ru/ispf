@@ -94,9 +94,9 @@ Anyone with a non-null `tenant_id` (including **tenant-admin**) must **not** use
 | Migrations / SQL bindings / reports | `dataSourcePath` must be an allowed external DS |
 | Applications (`/api/v1/applications/**`, agent application tools, marketplace solution install) | Forbidden (`403`): applications are platform-scoped |
 | Event journal purge | Limited to `root.tenant.{id}`; a blank path or an ancestor such as `root` means the whole tenant |
-| Blueprints | Sees own (`ownerTenantId`) and platform blueprints; changes only its own |
+| Blueprints | Sees, instantiates and extends own (`ownerTenantId`) and platform blueprints; changes only its own |
 
-SQL of a registered application, deployed by a platform account, runs on PostgreSQL and H2 as a per-application database login that owns only the application schema (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). On PostgreSQL the platform database user needs `CREATEROLE`.
+SQL of a registered application, deployed by a platform account, runs on PostgreSQL and H2 as a per-application database login that owns only the application schema (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). On PostgreSQL the platform database user needs `CREATEROLE`, and `pg_hba.conf` must accept the `ispf_app_*` logins; see [release-upgrade](release-upgrade.md#platform-upgrade-application-sql-logins-postgresql).
 
 Tenant external data sources live under the sole-tenant path `root.platform.data-sources` (storage: `root.tenant.{id}.platform.data-sources`). Enforcement is centralized in `TenantLocalDataAccessGuard`. Object-tree persistence via `ApplicationSchemaSession.callWithPlatformCatalog` (without arbitrary SQL) remains allowed.
 

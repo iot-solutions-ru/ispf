@@ -95,9 +95,9 @@ Global `admin` видит **canonical** пути без rewrite. `tenant-admin` 
 | Migrations / SQL bindings / reports | `dataSourcePath` — только разрешённый external DS |
 | Приложения (`/api/v1/applications/**`, инструменты агента для приложений, установка решения из каталога) | Запрещено (`403`): приложения принадлежат платформе |
 | Очистка журнала событий | Только `root.tenant.{id}`; пустой путь или предок вроде `root` означает всё поддерево арендатора |
-| Чертежи (шаблоны) | Видны свои (`ownerTenantId`) и чертежи платформы; изменять можно только свои |
+| Чертежи (шаблоны) | Видны, используются для создания объектов и наследования свои (`ownerTenantId`) и чертежи платформы; изменять можно только свои |
 
-SQL зарегистрированного приложения, развёрнутого учётной записью платформы, на PostgreSQL и H2 выполняется под отдельной учётной записью базы данных, которой принадлежит только схема приложения (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). На PostgreSQL пользователю платформы нужна привилегия `CREATEROLE`.
+SQL зарегистрированного приложения, развёрнутого учётной записью платформы, на PostgreSQL и H2 выполняется под отдельной учётной записью базы данных, которой принадлежит только схема приложения (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). На PostgreSQL пользователю платформы нужна привилегия `CREATEROLE`, а `pg_hba.conf` должен пропускать учётные записи `ispf_app_*`; подробности — в [release-upgrade](release-upgrade.md#3-обновление-платформы-учётные-записи-базы-данных-для-sql-приложений-postgresql).
 
 Внешние DS тенанта: sole-tenant путь `root.platform.data-sources` (storage: `root.tenant.{id}.platform.data-sources`). Guard: `TenantLocalDataAccessGuard`.
 

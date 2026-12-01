@@ -36,6 +36,27 @@ Do **not** claim scorecard Deploy/scale 10/10 or “zero-downtime upgrade” fro
 3. Redeploy same `appId` to exercise reconcile (safe for marketplace-demo).
 4. For major **product** semver bumps, read validate warnings and migration notes.
 
+## Platform upgrade: application SQL logins (PostgreSQL)
+
+From this release, SQL of a registered application runs as a database login that owns only the application schema (`ispf.applications.sql-isolation.mode`, default `auto`). Check the following before upgrading a PostgreSQL installation.
+
+| Item | What to do |
+|------|------------|
+| `CREATEROLE` | The platform database user creates one login per application schema: `ALTER ROLE ispf CREATEROLE;` (run as a superuser). Without it, application SQL is refused with HTTP 503 once a tenant exists or in `required` mode; a platform without tenants falls back to the platform connection and logs a warning. |
+| Login names | `ispf_app_<schema>` (lower case; long names are shortened with a hash suffix). The login is `NOINHERIT`, has no other attributes, and is granted to the platform user. Its password is derived from the platform secret, so every node computes the same value and nothing is stored. |
+| `pg_hba.conf` | The logins connect to the platform database from the ISPF hosts with password authentication (`scram-sha-256`). A rule that lists users must also match them: on PostgreSQL 16+ `host ispf /^ispf_app_ 10.0.0.0/8 scram-sha-256`; on older versions use `all` in the user column for the ISPF database and hosts, or an `@file` list. `+ispf` does not match: the platform user is a member of the logins, not the other way round. |
+| PostgreSQL 14 and older | Schema `public` grants `CREATE` to everyone, so a login could create objects there. ISPF revokes it on schemas the platform user owns. When `public` belongs to `postgres`, preparing a login fails and names the fix; run as the owner or a superuser: `GRANT CREATE ON SCHEMA public TO ispf; REVOKE CREATE ON SCHEMA public FROM PUBLIC;` (or `ALTER SCHEMA public OWNER TO ispf;`). PostgreSQL 15+ needs nothing. |
+| Other refusals | Preparing a login also fails when the platform `search_path` contains an application schema, or when a `SECURITY DEFINER` function outside extensions is executable by the login (revoke `EXECUTE` from `PUBLIC` on such functions). |
+| Existing application schemas | On first use the schema and its objects are transferred to the login, and default privileges in the schema are reset. Nothing else changes in the data. |
+| Connection count | Each node keeps a pool of up to `ispf.applications.sql-isolation.max-pool-size` (default 4) connections per application login in use, on top of the platform pool. Size `max_connections` accordingly. |
+| PgBouncer | Pools are per user: every login gets pools of its own. With `auth_file`, add the logins (or switch to `auth_query` with an `auth_user`); with `auth_query`, nothing to add. Session pooling works; with transaction pooling note that ISPF sets the schema with `SET search_path` on every borrowed connection, inside the transaction that runs the work. |
+| Commit order | A migration step commits on the application login first and records the ledger row on the platform connection second. If the second commit fails, the step has run but is not recorded and runs again on the next deploy: keep migration SQL re-runnable (`IF NOT EXISTS`). |
+| Uninstall | Removing an application closes its pool. The login and the schema are kept (the login owns the schema); drop both by hand when the data is no longer needed. |
+| `application_outbox` view | Read-only (`SELECT` only) for the login. The application can drop it in its own schema, which affects only that application; ISPF recreates it when the node prepares the login again after a restart. |
+| Opt out | `ispf.applications.sql-isolation.mode=off` keeps the previous behaviour for single-tenant installations. |
+
+Helm: `ispf.applications.sqlIsolationMode` in [`values.yaml`](../../deploy/helm/ispf/values.yaml); the chart does not create the PostgreSQL user, so grant `CREATEROLE` and adjust `pg_hba.conf` on the database you point it at.
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)
