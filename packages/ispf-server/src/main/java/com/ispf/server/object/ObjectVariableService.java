@@ -804,9 +804,11 @@ public class ObjectVariableService {
     /**
      * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
      * {@code pollIntervalMs}, {@code deactivateDelaySeconds}), {@code conditionExpr},
-     * {@code deactivateExpr}, {@code triggerMessage} or {@code targetObjectPath}. Rule create,
-     * update, and legacy restore write these fields themselves after their own checks and must not
-     * pass through this method.
+     * {@code deactivateExpr}, {@code triggerMessage}, {@code targetObjectPath} or
+     * {@code watchVariable}. Rule create, update, and legacy restore write these fields themselves
+     * after their own checks and must not pass through this method. {@code watchVariable} uses the
+     * same lookup as rule save: a blank name is rejected, a non-string is rejected, and a name must
+     * exist on the target object.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         AlertRuleService.validateExternalTiming(node, name, value);
@@ -817,7 +819,8 @@ public class ObjectVariableService {
                 || (!"conditionExpr".equals(name)
                 && !"deactivateExpr".equals(name)
                 && !"triggerMessage".equals(name)
-                && !"targetObjectPath".equals(name))) {
+                && !"targetObjectPath".equals(name)
+                && !"watchVariable".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
@@ -826,6 +829,19 @@ public class ObjectVariableService {
                 throw new IllegalArgumentException("targetObjectPath must be a string");
             }
             objectManager.require(path);
+            return;
+        }
+        if ("watchVariable".equals(name)) {
+            if (raw == null || (raw instanceof String blank && blank.isBlank())) {
+                throw new IllegalArgumentException("watchVariable is required");
+            }
+            if (!(raw instanceof String text)) {
+                throw new IllegalArgumentException("watchVariable must be a string");
+            }
+            PlatformObject target = objectManager.require(alertTargetPath(node));
+            if (target.getVariable(text).isEmpty()) {
+                throw new IllegalArgumentException("Unknown watchVariable: " + text);
+            }
             return;
         }
         if (!(raw instanceof String text)) {
@@ -863,6 +879,14 @@ public class ObjectVariableService {
         requireAlertEngines();
         expressionEngine.requireBooleanAlertCondition(text);
         formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private static String alertTargetPath(PlatformObject node) {
+        return node.getVariable("targetObjectPath")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
     }
 
     private void requireAlertEngines() {
