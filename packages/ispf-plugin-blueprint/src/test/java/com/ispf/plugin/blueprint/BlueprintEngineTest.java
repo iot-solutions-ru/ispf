@@ -1033,7 +1033,43 @@ class BlueprintEngineTest {
                 .containsExactly("root.platform.devices.line-10");
     }
 
+    @Test
+    void blueprintsInheritOnlyFromPlatformOrSameTenantParents() {
+        BlueprintRegistry registry = new BlueprintRegistry();
+        BlueprintEngine local = new BlueprintEngine(registry, objectTree, new ExpressionEngine());
+        BlueprintDefinition platformBase = local.createBlueprint(instanceBlueprint("platformbase", Map.of()));
+        BlueprintDefinition alphaBase = local.createBlueprint(instanceBlueprint("alphabase",
+                Map.of(BlueprintEngine.OWNER_TENANT_PARAM, "alpha", "extendsBlueprintId", platformBase.id())));
+
+        BlueprintDefinition alphaChild = local.createBlueprint(instanceBlueprint("alphachild",
+                Map.of(BlueprintEngine.OWNER_TENANT_PARAM, "alpha", "extendsBlueprintId", alphaBase.id())));
+        assertThat(local.resolveInheritanceChain(alphaChild)).extracting(BlueprintDefinition::name)
+                .containsExactly("platformbase", "alphabase", "alphachild");
+
+        for (String ref : List.of(alphaBase.id(), alphaBase.name())) {
+            assertThatThrownBy(() -> local.createBlueprint(instanceBlueprint("betachild",
+                    Map.of(BlueprintEngine.OWNER_TENANT_PARAM, "beta", "extendsBlueprintId", ref))))
+                    .isInstanceOf(BlueprintException.class)
+                    .hasMessageContaining("Parent model not found");
+            assertThatThrownBy(() -> local.createBlueprint(instanceBlueprint("platformchild",
+                    Map.of("extendsBlueprintId", ref))))
+                    .isInstanceOf(BlueprintException.class)
+                    .hasMessageContaining("Parent model not found");
+        }
+        assertThat(registry.findByName("betachild")).isEmpty();
+
+        BlueprintDefinition betaShadow = instanceBlueprint("betashadow",
+                Map.of(BlueprintEngine.OWNER_TENANT_PARAM, "beta", "extendsBlueprintId", alphaChild.id()));
+        assertThatThrownBy(() -> BlueprintEngine.resolveInheritanceChain(betaShadow, registry))
+                .isInstanceOf(BlueprintException.class)
+                .hasMessageContaining("Parent model not found");
+    }
+
     private static BlueprintDefinition instanceBlueprint(String name) {
+        return instanceBlueprint(name, Map.of());
+    }
+
+    private static BlueprintDefinition instanceBlueprint(String name, Map<String, String> parameters) {
         return new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 name,
@@ -1045,7 +1081,7 @@ class BlueprintEngineTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                Map.of(),
+                parameters,
                 Instant.now(),
                 Instant.now()
         );

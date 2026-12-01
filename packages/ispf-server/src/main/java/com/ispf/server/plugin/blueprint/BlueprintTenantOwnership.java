@@ -1,6 +1,7 @@
 package com.ispf.server.plugin.blueprint;
 
 import com.ispf.plugin.blueprint.BlueprintDefinition;
+import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.server.tenant.TenantScopeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -19,7 +20,7 @@ import java.util.Map;
 @Component
 public class BlueprintTenantOwnership {
 
-    public static final String PARAM_OWNER_TENANT = "ownerTenantId";
+    public static final String PARAM_OWNER_TENANT = BlueprintEngine.OWNER_TENANT_PARAM;
 
     /** No tenant scope (unit tests and callers without tenants). */
     public static final BlueprintTenantOwnership NONE = new BlueprintTenantOwnership(null);
@@ -83,8 +84,7 @@ public class BlueprintTenantOwnership {
     }
 
     public static String ownerTenantId(BlueprintDefinition model) {
-        String owner = model.parameters() == null ? null : model.parameters().get(PARAM_OWNER_TENANT);
-        return owner == null || owner.isBlank() ? null : owner.trim();
+        return BlueprintEngine.ownerTenantId(model);
     }
 
     private static Authentication currentAuthentication() {

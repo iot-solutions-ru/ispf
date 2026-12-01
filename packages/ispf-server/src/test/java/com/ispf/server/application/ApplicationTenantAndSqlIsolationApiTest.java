@@ -188,6 +188,16 @@ class ApplicationTenantAndSqlIsolationApiTest {
         mockMvc.perform(delete("/api/v1/blueprints/" + globalId).header("Authorization", "Bearer " + alpha))
                 .andExpect(status().isForbidden());
 
+        for (String parent : new String[] {alphaId, alphaName}) {
+            postBlueprint(beta, "iso-bp-beta-" + suffix, parent)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("Parent model not found: " + parent));
+            postBlueprint(admin, "iso-bp-platform-" + suffix, parent)
+                    .andExpect(status().isBadRequest());
+        }
+        postBlueprint(beta, "iso-bp-beta-" + suffix, globalId).andExpect(status().isOk());
+        postBlueprint(alpha, "iso-bp-alpha-child-" + suffix, alphaId).andExpect(status().isOk());
+
         createObject(beta, "iso-dev-" + suffix, alphaName)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Unknown templateId: " + alphaName));
@@ -280,16 +290,22 @@ class ApplicationTenantAndSqlIsolationApiTest {
     }
 
     private String createBlueprint(String token, String name) throws Exception {
-        MvcResult result = mockMvc.perform(post("/api/v1/blueprints")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"%s","type":"INSTANCE","targetObjectType":"DEVICE","variables":[]}
-                                """.formatted(name)))
+        MvcResult result = postBlueprint(token, name, null)
                 .andExpect(status().isOk())
                 .andReturn();
         return result.getResponse().getContentAsString()
                 .replaceAll("(?s).*?\"id\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions postBlueprint(String token, String name, String parent)
+            throws Exception {
+        String parameters = parent == null ? "{}" : "{\"extendsBlueprintId\":\"" + parent + "\"}";
+        return mockMvc.perform(post("/api/v1/blueprints")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"%s","type":"INSTANCE","targetObjectType":"DEVICE","variables":[],"parameters":%s}
+                        """.formatted(name, parameters)));
     }
 
     private String blueprintNames(String token) throws Exception {
