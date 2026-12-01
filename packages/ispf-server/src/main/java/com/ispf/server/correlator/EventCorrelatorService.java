@@ -771,12 +771,15 @@ public class EventCorrelatorService {
                 || !"windowSeconds".equals(name)) {
             return;
         }
-        Integer window = readWindow(value.firstRow().get("value"));
+        Long window = readWindow(value.firstRow().get("value"));
         if (window == null) {
             return;
         }
         if (window < 0) {
             throw new IllegalArgumentException("windowSeconds must be >= 0");
+        }
+        if (window > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("windowSeconds must be <= " + Integer.MAX_VALUE);
         }
         if (window == 0) {
             String pattern = patternName(node);
@@ -797,16 +800,16 @@ public class EventCorrelatorService {
                 .orElse("COUNT");
     }
 
-    private static Integer readWindow(Object raw) {
+    private static Long readWindow(Object raw) {
         if (raw instanceof Integer number) {
-            return number;
+            return number.longValue();
         }
-        if (raw instanceof Long number && number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
-            return number.intValue();
+        if (raw instanceof Long number) {
+            return number;
         }
         if (raw instanceof String text && !text.isBlank()) {
             try {
-                return Integer.valueOf(text.trim());
+                return Long.valueOf(text.trim());
             } catch (NumberFormatException ex) {
                 return null;
             }

@@ -167,6 +167,24 @@ class EventCorrelatorServiceNegativeWindowTest {
         assertZeroWindowRejected("WINDOW", "windowSeconds must be > 0 for WINDOW pattern");
     }
 
+    @Test
+    void windowVariableOutsideIntRangeIsRejected() {
+        PlatformObject node = correlatorNode("COUNT");
+        EventCorrelatorService service = service();
+
+        IllegalArgumentException tooSmall = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(node, "windowSeconds", longWindow(-10_000_000_000L))
+        );
+        assertEquals("windowSeconds must be >= 0", tooSmall.getMessage());
+
+        IllegalArgumentException tooLarge = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(node, "windowSeconds", longWindow(10_000_000_000L))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLarge.getMessage());
+    }
+
     private void assertZeroWindowRejected(String pattern, String message) {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
         when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(pattern));
@@ -259,6 +277,11 @@ class EventCorrelatorServiceNegativeWindowTest {
 
     private static DataRecord window(int value) {
         return DataRecord.single(windowSchema(), Map.of("value", value));
+    }
+
+    private static DataRecord longWindow(long value) {
+        DataSchema schema = DataSchema.builder("windowSeconds").field("value", FieldType.LONG).build();
+        return DataRecord.single(schema, Map.of("value", value));
     }
 
     private static DataSchema windowSchema() {
