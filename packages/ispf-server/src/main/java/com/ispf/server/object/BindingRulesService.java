@@ -1,5 +1,6 @@
 package com.ispf.server.object;
 
+import com.ispf.core.object.UnknownObjectReferenceException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.analytics.engine.AnalyticsTagDefinition;
@@ -371,7 +372,7 @@ public class BindingRulesService {
         // Remote activators may name a variable that first telemetry creates later.
         if (!objectPath.equals(resolvedActivator)) {
             if (targetNode == null) {
-                throw new IllegalArgumentException("Unknown object: " + activatorPath);
+                throw new UnknownObjectReferenceException(activatorPath);
             }
             return;
         }

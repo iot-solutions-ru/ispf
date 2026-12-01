@@ -14,6 +14,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @Configuration
 public class BindingStateConfig {
 
+    /**
+     * Static on purpose: {@link PlatformBindingRegistry} is process-global, and several Spring contexts can live in
+     * one JVM (cached test contexts, @DirtiesContext). The stack lets a closing context hand the registry back to the
+     * context that is still alive instead of leaving it pointing at a closed one. Do not "simplify" it to a field.
+     */
     private static final List<ObjectBindingStatePort> ACTIVE_PORTS = new CopyOnWriteArrayList<>();
 
     private final ObjectBindingStatePort objectBindingStatePort;

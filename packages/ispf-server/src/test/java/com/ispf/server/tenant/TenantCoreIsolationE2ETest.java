@@ -191,7 +191,7 @@ class TenantCoreIsolationE2ETest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.objectPath").value(alphaSensorCanonical));
 
-        // 3. End-to-end HTTP correlator creation: cross-tenant target fails cleanly and never creates a correlator
+        // 3. End-to-end HTTP correlator creation: cross-tenant target is 404, same as alert rules, and never creates a correlator
         mockMvc.perform(post("/api/v1/correlators")
                         .header("Authorization", "Bearer " + alphaAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -210,7 +210,7 @@ class TenantCoreIsolationE2ETest {
                                   "enabled": true
                                 }
                                 """.formatted(suffix, betaSensorCanonical)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
 
         // 4. End-to-end HTTP search cannot leak Beta or global objects to Alpha
         mockMvc.perform(get("/api/v1/objects/search")

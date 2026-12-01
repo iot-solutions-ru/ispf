@@ -1,5 +1,6 @@
 package com.ispf.server.alert;
 
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
@@ -110,7 +111,7 @@ public class AlarmShelfService {
         String path = objectPath.trim();
         String event = eventName.trim();
         PlatformObject object = objectManager.tree().findByPath(path)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + path));
+                .orElseThrow(() -> new UnknownObjectReferenceException(path));
         if (object.events().get(event) == null) {
             throw new IllegalArgumentException("Unknown event: " + event);
         }

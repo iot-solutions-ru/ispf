@@ -1,6 +1,7 @@
 package com.ispf.server.api;
 
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
@@ -28,6 +29,13 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ObjectNotFoundException.class)
     public ProblemDetail handleObjectNotFound(ObjectNotFoundException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+        detail.setTitle("Object not found");
+        return detail;
+    }
+
+    @ExceptionHandler(UnknownObjectReferenceException.class)
+    public ProblemDetail handleUnknownObjectReference(UnknownObjectReferenceException exception) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
         detail.setTitle("Object not found");
         return detail;

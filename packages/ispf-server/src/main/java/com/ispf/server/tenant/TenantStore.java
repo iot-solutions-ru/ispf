@@ -12,9 +12,13 @@ import java.util.Optional;
 @Repository
 public class TenantStore {
 
+    private static final long TENANTS_PRESENT_TTL_MS = 5_000L;
+
     private final JdbcTemplate jdbcTemplate;
     private final String tenantsTable;
     private final String usersTable;
+    private volatile long tenantsPresentCheckedAtMs;
+    private volatile boolean tenantsPresent;
 
     public TenantStore(JdbcTemplate jdbcTemplate, PlatformSqlCatalog platformSqlCatalog) {
         this.jdbcTemplate = jdbcTemplate;
@@ -30,6 +34,24 @@ public class TenantStore {
                 """.formatted(tenantsTable),
                 (rs, rowNum) -> mapRow(rs)
         );
+    }
+
+    /**
+     * True when at least one tenant is registered, i.e. the deployment is multi-tenant. Cached for a few seconds
+     * (invalidated locally on insert/delete) because the tree scope filter asks on every request.
+     */
+    public boolean hasAnyTenant() {
+        long now = System.currentTimeMillis();
+        if (now - tenantsPresentCheckedAtMs > TENANTS_PRESENT_TTL_MS) {
+            Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM %s".formatted(tenantsTable), Long.class);
+            tenantsPresent = count != null && count > 0;
+            tenantsPresentCheckedAtMs = now;
+        }
+        return tenantsPresent;
+    }
+
+    private void invalidateTenantsPresent() {
+        tenantsPresentCheckedAtMs = 0L;
     }
 
     public Optional<Tenant> findById(String tenantId) {
@@ -58,11 +80,13 @@ public class TenantStore {
                 Timestamp.from(now),
                 Timestamp.from(now)
         );
+        invalidateTenantsPresent();
         return findById(draft.tenantId()).orElseThrow();
     }
 
     public void delete(String tenantId) {
         jdbcTemplate.update("DELETE FROM %s WHERE tenant_id = ?".formatted(tenantsTable), tenantId);
+        invalidateTenantsPresent();
     }
 
     public Optional<String> findTenantIdForUser(String username) {

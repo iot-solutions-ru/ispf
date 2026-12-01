@@ -208,10 +208,10 @@ public class AnalyticsTagCatalogService {
                         """
                                 SELECT COUNT(*) FROM object_variables
                                 WHERE history_enabled = true
-                                  AND object_path LIKE ?
+                                  AND object_path LIKE ? ESCAPE '!'
                                 """,
                         Long.class,
-                        tenantPrefix + "%"
+                        escapeLike(tenantPrefix) + "%"
                 );
                 return count == null ? 0L : count;
             }
@@ -249,13 +249,17 @@ public class AnalyticsTagCatalogService {
                 """
                         SELECT COUNT(*) FROM object_variables
                         WHERE history_enabled = true
-                          AND (object_path = ? OR object_path LIKE ?)
+                          AND (object_path = ? OR object_path LIKE ? ESCAPE '!')
                         """,
                 Long.class,
                 effectivePrefix,
-                effectivePrefix + ".%"
+                escapeLike(effectivePrefix) + ".%"
         );
         return count == null ? 0L : count;
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Transactional(readOnly = true)

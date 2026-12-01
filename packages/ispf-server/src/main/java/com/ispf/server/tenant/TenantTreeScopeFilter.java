@@ -26,13 +26,30 @@ public class TenantTreeScopeFilter extends OncePerRequestFilter {
         this.tenantScopeService = tenantScopeService;
     }
 
+    /** SSE / DeferredResult / Callable responses are written on the ASYNC dispatch, which must be scoped too. */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        ObjectTreeTenantContext.Scope previous = ObjectTreeTenantContext.set(resolveScope());
+        ObjectTreeTenantContext.Scope scope;
+        try {
+            scope = resolveScope();
+        } catch (TenantScopeDeniedException denied) {
+            if (isAlwaysAllowed(request)) {
+                scope = ObjectTreeTenantContext.Scope.globalPlatform();
+            } else {
+                response.sendError(HttpServletResponse.SC_FORBIDDEN, "Tenant assignment required");
+                return;
+            }
+        }
+        ObjectTreeTenantContext.Scope previous = ObjectTreeTenantContext.set(scope);
         try {
             filterChain.doFilter(request, response);
         } finally {
@@ -51,8 +68,32 @@ public class TenantTreeScopeFilter extends OncePerRequestFilter {
             return ObjectTreeTenantContext.Scope.unscoped();
         }
         Optional<String> tenantId = tenantScopeService.resolveTenantId(authentication);
-        return tenantId
-                .map(ObjectTreeTenantContext.Scope::tenant)
-                .orElseGet(ObjectTreeTenantContext.Scope::unscoped);
+        if (tenantId.isPresent()) {
+            try {
+                return ObjectTreeTenantContext.Scope.tenant(tenantId.get());
+            } catch (IllegalArgumentException invalidTenantId) {
+                throw new TenantScopeDeniedException();
+            }
+        }
+        if (tenantScopeService.isTenantIsolationEnforced()) {
+            throw new TenantScopeDeniedException();
+        }
+        return ObjectTreeTenantContext.Scope.unscoped();
+    }
+
+    private static boolean isAlwaysAllowed(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null) {
+            return false;
+        }
+        return uri.startsWith("/api/v1/auth/")
+                || uri.equals("/api/v1/info")
+                || uri.startsWith("/actuator/");
+    }
+
+    static final class TenantScopeDeniedException extends RuntimeException {
+        TenantScopeDeniedException() {
+            super("Tenant assignment required", null, false, false);
+        }
     }
 }

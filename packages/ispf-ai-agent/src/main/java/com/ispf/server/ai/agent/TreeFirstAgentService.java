@@ -22,6 +22,7 @@ import com.ispf.server.operator.OperatorAppDocumentService;
 import com.ispf.server.operator.OperatorAppUiService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.ispf.core.object.ScopePropagatingExecutorService;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -125,7 +126,7 @@ public class TreeFirstAgentService {
                 sessionDocumentService
         );
         this.agentRunExecutor = new DelegatingSecurityContextExecutorService(
-                Executors.newVirtualThreadPerTaskExecutor()
+                new ScopePropagatingExecutorService(Executors.newVirtualThreadPerTaskExecutor())
         );
     }
 

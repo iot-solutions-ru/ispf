@@ -234,4 +234,74 @@ class ObjectTreeTenantIsolationTest {
 
         assertThat(ObjectTreeTenantContext.current().isUnscoped()).isTrue();
     }
+
+    @Test
+    void mixedCaseTenantIdIsKeptConsistentBetweenScopeAndOwnerPathExtraction() {
+        registerFolder("root.tenant.Acme", "mixed-root", ObjectType.TENANT);
+        registerFolder("root.tenant.Acme.platform", "mixed-platform", ObjectType.PLATFORM);
+        registerFolder("root.tenant.Acme.platform.devices", "mixed-devices", ObjectType.DEVICES);
+        registerFolder("root.tenant.Acme.platform.devices.pump-m", "mixed-pump", ObjectType.DEVICE);
+
+        assertThat(ObjectTreeTenantContext.extractTenantId("root.tenant.Acme.platform.devices.pump-m")).contains("Acme");
+        assertThat(ObjectTreeTenantContext.scopeForOwnerPath("root.tenant.Acme.platform.devices.pump-m"))
+                .isEqualTo(ObjectTreeTenantContext.Scope.tenant("Acme"));
+
+        ObjectTreeTenantContext.runForOwnerPath("root.tenant.Acme.platform.devices.pump-m", () -> {
+            assertThat(tree.findByPath("root.tenant.Acme.platform.devices.pump-m")).isPresent();
+            assertThat(tree.findByPath("root.platform.devices.pump-m"))
+                    .get()
+                    .extracting(PlatformObject::path)
+                    .isEqualTo("root.tenant.Acme.platform.devices.pump-m");
+            assertThat(tree.findByPath("root.tenant.acme.platform.devices.pump-1")).isEmpty();
+        });
+    }
+
+    @Test
+    void wrappedTaskRunsInSubmittersScopeAndNeverLeaksToTheNextTaskOnTheSameThread() throws Exception {
+        java.util.concurrent.ExecutorService pool = new ScopePropagatingExecutorService(
+                java.util.concurrent.Executors.newSingleThreadExecutor());
+        try {
+            ObjectTreeTenantContext.Scope fromTenantTask = ObjectTreeTenantContext.callWithTenant("acme", () -> {
+                try {
+                    return pool.submit(ObjectTreeTenantContext::current).get();
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+            assertThat(fromTenantTask).isEqualTo(ObjectTreeTenantContext.Scope.tenant("acme"));
+
+            assertThat(pool.submit(ObjectTreeTenantContext::current).get())
+                    .isEqualTo(ObjectTreeTenantContext.Scope.unscoped());
+
+            ObjectTreeTenantContext.Scope fromGlobalTask = ObjectTreeTenantContext.callGlobalPlatform(() -> {
+                try {
+                    return pool.submit(ObjectTreeTenantContext::current).get();
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+            assertThat(fromGlobalTask).isEqualTo(ObjectTreeTenantContext.Scope.globalPlatform());
+            assertThat(pool.submit(ObjectTreeTenantContext::current).get().isUnscoped()).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void wrappedTaskRestoresWorkerScopeEvenWhenTheTaskThrows() {
+        ObjectTreeTenantContext.Scope previous = ObjectTreeTenantContext.set(ObjectTreeTenantContext.Scope.tenant("beta"));
+        Runnable failing;
+        try {
+            failing = ObjectTreeTenantContext.wrap((Runnable) () -> {
+                throw new IllegalStateException("boom");
+            });
+        } finally {
+            ObjectTreeTenantContext.restore(previous);
+        }
+        ObjectTreeTenantContext.runGlobalPlatform(() -> {
+            assertThatThrownBy(failing::run).isInstanceOf(IllegalStateException.class);
+            assertThat(ObjectTreeTenantContext.current()).isEqualTo(ObjectTreeTenantContext.Scope.globalPlatform());
+        });
+        assertThat(ObjectTreeTenantContext.current().isUnscoped()).isTrue();
+    }
 }

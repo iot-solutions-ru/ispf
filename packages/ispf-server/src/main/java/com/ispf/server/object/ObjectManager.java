@@ -572,10 +572,30 @@ public class ObjectManager {
     }
 
     public void syncPathFromDatabase(String path) {
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
+        }
         ObjectTreeTenantContext.runUnscoped(() -> {
-            withPathSyncLock(path, () -> loadSyncService.syncPathFromDatabase(path));
-            loadSyncService.afterPathReloaded(path);
+            withPathSyncLock(canonical, () -> loadSyncService.syncPathFromDatabase(canonical));
+            loadSyncService.afterPathReloaded(canonical);
         });
+    }
+
+    /**
+     * Resolves a caller-supplied path to the canonical form in the caller's active scope before the
+     * sync runs unscoped; returns {@code null} when the path is not visible to that scope.
+     */
+    private static String canonicalSyncPath(String path) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped()) {
+            return path;
+        }
+        if (path == null || !ObjectTreeTenantContext.isValidPath(path)) {
+            return null;
+        }
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(path, scope);
+        return ObjectTreeTenantContext.isCanonicalVisible(canonical, scope) ? canonical : null;
     }
 
     /**
@@ -583,21 +603,29 @@ public class ObjectManager {
      * Removes RAM variables absent in PG; drops the path from RAM when the node no longer exists.
      */
     public void reloadPathFromDatabase(String path) {
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
+        }
         ObjectTreeTenantContext.runUnscoped(() -> {
-            withPathSyncLock(path, () -> loadSyncService.reloadPathFromDatabase(path));
-            loadSyncService.afterPathReloaded(path);
+            withPathSyncLock(canonical, () -> loadSyncService.reloadPathFromDatabase(canonical));
+            loadSyncService.afterPathReloaded(canonical);
         });
     }
 
     /** Reloads a persisted config variable from PostgreSQL (cluster follower sync). */
     public void syncVariableFromDatabase(String path, String name) {
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
+        }
         ObjectTreeTenantContext.runUnscoped(() -> {
             boolean[] loadedWholePath = {false};
-            withPathSyncLock(path, () -> loadedWholePath[0] = loadSyncService.syncVariableFromDatabase(path, name));
+            withPathSyncLock(canonical, () -> loadedWholePath[0] = loadSyncService.syncVariableFromDatabase(canonical, name));
             if (loadedWholePath[0]) {
-                loadSyncService.afterPathReloaded(path);
+                loadSyncService.afterPathReloaded(canonical);
             } else {
-                loadSyncService.afterVariableSynced(path, name);
+                loadSyncService.afterVariableSynced(canonical, name);
             }
         });
     }

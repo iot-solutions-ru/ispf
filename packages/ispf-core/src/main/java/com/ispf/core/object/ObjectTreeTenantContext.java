@@ -1,8 +1,8 @@
 package com.ispf.core.object;
 
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
 /**
@@ -65,7 +65,7 @@ public final class ObjectTreeTenantContext {
             if (tenantId == null || tenantId.isBlank()) {
                 throw new IllegalArgumentException("tenantId is required");
             }
-            String normalized = tenantId.trim().toLowerCase(Locale.ROOT);
+            String normalized = tenantId.trim();
             if (!isValidTenantId(normalized)) {
                 throw new IllegalArgumentException("Invalid tenantId: " + tenantId);
             }
@@ -179,6 +179,35 @@ public final class ObjectTreeTenantContext {
 
     public static void runUnscoped(Runnable action) {
         runWithScope(Scope.unscoped(), action);
+    }
+
+    /**
+     * Captures the scope of the calling thread and re-installs it around {@code task} on whichever thread runs it.
+     * The previous scope of the executing thread is always restored, so pooled threads never keep a stale scope.
+     */
+    public static Runnable wrap(Runnable task) {
+        Objects.requireNonNull(task, "task");
+        Scope captured = current();
+        return () -> runWithScope(captured, task);
+    }
+
+    public static <V> Callable<V> wrap(Callable<V> task) {
+        Objects.requireNonNull(task, "task");
+        Scope captured = current();
+        return () -> {
+            Scope previous = set(captured);
+            try {
+                return task.call();
+            } finally {
+                restore(previous);
+            }
+        };
+    }
+
+    public static <V> Supplier<V> wrap(Supplier<V> task) {
+        Objects.requireNonNull(task, "task");
+        Scope captured = current();
+        return () -> callWithScope(captured, task);
     }
 
     /**

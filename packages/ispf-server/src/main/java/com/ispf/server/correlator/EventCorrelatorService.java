@@ -1,5 +1,6 @@
 package com.ispf.server.correlator;
 
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
@@ -876,7 +877,7 @@ public class EventCorrelatorService {
         }
         String path = objectPath.trim();
         PlatformObject node = objectManager.tree().findByPath(path)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + path));
+                .orElseThrow(() -> new UnknownObjectReferenceException(path));
         String name = eventName == null ? "" : eventName.trim();
         if (name.isEmpty()) {
             throw new IllegalArgumentException("Unknown event: " + name);
@@ -947,7 +948,7 @@ public class EventCorrelatorService {
         }
         PlatformObject node = objectManager.tree().findByPath(objectPath).orElse(null);
         if (node == null) {
-            throw new IllegalArgumentException("Unknown object: " + objectPath);
+            throw new UnknownObjectReferenceException(objectPath);
         }
         if (!node.events().containsKey(actionTarget)) {
             throw new IllegalArgumentException("Unknown event: " + actionTarget);
@@ -992,7 +993,7 @@ public class EventCorrelatorService {
         }
         PlatformObject node = objectManager.tree().findByPath(objectPath).orElse(null);
         if (node == null) {
-            throw new IllegalArgumentException("Unknown object: " + objectPath);
+            throw new UnknownObjectReferenceException(objectPath);
         }
         Variable variable = node.getVariable(variableName).orElse(null);
         if (variable == null) {

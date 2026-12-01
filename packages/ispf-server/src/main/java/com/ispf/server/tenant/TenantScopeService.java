@@ -71,6 +71,14 @@ public class TenantScopeService {
         return Optional.ofNullable(normalized);
     }
 
+    /**
+     * Multi-tenant deployments (at least one registered tenant) fail closed: an authenticated non-global-admin
+     * principal without a resolvable tenant must not get the whole tree.
+     */
+    public boolean isTenantIsolationEnforced() {
+        return tenantStore.hasAnyTenant();
+    }
+
     public Optional<String> tenantRootPrefix(Authentication authentication) {
         return resolveTenantId(authentication).map(TenantPaths::tenantRoot);
     }
