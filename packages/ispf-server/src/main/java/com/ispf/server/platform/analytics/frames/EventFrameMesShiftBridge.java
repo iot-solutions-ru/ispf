@@ -1,7 +1,8 @@
 package com.ispf.server.platform.analytics.frames;
 
 import com.ispf.server.application.data.ApplicationDataStore;
-import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlIsolationUnavailableException;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -18,18 +19,15 @@ public class EventFrameMesShiftBridge {
 
     public static final String DEFAULT_MES_APPLICATION_ID = "mes-platform";
 
-    private final JdbcTemplate jdbcTemplate;
     private final ApplicationDataStore applicationDataStore;
-    private final ApplicationSchemaSession schemaSession;
+    private final ApplicationSqlSandbox sqlSandbox;
 
     public EventFrameMesShiftBridge(
-            JdbcTemplate jdbcTemplate,
             ApplicationDataStore applicationDataStore,
-            ApplicationSchemaSession schemaSession
+            ApplicationSqlSandbox sqlSandbox
     ) {
-        this.jdbcTemplate = jdbcTemplate;
         this.applicationDataStore = applicationDataStore;
-        this.schemaSession = schemaSession;
+        this.sqlSandbox = sqlSandbox;
     }
 
     public Optional<MesShiftSnapshot> loadShift(String applicationId, String shiftId) {
@@ -41,18 +39,19 @@ public class EventFrameMesShiftBridge {
                 : DEFAULT_MES_APPLICATION_ID;
         return applicationDataStore.findApp(appId).flatMap(app -> {
             String schemaName = String.valueOf(app.get("schema_name"));
-            MesShiftSnapshot[] holder = new MesShiftSnapshot[1];
             try {
-                schemaSession.runInSchema(schemaName, () -> holder[0] = queryShift(shiftId));
+                // Application-owned objects in that schema must not run with platform privileges.
+                return Optional.ofNullable(sqlSandbox.call(schemaName, jdbc -> queryShift(jdbc, shiftId)));
+            } catch (ApplicationSqlIsolationUnavailableException ex) {
+                throw ex;
             } catch (Exception ex) {
                 return Optional.empty();
             }
-            return Optional.ofNullable(holder[0]);
         });
     }
 
-    private MesShiftSnapshot queryShift(String shiftId) {
-        return jdbcTemplate.query(
+    private static MesShiftSnapshot queryShift(JdbcTemplate jdbc, String shiftId) {
+        return jdbc.query(
                 """
                         SELECT id::text, line_code, shift_label, planned_minutes, downtime_minutes
                         FROM mes_oee_shift
