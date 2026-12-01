@@ -17,6 +17,15 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ## [Unreleased]
 
+### Added
+
+- **modbus-tcp SCADA write/poll** — typed HOLDING writes encode FLOAT/INT/DOUBLE with byte order via `encodeValue`; `holdingWriteFc` chooses FC06 or FC16 (default 16). Dense maps can batch FC01–FC04 reads with `pollMaxGap` (default `0` for install compatibility). Optional non-positive `*FrameOffset` aligns PDU starts with Modbus Poll-style frames. Partial poll success keeps the device RUNNING when at least one point reads; write verify + short holdoff reduce poll overwrite of a lagging PLC image.
+
+### Changed
+
+- **modbus-tcp write field preference** — `writePoint` prefers `value` over `raw` when both are present (previously `raw` first). Numeric strings still accepted. `INT16`/`UINT16` encode with `Math.rint` (e.g. `250.7` → `251`) instead of truncating toward zero.
+- **modbus-tcp RAW multi-register write** — `RAW` mappings with `count > 1` are rejected on write (single-register RAW only).
+
 ### Fixed
 
 - **Correlator window variable writes** — `PUT /api/v1/objects/by-path/variables` for `windowSeconds` on a `CORRELATOR` now applies the save-time window rule. A negative value, or a value outside the `int` range, is rejected with HTTP 400 (`windowSeconds must be >= 0` / `windowSeconds must be <= 2147483647`); `0` is also rejected for `SEQUENCE` and `WINDOW` patterns (`windowSeconds must be > 0 for <PATTERN> pattern`), where a zero window collapses. The stored value stays unchanged on rejection; `0` is still accepted for the other patterns. The check runs in the REST controller only, other write paths are not covered. Other correlator variables are not validated by this change.
