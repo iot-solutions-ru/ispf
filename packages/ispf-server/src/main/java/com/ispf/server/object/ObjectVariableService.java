@@ -22,6 +22,7 @@ import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.FunctionExpressionBody;
 import com.ispf.server.function.PulseVariableFunctionHandler;
+import com.ispf.server.ml.AnomalyAlertRuleEvaluator;
 import com.ispf.server.report.ReportService;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import com.ispf.server.history.VariableHistoryService;
@@ -77,6 +78,7 @@ public class ObjectVariableService {
     private final VariableHistoryService variableHistoryService;
     private final ExpressionEngine expressionEngine;
     private final ExpressionFormalVerificationService formalVerificationService;
+    private final AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
 
     public ObjectVariableService(
@@ -103,7 +105,6 @@ public class ObjectVariableService {
         );
     }
 
-    @Autowired
     public ObjectVariableService(
             @Lazy ObjectManager objectManager,
             ObjectVariableRepository variableRepository,
@@ -116,6 +117,35 @@ public class ObjectVariableService {
             ExpressionEngine expressionEngine,
             ExpressionFormalVerificationService formalVerificationService
     ) {
+        this(
+                objectManager,
+                variableRepository,
+                mapper,
+                telemetryPolicyService,
+                javaFunctionRuntimeService,
+                scriptValidator,
+                blueprintRegistry,
+                variableHistoryService,
+                expressionEngine,
+                formalVerificationService,
+                null
+        );
+    }
+
+    @Autowired
+    public ObjectVariableService(
+            @Lazy ObjectManager objectManager,
+            ObjectVariableRepository variableRepository,
+            ObjectEntityMapper mapper,
+            @Lazy DeviceTelemetryPolicy telemetryPolicyService,
+            JavaFunctionRuntimeService javaFunctionRuntimeService,
+            FunctionScriptValidator scriptValidator,
+            @Lazy BlueprintRegistry blueprintRegistry,
+            @Lazy VariableHistoryService variableHistoryService,
+            ExpressionEngine expressionEngine,
+            ExpressionFormalVerificationService formalVerificationService,
+            @Lazy AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator
+    ) {
         this.objectManager = objectManager;
         this.variableRepository = variableRepository;
         this.mapper = mapper;
@@ -126,6 +156,7 @@ public class ObjectVariableService {
         this.variableHistoryService = variableHistoryService;
         this.expressionEngine = expressionEngine;
         this.formalVerificationService = formalVerificationService;
+        this.anomalyAlertRuleEvaluator = anomalyAlertRuleEvaluator;
     }
 
     @Transactional
@@ -805,12 +836,14 @@ public class ObjectVariableService {
      * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
      * {@code pollIntervalMs}, {@code deactivateDelaySeconds}, {@code rateLimitSeconds}),
      * {@code conditionExpr}, {@code deactivateExpr}, {@code triggerMessage},
-     * {@code targetObjectPath} or {@code watchVariable}. Rule create, update, and legacy restore
-     * write these fields themselves after their own checks and must not pass through this method.
-     * {@code rateLimitSeconds} uses the same rule as rule save: a negative integer is rejected,
-     * zero stays allowed, and a value that is not an integer is rejected. {@code watchVariable}
-     * uses the same lookup as rule save: a blank name is rejected, a non-string is rejected, and a
-     * name must exist on the target object.
+     * {@code targetObjectPath}, {@code watchVariable} or {@code anomalyModelId}. Rule create,
+     * update, and legacy restore write these fields themselves after their own checks and must not
+     * pass through this method. {@code rateLimitSeconds} uses the same rule as rule save: a negative
+     * integer is rejected, zero stays allowed, and a value that is not an integer is rejected.
+     * {@code watchVariable} uses the same lookup as rule save: a blank name is rejected, a
+     * non-string is rejected, and a name must exist on the target object. {@code anomalyModelId}
+     * uses the same lookup as rule save: a non-string is rejected, a blank id stays only when the
+     * stored condition is a safe boolean expression, and a non-blank id must be the loaded model.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         AlertRuleService.validateExternalTiming(node, name, value);
@@ -823,7 +856,8 @@ public class ObjectVariableService {
                 && !"triggerMessage".equals(name)
                 && !"targetObjectPath".equals(name)
                 && !"watchVariable".equals(name)
-                && !"rateLimitSeconds".equals(name))) {
+                && !"rateLimitSeconds".equals(name)
+                && !"anomalyModelId".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
@@ -857,6 +891,20 @@ public class ObjectVariableService {
             }
             return;
         }
+        if ("anomalyModelId".equals(name)) {
+            if (!(raw instanceof String text)) {
+                throw new IllegalArgumentException("anomalyModelId must be a string");
+            }
+            if (text.isBlank()) {
+                requireStoredConditionWhenModelCleared(node);
+                return;
+            }
+            if (anomalyAlertRuleEvaluator == null) {
+                throw new IllegalStateException("Alert anomaly checks are not configured");
+            }
+            anomalyAlertRuleEvaluator.requireKnownModel(text);
+            return;
+        }
         if (!(raw instanceof String text)) {
             return;
         }
@@ -887,6 +935,19 @@ public class ObjectVariableService {
             return;
         }
         if (text.isBlank()) {
+            throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
+        }
+        requireAlertEngines();
+        expressionEngine.requireBooleanAlertCondition(text);
+        formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private void requireStoredConditionWhenModelCleared(PlatformObject node) {
+        Object stored = node.getVariable("conditionExpr")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .orElse(null);
+        if (!(stored instanceof String text) || text.isBlank()) {
             throw new IllegalArgumentException("conditionExpr is required when anomalyModelId is empty");
         }
         requireAlertEngines();
