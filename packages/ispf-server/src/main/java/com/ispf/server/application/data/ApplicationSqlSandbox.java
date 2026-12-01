@@ -5,6 +5,7 @@ import com.ispf.server.config.TenantIsolationProperties;
 import com.ispf.server.relational.RelationalDbKind;
 import com.ispf.server.relational.RelationalDialect;
 import com.ispf.server.security.SecretKeySource;
+import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantStore;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -12,11 +13,14 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -50,6 +54,7 @@ public class ApplicationSqlSandbox {
     private final ApplicationSqlIsolationProperties properties;
     private final TenantIsolationProperties tenantIsolationProperties;
     private final ObjectProvider<SecretKeySource> secretKeySource;
+    private final ObjectProvider<TenantScopeService> tenantScopeService;
     private final ConcurrentHashMap<String, ConfinedLogin> logins = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> unavailableUntil = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<String>> outboxViewApps = new ConcurrentHashMap<>();
@@ -64,8 +69,10 @@ public class ApplicationSqlSandbox {
             TenantStore tenantStore,
             ApplicationSqlIsolationProperties properties,
             TenantIsolationProperties tenantIsolationProperties,
-            ObjectProvider<SecretKeySource> secretKeySource
+            ObjectProvider<SecretKeySource> secretKeySource,
+            ObjectProvider<TenantScopeService> tenantScopeService
     ) {
+        this.tenantScopeService = tenantScopeService;
         this.dataSource = dataSource;
         this.platformJdbcTemplate = platformJdbcTemplate;
         this.dialect = dialect;
@@ -124,6 +131,7 @@ public class ApplicationSqlSandbox {
     public <T> T call(String schemaName, Function<JdbcTemplate, T> work) {
         ConfinedLogin login = confinedLogin(schemaName);
         if (login == null) {
+            requirePlatformCaller(schemaName);
             return schemaSession.callInSchema(schemaName, connection -> work.apply(platformJdbcTemplate));
         }
         return callConfined(login, work);
@@ -142,6 +150,7 @@ public class ApplicationSqlSandbox {
     public void runInTransaction(String schemaName, LedgerSqlWork work) {
         ConfinedLogin login = confinedLogin(schemaName);
         if (login == null) {
+            requirePlatformCaller(schemaName);
             schemaSession.runInSchemaTransaction(schemaName, (connection, schema) -> work.run(connection, connection, schema));
             return;
         }
@@ -175,6 +184,16 @@ public class ApplicationSqlSandbox {
                 || (prefix != null && !prefix.isBlank()
                 && schemaName.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT)))) {
             throw new IllegalArgumentException("Schema name is reserved for the platform: " + schemaName);
+        }
+    }
+
+    /** Schemas outside any application are reached on the platform connection, never for a tenant account. */
+    private void requirePlatformCaller(String schemaName) {
+        TenantScopeService scope = tenantScopeService.getIfAvailable();
+        if (scope != null && !dataStore.isApplicationSchema(schemaName)
+                && scope.resolveTenantId(SecurityContextHolder.getContext().getAuthentication()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Tenant accounts cannot run SQL on schema " + schemaName + " without an application login");
         }
     }
 

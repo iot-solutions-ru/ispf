@@ -1,5 +1,7 @@
 package com.ispf.server.application;
 
+import com.ispf.server.application.data.ApplicationSchemaSupport;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.event.EventJournalRecord;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.object.ObjectManager;
@@ -9,16 +11,21 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -54,6 +61,9 @@ class ApplicationTenantAndSqlIsolationApiTest {
 
     @Autowired
     private ObjectManager objectManager;
+
+    @Autowired
+    private ApplicationSqlSandbox sqlSandbox;
 
     @Test
     void tenantAdminCannotRegisterMigrateOrBindApplications() throws Exception {
@@ -237,6 +247,38 @@ class ApplicationTenantAndSqlIsolationApiTest {
                 .getContentAsString();
         String lineCode = body.replaceAll("(?s).*\"lineCode\"\\s*:\\s*\"([^\"]+)\".*", "$1");
         assertThat(lineCode.toLowerCase(java.util.Locale.ROOT)).startsWith("ispf_app_");
+    }
+
+    @Test
+    void tenantAccountsNeverReachUnregisteredSchemasOnThePlatformConnection() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        String tenantId = "gamma" + suffix;
+        createTenant(admin, tenantId);
+        String appId = "isog" + suffix;
+        register(admin, appId).andExpect(status().isOk());
+        migrate(admin, appId, "CREATE TABLE iso_item (id INT PRIMARY KEY)").andExpect(status().isOk());
+        String appSchema = ApplicationSchemaSupport.defaultSchemaName(appId);
+
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                tenantId + "-admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_tenant-admin"))));
+        try {
+            for (String schema : List.of("PUBLIC", "INFORMATION_SCHEMA")) {
+                assertThatThrownBy(() -> sqlSandbox.call(schema, jdbc -> jdbc.queryForList("SELECT 1")))
+                        .isInstanceOfSatisfying(ResponseStatusException.class,
+                                ex -> assertThat(ex.getStatusCode().value()).isEqualTo(403));
+                assertThatThrownBy(() -> sqlSandbox.runInTransaction(schema, (connection, name) -> { }))
+                        .isInstanceOf(ResponseStatusException.class);
+            }
+            Integer appRows = sqlSandbox.call(appSchema,
+                    jdbc -> jdbc.queryForObject("SELECT COUNT(*) FROM iso_item", Integer.class));
+            assertThat(appRows).isZero();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        Integer platformUsers = sqlSandbox.call("PUBLIC",
+                jdbc -> jdbc.queryForObject("SELECT COUNT(*) FROM platform_users", Integer.class));
+        assertThat(platformUsers).isPositive();
     }
 
     private org.springframework.test.web.servlet.ResultActions createObject(String token, String name, String templateId)
