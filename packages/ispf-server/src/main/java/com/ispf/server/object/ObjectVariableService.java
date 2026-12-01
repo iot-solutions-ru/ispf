@@ -802,9 +802,11 @@ public class ObjectVariableService {
     }
 
     /**
-     * Alert rule checks for a direct variable write: timing, condition, and trigger message. Rule
-     * create, update, and legacy restore write these fields themselves after their own checks and
-     * must not pass through this method.
+     * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
+     * {@code pollIntervalMs}, {@code deactivateDelaySeconds}), {@code conditionExpr},
+     * {@code deactivateExpr}, {@code triggerMessage} or {@code targetObjectPath}. Rule create,
+     * update, and legacy restore write these fields themselves after their own checks and must not
+     * pass through this method.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         AlertRuleService.validateExternalTiming(node, name, value);
@@ -814,10 +816,18 @@ public class ObjectVariableService {
                 || value.rowCount() == 0
                 || (!"conditionExpr".equals(name)
                 && !"deactivateExpr".equals(name)
-                && !"triggerMessage".equals(name))) {
+                && !"triggerMessage".equals(name)
+                && !"targetObjectPath".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
+        if ("targetObjectPath".equals(name)) {
+            if (!(raw instanceof String path)) {
+                throw new IllegalArgumentException("targetObjectPath must be a string");
+            }
+            objectManager.require(path);
+            return;
+        }
         if (!(raw instanceof String text)) {
             return;
         }
