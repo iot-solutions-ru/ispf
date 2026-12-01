@@ -241,16 +241,19 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                     writeHoldingRegisters(pointId, point, words);
                     // Prefer PLC readback; fall back to encoded echo if image lags.
                     DataRecord written = toRegisterRecord(words, point);
+                    // Compare against the encoded/rounded value, not the raw input
+                    // (e.g. INT16 250.7 → 251 must not look like a verify miss).
+                    double expected = ModbusValueCodec.decodeValue(words, point);
                     try {
                         DataRecord readback = readPoint(pointId, point, null);
                         double got = ((Number) readback.firstRow().get("value")).doubleValue();
-                        if (Math.abs(got - numeric) <= Math.max(1e-4, Math.abs(numeric) * 1e-4)) {
+                        if (Math.abs(got - expected) <= Math.max(1e-4, Math.abs(expected) * 1e-4)) {
                             written = readback;
                         } else {
                             driverObject.log(
                                     DriverLogLevel.WARNING,
                                     "Modbus write verify mismatch " + pointId
-                                            + " wrote=" + numeric + " words="
+                                            + " wrote=" + numeric + " encoded=" + expected + " words="
                                             + java.util.Arrays.toString(words)
                                             + " read=" + got
                                             + " rawWords check FC"
@@ -358,8 +361,10 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                 int first = group.get(index).getValue().address();
                 int start = first + offset;
                 if (start < 0 || start > 65535) {
-                    throw new IllegalArgumentException(
-                            type + " frame start " + start + " is outside 0..65535 (offset " + offset + ")");
+                    // Leave this point uncached so frameFor fails only for it;
+                    // later tags on the same slave still get their own frames.
+                    index++;
+                    continue;
                 }
                 int end = first + Math.max(1, group.get(index).getValue().count());
                 int next = index + 1;
@@ -371,10 +376,11 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
                         break;
                     }
                     int nextEnd = nextAddress + Math.max(1, candidate.count());
-                    if (nextEnd - start > limit || nextEnd - 1 > 65535) {
+                    int newEnd = Math.max(end, nextEnd);
+                    if (newEnd - start > limit || newEnd - 1 > 65535) {
                         break;
                     }
-                    end = nextEnd;
+                    end = newEnd;
                     next++;
                 }
                 ModbusFrame frame = new ModbusFrame(start, end - start);

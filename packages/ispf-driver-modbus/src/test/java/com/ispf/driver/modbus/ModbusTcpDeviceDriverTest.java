@@ -20,11 +20,14 @@ import org.junit.jupiter.api.Test;
 
 import java.net.ServerSocket;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -462,6 +465,92 @@ class ModbusTcpDeviceDriverTest {
         driver.disconnect();
     }
 
+    @Test
+    void pollKeepsOuterTagWhenNestedShorterTagSharesFrame() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        for (int i = 0; i < 4; i++) {
+            image.addRegister(new SimpleRegister(10 + i));
+        }
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "pollMaxGap", "16"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        // Wide RAW:0..3 plus nested UINT16 at 1 must keep frame end at max, not shrink to 2.
+        driver.readPoints(Map.of(
+                "wide", "1:HOLDING:0:4:RAW",
+                "nested", "1:HOLDING:1:UINT16"
+        ));
+
+        assertEquals(0x000A000B000C000DL, driverObject.variables.get("wide").firstRow().get("raw"));
+        assertEquals(11.0, ((Number) driverObject.variables.get("nested").firstRow().get("value")).doubleValue(), 0.0);
+        driver.disconnect();
+    }
+
+    @Test
+    void invalidFrameStartOnFirstTagDoesNotAbortLaterTags() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        for (int i = 0; i < 12; i++) {
+            image.addRegister(new SimpleRegister(i == 10 ? 77 : 0));
+        }
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "holdingFrameOffset", "-1",
+                "pollMaxGap", "0"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        // Address 0 + offset -1 is out of range; address 10 must still poll.
+        driver.readPoints(Map.of(
+                "bad", "1:HOLDING:0:UINT16",
+                "ok", "1:HOLDING:10:UINT16"
+        ));
+
+        assertEquals(77.0, ((Number) driverObject.variables.get("ok").firstRow().get("value")).doubleValue(), 0.0);
+        assertFalse(driverObject.variables.containsKey("bad"));
+        driver.disconnect();
+    }
+
+    @Test
+    void fractionalInt16WriteDoesNotTripVerifyHoldoff() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = holdingImage(100);
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of("setpoint", "1:HOLDING:0:INT16"));
+
+        DataSchema apiSchema = DataSchema.builder("driverWrite").field("value", FieldType.STRING).build();
+        driver.writePoint("setpoint", DataRecord.single(apiSchema, Map.of("value", "250.7")));
+
+        assertEquals(251, image.getRegister(0).getValue());
+        assertEquals(251.0, ((Number) driverObject.variables.get("setpoint").firstRow().get("value")).doubleValue(), 0.0);
+        assertTrue(
+                driverObject.warnings.stream().noneMatch(msg -> msg.contains("write verify mismatch")),
+                () -> "unexpected verify warnings: " + driverObject.warnings);
+        driver.disconnect();
+    }
+
     private static int freePort() throws Exception {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();
@@ -512,6 +601,7 @@ class ModbusTcpDeviceDriverTest {
         private final Map<String, String> configuration;
         private final Map<String, DataRecord> variables = new HashMap<>();
         private final Map<String, Instant> observedAt = new HashMap<>();
+        private final List<String> warnings = new ArrayList<>();
 
         StubDriverObject(Map<String, String> configuration) {
             this.configuration = configuration;
@@ -553,6 +643,9 @@ class ModbusTcpDeviceDriverTest {
 
         @Override
         public void log(DeviceDriver.DriverLogLevel level, String message) {
+            if (level == DeviceDriver.DriverLogLevel.WARNING) {
+                warnings.add(message);
+            }
         }
 
         @Override
