@@ -778,6 +778,23 @@ public class EventCorrelatorService {
         if (window < 0) {
             throw new IllegalArgumentException("windowSeconds must be >= 0");
         }
+        if (window == 0) {
+            String pattern = patternName(node);
+            if ("SEQUENCE".equals(pattern)) {
+                throw new IllegalArgumentException("windowSeconds must be > 0 for SEQUENCE pattern");
+            }
+            if ("WINDOW".equals(pattern)) {
+                throw new IllegalArgumentException("windowSeconds must be > 0 for WINDOW pattern");
+            }
+        }
+    }
+
+    private static String patternName(PlatformObject node) {
+        return node.getVariable("patternType")
+                .flatMap(variable -> variable.value())
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("COUNT");
     }
 
     private static Integer readWindow(Object raw) {

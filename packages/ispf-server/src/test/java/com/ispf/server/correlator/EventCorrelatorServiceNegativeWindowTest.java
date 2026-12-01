@@ -7,6 +7,7 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.api.ObjectVariableController;
+import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.correlator.EventCorrelatorService.CreateCorrelatorRequest;
@@ -14,6 +15,7 @@ import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -35,7 +37,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -92,6 +93,9 @@ class EventCorrelatorServiceNegativeWindowTest {
     @Mock
     private EventFilterObjectService eventFilterObjectService;
 
+    @Mock
+    private ObjectVariableService objectVariableService;
+
     @Test
     void negativeWindowIsRejectedBeforeSave() {
         IllegalArgumentException exception = assertThrows(
@@ -120,7 +124,7 @@ class EventCorrelatorServiceNegativeWindowTest {
     @Test
     void negativeWindowVariableIsRejected() {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
-        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode());
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("COUNT"));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -133,8 +137,48 @@ class EventCorrelatorServiceNegativeWindowTest {
     }
 
     @Test
-    void zeroWindowVariableStaysAllowed() {
-        assertDoesNotThrow(() -> service().validateExternalWindow(correlatorNode(), "windowSeconds", window(0)));
+    void zeroWindowVariableReachesSetVariableValue() {
+        PlatformObject correlator = correlatorNode("COUNT");
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        DataRecord zero = window(0);
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "windowSeconds", zero))
+                .thenReturn(correlator.getVariable("windowSeconds").orElseThrow());
+
+        VariableDto result = controller().setVariable(
+                CORRELATOR_PATH,
+                "windowSeconds",
+                zero,
+                ADMIN,
+                HttpHeaders.EMPTY
+        );
+
+        assertEquals("windowSeconds", result.name());
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "windowSeconds", zero);
+    }
+
+    @Test
+    void zeroWindowOnSequenceIsRejected() {
+        assertZeroWindowRejected("SEQUENCE", "windowSeconds must be > 0 for SEQUENCE pattern");
+    }
+
+    @Test
+    void zeroWindowOnWindowPatternIsRejected() {
+        assertZeroWindowRejected("WINDOW", "windowSeconds must be > 0 for WINDOW pattern");
+    }
+
+    private void assertZeroWindowRejected(String pattern, String message) {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(pattern));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, "windowSeconds", window(0), ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(message, exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("windowSeconds"), any());
     }
 
     private ObjectVariableController controller() {
@@ -150,6 +194,7 @@ class EventCorrelatorServiceNegativeWindowTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
+                objectVariableService,
                 service()
         );
     }
@@ -173,7 +218,7 @@ class EventCorrelatorServiceNegativeWindowTest {
         );
     }
 
-    private static PlatformObject correlatorNode() {
+    private static PlatformObject correlatorNode(String pattern) {
         PlatformObject node = new PlatformObject(
                 "window-proof",
                 CORRELATOR_PATH,
@@ -182,6 +227,14 @@ class EventCorrelatorServiceNegativeWindowTest {
                 "",
                 null
         );
+        DataSchema patternSchema = DataSchema.builder("patternType").field("value", FieldType.STRING).build();
+        node.addVariable(new Variable(
+                "patternType",
+                patternSchema,
+                true,
+                true,
+                DataRecord.single(patternSchema, Map.of("value", pattern))
+        ));
         node.addVariable(new Variable("windowSeconds", windowSchema(), true, true, window(60)));
         return node;
     }

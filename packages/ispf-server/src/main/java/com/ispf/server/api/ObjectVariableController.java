@@ -15,6 +15,7 @@ import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -65,6 +66,7 @@ public class ObjectVariableController {
     private final ObjectEditLeaseService editLeaseService;
     private final AuditEventService auditEventService;
     private final EventFilterObjectService eventFilterObjectService;
+    private final ObjectVariableService objectVariableService;
     private final EventCorrelatorService eventCorrelatorService;
 
     public ObjectVariableController(
@@ -79,6 +81,7 @@ public class ObjectVariableController {
             ObjectEditLeaseService editLeaseService,
             AuditEventService auditEventService,
             EventFilterObjectService eventFilterObjectService,
+            ObjectVariableService objectVariableService,
             EventCorrelatorService eventCorrelatorService
     ) {
         this.objectManager = objectManager;
@@ -92,6 +95,7 @@ public class ObjectVariableController {
         this.editLeaseService = editLeaseService;
         this.auditEventService = auditEventService;
         this.eventFilterObjectService = eventFilterObjectService;
+        this.objectVariableService = objectVariableService;
         this.eventCorrelatorService = eventCorrelatorService;
     }
 
@@ -221,6 +225,7 @@ public class ObjectVariableController {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             variableMemberAccessService.requireWrite(existing, path, authentication);
             eventFilterObjectService.validateExternalExpression(node, name, value);
+            objectVariableService.validateExternalAlertVariable(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
             Variable variable = objectManager.setVariableValue(path, name, value);
             if (platformUserService.isSecurityUserPath(path)) {
