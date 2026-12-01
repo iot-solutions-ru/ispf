@@ -760,6 +760,24 @@ public class EventCorrelatorService {
                 .isAfter(now);
     }
 
+    /**
+     * Direct variable write. Correlator create and update already check the filter and then store it themselves.
+     */
+    public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"payloadFilterExpr".equals(name)) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        validatePayloadFilter(text);
+    }
+
     private void validatePayloadFilter(String payloadFilterExpr) {
         if (payloadFilterExpr == null || payloadFilterExpr.isBlank()) {
             return;
