@@ -58,7 +58,7 @@ public class MigrationObjectService {
 
     @Transactional
     public void upsert(MigrationDefinition definition) {
-        tenantLocalDataAccessGuard.requireAllowedDataSourcePath(definition.dataSourcePath());
+        String dataSourcePath = requireExistingDataSource(definition.dataSourcePath());
         ensureCatalogInternal();
         String nodeName = sanitizeNodeName(definition.scriptId());
         String path = MIGRATIONS_ROOT + "." + nodeName;
@@ -75,8 +75,30 @@ public class MigrationObjectService {
         ensureStructure(path);
         setString(path, "scriptId", definition.scriptId());
         setString(path, "version", definition.version());
-        setString(path, "dataSourcePath", definition.dataSourcePath());
+        setString(path, "dataSourcePath", dataSourcePath);
         setString(path, "sql", definition.sql());
+    }
+
+    /**
+     * Blank check, then the tenant allow check, then the object lookup.
+     * Returns the trimmed client path to store. Bundle install calls this before SQL.
+     */
+    public String requireExistingDataSource(String dataSourcePath) {
+        if (dataSourcePath == null || dataSourcePath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "dataSourcePath is required — set root.platform.data-sources.* on the object");
+        }
+        String trimmed = dataSourcePath.trim();
+        String lookupPath = tenantLocalDataAccessGuard.requireAllowedDataSourceLookupPath(trimmed);
+        PlatformObject source = objectManager.tree().findByPath(lookupPath)
+                .or(() -> lookupPath.equals(trimmed)
+                        ? Optional.empty()
+                        : objectManager.tree().findByPath(trimmed))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown data source: " + trimmed));
+        if (source.type() != ObjectType.DATA_SOURCE) {
+            throw new IllegalArgumentException("Not a data source object: " + trimmed);
+        }
+        return trimmed;
     }
 
     @Transactional

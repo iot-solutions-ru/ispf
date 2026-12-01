@@ -24,6 +24,7 @@ import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.application.uipack.HostedUiPackLinkEnricher;
 import com.ispf.server.application.test.FunctionTestRunner;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -252,9 +253,12 @@ public class ApplicationBundleDeployService {
             List<BundleSeed> seeds
     ) {
         if (manifest.migrations() != null && !manifest.migrations().isEmpty()) {
-            if (objectManager.tree().findByPath(dataSourcePath).isEmpty()) {
+            try {
+                migrationObjectService.requireExistingDataSource(dataSourcePath);
+            } catch (IllegalArgumentException | ResponseStatusException ex) {
                 if (errors.stream().noneMatch(item -> item.startsWith("dataSource:"))) {
-                    errors.add("dataSource required for migrations: " + dataSourcePath);
+                    errors.add("dataSource required for migrations: " + dataSourcePath
+                            + " (" + dataSourceFailureReason(ex) + ")");
                 }
                 return false;
             }
@@ -302,6 +306,13 @@ public class ApplicationBundleDeployService {
         }
         treeArtifacts.apply(appId, manifest, false, dataSourcePath, new BundleApplyLog(applied, skipped, errors));
         return true;
+    }
+
+    private static String dataSourceFailureReason(RuntimeException ex) {
+        if (ex instanceof ResponseStatusException status && status.getReason() != null) {
+            return status.getReason();
+        }
+        return ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
     }
 
     public List<FunctionTestRunner.TestResult> runTests(String appId) {
