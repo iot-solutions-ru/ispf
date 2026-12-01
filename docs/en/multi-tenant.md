@@ -92,6 +92,11 @@ Anyone with a non-null `tenant_id` (including **tenant-admin**) must **not** use
 | External JDBC URL | Reject localhost, `127.0.0.0/8`, `::1`, link-local, private ranges (`10/8`, `172.16/12`, `192.168/16`, IPv6 ULA), and the host from `spring.datasource.url`. Driver allowlist unchanged. Private ranges can be re-allowed via `ispf.tenant.datasources.allow-private-addresses=true` (`ISPF_TENANT_DS_ALLOW_PRIVATE_ADDRESSES`) for OT/LAN deployments. |
 | Script / BFF SQL with blank `dataSourcePath` | Forbidden (falls through to platform catalog) |
 | Migrations / SQL bindings / reports | `dataSourcePath` must be an allowed external DS |
+| Applications (`/api/v1/applications/**`, agent application tools, marketplace solution install) | Forbidden (`403`): applications are platform-scoped |
+| Event journal purge | Limited to `root.tenant.{id}`; a blank path or an ancestor such as `root` means the whole tenant |
+| Blueprints | Sees own (`ownerTenantId`) and platform blueprints; changes only its own |
+
+SQL of a registered application, deployed by a platform account, runs on PostgreSQL and H2 as a per-application database login that owns only the application schema (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). On PostgreSQL the platform database user needs `CREATEROLE`.
 
 Tenant external data sources live under the sole-tenant path `root.platform.data-sources` (storage: `root.tenant.{id}.platform.data-sources`). Enforcement is centralized in `TenantLocalDataAccessGuard`. Object-tree persistence via `ApplicationSchemaSession.callWithPlatformCatalog` (without arbitrary SQL) remains allowed.
 

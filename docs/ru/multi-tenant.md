@@ -93,6 +93,11 @@ Global `admin` видит **canonical** пути без rewrite. `tenant-admin` 
 | External JDBC URL | Отклонять localhost, `127.0.0.0/8`, `::1`, link-local, private-диапазоны (`10/8`, `172.16/12`, `192.168/16`, IPv6 ULA) и хост из `spring.datasource.url`. Allowlist драйверов без изменений. Private-диапазоны можно разрешить через `ispf.tenant.datasources.allow-private-addresses=true` (`ISPF_TENANT_DS_ALLOW_PRIVATE_ADDRESSES`) для OT/LAN-деплоев. |
 | Script / BFF SQL с пустым `dataSourcePath` | Запрещено (fallback на platform catalog) |
 | Migrations / SQL bindings / reports | `dataSourcePath` — только разрешённый external DS |
+| Приложения (`/api/v1/applications/**`, инструменты агента для приложений, установка решения из каталога) | Запрещено (`403`): приложения принадлежат платформе |
+| Очистка журнала событий | Только `root.tenant.{id}`; пустой путь или предок вроде `root` означает всё поддерево арендатора |
+| Чертежи (шаблоны) | Видны свои (`ownerTenantId`) и чертежи платформы; изменять можно только свои |
+
+SQL зарегистрированного приложения, развёрнутого учётной записью платформы, на PostgreSQL и H2 выполняется под отдельной учётной записью базы данных, которой принадлежит только схема приложения (`ispf.applications.sql-isolation.mode`: `auto`, `required`, `off`). На PostgreSQL пользователю платформы нужна привилегия `CREATEROLE`.
 
 Внешние DS тенанта: sole-tenant путь `root.platform.data-sources` (storage: `root.tenant.{id}.platform.data-sources`). Guard: `TenantLocalDataAccessGuard`.
 
