@@ -4,7 +4,6 @@ import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.security.RoleScopeAccessService;
 import com.ispf.server.tenant.TenantScopeService;
-import com.ispf.server.tenant.TenantVirtualRoot;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -241,20 +240,14 @@ public class ObjectAccessService {
         return false;
     }
 
-    private String resolveCanonicalPath(String objectPath, Authentication authentication) {
-        if (objectPath == null || objectPath.isBlank()) {
-            return objectPath;
-        }
-        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
-        if (!ObjectTreeTenantContext.current().isTenant()
-                && authentication != null
-                && tenantScopeService != null) {
-            Optional<String> tenantId = tenantScopeService.resolveTenantId(authentication);
-            if (tenantId.isPresent()) {
-                return TenantVirtualRoot.toCanonical(canonical, tenantId.get());
-            }
-        }
-        return canonical;
+    /**
+     * Paths reaching this service are canonical storage paths: controllers expand a tenant's virtual
+     * {@code root.platform.*} before the check, and stored paths (event journal, rule targets, tree nodes) are
+     * canonical already. Re-aliasing here would turn a stored global {@code root.platform.*} path into the
+     * caller's own tenant partition and grant it.
+     */
+    private static String resolveCanonicalPath(String objectPath, Authentication authentication) {
+        return objectPath == null ? null : objectPath.trim();
     }
 
     private boolean isTenantOwnerOf(String objectPath, Authentication authentication) {
