@@ -1,0 +1,313 @@
+package com.ispf.server.application;
+
+import com.ispf.server.event.EventJournalRecord;
+import com.ispf.server.event.EventJournalStore;
+import com.ispf.server.object.ObjectManager;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Applications, the event journal and blueprints over HTTP with tenants present: tenant accounts stay inside
+ * their tenant, and application SQL stays inside the application schema whoever deploys it.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "ispf.security.rbac-enabled=true",
+        "ispf.security.token-auth-enabled=true",
+        "ispf.event-journal.enabled=true",
+        "ispf.event-journal.async-enabled=false"
+})
+class ApplicationTenantAndSqlIsolationApiTest {
+
+    private static final String DEMO_DEVICE = "root.platform.devices.demo-sensor-01";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EventJournalStore eventJournalStore;
+
+    @Autowired
+    private ObjectManager objectManager;
+
+    @Test
+    void tenantAdminCannotRegisterMigrateOrBindApplications() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        String alpha = createTenant(admin, "alpha" + suffix);
+        createTenant(admin, "beta" + suffix);
+        String appId = "isot" + suffix;
+        register(admin, appId).andExpect(status().isOk());
+        String adminHash = passwordHash("admin");
+
+        register(alpha, "alpha" + suffix + "app").andExpect(status().isForbidden());
+        migrate(alpha, appId, "CREATE TABLE iso_users AS SELECT * FROM public.platform_users")
+                .andExpect(status().isForbidden());
+        migrate(alpha, appId, "UPDATE public.platform_users SET password_hash = 'x' WHERE username = 'admin'")
+                .andExpect(status().isForbidden());
+        deployBinding(alpha, appId, "isoTenantProbe", "SELECT COUNT(*) AS cnt FROM public.platform_users")
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/applications/%s/data/status".formatted(appId))
+                        .header("Authorization", "Bearer " + alpha))
+                .andExpect(status().isForbidden());
+
+        assertThat(passwordHash("admin")).isEqualTo(adminHash);
+        assertThat(numericValue(DEMO_DEVICE, "isoTenantProbe")).isZero();
+        login("admin", "admin");
+        login("beta" + suffix + "-admin", "tenant-secret");
+    }
+
+    @Test
+    void applicationSqlReachesOnlyItsOwnSchemaEvenForPlatformAdmins() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        createTenant(admin, "gamma" + suffix);
+        String appId = "isos" + suffix;
+        register(admin, appId).andExpect(status().isOk());
+        String adminHash = passwordHash("admin");
+
+        migrate(admin, appId, "CREATE TABLE iso_item (id INT PRIMARY KEY, label VARCHAR(32));"
+                + " INSERT INTO iso_item (id, label) VALUES (1, 'one')")
+                .andExpect(status().isOk());
+
+        migrate(admin, appId, "CREATE TABLE iso_copy AS SELECT username, password_hash FROM public.platform_users")
+                .andExpect(status().isForbidden());
+        migrate(admin, appId, "UPDATE public.platform_users SET password_hash = 'x' WHERE username = 'admin'")
+                .andExpect(status().isForbidden());
+        migrate(admin, appId, "INSERT INTO iso_item (id, label) SELECT 2, username FROM public.platform_users")
+                .andExpect(status().isForbidden());
+        deployBinding(admin, appId, "isoHashProbe",
+                "SELECT COUNT(*) AS cnt FROM public.platform_users WHERE password_hash IS NOT NULL")
+                .andExpect(status().isForbidden());
+
+        assertThat(passwordHash("admin")).isEqualTo(adminHash);
+        assertThat(numericValue(DEMO_DEVICE, "isoHashProbe")).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM platform_users WHERE password_hash = 'x'", Integer.class)).isZero();
+        login("admin", "admin");
+
+        deployBinding(admin, appId, "isoItemCount", "SELECT COUNT(*) AS cnt FROM iso_item")
+                .andExpect(status().isOk());
+        assertThat(numericValue(DEMO_DEVICE, "isoItemCount")).isEqualTo(1d);
+    }
+
+    @Test
+    void tenantJournalPurgeAtRootRemovesOnlyTheTenantsEvents() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        String alphaId = "palpha" + suffix;
+        String betaId = "pbeta" + suffix;
+        String alpha = createTenant(admin, alphaId);
+        createTenant(admin, betaId);
+
+        Instant old = Instant.parse("2020-01-01T00:00:00Z");
+        String globalPath = "root.platform.devices.purge-global-" + suffix;
+        String alphaPath = "root.tenant." + alphaId + ".platform.devices.purge-" + suffix;
+        String betaPath = "root.tenant." + betaId + ".platform.devices.purge-" + suffix;
+        eventJournalStore.appendBatch(List.of(
+                record(globalPath, old),
+                record(alphaPath, old),
+                record(betaPath, old)
+        ));
+
+        mockMvc.perform(post("/api/v1/events/journal/purge")
+                        .header("Authorization", "Bearer " + alpha)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"olderThan":"2024-01-01T00:00:00Z","objectPath":"root"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(1));
+
+        assertThat(eventJournalStore.queryRecent(alphaPath, 10)).isEmpty();
+        assertThat(eventJournalStore.queryRecent(betaPath, 10)).hasSize(1);
+        assertThat(eventJournalStore.queryRecent(globalPath, 10)).hasSize(1);
+
+        mockMvc.perform(post("/api/v1/events/journal/purge")
+                        .header("Authorization", "Bearer " + alpha)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"olderThan":"2024-01-01T00:00:00Z"}
+                                """))
+                .andExpect(status().isOk());
+        assertThat(eventJournalStore.queryRecent(betaPath, 10)).hasSize(1);
+        assertThat(eventJournalStore.queryRecent(globalPath, 10)).hasSize(1);
+    }
+
+    @Test
+    void blueprintsCreatedByATenantAreHiddenFromOtherTenants() throws Exception {
+        String suffix = suffix();
+        String admin = login("admin", "admin");
+        String alpha = createTenant(admin, "balpha" + suffix);
+        String beta = createTenant(admin, "bbeta" + suffix);
+        String alphaName = "iso-bp-alpha-" + suffix;
+        String globalName = "iso-bp-global-" + suffix;
+
+        String alphaId = createBlueprint(alpha, alphaName);
+        String globalId = createBlueprint(admin, globalName);
+
+        assertThat(blueprintNames(beta)).doesNotContain(alphaName).contains(globalName);
+        assertThat(blueprintNames(alpha)).contains(alphaName, globalName);
+        assertThat(blueprintNames(admin)).contains(alphaName, globalName);
+        mockMvc.perform(get("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + beta))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/blueprints/by-name/" + alphaName).header("Authorization", "Bearer " + beta))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/v1/blueprints/" + alphaId)
+                        .header("Authorization", "Bearer " + beta)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"description\":\"changed\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + beta))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/blueprints/" + globalId).header("Authorization", "Bearer " + alpha))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + alpha))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(alphaName));
+        mockMvc.perform(delete("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + alpha))
+                .andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions register(String token, String appId) throws Exception {
+        return mockMvc.perform(post("/api/v1/applications")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"appId":"%s","displayName":"Isolation %s"}
+                        """.formatted(appId, appId)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions migrate(String token, String appId, String sql)
+            throws Exception {
+        String id = "m" + UUID.randomUUID().toString().substring(0, 8);
+        return mockMvc.perform(post("/api/v1/applications/%s/data/migrate".formatted(appId))
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"version":"1.0.%d","scripts":[{"id":"%s","sql":"%s"}]}
+                        """.formatted(Math.abs(id.hashCode() % 10_000), id, sql.replace("\"", "\\\""))));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions deployBinding(
+            String token,
+            String appId,
+            String variable,
+            String query
+    ) throws Exception {
+        return mockMvc.perform(post("/api/v1/applications/%s/bindings/deploy".formatted(appId))
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {
+                          "objectPath": "%s",
+                          "variable": "%s",
+                          "query": "%s",
+                          "refresh": "on_schedule",
+                          "refreshIntervalMs": 600000,
+                          "valueField": "cnt"
+                        }
+                        """.formatted(DEMO_DEVICE, variable, query)));
+    }
+
+    private String createBlueprint(String token, String name) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/blueprints")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"%s","type":"INSTANCE","targetObjectType":"DEVICE","variables":[]}
+                                """.formatted(name)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return result.getResponse().getContentAsString()
+                .replaceAll("(?s).*?\"id\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+    }
+
+    private String blueprintNames(String token) throws Exception {
+        return mockMvc.perform(get("/api/v1/blueprints").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+    }
+
+    private String createTenant(String adminToken, String tenantId) throws Exception {
+        mockMvc.perform(post("/api/v1/tenants")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "tenantId": "%s",
+                                  "displayName": "Tenant %s",
+                                  "enabled": true,
+                                  "adminPassword": "tenant-secret"
+                                }
+                                """.formatted(tenantId, tenantId)))
+                .andExpect(status().isOk());
+        return login(tenantId + "-admin", "tenant-secret");
+    }
+
+    private String passwordHash(String username) {
+        return jdbcTemplate.queryForObject(
+                "SELECT password_hash FROM platform_users WHERE username = ?", String.class, username);
+    }
+
+    private Object variableValue(String path, String variable) {
+        return objectManager.require(path).getVariable(variable)
+                .flatMap(v -> v.value())
+                .filter(record -> record.rowCount() > 0)
+                .map(record -> record.firstRow().get("value"))
+                .orElse(null);
+    }
+
+    private double numericValue(String path, String variable) {
+        Object value = variableValue(path, variable);
+        return value == null ? 0d : Double.parseDouble(String.valueOf(value));
+    }
+
+    private static EventJournalRecord record(String path, Instant occurredAt) {
+        return new EventJournalRecord(UUID.randomUUID().toString(), path, "isoProbe", "INFO", "{}", occurredAt);
+    }
+
+    private static String suffix() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    private String login(String username, String password) throws Exception {
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "username": "%s", "password": "%s" }
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return login.getResponse().getContentAsString()
+                .replaceAll("(?s).*\"token\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+    }
+}
