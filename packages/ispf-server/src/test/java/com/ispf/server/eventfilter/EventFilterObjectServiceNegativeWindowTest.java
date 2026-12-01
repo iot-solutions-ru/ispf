@@ -9,6 +9,7 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.api.dto.VariableDto;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.correlator.EventCorrelatorService;
 import com.ispf.server.eventfilter.EventFilterObjectService.EventFilterDefinition;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
@@ -91,6 +92,9 @@ class EventFilterObjectServiceNegativeWindowTest {
 
     @Mock
     private ObjectVariableService objectVariableService;
+
+    @Mock
+    private EventCorrelatorService eventCorrelatorService;
 
     @Test
     void negativeWindowVariableIsRejected() {
@@ -179,7 +183,8 @@ class EventFilterObjectServiceNegativeWindowTest {
                 editLeaseService,
                 auditEventService,
                 service(),
-                objectVariableService
+                objectVariableService,
+                eventCorrelatorService
         );
     }
 
