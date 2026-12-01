@@ -79,7 +79,11 @@ final class ApplicationSqlLogins {
                 || schema.startsWith(LOGIN_PREFIX);
     }
 
-    static void provisionPostgres(
+    /**
+     * @return schemas whose {@code CREATE} grant to {@code PUBLIC} was revoked (PostgreSQL 14 and earlier grant
+     *     it on {@code public} by default)
+     */
+    static List<String> provisionPostgres(
             Connection platform,
             String schemaName,
             String login,
@@ -116,12 +120,41 @@ final class ApplicationSqlLogins {
             statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON SEQUENCES TO " + role);
             statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " GRANT ALL ON FUNCTIONS TO " + role);
         }
+        List<String> revoked = revokePublicCreate(platform, schemaName.toLowerCase(Locale.ROOT));
         verifyPostgresConfinement(platform, schemaName.toLowerCase(Locale.ROOT), login, platformSchema);
+        return revoked;
+    }
+
+    /** Revokes {@code CREATE} from {@code PUBLIC} on the schemas the platform user owns. */
+    private static List<String> revokePublicCreate(Connection platform, String schemaName) throws SQLException {
+        List<String> schemas = new ArrayList<>();
+        try (PreparedStatement statement = platform.prepareStatement("""
+                SELECT n.nspname FROM pg_namespace n
+                WHERE n.nspname <> ? AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+                  AND pg_has_role(current_user, n.nspowner, 'MEMBER')
+                  AND EXISTS (SELECT 1 FROM aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+                              WHERE a.grantee = 0 AND a.privilege_type = 'CREATE')
+                """)) {
+            statement.setString(1, schemaName);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    schemas.add(rs.getString(1));
+                }
+            }
+        }
+        try (Statement statement = platform.createStatement()) {
+            for (String schema : schemas) {
+                statement.execute("REVOKE CREATE ON SCHEMA " + ApplicationSchemaSupport.quoteIdentifier(schema)
+                        + " FROM PUBLIC");
+            }
+        }
+        return schemas;
     }
 
     /**
      * Refuses a login that holds a role attribute, could create objects outside its schema (PostgreSQL before 15
-     * grants {@code CREATE ON SCHEMA public} to everyone) or reaches a platform table.
+     * grants {@code CREATE ON SCHEMA public} to everyone), reaches a platform table or can call a
+     * {@code SECURITY DEFINER} function outside its schema, and a schema the platform connection would search.
      */
     private static void verifyPostgresConfinement(
             Connection platform,
@@ -145,7 +178,33 @@ final class ApplicationSqlLogins {
             statement.setString(2, login);
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    problems.add("CREATE on schema " + rs.getString(1));
+                    String schema = ApplicationSchemaSupport.quoteIdentifier(rs.getString(1));
+                    problems.add("CREATE on schema " + rs.getString(1) + " (as its owner run: GRANT CREATE ON SCHEMA "
+                            + schema + " TO " + ApplicationSchemaSupport.quoteIdentifier(currentUser(platform))
+                            + "; REVOKE CREATE ON SCHEMA " + schema + " FROM PUBLIC)");
+                }
+            }
+        }
+        if (exists(platform, "SELECT 1 WHERE CAST(? AS name) = ANY (current_schemas(false))", schemaName)) {
+            problems.add("schema " + schemaName + " is on the platform search_path");
+        }
+        try (PreparedStatement statement = platform.prepareStatement("""
+                SELECT p.oid::regprocedure::text FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE p.prosecdef AND n.nspname <> ? AND n.nspname NOT LIKE 'pg\\_%'
+                  AND n.nspname <> 'information_schema'
+                  AND has_schema_privilege(?, n.oid, 'USAGE')
+                  AND has_function_privilege(?, p.oid, 'EXECUTE')
+                  AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                                  WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+                LIMIT 5
+                """)) {
+            statement.setString(1, schemaName);
+            statement.setString(2, login);
+            statement.setString(3, login);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    problems.add("EXECUTE on SECURITY DEFINER function " + rs.getString(1));
                 }
             }
         }
@@ -166,6 +225,14 @@ final class ApplicationSqlLogins {
         }
         if (!problems.isEmpty()) {
             throw new SQLException("Application login " + login + " is not confined: " + String.join(", ", problems));
+        }
+    }
+
+    private static String currentUser(Connection platform) throws SQLException {
+        try (Statement statement = platform.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT current_user")) {
+            rs.next();
+            return rs.getString(1);
         }
     }
 

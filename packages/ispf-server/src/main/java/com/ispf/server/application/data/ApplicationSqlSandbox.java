@@ -22,6 +22,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -51,6 +52,7 @@ public class ApplicationSqlSandbox {
     private final ObjectProvider<SecretKeySource> secretKeySource;
     private final ConcurrentHashMap<String, ConfinedLogin> logins = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> unavailableUntil = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<String>> outboxViewApps = new ConcurrentHashMap<>();
     private volatile String confinedJdbcUrl;
 
     public ApplicationSqlSandbox(
@@ -78,8 +80,37 @@ public class ApplicationSqlSandbox {
     /** Creates the schema for a registered application, owned by its login when confinement applies. */
     public void prepareSchema(String schemaName) {
         // ADR-0078: no per-app schema on dialects without a session schema switch (MSSQL).
-        if (dialect.supportsSessionSchemaSwitch() && confinedLogin(schemaName) == null) {
+        if (!dialect.supportsSessionSchemaSwitch()) {
+            return;
+        }
+        ConfinedLogin login = confinedLogin(schemaName);
+        if (login == null) {
             schemaSession.ensureSchemaExists(schemaName);
+            return;
+        }
+        List<String> appIds = dataStore.appIdsForSchema(login.schemaName());
+        if (!appIds.equals(outboxViewApps.get(key(login.schemaName())))) {
+            try (Connection platform = dataSource.getConnection()) {
+                platform.setAutoCommit(true);
+                prepareOutboxView(platform, dialect.kind() == RelationalDbKind.POSTGRESQL, login.schemaName(),
+                        login.login());
+            } catch (SQLException ex) {
+                log.warn("Outbox status view for schema {} is not refreshed: {}", schemaName, ex.getMessage());
+            }
+        }
+    }
+
+    /** Closes the connection pool of a schema that no registered application uses any more. */
+    public void releaseUnusedSchema(String schemaName) {
+        if (schemaName == null || schemaName.isBlank() || dataStore.isApplicationSchema(schemaName)) {
+            return;
+        }
+        String key = key(schemaName);
+        outboxViewApps.remove(key);
+        unavailableUntil.remove(key);
+        ConfinedLogin login = logins.remove(key);
+        if (login != null) {
+            login.pool().close();
         }
     }
 
@@ -293,8 +324,14 @@ public class ApplicationSqlSandbox {
             platform.setAutoCommit(true);
             url = confinedJdbcUrl(platform);
             if (kind == RelationalDbKind.POSTGRESQL) {
-                provisionWithRetry(() -> ApplicationSqlLogins.provisionPostgres(
-                        platform, schemaName, login, password, dialect.defaultPlatformSchema()));
+                provisionWithRetry(() -> {
+                    List<String> revoked = ApplicationSqlLogins.provisionPostgres(
+                            platform, schemaName, login, password, dialect.defaultPlatformSchema());
+                    if (!revoked.isEmpty()) {
+                        log.warn("Revoked CREATE from PUBLIC on schema(s) {} so application logins cannot create"
+                                + " objects outside their own schema", revoked);
+                    }
+                });
             } else if (!ApplicationSqlLogins.provisionH2(platform, schemaName, login, password)) {
                 log.warn("H2 schema {} predates application logins and keeps its owner; its application SQL"
                         + " can read and write rows but not change tables. Re-create the schema to restore DDL.",
@@ -322,11 +359,13 @@ public class ApplicationSqlSandbox {
 
     private void prepareOutboxView(Connection platform, boolean postgres, String schemaName, String login) {
         try {
+            List<String> appIds = dataStore.appIdsForSchema(schemaName);
             if (!ApplicationSqlLogins.ensureOutboxView(platform, postgres, schemaName, login,
-                    dialect.defaultPlatformSchema(), dataStore.appIdsForSchema(schemaName))) {
+                    dialect.defaultPlatformSchema(), appIds)) {
                 log.warn("Schema {} has its own object named {}; the outbox status view is not created",
                         schemaName, ApplicationSqlLogins.OUTBOX_VIEW);
             }
+            outboxViewApps.put(key(schemaName), List.copyOf(appIds));
         } catch (SQLException | RuntimeException ex) {
             log.warn("Outbox status view for schema {} is not available: {}", schemaName, ex.getMessage());
         }
@@ -385,6 +424,10 @@ public class ApplicationSqlSandbox {
             // The secrets key alone still separates installations.
         }
         return material.toString();
+    }
+
+    private static String key(String schemaName) {
+        return schemaName.trim().toLowerCase(Locale.ROOT);
     }
 
     private static JdbcTemplate template(Connection connection) {

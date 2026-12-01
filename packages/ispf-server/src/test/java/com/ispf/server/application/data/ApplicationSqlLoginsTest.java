@@ -157,6 +157,108 @@ class ApplicationSqlLoginsTest {
         }
     }
 
+    /** PostgreSQL 14 and earlier grant {@code CREATE ON SCHEMA public} to {@code PUBLIC}. */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "ISPF_TEST_PG_URL", matches = ".+")
+    void postgresRemovesOrExplainsCreateOnPublicForEveryone() throws Exception {
+        String schema = "app_pub_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String login = ApplicationSqlLogins.loginName(schema);
+        String password = ApplicationSqlLogins.derivePassword("k", login);
+        try (Connection platform = pgPlatform()) {
+            boolean ownsPublic = count(platform, "SELECT COUNT(*) FROM pg_namespace WHERE nspname = 'public'"
+                    + " AND pg_has_role(current_user, nspowner, 'MEMBER')") == 1;
+            if (ownsPublic) {
+                exec(platform, "GRANT CREATE ON SCHEMA public TO PUBLIC");
+            }
+            boolean publicCreate = count(platform, "SELECT COUNT(*) FROM pg_namespace n,"
+                    + " aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a"
+                    + " WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE'") == 1;
+            try {
+                if (ownsPublic) {
+                    assertThat(ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public"))
+                            .containsExactly("public");
+                    try (Connection app = DriverManager.getConnection(
+                            ApplicationSqlLogins.confinedJdbcUrl(System.getenv("ISPF_TEST_PG_URL")), login, password)) {
+                        assertThatThrownBy(() -> exec(app, "CREATE TABLE public.leak_" + schema + " (id INT)"))
+                                .isInstanceOf(SQLException.class);
+                    }
+                } else if (publicCreate) {
+                    assertThatThrownBy(() -> ApplicationSqlLogins.provisionPostgres(
+                            platform, schema, login, password, "public"))
+                            .isInstanceOf(SQLException.class)
+                            .hasMessageContaining("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
+                } else {
+                    assertThat(ApplicationSqlLogins.provisionPostgres(platform, schema, login, password, "public"))
+                            .isEmpty();
+                }
+            } finally {
+                dropLogin(platform, schema, login);
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "ISPF_TEST_PG_URL", matches = ".+")
+    void postgresRefusesLoginsThatCanCallSecurityDefinerFunctions() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String schema = "app_sd_" + suffix;
+        String function = "public.it_secdef_" + suffix;
+        String login = ApplicationSqlLogins.loginName(schema);
+        String password = ApplicationSqlLogins.derivePassword("k", login);
+        try (Connection platform = pgPlatform()) {
+            exec(platform, "CREATE FUNCTION " + function + "() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'");
+            try {
+                assertThatThrownBy(() -> ApplicationSqlLogins.provisionPostgres(
+                        platform, schema, login, password, "public"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("SECURITY DEFINER function " + function.substring("public.".length()));
+            } finally {
+                exec(platform, "DROP FUNCTION IF EXISTS " + function + "()");
+                dropLogin(platform, schema, login);
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "ISPF_TEST_PG_URL", matches = ".+")
+    void postgresRefusesASchemaOnThePlatformSearchPath() throws Exception {
+        try (Connection platform = pgPlatform()) {
+            String schema = currentUser(platform);
+            String login = ApplicationSqlLogins.loginName(schema);
+            String password = ApplicationSqlLogins.derivePassword("k", login);
+            try {
+                assertThatThrownBy(() -> ApplicationSqlLogins.provisionPostgres(
+                        platform, schema, login, password, "public"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("is on the platform search_path");
+            } finally {
+                dropLogin(platform, schema, login);
+            }
+        }
+    }
+
+    private static Connection pgPlatform() throws SQLException {
+        Connection connection = DriverManager.getConnection(
+                System.getenv("ISPF_TEST_PG_URL"),
+                System.getenv().getOrDefault("ISPF_TEST_PG_USER", "ispf"),
+                System.getenv().getOrDefault("ISPF_TEST_PG_PASSWORD", "ispf"));
+        connection.setAutoCommit(true);
+        return connection;
+    }
+
+    private static String currentUser(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             var rs = statement.executeQuery("SELECT current_user")) {
+            rs.next();
+            return rs.getString(1);
+        }
+    }
+
+    private static void dropLogin(Connection platform, String schema, String login) throws SQLException {
+        exec(platform, "DROP SCHEMA IF EXISTS \"" + schema + "\" CASCADE");
+        exec(platform, "DROP ROLE IF EXISTS \"" + login + "\"");
+    }
+
     private static void exec(Connection connection, String sql) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
