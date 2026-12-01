@@ -19,6 +19,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Fixed
 
+- **Event filter variable writes** — `PUT /api/v1/objects/by-path/variables` for `filterExpression` on an `EVENT_FILTER` now compiles the expression with the same check as filter create/update. An unreadable expression is rejected with HTTP 400 and the stored value stays unchanged; a blank expression is still allowed (the filter matches every event). Other filter variables, including `minSeverity`, `maxSeverity` and `timeWindowMs`, are not validated by this change.
 - **Driver DDK template version** — `packages/ispf-driver-ddk/template/gradle.properties` sets `ispfVersion=1.0.19` to match the platform `version`; it was left at `1.0.0` after the 1.0.19 release and `DriverDdkTemplateTest` failed in the `driver-packs` job.
 - **Report variable writes** — writing report `maxRows` rejects non-positive numbers and numeric strings (same rule as definition save). `refreshIntervalMs` on dashboard/mimic/report also rejects non-positive numeric strings and values above `Integer.MAX_VALUE`.
 - **Report definition validation** — save/deploy reject a blank title, blank column `field`, blank parameter name (names are trimmed), non-scalar `defaultParameters`, and a `dataSourcePath` that is not an existing `DATA_SOURCE` (tenant allow first, then lookup on the canonical path; run/list keep allow-only so a deleted source does not break list/run). Report SQL rejects stacked statements (`;`) outside quotes/comments; a trailing `;` is stripped on validate/store/run.
