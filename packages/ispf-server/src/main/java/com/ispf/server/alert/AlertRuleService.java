@@ -608,7 +608,7 @@ public class AlertRuleService {
     /**
      * Direct variable write. Rule create and update already check timing and then store it themselves.
      */
-    public void validateExternalTiming(PlatformObject node, String name, DataRecord value) {
+    public static void validateExternalTiming(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.ALERT
                 || value == null

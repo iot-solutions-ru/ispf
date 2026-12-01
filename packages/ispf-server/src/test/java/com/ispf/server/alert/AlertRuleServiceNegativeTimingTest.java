@@ -14,6 +14,7 @@ import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -138,9 +139,9 @@ class AlertRuleServiceNegativeTimingTest {
     @Test
     void zeroTimingVariablesStayAllowed() {
         PlatformObject alert = alertNode();
-        assertDoesNotThrow(() -> service().validateExternalTiming(alert, "delaySeconds", timing(0)));
-        assertDoesNotThrow(() -> service().validateExternalTiming(alert, "pollIntervalMs", timing(0)));
-        assertDoesNotThrow(() -> service().validateExternalTiming(alert, "deactivateDelaySeconds", timing(0)));
+        assertDoesNotThrow(() -> AlertRuleService.validateExternalTiming(alert, "delaySeconds", timing(0)));
+        assertDoesNotThrow(() -> AlertRuleService.validateExternalTiming(alert, "pollIntervalMs", timing(0)));
+        assertDoesNotThrow(() -> AlertRuleService.validateExternalTiming(alert, "deactivateDelaySeconds", timing(0)));
     }
 
     private void assertVariableRejected(String name, String message) {
@@ -170,7 +171,7 @@ class AlertRuleServiceNegativeTimingTest {
                 editLeaseService,
                 auditEventService,
                 eventFilterObjectService,
-                service()
+                new ObjectVariableService(null, null, null, null, null, null, null, null)
         );
     }
 
