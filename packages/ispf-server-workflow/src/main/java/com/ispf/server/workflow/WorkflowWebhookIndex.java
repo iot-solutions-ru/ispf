@@ -65,7 +65,7 @@ public class WorkflowWebhookIndex {
             try {
                 slugToPaths = buildFromTree();
             } catch (RuntimeException ex) {
-                log.warn("Webhook slug index rebuild failed; keeping the previous index: {}", ex.getMessage());
+                log.warn("Webhook slug index rebuild failed; keeping the previous index", ex);
             }
         }
     }
@@ -112,8 +112,10 @@ public class WorkflowWebhookIndex {
      * itself and return the slug the workflow will hold while ACTIVE after {@code write}, or blank when it will
      * not be ACTIVE with a slug), that slug is checked against every other workflow (in any tenant), the cluster
      * lease on it is taken, and {@code write} runs. Two concurrent writes, on this replica or on two replicas,
-     * cannot leave two ACTIVE workflows with one slug. The rejection message does not name the other workflow; a
-     * lease that cannot be read (database down) also rejects.
+     * cannot leave two ACTIVE workflows with one slug. The rejection message does not name the other workflow.
+     * When the tree scan or the lease table fails, a write that claims a slug is refused with
+     * {@link WorkflowWebhookIndexUnavailableException}; a write that leaves the workflow without an ACTIVE slug
+     * (deactivation) cannot create a conflict and still runs.
      *
      * <p>A workflow that this replica's tree already shows ACTIVE with the slug owns it (uniqueness was settled
      * when it was activated), so a re-activation, a reapplied bundle or a retried request takes no lease and is
@@ -127,12 +129,15 @@ public class WorkflowWebhookIndex {
     public void guardedWrite(String workflowPath, Supplier<String> slugToClaim, Runnable write) {
         synchronized (writeLock) {
             Map<String, Set<String>> current;
+            RuntimeException scanFailure = null;
             try {
                 current = buildFromTree();
+                slugToPaths = current;
             } catch (RuntimeException ex) {
-                throw new IllegalStateException("Workflow webhook index unavailable; retry later", ex);
+                log.warn("Webhook slug index scan failed for a guarded write on {}", workflowPath, ex);
+                scanFailure = ex;
+                current = slugToPaths;
             }
-            slugToPaths = current;
             Set<String> previousSlugs = new HashSet<>();
             current.forEach((slug, owners) -> {
                 if (owners.contains(workflowPath)) {
@@ -143,13 +148,25 @@ public class WorkflowWebhookIndex {
             String key = claimed == null ? "" : claimed.trim();
             String lockName = null;
             if (!key.isEmpty()) {
+                if (scanFailure != null) {
+                    throw new WorkflowWebhookIndexUnavailableException(
+                            "Workflow webhook index unavailable; retry later", scanFailure);
+                }
                 Set<String> owners = current.get(key);
                 if (owners != null && owners.stream().anyMatch(owner -> !owner.equals(workflowPath))) {
                     throw slugInUse(key);
                 }
                 if (!previousSlugs.contains(key)) {
                     lockName = slugClaimLockName(key);
-                    if (!clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL)) {
+                    boolean acquired;
+                    try {
+                        acquired = clusterLock.tryAcquire(lockName, SLUG_CLAIM_TTL);
+                    } catch (RuntimeException ex) {
+                        log.warn("Webhook slug lease unavailable for {}", workflowPath, ex);
+                        throw new WorkflowWebhookIndexUnavailableException(
+                                "Workflow webhook slug lease unavailable; retry later", ex);
+                    }
+                    if (!acquired) {
                         throw slugInUse(key);
                     }
                 }

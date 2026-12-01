@@ -222,7 +222,8 @@ class WorkflowWebhookIndexTenantTest {
         boolean[] ran = {false};
 
         assertThatThrownBy(() -> index.claimSlug(ALPHA, "orders", () -> ran[0] = true))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(WorkflowWebhookIndexUnavailableException.class)
+                .hasMessage("Workflow webhook slug lease unavailable; retry later");
         assertThat(ran[0]).isFalse();
     }
 
@@ -238,8 +239,9 @@ class WorkflowWebhookIndexTenantTest {
 
         boolean[] wrote = {false};
         assertThatThrownBy(() -> index.claimSlug(BETA, "orders", () -> wrote[0] = true))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Workflow webhook index unavailable; retry later");
+                .isInstanceOf(WorkflowWebhookIndexUnavailableException.class)
+                .hasMessage("Workflow webhook index unavailable; retry later")
+                .hasCauseInstanceOf(IllegalStateException.class);
         assertThat(wrote[0]).isFalse();
         assertThat(index.resolve("orders")).contains(ALPHA);
         assertThat(leases.isLeased(WorkflowWebhookIndex.slugClaimLockName("orders"))).isFalse();
@@ -247,6 +249,19 @@ class WorkflowWebhookIndexTenantTest {
         access.scanFails = false;
         assertThatThrownBy(() -> index.claimSlug(BETA, "orders", () -> wrote[0] = true))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aDeactivationStillRunsWhenTheTreeScanFails() {
+        workflow(ALPHA, "orders", "ACTIVE");
+        index.rebuild();
+        access.scanFails = true;
+
+        index.guardedWrite(ALPHA, () -> "", () -> nodes.get(ALPHA).setVariableValue("status", text("DRAFT")));
+
+        assertThat(nodes.get(ALPHA).getVariable("status").orElseThrow().value().orElseThrow()
+                .firstRow().get("value")).isEqualTo("DRAFT");
+        assertThat(index.resolve("orders")).isEmpty();
     }
 
     private static void activate(Map<String, PlatformObject> tree, String path) {

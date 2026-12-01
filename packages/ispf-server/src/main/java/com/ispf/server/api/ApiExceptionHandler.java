@@ -6,6 +6,7 @@ import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,13 @@ public class ApiExceptionHandler {
     public ProblemDetail handleWorkflowInstanceNotFound(WorkflowInstanceNotFoundException exception) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
         detail.setTitle("Workflow instance not found");
+        return detail;
+    }
+
+    @ExceptionHandler(WorkflowWebhookIndexUnavailableException.class)
+    public ProblemDetail handleWorkflowWebhookIndexUnavailable(WorkflowWebhookIndexUnavailableException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        detail.setTitle("Workflow webhook index unavailable");
         return detail;
     }
 
