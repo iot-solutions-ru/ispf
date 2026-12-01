@@ -65,16 +65,16 @@ class ApplicationTenantAndSqlIsolationApiTest {
         register(admin, appId).andExpect(status().isOk());
         String adminHash = passwordHash("admin");
 
-        register(alpha, "alpha" + suffix + "app").andExpect(status().isForbidden());
-        migrate(alpha, appId, "CREATE TABLE iso_users AS SELECT * FROM public.platform_users")
-                .andExpect(status().isForbidden());
         migrate(alpha, appId, "UPDATE public.platform_users SET password_hash = 'x' WHERE username = 'admin'")
+                .andExpect(status().isForbidden());
+        migrate(alpha, appId, "CREATE TABLE iso_users AS SELECT * FROM public.platform_users")
                 .andExpect(status().isForbidden());
         deployBinding(alpha, appId, "isoTenantProbe", "SELECT COUNT(*) AS cnt FROM public.platform_users")
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/applications/%s/data/status".formatted(appId))
                         .header("Authorization", "Bearer " + alpha))
                 .andExpect(status().isForbidden());
+        register(alpha, "alpha" + suffix + "app").andExpect(status().isForbidden());
 
         assertThat(passwordHash("admin")).isEqualTo(adminHash);
         assertThat(numericValue(DEMO_DEVICE, "isoTenantProbe")).isZero();
