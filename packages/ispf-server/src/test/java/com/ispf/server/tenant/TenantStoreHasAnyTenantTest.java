@@ -24,12 +24,30 @@ class TenantStoreHasAnyTenantTest {
     }
 
     @Test
-    void emptyAnswerIsNeverCachedSoTheFirstTenantCreatedOnAnotherNodeClosesTheTreeAtOnce() {
+    void negativeAnswerIsCachedBrieflyButAReplicatedTenantChangeClosesTheTreeAtOnce() {
         when(jdbc.queryForObject(any(String.class), eq(Long.class))).thenReturn(0L, 1L);
         TenantStore store = store();
 
         assertThat(store.hasAnyTenant()).isFalse();
+        assertThat(store.hasAnyTenant()).isFalse();
+        verify(jdbc, times(1)).queryForObject(any(String.class), eq(Long.class));
+
+        store.onTenantNamespaceChanged(new TenantNamespaceChangedEvent("root.tenant.acme"));
+
         assertThat(store.hasAnyTenant()).isTrue();
+    }
+
+    @Test
+    void anAnswerReadBeforeAnInvalidationIsNeverStored() {
+        TenantStore[] holder = new TenantStore[1];
+        when(jdbc.queryForObject(any(String.class), eq(Long.class))).thenAnswer(invocation -> {
+            holder[0].onTenantNamespaceChanged(new TenantNamespaceChangedEvent("root.tenant.acme"));
+            return 0L;
+        }).thenReturn(1L);
+        holder[0] = store();
+
+        assertThat(holder[0].hasAnyTenant()).isFalse();
+        assertThat(holder[0].hasAnyTenant()).isTrue();
     }
 
     @Test

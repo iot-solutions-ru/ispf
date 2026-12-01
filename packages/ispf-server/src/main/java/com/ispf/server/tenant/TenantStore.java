@@ -1,24 +1,29 @@
 package com.ispf.server.tenant;
 
 import com.ispf.server.application.data.PlatformSqlCatalog;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Repository
 public class TenantStore {
 
-    private static final long TENANTS_PRESENT_TTL_MS = 30_000L;
+    private static final long PRESENT_TTL_MS = 30_000L;
+    private static final long ABSENT_TTL_MS = 2_000L;
 
     private final JdbcTemplate jdbcTemplate;
     private final String tenantsTable;
     private final String usersTable;
-    private volatile long tenantsPresentCheckedAtMs;
-    private volatile boolean tenantsPresent;
+    private final AtomicLong presenceGeneration = new AtomicLong();
+    private volatile PresenceState presence = new PresenceState(true, 0L, -1L);
 
     public TenantStore(JdbcTemplate jdbcTemplate, PlatformSqlCatalog platformSqlCatalog) {
         this.jdbcTemplate = jdbcTemplate;
@@ -37,15 +42,20 @@ public class TenantStore {
     }
 
     /**
-     * True when at least one tenant is registered, i.e. the deployment is multi-tenant. Only a positive answer is
-     * cached (it can only turn stale towards "still enforced", which is the safe side); a negative answer is
-     * re-read on every call so that, on any cluster node, the first tenant created elsewhere closes the tree to
-     * unassigned users immediately. A failed lookup counts as "tenants exist" (fail closed).
+     * True when at least one tenant is registered, i.e. the deployment is multi-tenant. A positive answer is
+     * cached for {@link #PRESENT_TTL_MS}, a negative one only for {@link #ABSENT_TTL_MS}. Every tenant
+     * insert/delete on this node and every replicated {@code root.tenant.*} change from another node
+     * ({@link TenantNamespaceChangedEvent}) drops the cache at once, and a result read before such an
+     * invalidation is never stored (generation check). The short negative TTL is only the backstop for a missed
+     * event. A failed lookup counts as "tenants exist" (fail closed).
      */
     public boolean hasAnyTenant() {
         long now = System.currentTimeMillis();
-        if (tenantsPresent && now - tenantsPresentCheckedAtMs <= TENANTS_PRESENT_TTL_MS) {
-            return true;
+        PresenceState state = presence;
+        long generationBefore = presenceGeneration.get();
+        if (state.generation() == generationBefore
+                && now - state.checkedAtMs() <= (state.present() ? PRESENT_TTL_MS : ABSENT_TTL_MS)) {
+            return state.present();
         }
         boolean present;
         try {
@@ -54,14 +64,35 @@ public class TenantStore {
         } catch (RuntimeException ex) {
             return true;
         }
-        tenantsPresent = present;
-        tenantsPresentCheckedAtMs = now;
+        if (presenceGeneration.get() == generationBefore) {
+            presence = new PresenceState(present, now, generationBefore);
+        }
         return present;
     }
 
+    @EventListener
+    public void onTenantNamespaceChanged(TenantNamespaceChangedEvent event) {
+        invalidateTenantsPresent();
+    }
+
     private void invalidateTenantsPresent() {
-        tenantsPresent = false;
-        tenantsPresentCheckedAtMs = 0L;
+        presenceGeneration.incrementAndGet();
+    }
+
+    /** Drops the cache now and again once the surrounding transaction ends, so a pre-commit read cannot stick. */
+    private void invalidateTenantsPresentAroundTransaction() {
+        invalidateTenantsPresent();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    invalidateTenantsPresent();
+                }
+            });
+        }
+    }
+
+    private record PresenceState(boolean present, long checkedAtMs, long generation) {
     }
 
     public Optional<Tenant> findById(String tenantId) {
@@ -90,13 +121,13 @@ public class TenantStore {
                 Timestamp.from(now),
                 Timestamp.from(now)
         );
-        invalidateTenantsPresent();
+        invalidateTenantsPresentAroundTransaction();
         return findById(draft.tenantId()).orElseThrow();
     }
 
     public void delete(String tenantId) {
         jdbcTemplate.update("DELETE FROM %s WHERE tenant_id = ?".formatted(tenantsTable), tenantId);
-        invalidateTenantsPresent();
+        invalidateTenantsPresentAroundTransaction();
     }
 
     public Optional<String> findTenantIdForUser(String username) {

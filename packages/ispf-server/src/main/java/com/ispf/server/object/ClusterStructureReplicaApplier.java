@@ -1,5 +1,7 @@
 package com.ispf.server.object;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
+import com.ispf.server.tenant.TenantNamespaceChangedEvent;
 import com.ispf.server.object.pubsub.StructureChangeSubscriptionRegistry;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,9 @@ public class ClusterStructureReplicaApplier {
             default -> {
                 return;
             }
+        }
+        if (ObjectTreeTenantContext.isTenantNamespacePath(path)) {
+            eventPublisher.publishEvent(new TenantNamespaceChangedEvent(path));
         }
         if (structureSubscriptionRegistry.interest(type, path).liveObserver()) {
             eventPublisher.publishEvent(

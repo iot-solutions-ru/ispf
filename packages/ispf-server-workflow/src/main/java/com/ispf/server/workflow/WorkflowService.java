@@ -194,16 +194,20 @@ public class WorkflowService {
                     objectMapper
             );
         }
+        Runnable applyStatus = () -> {
+            objects.setVariableValue(
+                    canonical,
+                    "status",
+                    DataRecord.single(STRING_VALUE, Map.of("value", status.name()))
+            );
+            webhookIndex.indexPath(canonical);
+        };
         if (status == WorkflowLifecycleStatus.ACTIVE) {
-            webhookIndex.requireSlugAvailable(canonical, readString(node, "webhookSlug").orElse(""));
+            webhookIndex.claimSlug(canonical, readString(node, "webhookSlug").orElse(""), applyStatus);
+        } else {
+            applyStatus.run();
         }
-        objects.setVariableValue(
-                canonical,
-                "status",
-                DataRecord.single(STRING_VALUE, Map.of("value", status.name()))
-        );
         triggerIndexRefresh.scheduleFullRebuild();
-        webhookIndex.indexPath(canonical);
         return getWorkflow(canonical);
     }
 
@@ -256,17 +260,50 @@ public class WorkflowService {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
         ensureWorkflowStructure(canonical);
-        if (webhookSlug != null && !webhookSlug.isBlank()
-                && "ACTIVE".equalsIgnoreCase(readString(node, "status").orElse("DRAFT"))) {
-            webhookIndex.requireSlugAvailable(canonical, webhookSlug.trim());
-        }
         setStringVarIfPresent(canonical, "title", title);
         setStringVarIfPresent(canonical, "inputSchemaJson", inputSchemaJson);
         setStringVarIfPresent(canonical, "outputSchemaJson", outputSchemaJson);
         setStringVarIfPresent(canonical, "toolDescription", toolDescription);
         setStringVarIfPresent(canonical, "sideEffectClass", sideEffectClass);
-        setStringVarIfPresent(canonical, "webhookSlug", webhookSlug);
-        webhookIndex.indexPath(canonical);
+        Runnable applySlug = () -> {
+            setStringVarIfPresent(canonical, "webhookSlug", webhookSlug);
+            webhookIndex.indexPath(canonical);
+        };
+        if (webhookSlug != null && !webhookSlug.isBlank()
+                && "ACTIVE".equalsIgnoreCase(readString(node, "status").orElse("DRAFT"))) {
+            webhookIndex.claimSlug(canonical, webhookSlug.trim(), applySlug);
+        } else {
+            applySlug.run();
+        }
+    }
+
+    /**
+     * Direct variable write on a workflow ({@code PUT /by-path/variables}). A change of {@code webhookSlug} or
+     * {@code status} that would leave an ACTIVE workflow with a slug owned by another workflow is rejected, with
+     * the check and the write under one lock; the webhook index follows the write.
+     */
+    public <T> T applyExternalVariableWrite(PlatformObject node, String name, DataRecord value, java.util.function.Supplier<T> write) {
+        if (node == null || node.type() != ObjectType.WORKFLOW
+                || (!"webhookSlug".equals(name) && !"status".equals(name))) {
+            return write.get();
+        }
+        String path = node.path();
+        String incoming = value == null || value.rowCount() == 0 || value.firstRow().get("value") == null
+                ? ""
+                : value.firstRow().get("value").toString().trim();
+        String slug = "webhookSlug".equals(name) ? incoming : readString(node, "webhookSlug").orElse("");
+        String status = "status".equals(name) ? incoming : readString(node, "status").orElse("DRAFT");
+        java.util.concurrent.atomic.AtomicReference<T> result = new java.util.concurrent.atomic.AtomicReference<>();
+        Runnable doWrite = () -> {
+            result.set(write.get());
+            webhookIndex.indexPath(path);
+        };
+        if ("ACTIVE".equalsIgnoreCase(status) && !slug.isBlank()) {
+            webhookIndex.claimSlug(path, slug, doWrite);
+        } else {
+            doWrite.run();
+        }
+        return result.get();
     }
 
     private void setStringVarIfPresent(String path, String variableName, String value) {

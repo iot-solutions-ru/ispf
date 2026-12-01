@@ -1,5 +1,6 @@
 package com.ispf.server.api;
 
+import com.ispf.server.workflow.WorkflowService;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
@@ -48,6 +49,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 @RestController
 @RequestMapping("/api/v1/objects")
@@ -68,6 +70,7 @@ public class ObjectVariableController {
     private final EventFilterObjectService eventFilterObjectService;
     private final ObjectVariableService objectVariableService;
     private final EventCorrelatorService eventCorrelatorService;
+    private WorkflowService workflowService;
 
     public ObjectVariableController(
             ObjectManager objectManager,
@@ -97,6 +100,12 @@ public class ObjectVariableController {
         this.eventFilterObjectService = eventFilterObjectService;
         this.objectVariableService = objectVariableService;
         this.eventCorrelatorService = eventCorrelatorService;
+    }
+
+    /** Setter injection keeps the constructor stable; without it direct workflow writes skip the slug guard. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWorkflowService(WorkflowService workflowService) {
+        this.workflowService = workflowService;
     }
 
     @GetMapping("/by-path/variables")
@@ -228,7 +237,11 @@ public class ObjectVariableController {
             objectVariableService.validateExternalAlertVariable(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
-            Variable variable = objectManager.setVariableValue(path, name, value);
+            String writePath = path;
+            Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
+            Variable variable = workflowService != null
+                    ? workflowService.applyExternalVariableWrite(node, name, value, write)
+                    : write.get();
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);
             }

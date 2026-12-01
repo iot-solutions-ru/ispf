@@ -69,6 +69,17 @@ class ClusterStructureReplicaApplierTest {
     }
 
     @Test
+    void replicatedTenantNamespaceChangePublishesATenantNamespaceEvenWithoutLiveObserver() {
+        String tenantPath = "root.tenant.acme";
+        when(structureSubscriptionRegistry.interest(ObjectChangeType.CREATED, tenantPath)).thenReturn(interest);
+        when(interest.liveObserver()).thenReturn(false);
+
+        applier.apply(ObjectChangeType.CREATED, tenantPath, null);
+
+        verify(eventPublisher).publishEvent(new com.ispf.server.tenant.TenantNamespaceChangedEvent(tenantPath));
+    }
+
+    @Test
     void removesDeletedPathFromMemory() {
         when(structureSubscriptionRegistry.interest(ObjectChangeType.DELETED, PATH)).thenReturn(interest);
         when(interest.liveObserver()).thenReturn(false);

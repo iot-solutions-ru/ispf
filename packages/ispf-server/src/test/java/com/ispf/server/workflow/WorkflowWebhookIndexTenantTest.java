@@ -13,7 +13,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,13 +30,14 @@ class WorkflowWebhookIndexTenantTest {
     private static final String BETA = "root.tenant.beta.platform.workflows.hook";
     private static final String GLOBAL = "root.platform.workflows.hook";
 
-    private final Map<String, PlatformObject> nodes = new LinkedHashMap<>();
+    private final FakeWorkflowObjectAccess access = new FakeWorkflowObjectAccess();
+    private final Map<String, PlatformObject> nodes = access.nodes;
     private WorkflowWebhookIndex index;
 
     @BeforeEach
     void setUp() {
         ObjectTreeTenantContext.clear();
-        index = new WorkflowWebhookIndex(new FakeAccess());
+        index = new WorkflowWebhookIndex(access);
     }
 
     @AfterEach
@@ -108,6 +108,63 @@ class WorkflowWebhookIndexTenantTest {
                 assertThat(index.resolve("billing")).isEmpty());
     }
 
+    @Test
+    void rebuildSwapsInTheNewIndexSoReadersDuringARebuildNeverSeeAnEmptyIndex() throws Exception {
+        workflow(ALPHA, "orders", "ACTIVE");
+        index.rebuild();
+        int callsBefore = access.allCalls.get();
+        access.allDelayMs = 150;
+
+        Thread rebuilder = new Thread(index::rebuild);
+        rebuilder.start();
+        Thread.sleep(30);
+        for (int i = 0; i < 20; i++) {
+            assertThat(index.resolve("orders")).contains(ALPHA);
+        }
+        rebuilder.join();
+
+        assertThat(access.allCalls.get() - callsBefore).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentActivationsOfOneSlugCannotBothPass() throws Exception {
+        for (int round = 0; round < 25; round++) {
+            nodes.clear();
+            index.rebuild();
+            workflow(ALPHA, "race" + round, "DRAFT");
+            workflow(BETA, "race" + round, "DRAFT");
+            String slug = "race" + round;
+            java.util.concurrent.CyclicBarrier barrier = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.atomic.AtomicInteger accepted = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger rejected = new java.util.concurrent.atomic.AtomicInteger();
+            List<Thread> threads = new ArrayList<>();
+            for (String path : List.of(ALPHA, BETA)) {
+                Thread thread = new Thread(() -> {
+                    try {
+                        barrier.await();
+                        index.claimSlug(path, slug, () -> {
+                            nodes.get(path).setVariableValue("status", DataRecord.single(STRING_VALUE, Map.of("value", "ACTIVE")));
+                            index.indexPath(path);
+                        });
+                        accepted.incrementAndGet();
+                    } catch (IllegalArgumentException ex) {
+                        rejected.incrementAndGet();
+                    } catch (Exception ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                });
+                threads.add(thread);
+                thread.start();
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            assertThat(accepted.get()).as("round %d accepted", round).isEqualTo(1);
+            assertThat(rejected.get()).as("round %d rejected", round).isEqualTo(1);
+            assertThat(index.resolve(slug)).isPresent();
+        }
+    }
+
     private void workflow(String path, String slug, String status) {
         PlatformObject node = new PlatformObject(path, path, ObjectType.WORKFLOW, path, "", null);
         node.addVariable(variable("webhookSlug", slug));
@@ -123,49 +180,5 @@ class WorkflowWebhookIndexTenantTest {
                 true,
                 DataRecord.single(STRING_VALUE, Map.of("value", value))
         );
-    }
-
-    private final class FakeAccess implements WorkflowObjectAccess {
-
-        @Override
-        public boolean isInitialized() {
-            return true;
-        }
-
-        @Override
-        public List<PlatformObject> all() {
-            return new ArrayList<>(nodes.values());
-        }
-
-        @Override
-        public Optional<PlatformObject> findByPath(String path) {
-            return Optional.ofNullable(nodes.get(path));
-        }
-
-        @Override
-        public PlatformObject require(String path) {
-            PlatformObject node = nodes.get(path);
-            if (node == null) {
-                throw new ObjectNotFoundException(path);
-            }
-            return node;
-        }
-
-        @Override
-        public List<PlatformObject> childrenOf(String path) {
-            return List.of();
-        }
-
-        @Override
-        public void setVariableValue(String path, String name, DataRecord value) {
-        }
-
-        @Override
-        public void persistNodeTree(String path) {
-        }
-
-        @Override
-        public void ensureWorkflowStructure(String path) {
-        }
     }
 }
