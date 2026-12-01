@@ -136,11 +136,12 @@ class ModbusTcpDeviceDriverTest {
         assertEquals(250, image.getRegister(0).getValue());
 
         driver.writePoint("setpoint", DataRecord.single(apiSchema, Map.of("value", "250.7")));
-        assertEquals(250, image.getRegister(0).getValue());
+        // INT16 encode uses Math.rint → 251
+        assertEquals(251, image.getRegister(0).getValue());
 
         assertThrows(DriverException.class, () ->
                 driver.writePoint("setpoint", DataRecord.single(apiSchema, Map.of("value", "abc"))));
-        assertEquals(250, image.getRegister(0).getValue());
+        assertEquals(251, image.getRegister(0).getValue());
         driver.disconnect();
     }
 
@@ -234,6 +235,218 @@ class ModbusTcpDeviceDriverTest {
                 driver.writePoint("missing", DataRecord.single(REGISTER_SCHEMA, Map.of("raw", 1L, "value", 1.0))));
         assertTrue(error.getMessage().contains("Unknown point"));
         assertEquals(DriverErrorKind.CONFIGURATION, error.kind());
+        driver.disconnect();
+    }
+
+    @Test
+    void floatWriteFromRequestStartKeepsRegistersBeforeTheTag() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        image.addRegister(new SimpleRegister(0x1111));
+        image.addRegister(new SimpleRegister(0));
+        image.addRegister(new SimpleRegister(0));
+        image.addRegister(new SimpleRegister(0));
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "holdingWriteFc", "16"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of("pv", "1:HOLDING:1:2:FLOAT32:ABCD"));
+        driver.writePoint("pv", DataRecord.single(REGISTER_SCHEMA, Map.of("value", 1.0)));
+
+        assertEquals(0x1111, image.getRegister(0).getValue());
+        assertEquals(0x3F80, image.getRegister(1).getValue());
+        assertEquals(0x0000, image.getRegister(2).getValue());
+        assertEquals(1.0, ((Number) driverObject.variables.get("pv").firstRow().get("value")).doubleValue(), 1e-6);
+        driver.disconnect();
+    }
+
+    @Test
+    void holdingWindowReadsBothFloatsAndWriteKeepsTheOther() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        image.addRegister(new SimpleRegister(0x1111));
+        image.addRegister(new SimpleRegister(0x3F80));
+        image.addRegister(new SimpleRegister(0x0000));
+        image.addRegister(new SimpleRegister(0x4000));
+        image.addRegister(new SimpleRegister(0x0000));
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "holdingFrameOffset", "-1",
+                "holdingWriteFc", "16"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of(
+                "a", "1:HOLDING:1:2:FLOAT32:ABCD",
+                "b", "1:HOLDING:3:2:FLOAT32:ABCD"
+        ));
+        assertEquals(1.0, ((Number) driverObject.variables.get("a").firstRow().get("value")).doubleValue(), 1e-6);
+        assertEquals(2.0, ((Number) driverObject.variables.get("b").firstRow().get("value")).doubleValue(), 1e-6);
+
+        driver.writePoint("a", DataRecord.single(REGISTER_SCHEMA, Map.of("value", 3.0)));
+        assertEquals(0x1111, image.getRegister(0).getValue());
+        assertEquals(0x4040, image.getRegister(1).getValue());
+        assertEquals(0x0000, image.getRegister(2).getValue());
+        assertEquals(0x4000, image.getRegister(3).getValue());
+        assertEquals(0x0000, image.getRegister(4).getValue());
+        driver.disconnect();
+    }
+
+    @Test
+    void laterHoldingFrameUsesTheSameOffset() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        for (int i = 0; i < 132; i++) {
+            image.addRegister(new SimpleRegister(i == 0 ? 0x1111 : i == 129 ? 0x2222 : 0));
+        }
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "holdingFrameOffset", "-1",
+                "holdingWriteFc", "16"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of(
+                "a", "1:HOLDING:1:2:FLOAT32:ABCD",
+                "b", "1:HOLDING:130:2:FLOAT32:ABCD"
+        ));
+        driver.writePoint("b", DataRecord.single(REGISTER_SCHEMA, Map.of("value", 1.0)));
+
+        assertEquals(0x1111, image.getRegister(0).getValue());
+        assertEquals(0x2222, image.getRegister(129).getValue());
+        assertEquals(0x3F80, image.getRegister(130).getValue());
+        assertEquals(0x0000, image.getRegister(131).getValue());
+        driver.disconnect();
+    }
+
+    @Test
+    void discreteFrameUsesItsOwnOffset() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        image.addDigitalIn(new SimpleDigitalIn(true));
+        image.addDigitalIn(new SimpleDigitalIn(false));
+        image.addDigitalIn(new SimpleDigitalIn(true));
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "discreteFrameOffset", "-1"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of("di", "1:DISCRETE:2"));
+
+        assertEquals(true, driverObject.variables.get("di").firstRow().get("value"));
+        driver.disconnect();
+    }
+
+    @Test
+    void pollBatchesDenseHoldingRegistersInOneFrame() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        for (int i = 0; i < 20; i++) {
+            image.addRegister(new SimpleRegister(100 + i));
+        }
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "pollMaxGap", "16"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        Map<String, String> mappings = new HashMap<>();
+        for (int i = 0; i < 20; i++) {
+            mappings.put("r" + i, "1:HOLDING:" + i + ":UINT16");
+        }
+        driver.readPoints(mappings);
+
+        for (int i = 0; i < 20; i++) {
+            assertEquals(
+                    (double) (100 + i),
+                    ((Number) driverObject.variables.get("r" + i).firstRow().get("value")).doubleValue(),
+                    0.0);
+        }
+        driver.disconnect();
+    }
+
+    @Test
+    void pollMaxGapSplitsSparseHoldingBlocks() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = new SimpleProcessImage();
+        for (int i = 0; i < 40; i++) {
+            image.addRegister(new SimpleRegister(i == 0 ? 11 : i == 30 ? 22 : 0));
+        }
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                // Hole 0→30 is 29 unused addresses; must not merge into one FC03.
+                "pollMaxGap", "4"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        driver.readPoints(Map.of(
+                "near", "1:HOLDING:0:UINT16",
+                "far", "1:HOLDING:30:UINT16"
+        ));
+
+        assertEquals(11.0, ((Number) driverObject.variables.get("near").firstRow().get("value")).doubleValue(), 0.0);
+        assertEquals(22.0, ((Number) driverObject.variables.get("far").firstRow().get("value")).doubleValue(), 0.0);
+        driver.disconnect();
+    }
+
+    @Test
+    void pollContinuesWhenOnePointFails() throws Exception {
+        int port = freePort();
+        SimpleProcessImage image = holdingImage(7);
+        startTcpSlave(port, image);
+
+        StubDriverObject driverObject = new StubDriverObject(Map.of(
+                "host", "127.0.0.1",
+                "port", String.valueOf(port),
+                "timeoutMs", "3000",
+                "pollMaxGap", "0"
+        ));
+        ModbusTcpDeviceDriver driver = new ModbusTcpDeviceDriver();
+        driver.initialize(driverObject);
+        driver.connect();
+        // Address 50 is outside the slave image — that point fails; holding:0 must still update.
+        driver.readPoints(Map.of(
+                "ok", "1:HOLDING:0:UINT16",
+                "bad", "1:HOLDING:50:UINT16"
+        ));
+
+        assertNotNull(driverObject.variables.get("ok"));
+        assertEquals(7.0, ((Number) driverObject.variables.get("ok").firstRow().get("value")).doubleValue(), 0.0);
+        // Failed point must not wipe the successful one or throw out of readPoints.
+        assertTrue(!driverObject.variables.containsKey("bad"));
         driver.disconnect();
     }
 

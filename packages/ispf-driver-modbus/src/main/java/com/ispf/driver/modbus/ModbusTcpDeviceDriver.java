@@ -4,6 +4,7 @@ import com.ghgande.j2mod.modbus.facade.ModbusTCPMaster;
 import com.ghgande.j2mod.modbus.procimg.InputRegister;
 import com.ghgande.j2mod.modbus.procimg.Register;
 import com.ghgande.j2mod.modbus.procimg.SimpleRegister;
+import com.ghgande.j2mod.modbus.util.BitVector;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
@@ -16,6 +17,10 @@ import com.ispf.driver.DriverTransientException;
 import com.ispf.driver.DriverUnsupportedOperationException;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -25,20 +30,35 @@ import java.util.concurrent.ConcurrentHashMap;
  * Point mapping: {@code slaveId:registerType:address[:count]:dataType[:byteOrder]}.
  * Examples: {@code 1:HOLDING:0:FLOAT32:BADC}, {@code 1:HOLDING:0:INT32:ABCD}.
  * Byte orders: ABCD, BADC, CDAB, DCBA.
+ * <p>
+ * SCADA poll: points of the same table/slave are read in contiguous frames (FC01–FC04)
+ * with block cache, limited by protocol quantity and {@code pollMaxGap} so sparse maps
+ * do not pull large unused holes. A single failed point does not fail the whole poll
+ * when at least one other point succeeds.
  */
 public class ModbusTcpDeviceDriver implements DeviceDriver {
 
     private static final DriverMetadata METADATA = new DriverMetadata(
             "modbus-tcp",
             "Modbus TCP Driver",
-            "0.1.2",
-            "Polls Modbus TCP slaves; typed INT/FLOAT/DOUBLE decode with byte order",
+            "0.1.3",
+            "SCADA Modbus TCP poll/write; typed INT/FLOAT/DOUBLE; batched frames; FC06/FC16",
             "ISPF",
             Map.of(
                     "host", "127.0.0.1",
                     "port", "502",
                     "timeoutMs", "3000",
-                    "pollIntervalMs", "1000"
+                    "pollIntervalMs", "1000",
+                    // Max unused addresses between tags in one FC frame. 0 = only abutting/overlapping.
+                    "pollMaxGap", "16",
+                    // 6 = FC06 per word; 16 = FC16 Write Multiple Registers (Modbus Poll default for a 32-bit value)
+                    "holdingWriteFc", "16",
+                    // PDU start shift for each read function. 0: the frame starts at the first tag.
+                    // Writes use the same shift as the read of that table (FC05/FC15 ← FC01, FC06/FC16 ← FC03).
+                    "coilFrameOffset", "0",
+                    "discreteFrameOffset", "0",
+                    "holdingFrameOffset", "0",
+                    "inputFrameOffset", "0"
             )
     );
 
@@ -56,7 +76,35 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
     private String host = "127.0.0.1";
     private int port = 502;
     private int timeoutMs = 3000;
+    /** Holding write function: 6 (FC06 per word) or 16 (FC16 multi). Default 16. */
+    private int holdingWriteFc = 16;
+    /**
+     * Max hole (unused addresses) allowed between consecutive tags in one poll frame.
+     * Dense SCADA maps stay batched; sparse maps split instead of reading huge gaps.
+     */
+    private int pollMaxGap = 16;
+    /** FC03 Read Holding Registers quantity, same limit as Modbus Poll. */
+    private static final int FC03_MAX_QUANTITY = 125;
+    /** FC16 Write Multiple Registers quantity, same limit as Modbus Poll. */
+    private static final int FC16_MAX_QUANTITY = 123;
+    /** FC01/FC02 quantity, same limit as Modbus Poll. */
+    private static final int FC01_MAX_QUANTITY = 2000;
+    /** FC15 Write Multiple Coils quantity. */
+    private static final int FC15_MAX_QUANTITY = 1968;
+    /** FC01 Read Coils. FC05/FC15 writes use this shift. */
+    private int coilFrameOffset = 0;
+    /** FC02 Read Discrete Inputs. */
+    private int discreteFrameOffset = 0;
+    /** FC03 Read Holding Registers. FC06/FC16 writes use this shift. */
+    private int holdingFrameOffset = 0;
+    /** FC04 Read Input Registers. */
+    private int inputFrameOffset = 0;
+
+    private record ModbusFrame(int start, int quantity) {}
     private final Map<String, ModbusPoint> points = new ConcurrentHashMap<>();
+    /** Skip poll overwrites briefly after a successful write (slow PLC image update). */
+    private final Map<String, Instant> writeHoldoffUntil = new ConcurrentHashMap<>();
+    private static final long WRITE_HOLDOFF_MS = 1500L;
     private volatile boolean connected;
 
     @Override
@@ -70,6 +118,32 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         readConfig("host", value -> host = value);
         readConfig("port", value -> port = Integer.parseInt(value));
         readConfig("timeoutMs", value -> timeoutMs = Integer.parseInt(value));
+        readConfig("holdingWriteFc", value -> {
+            int fc = Integer.parseInt(value.trim());
+            if (fc != 6 && fc != 16) {
+                throw new IllegalArgumentException("holdingWriteFc must be 6 or 16, got " + value);
+            }
+            holdingWriteFc = fc;
+        });
+        readConfig("pollMaxGap", value -> {
+            int gap = Integer.parseInt(value.trim());
+            if (gap < 0 || gap > FC01_MAX_QUANTITY) {
+                throw new IllegalArgumentException("pollMaxGap must be 0.." + FC01_MAX_QUANTITY + ", got " + value);
+            }
+            pollMaxGap = gap;
+        });
+        readConfig("coilFrameOffset", value -> coilFrameOffset = parseFrameOffset("coilFrameOffset", value, FC01_MAX_QUANTITY));
+        readConfig("discreteFrameOffset", value -> discreteFrameOffset = parseFrameOffset("discreteFrameOffset", value, FC01_MAX_QUANTITY));
+        readConfig("holdingFrameOffset", value -> holdingFrameOffset = parseFrameOffset("holdingFrameOffset", value, FC03_MAX_QUANTITY));
+        readConfig("inputFrameOffset", value -> inputFrameOffset = parseFrameOffset("inputFrameOffset", value, FC03_MAX_QUANTITY));
+    }
+
+    private static int parseFrameOffset(String name, String value, int limit) {
+        int offset = Integer.parseInt(value.trim());
+        if (offset < -limit || offset > limit) {
+            throw new IllegalArgumentException(name + " must be -" + limit + ".." + limit + ", got " + value);
+        }
+        return offset;
     }
 
     @Override
@@ -104,15 +178,46 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         if (!isConnected()) {
             throw new DriverTransientException("Not connected");
         }
+        // Register mappings before any I/O so writes stay resolvable even if a poll fails mid-cycle.
         Map<String, ModbusPoint> next = new ConcurrentHashMap<>();
-        Instant observedAt = DriverPollTimestamps.pollTick();
         for (Map.Entry<String, String> entry : pointMappings.entrySet()) {
-            ModbusPoint point = ModbusPoint.parse(entry.getValue());
-            next.put(entry.getKey(), point);
-            DataRecord record = readPoint(point);
-            driverObject.updateVariable(entry.getKey(), record, observedAt);
+            next.put(entry.getKey(), ModbusPoint.parse(entry.getValue()));
         }
         replacePoints(next);
+
+        Instant observedAt = DriverPollTimestamps.pollTick();
+        Instant now = Instant.now();
+        DriverException firstError = null;
+        int ok = 0;
+        // One FC response per frame key for this tick (holding/input words or coil bits).
+        Map<Long, Object> pollBlocks = new HashMap<>();
+        for (Map.Entry<String, ModbusPoint> entry : next.entrySet()) {
+            Instant holdoff = writeHoldoffUntil.get(entry.getKey());
+            if (holdoff != null) {
+                if (now.isBefore(holdoff)) {
+                    ok++;
+                    continue;
+                }
+                writeHoldoffUntil.remove(entry.getKey(), holdoff);
+            }
+            try {
+                DataRecord record = readPoint(entry.getValue(), pollBlocks);
+                driverObject.updateVariable(entry.getKey(), record, observedAt);
+                ok++;
+            } catch (DriverException e) {
+                if (firstError == null) {
+                    firstError = e;
+                }
+                driverObject.log(
+                        DriverLogLevel.WARNING,
+                        "Modbus poll skipped " + entry.getKey() + ": " + e.getMessage());
+            }
+        }
+        // Keep RUNNING when at least one point poll succeeds — a single bad INPUT
+        // must not block HOLDING writes or flip the whole device to ERROR.
+        if (firstError != null && ok == 0) {
+            throw firstError;
+        }
     }
 
     @Override
@@ -127,16 +232,46 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         try {
             switch (point.type()) {
                 case HOLDING -> {
-                    long raw = extractNumeric(value);
-                    master.writeSingleRegister(point.slaveId(), point.address(), new SimpleRegister((int) raw));
+                    double numeric = extractWriteNumber(value);
+                    int[] words = ModbusValueCodec.encodeValue(numeric, point);
+                    writeHoldingRegisters(point, words);
+                    // Prefer PLC readback; fall back to encoded echo if image lags.
+                    DataRecord written = toRegisterRecord(words, point);
+                    try {
+                        DataRecord readback = readPoint(point, null);
+                        double got = ((Number) readback.firstRow().get("value")).doubleValue();
+                        if (Math.abs(got - numeric) <= Math.max(1e-4, Math.abs(numeric) * 1e-4)) {
+                            written = readback;
+                        } else {
+                            driverObject.log(
+                                    DriverLogLevel.WARNING,
+                                    "Modbus write verify mismatch " + pointId
+                                            + " wrote=" + numeric + " words="
+                                            + java.util.Arrays.toString(words)
+                                            + " read=" + got
+                                            + " rawWords check FC"
+                                            + holdingWriteFc + " addr=" + point.address());
+                            writeHoldoffUntil.put(pointId, Instant.now().plusMillis(WRITE_HOLDOFF_MS));
+                        }
+                    } catch (DriverException verifyEx) {
+                        driverObject.log(
+                                DriverLogLevel.WARNING,
+                                "Modbus write verify read failed " + pointId + ": " + verifyEx.getMessage());
+                        writeHoldoffUntil.put(pointId, Instant.now().plusMillis(WRITE_HOLDOFF_MS));
+                    }
+                    driverObject.updateVariable(pointId, written, DriverPollTimestamps.pollTick());
                 }
                 case COIL -> {
-                    boolean coilValue = Boolean.TRUE.equals(value.firstRow().get("value"));
-                    master.writeCoil(point.slaveId(), point.address(), coilValue);
+                    boolean coilValue = coilWriteValue(value);
+                    writeCoil(point, coilValue);
+                    driverObject.updateVariable(
+                            pointId,
+                            DataRecord.single(COIL_SCHEMA, Map.of("value", coilValue)),
+                            DriverPollTimestamps.pollTick());
+                    writeHoldoffUntil.put(pointId, Instant.now().plusMillis(WRITE_HOLDOFF_MS));
                 }
                 case INPUT, DISCRETE -> throw new DriverUnsupportedOperationException("Register type is read-only: " + point.type());
             }
-            driverObject.updateVariable(pointId, readPoint(point), DriverPollTimestamps.pollTick());
         } catch (DriverException e) {
             throw e;
         } catch (Exception e) {
@@ -144,35 +279,240 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         }
     }
 
+    private void writeHoldingRegisters(ModbusPoint point, int[] words) throws Exception {
+        if (words.length > FC16_MAX_QUANTITY) {
+            throw new IllegalArgumentException(
+                    "FC16 quantity must be 1.." + FC16_MAX_QUANTITY + ", got " + words.length);
+        }
+        ModbusFrame frame = frameFor(point);
+        if (holdingFrameOffset == 0 || frame.start() == point.address()) {
+            writeHoldingFrame(point.slaveId(), point.address(), words);
+            driverObject.log(
+                    DriverLogLevel.INFO,
+                    "Modbus FC" + (words.length == 1 || holdingWriteFc == 6 ? 6 : 16)
+                            + " write " + point.address() + " count=" + words.length);
+            return;
+        }
+        int lead = point.address() - frame.start();
+        int quantity = lead + words.length;
+        if (quantity > FC16_MAX_QUANTITY) {
+            throw new IllegalArgumentException(
+                    "FC16 quantity must be 1.." + FC16_MAX_QUANTITY + ", got " + quantity);
+        }
+        Register[] existing = master.readMultipleRegisters(point.slaveId(), frame.start(), quantity);
+        int[] framed = registersToWords(existing);
+        System.arraycopy(words, 0, framed, lead, words.length);
+        writeHoldingFrame(point.slaveId(), frame.start(), framed);
+        driverObject.log(
+                DriverLogLevel.INFO,
+                "Modbus FC" + holdingWriteFc + " write " + point.address()
+                        + " frameStart=" + frame.start() + " count=" + words.length);
+    }
+
+    private void writeHoldingFrame(int slaveId, int address, int[] words) throws Exception {
+        if (words.length == 1 || holdingWriteFc == 6) {
+            // FC06 Write Single Register — one transaction per word (FLOAT32 = 2× FC06)
+            for (int i = 0; i < words.length; i++) {
+                master.writeSingleRegister(slaveId, address + i, new SimpleRegister(words[i]));
+            }
+            return;
+        }
+        Register[] registers = new Register[words.length];
+        for (int i = 0; i < words.length; i++) {
+            registers[i] = new SimpleRegister(words[i]);
+        }
+        master.writeMultipleRegisters(slaveId, address, registers);
+    }
+
     private void replacePoints(Map<String, ModbusPoint> next) {
         points.keySet().retainAll(next.keySet());
         points.putAll(next);
     }
 
-    private DataRecord readPoint(ModbusPoint point) throws DriverException {
+    private DataRecord readPoint(ModbusPoint point, Map<Long, Object> holdingBlocks) throws DriverException {
         try {
             int count = Math.max(1, point.count());
             return switch (point.type()) {
-                case HOLDING -> {
-                    Register[] registers = master.readMultipleRegisters(point.slaveId(), point.address(), count);
-                    yield toRegisterRecord(registersToWords(registers), point);
-                }
-                case INPUT -> {
-                    InputRegister[] registers = master.readInputRegisters(point.slaveId(), point.address(), count);
-                    yield toRegisterRecord(inputRegistersToWords(registers), point);
-                }
-                case COIL -> {
-                    boolean value = master.readCoils(point.slaveId(), point.address(), count).getBit(0);
-                    yield DataRecord.single(COIL_SCHEMA, Map.of("value", value));
-                }
-                case DISCRETE -> {
-                    boolean value = master.readInputDiscretes(point.slaveId(), point.address(), count).getBit(0);
-                    yield DataRecord.single(COIL_SCHEMA, Map.of("value", value));
+                case HOLDING -> readRegisters(point, count, holdingBlocks, true);
+                case INPUT -> readRegisters(point, count, holdingBlocks, false);
+                case COIL, DISCRETE -> {
+                    ModbusFrame frame = frameFor(point);
+                    BitVector bits = readBits(point, frame.start(), frame.quantity(), holdingBlocks);
+                    yield DataRecord.single(COIL_SCHEMA, Map.of("value", bits.getBit(point.address() - frame.start())));
                 }
             };
         } catch (Exception e) {
             throw new DriverTransientException("Modbus read failed at " + point, e);
         }
+    }
+
+    /**
+     * One read span for this point's function. Start is the first tag of the group plus that function's offset.
+     * Consecutive tags join the same frame while the hole between them is ≤ {@link #pollMaxGap}
+     * and the PDU quantity stays within the FC limit.
+     */
+    private ModbusFrame frameFor(ModbusPoint point) {
+        int offset = frameOffset(point.type());
+        List<ModbusPoint> same = new ArrayList<>();
+        for (ModbusPoint other : points.values()) {
+            if (other.type() == point.type() && other.slaveId() == point.slaveId()) {
+                same.add(other);
+            }
+        }
+        if (same.stream().noneMatch(other -> other.address() == point.address() && other.count() == point.count())) {
+            same.add(point);
+        }
+        same.sort(Comparator.comparingInt(ModbusPoint::address));
+        int limit = frameLimit(point.type(), offset);
+        int index = 0;
+        while (index < same.size()) {
+            int first = same.get(index).address();
+            int start = first + offset;
+            if (start < 0 || start > 65535) {
+                throw new IllegalArgumentException(
+                        point.type() + " frame start " + start + " is outside 0..65535 (offset " + offset + ")");
+            }
+            int end = first + Math.max(1, same.get(index).count());
+            int next = index + 1;
+            while (next < same.size()) {
+                int nextAddress = same.get(next).address();
+                int gap = nextAddress - end;
+                if (gap > pollMaxGap) {
+                    break;
+                }
+                int nextEnd = nextAddress + Math.max(1, same.get(next).count());
+                if (nextEnd - start > limit || nextEnd - 1 > 65535) {
+                    break;
+                }
+                end = nextEnd;
+                next++;
+            }
+            if (point.address() >= first && point.address() < end) {
+                return new ModbusFrame(start, end - start);
+            }
+            index = next;
+        }
+        int start = point.address() + offset;
+        // Negative frame offset extends quantity so the PDU still covers the tag words/bits.
+        return new ModbusFrame(start, Math.max(1, point.count()) - offset);
+    }
+
+    private int frameOffset(ModbusPoint.RegisterType type) {
+        return switch (type) {
+            case COIL -> coilFrameOffset;
+            case DISCRETE -> discreteFrameOffset;
+            case HOLDING -> holdingFrameOffset;
+            case INPUT -> inputFrameOffset;
+        };
+    }
+
+    private static int frameLimit(ModbusPoint.RegisterType type, int offset) {
+        return switch (type) {
+            case HOLDING -> offset == 0 ? FC03_MAX_QUANTITY : FC16_MAX_QUANTITY;
+            case INPUT -> FC03_MAX_QUANTITY;
+            case COIL -> offset == 0 ? FC01_MAX_QUANTITY : FC15_MAX_QUANTITY;
+            case DISCRETE -> FC01_MAX_QUANTITY;
+        };
+    }
+
+    private DataRecord readRegisters(ModbusPoint point, int count, Map<Long, Object> blocks, boolean holding)
+            throws Exception {
+        ModbusFrame frame = frameFor(point);
+        int[] block = registerWords(point, frame.start(), frame.quantity(), blocks, holding);
+        return toRegisterRecord(sliceWords(block, point.address() - frame.start(), count), point);
+    }
+
+    private void writeCoil(ModbusPoint point, boolean value) throws Exception {
+        ModbusFrame frame = frameFor(point);
+        if (coilFrameOffset == 0 || frame.start() == point.address()) {
+            master.writeCoil(point.slaveId(), point.address(), value);
+            driverObject.log(DriverLogLevel.INFO, "Modbus FC05 write " + point.address());
+            return;
+        }
+        int quantity = point.address() - frame.start() + 1;
+        if (quantity > FC15_MAX_QUANTITY) {
+            throw new IllegalArgumentException("FC15 quantity must be 1.." + FC15_MAX_QUANTITY + ", got " + quantity);
+        }
+        BitVector bits = master.readCoils(point.slaveId(), frame.start(), quantity);
+        bits.setBit(point.address() - frame.start(), value);
+        master.writeMultipleCoils(point.slaveId(), frame.start(), bits);
+        driverObject.log(
+                DriverLogLevel.INFO,
+                "Modbus FC15 write " + point.address() + " frameStart=" + frame.start());
+    }
+
+    private int[] registerWords(
+            ModbusPoint point, int start, int quantity, Map<Long, Object> blocks, boolean holding) throws Exception {
+        if (blocks == null) {
+            return readRegisterWords(point, start, quantity, holding);
+        }
+        long key = blockKey(point, start);
+        Object cached = blocks.get(key);
+        if (cached instanceof int[] words) {
+            return words;
+        }
+        if (cached instanceof Exception failure) {
+            throw failure;
+        }
+        try {
+            int[] words = readRegisterWords(point, start, quantity, holding);
+            blocks.put(key, words);
+            return words;
+        } catch (Exception ex) {
+            blocks.put(key, ex);
+            throw ex;
+        }
+    }
+
+    private int[] readRegisterWords(ModbusPoint point, int start, int quantity, boolean holding) throws Exception {
+        if (holding) {
+            return registersToWords(master.readMultipleRegisters(point.slaveId(), start, quantity));
+        }
+        return inputRegistersToWords(master.readInputRegisters(point.slaveId(), start, quantity));
+    }
+
+    private BitVector readBits(ModbusPoint point, int start, int quantity, Map<Long, Object> blocks) throws Exception {
+        if (blocks == null) {
+            return readBitVector(point, start, quantity);
+        }
+        long key = blockKey(point, start);
+        Object cached = blocks.get(key);
+        if (cached instanceof BitVector bits) {
+            return bits;
+        }
+        if (cached instanceof Exception failure) {
+            throw failure;
+        }
+        try {
+            BitVector bits = readBitVector(point, start, quantity);
+            blocks.put(key, bits);
+            return bits;
+        } catch (Exception ex) {
+            blocks.put(key, ex);
+            throw ex;
+        }
+    }
+
+    private BitVector readBitVector(ModbusPoint point, int start, int quantity) throws Exception {
+        if (point.type() == ModbusPoint.RegisterType.COIL) {
+            return master.readCoils(point.slaveId(), start, quantity);
+        }
+        return master.readInputDiscretes(point.slaveId(), start, quantity);
+    }
+
+    private static long blockKey(ModbusPoint point, int start) {
+        return ((long) point.type().ordinal() << 48)
+                | ((long) point.slaveId() << 32)
+                | (start & 0xFFFFFFFFL);
+    }
+
+    private static int[] sliceWords(int[] words, int offset, int count) {
+        if (offset == 0 && words.length == count) {
+            return words;
+        }
+        int[] slice = new int[count];
+        System.arraycopy(words, offset, slice, 0, count);
+        return slice;
     }
 
     private static int[] registersToWords(Register[] registers) {
@@ -198,10 +538,10 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         ));
     }
 
-    private static long extractNumeric(DataRecord value) {
-        Long parsed = numericField(value.firstRow().get("raw"));
+    private static double extractWriteNumber(DataRecord value) {
+        Double parsed = doubleField(value.firstRow().get("value"));
         if (parsed == null) {
-            parsed = numericField(value.firstRow().get("value"));
+            parsed = doubleField(value.firstRow().get("raw"));
         }
         if (parsed == null) {
             throw new IllegalArgumentException("Modbus write requires numeric raw/value field");
@@ -209,25 +549,44 @@ public class ModbusTcpDeviceDriver implements DeviceDriver {
         return parsed;
     }
 
+    private static boolean coilWriteValue(DataRecord value) {
+        Object field = value.firstRow().get("value");
+        if (field instanceof Boolean bool) {
+            return bool;
+        }
+        Double numeric = doubleField(field);
+        if (numeric != null) {
+            return numeric.doubleValue() != 0.0;
+        }
+        if (field instanceof String text) {
+            String trimmed = text.trim();
+            if ("true".equalsIgnoreCase(trimmed) || "1".equals(trimmed)) {
+                return true;
+            }
+            if ("false".equalsIgnoreCase(trimmed) || "0".equals(trimmed)) {
+                return false;
+            }
+        }
+        throw new IllegalArgumentException("Modbus coil write requires boolean/numeric value");
+    }
+
     /**
-     * The runtime write API sends the point value as a string. A numeric string
-     * is the same register as a {@link Number}.
+     * The runtime write API often sends the point value as a string.
      */
-    private static Long numericField(Object field) {
+    private static Double doubleField(Object field) {
         if (field instanceof Number number) {
-            return number.longValue();
+            return number.doubleValue();
         }
         if (field instanceof String text && !text.isBlank()) {
             try {
-                String trimmed = text.trim();
-                if (trimmed.indexOf('.') >= 0 || trimmed.indexOf('e') >= 0 || trimmed.indexOf('E') >= 0) {
-                    double parsed = Double.parseDouble(trimmed);
-                    return Double.isFinite(parsed) ? (long) parsed : null;
-                }
-                return Long.parseLong(trimmed);
+                double parsed = Double.parseDouble(text.trim());
+                return Double.isFinite(parsed) ? parsed : null;
             } catch (NumberFormatException ex) {
                 return null;
             }
+        }
+        if (field instanceof Boolean bool) {
+            return bool ? 1.0 : 0.0;
         }
         return null;
     }
