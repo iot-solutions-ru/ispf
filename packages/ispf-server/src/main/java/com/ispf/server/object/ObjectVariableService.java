@@ -803,12 +803,14 @@ public class ObjectVariableService {
 
     /**
      * Rule checks for a direct write on an alert: timing ({@code delaySeconds},
-     * {@code pollIntervalMs}, {@code deactivateDelaySeconds}), {@code conditionExpr},
-     * {@code deactivateExpr}, {@code triggerMessage}, {@code targetObjectPath} or
-     * {@code watchVariable}. Rule create, update, and legacy restore write these fields themselves
-     * after their own checks and must not pass through this method. {@code watchVariable} uses the
-     * same lookup as rule save: a blank name is rejected, a non-string is rejected, and a name must
-     * exist on the target object.
+     * {@code pollIntervalMs}, {@code deactivateDelaySeconds}, {@code rateLimitSeconds}),
+     * {@code conditionExpr}, {@code deactivateExpr}, {@code triggerMessage},
+     * {@code targetObjectPath} or {@code watchVariable}. Rule create, update, and legacy restore
+     * write these fields themselves after their own checks and must not pass through this method.
+     * {@code rateLimitSeconds} uses the same rule as rule save: a negative integer is rejected,
+     * zero stays allowed, and a value that is not an integer is rejected. {@code watchVariable}
+     * uses the same lookup as rule save: a blank name is rejected, a non-string is rejected, and a
+     * name must exist on the target object.
      */
     public void validateExternalAlertVariable(PlatformObject node, String name, DataRecord value) {
         AlertRuleService.validateExternalTiming(node, name, value);
@@ -820,10 +822,21 @@ public class ObjectVariableService {
                 && !"deactivateExpr".equals(name)
                 && !"triggerMessage".equals(name)
                 && !"targetObjectPath".equals(name)
-                && !"watchVariable".equals(name))) {
+                && !"watchVariable".equals(name)
+                && !"rateLimitSeconds".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
+        if ("rateLimitSeconds".equals(name)) {
+            Integer rateLimit = readAlertTiming(raw);
+            if (raw != null && rateLimit == null) {
+                throw new IllegalArgumentException("rateLimitSeconds must be an integer");
+            }
+            if (rateLimit != null && rateLimit < 0) {
+                throw new IllegalArgumentException("rateLimitSeconds must not be negative");
+            }
+            return;
+        }
         if ("targetObjectPath".equals(name)) {
             if (!(raw instanceof String path)) {
                 throw new IllegalArgumentException("targetObjectPath must be a string");
@@ -879,6 +892,23 @@ public class ObjectVariableService {
         requireAlertEngines();
         expressionEngine.requireBooleanAlertCondition(text);
         formalVerificationService.requireSafeConditionForApply(text);
+    }
+
+    private static Integer readAlertTiming(Object raw) {
+        if (raw instanceof Integer number) {
+            return number;
+        }
+        if (raw instanceof Long number && number >= Integer.MIN_VALUE && number <= Integer.MAX_VALUE) {
+            return number.intValue();
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static String alertTargetPath(PlatformObject node) {
