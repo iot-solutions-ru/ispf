@@ -15,6 +15,7 @@ import com.ispf.server.eventfilter.EventFilterObjectService.EventFilterDefinitio
 import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
@@ -91,6 +92,8 @@ class EventFilterObjectServiceInvalidExpressionTest {
 
     @Mock
     private AuditEventService auditEventService;
+    @Mock
+    private ObjectVariableService objectVariableService;
 
     @Test
     void unreadableVariableExpressionIsRejected() {
@@ -170,7 +173,8 @@ class EventFilterObjectServiceInvalidExpressionTest {
                 new ObjectMapper(),
                 editLeaseService,
                 auditEventService,
-                new EventFilterObjectService(objectManager, structureService, matcher)
+                new EventFilterObjectService(objectManager, structureService, matcher),
+                objectVariableService
         );
     }
 
