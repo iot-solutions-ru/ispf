@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import java.util.Locale;
 
@@ -109,6 +110,10 @@ public class PlatformChangeSetService {
 
     public Map<String, Object> preview(String id) {
         ChangeSet changeSet = require(id);
+        return inOwnerScope(id, () -> preview(id, changeSet));
+    }
+
+    private Map<String, Object> preview(String id, ChangeSet changeSet) {
         List<Map<String, Object>> conflicts = new ArrayList<>();
         List<Map<String, Object>> applicable = new ArrayList<>();
         for (ChangeOp op : changeSet.ops()) {
@@ -146,20 +151,18 @@ public class PlatformChangeSetService {
     @Transactional
     public Map<String, Object> apply(String id, boolean force) {
         ChangeSet changeSet = require(id);
-        Map<String, Object> preview = preview(id);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> conflicts = (List<Map<String, Object>>) preview.get("conflicts");
-        if (!conflicts.isEmpty() && !force) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Change-set has " + conflicts.size() + " conflicts");
-        }
-        List<String> applied = new ArrayList<>();
-        String owner = ownerTenantId(id);
-        if (owner != null) {
-            // A tenant's change-set never acts beyond that tenant's tree, whoever applies it.
-            ObjectTreeTenantContext.runWithTenant(owner, () -> applyOps(changeSet, force, applied));
-        } else {
-            applyOps(changeSet, force, applied);
-        }
+        List<String> applied = inOwnerScope(id, () -> {
+            Map<String, Object> preview = preview(id, changeSet);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> conflicts = (List<Map<String, Object>>) preview.get("conflicts");
+            if (!conflicts.isEmpty() && !force) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT, "Change-set has " + conflicts.size() + " conflicts");
+            }
+            List<String> paths = new ArrayList<>();
+            applyOps(changeSet, force, paths);
+            return paths;
+        });
         jdbcTemplate.update(
                 "UPDATE platform_change_sets SET status = 'APPLIED', updated_at = ? WHERE id = ?",
                 Timestamp.from(Instant.now()),
@@ -173,6 +176,15 @@ public class PlatformChangeSetService {
             applyOp(op, force);
             applied.add(op.path());
         }
+    }
+
+    /**
+     * Runs a tenant's change-set work (conflict check and operations) in that tenant's scope, whoever applies it,
+     * so virtual paths resolve to the same objects for the preview and the apply.
+     */
+    private <T> T inOwnerScope(String id, Supplier<T> action) {
+        String owner = ownerTenantId(id);
+        return owner == null ? action.get() : ObjectTreeTenantContext.callWithTenant(owner, action);
     }
 
     private String ownerTenantId(String id) {
