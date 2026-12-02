@@ -163,6 +163,22 @@ class EventCorrelatorServiceNonPositiveMinOccurrencesTest {
         verify(objectManager).setVariableValue(PATH, "minOccurrences", one);
     }
 
+    @Test
+    void nonIntegralTextMinOccurrencesIsRejected() {
+        DataSchema schema = DataSchema.builder("minOccurrences").field("value", FieldType.STRING).build();
+        reject(DataRecord.single(schema, Map.of("value", "1.5")), "minOccurrences must be an integer");
+        reject(DataRecord.single(schema, Map.of("value", "NaN")), "minOccurrences must be an integer");
+    }
+
+    @Test
+    void hugeMinOccurrencesNamesTheBound() {
+        DataSchema doubles = DataSchema.builder("minOccurrences").field("value", FieldType.DOUBLE).build();
+        reject(DataRecord.single(doubles, Map.of("value", 1e20d)), "minOccurrences must be <= " + Integer.MAX_VALUE);
+        reject(DataRecord.single(doubles, Map.of("value", -1e20d)), "minOccurrences must be >= 1");
+        DataSchema strings = DataSchema.builder("minOccurrences").field("value", FieldType.STRING).build();
+        reject(DataRecord.single(strings, Map.of("value", "1e20")), "minOccurrences must be <= " + Integer.MAX_VALUE);
+    }
+
     private void reject(DataRecord value, String message) {
         stub(correlator());
         ResponseStatusException exception = assertThrows(
