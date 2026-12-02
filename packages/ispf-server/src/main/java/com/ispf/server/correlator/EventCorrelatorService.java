@@ -839,6 +839,24 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already reject a negative cooldown
+     * or sequence gap and then store the value themselves. Zero stays allowed.
+     */
+    public void validateExternalCooldown(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"cooldownSeconds".equals(name) && !"sequenceGapSeconds".equals(name))) {
+            return;
+        }
+        Long seconds = readWindow(value.firstRow().get("value"));
+        if (seconds != null && seconds < 0) {
+            throw new IllegalArgumentException(name + " must not be negative");
+        }
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
