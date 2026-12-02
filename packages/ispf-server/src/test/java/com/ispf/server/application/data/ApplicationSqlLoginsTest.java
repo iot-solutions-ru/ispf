@@ -179,6 +179,7 @@ class ApplicationSqlLoginsTest {
 
         assertThat(server.executed).contains(
                 "CREATE SCHEMA <I:app_" + "a".repeat(59) + "> AUTHORIZATION <I:" + login + ">");
+        assertThat(server.bound).contains("app_" + "a".repeat(59)).doesNotContain(stored);
     }
 
     @Test
@@ -280,6 +281,7 @@ class ApplicationSqlLoginsTest {
     private static final class FakePostgres {
 
         final List<String> executed = new ArrayList<>();
+        final List<String> bound = new ArrayList<>();
         final Connection connection = mock(Connection.class);
 
         FakePostgres() throws SQLException {
@@ -294,6 +296,7 @@ class ApplicationSqlLoginsTest {
             List<String> parameters = new ArrayList<>();
             doAnswer(call -> {
                 parameters.add(call.getArgument(1));
+                bound.add(call.getArgument(1));
                 return null;
             }).when(prepared).setString(anyInt(), anyString());
             when(prepared.executeQuery()).thenAnswer(call -> {

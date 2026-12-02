@@ -128,7 +128,7 @@ final class ApplicationSqlLogins {
             if (!exists(platform, "SELECT 1 WHERE pg_has_role(current_user, ?, 'USAGE')", login)) {
                 statement.execute("GRANT " + role + " TO CURRENT_USER");
             }
-            String owner = schemaOwnerPostgres(platform, schemaName.toLowerCase(Locale.ROOT));
+            String owner = schemaOwnerPostgres(platform, schemaKey);
             if (owner == null) {
                 statement.execute("CREATE SCHEMA " + schema + " AUTHORIZATION " + role);
             } else if (!owner.equals(login)) {
