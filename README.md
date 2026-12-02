@@ -219,6 +219,8 @@ Optional **Enterprise** dual-license: [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL
 
 Driver packs and application bundles may use separate terms. Details: [license](docs/en/license.md) · [NOTICE](NOTICE).
 
+Output the AI agent produces in a customer's installation belongs to the customer; no warranty of originality, and model provider terms may apply: [AI output rights](docs/en/ai-output-rights.md) · [ru](docs/ru/ai-output-rights.md) (informational notice, separate from the license).
+
 ## Contributing & feedback
 
 Issues and PRs welcome — especially driver/HMI bugs, docs fixes, and real-plant pilot feedback.
