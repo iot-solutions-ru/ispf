@@ -493,7 +493,7 @@ POST .../invoke?path=root.platform.mini-tec-plant.rumb-10kv&name=breaker_operate
 { "type": "failIfNotEquals", "var": "order.status", "equals": "OPEN", "error_code": "BAD_STATE" }
 ```
 
-### 2.13 Полная таблица шагов
+### 2.13 Полная таблица шагов (`FunctionScriptValidator.KNOWN_STEPS`, 27 шагов)
 
 | `type` | Назначение |
 |--------|------------|
@@ -504,8 +504,12 @@ POST .../invoke?path=root.platform.mini-tec-plant.rumb-10kv&name=breaker_operate
 | `map` | Список → список с `item` в scope |
 | `readVariable` | Прочитать поле переменной объекта |
 | `writeVariable` | Записать поля переменной объекта (`fields`) |
-| `invoke_function` | Вызов другой функции |
-| `selectOne` / `selectMany` / `exec` | SQL |
+| `invoke_function`, `invoke` | Вызов другой функции (`invoke` приводится к `invoke_function`) |
+| `selectOne` / `selectMany` / `exec` | Параметризованный SQL в схеме приложения |
+| `selectForUpdate` / `advisoryLock` / `expectRowCount` | Блокировка строк (`FOR UPDATE`), advisory lock и проверка числа строк |
+| `queryRows`, `scan_objects` | Запрос `ObjectQuery` (`scan_objects` — алиас) |
+| `for_each_row` / `apply_query_patch` | Обход строк выборки и пакетная запись переменных |
+| `enqueueOutbox` | Идемпотентная постановка сообщения в интеграционный outbox |
 | `jsonParse` | Разбор JSON-строки |
 | `setDriverTelemetry` | Запись driver-переменной |
 | `instantiateModelIfMissing` | Создать объект из модели |

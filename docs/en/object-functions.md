@@ -507,7 +507,7 @@ Standard wire for errors in the output schema:
 { "type": "failIfNotEquals", "var": "order.status", "equals": "OPEN", "error_code": "BAD_STATE" }
 ```
 
-### 2.13 Complete step table
+### 2.13 Complete step table (`FunctionScriptValidator.KNOWN_STEPS`, 27 steps)
 
 | `type` | Purpose |
 |--------|---------|
@@ -518,8 +518,12 @@ Standard wire for errors in the output schema:
 | `map` | List → list with `item` in scope |
 | `readVariable` | Read an object variable field |
 | `writeVariable` | Write object variable fields (`fields`) |
-| `invoke_function` | Invoke another function |
-| `selectOne` / `selectMany` / `exec` | SQL |
+| `invoke_function`, `invoke` | Invoke another function (`invoke` normalizes to `invoke_function`) |
+| `selectOne` / `selectMany` / `exec` | Parameterized SQL read/write inside app schema |
+| `selectForUpdate` / `advisoryLock` / `expectRowCount` | Pessimistic row lock (`FOR UPDATE`), advisory lock, and cardinality assertion |
+| `queryRows`, `scan_objects` | Structured `ObjectQuery` scan (`scan_objects` alias) |
+| `for_each_row` / `apply_query_patch` | Iterate query rows and apply variable patches |
+| `enqueueOutbox` | Enqueue idempotent integration outbox item |
 | `jsonParse` | Parse a JSON string |
 | `setDriverTelemetry` | Write a driver variable |
 | `instantiateModelIfMissing` | Create an object from a model |

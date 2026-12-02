@@ -25,15 +25,16 @@ ISPF включает встроенные средства автоматиза
 
 ## 2. Пакет знаний платформы (`ContextPack`)
 
-Пакет знаний собирается при сборке проекта из актуальной документации и эталонных примеров `examples/*/bundle.json`:
+Пакет знаний собирается из актуальных кодовых реестров, документации и эталонных примеров `examples/*/bundle.json` (флаг `--check` проверяет отсутствие расхождений с кодом без перезаписи файлов; `--output <путь>` пишет единичный артефакт):
 
 ```bash
 python tools/ai-pack/build.py
+python tools/ai-pack/build.py --check
 ```
 
 Скрипт формирует файл `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`, содержащий:
-- схемы манифеста `bundle.json`, шагов скриптовых функций и типов виджетов;
-- каталог драйверов (`driverCatalog`), список возможностей (`featureIndex`) и сводки примеров (`exampleSummaries`);
+- автоматически извлечённые из реестров сервера и консоли `bundle.json` (`bundle.schema.json` / `BundleManifest`), шаги скриптовых функций (`FunctionScriptValidator` / `FunctionScriptEngine`) и типы виджетов (`BundleManifestValidator` / `dashboard.ts`);
+- каталог драйверов (`driverCatalog`, включая `maturity`, `readiness`, `evidence`, `capabilities`), список возможностей (`featureIndex`) и сводки примеров (`exampleSummaries`);
 - разбитую на фрагменты документацию (`docChunks`) с векторными и лексическими индексами для гибридного поиска (`search_context`, [ADR-0077](../en/decisions/0077-contextpack-hybrid-retrieval.md)).
 
 ### Автоматическая сводка о сервере (`PlatformBriefingService`)

@@ -128,6 +128,14 @@ def parse_matrix(java_text: str) -> tuple[list[str], list[str], dict[str, dict]]
 
     top10 = list_const("TOP_10_INDUSTRIAL")
     top20 = list_const("TOP_20_INDUSTRIAL")
+    cap_sets: dict[str, list[str]] = {}
+    for cm in re.finditer(
+        r"private static final Set<Capability>\s+([A-Z0-9_]+)\s*=\s*EnumSet\.of\((.*?)\);",
+        java_text,
+        re.S,
+    ):
+        cap_sets[cm.group(1)] = re.findall(r"Capability\.([A-Z0-9_]+)", cm.group(2))
+
     entries: dict[str, dict] = {}
     for m in re.finditer(
         r'entry\(\s*"([^"]+)"\s*,\s*DriverMaturity\.(PRODUCTION|BETA|STUB)\s*,\s*'
@@ -136,10 +144,14 @@ def parse_matrix(java_text: str) -> tuple[list[str], list[str], dict[str, dict]]
         java_text,
     ):
         driver_id, maturity, caps_token, module, test_class, interop = m.groups()
-        caps: list[str] = []
-        for name in ("POLL", "SUBSCRIBE", "WRITE", "DISCOVERY", "QUALITY", "OBSERVED_AT"):
-            if name in caps_token:
-                caps.append(name)
+        if caps_token in cap_sets:
+            caps = list(cap_sets[caps_token])
+        else:
+            caps = re.findall(r"Capability\.([A-Z0-9_]+)", caps_token)
+            if not caps:
+                for name in ("POLL", "SUBSCRIBE", "WRITE", "DISCOVERY", "QUALITY", "OBSERVED_AT"):
+                    if name in caps_token:
+                        caps.append(name)
         if not caps:
             caps = ["POLL"]
         test_path = f"packages/{module}/src/test/java/{test_class.replace('.', '/')}.java"

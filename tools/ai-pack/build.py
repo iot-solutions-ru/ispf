@@ -1,14 +1,21 @@
 ﻿#!/usr/bin/env python3
-"""Build ISPF ContextPack for AI Development Layer (FW-41, FW-45)."""
+"""Build ISPF ContextPack for AI Development Layer (FW-41, FW-45).
+
+Derives scriptSteps, widgetTypes, bundleManifest/bundleSchema, and driverCatalog
+directly from code registries rather than hand-maintained lists or doc scraping.
+"""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import os
 import re
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -34,91 +41,34 @@ SERVER_RESOURCE = (
     / "context-pack.json"
 )
 
-SCRIPT_STEPS = [
-    "selectOne",
-    "selectMany",
-    "exec",
-    "setVar",
-    "buildRecord",
-    "map",
-    "when",
-    "if",
-    "invoke_function",
-    "cancel_workflows",
-    "failIfNull",
-    "failIfNotEquals",
-    "return",
-]
+SCRIPT_VALIDATOR_JAVA = (
+    ROOT / "packages/ispf-server/src/main/java/com/ispf/server/application/script/FunctionScriptValidator.java"
+)
+SCRIPT_ENGINE_JAVA = (
+    ROOT / "packages/ispf-server/src/main/java/com/ispf/server/application/script/FunctionScriptEngine.java"
+)
+BUNDLE_VALIDATOR_JAVA = (
+    ROOT / "packages/ispf-server/src/main/java/com/ispf/server/application/bundle/BundleManifestValidator.java"
+)
+BUNDLE_DEPLOY_JAVA = (
+    ROOT / "packages/ispf-server/src/main/java/com/ispf/server/application/bundle/ApplicationBundleDeployService.java"
+)
+CONSOLE_DASHBOARD_TS = ROOT / "apps/web-console/src/types/dashboard.ts"
+BUNDLE_SCHEMA_JSON = ROOT / "packages/ispf-server/src/main/resources/schema/bundle.schema.json"
+DRIVER_PACKS_JSON = ROOT / "gradle/driver-packs.json"
+DRIVER_EVIDENCE_JAVA = (
+    ROOT / "packages/ispf-server-driver/src/main/java/com/ispf/server/driver/DriverEvidenceRegistry.java"
+)
+DRIVER_AUDIT_PY = ROOT / "tools/driver-readiness-audit.py"
 
-WIDGET_TYPES = [
-    "value",
-    "toggle",
-    "indicator",
-    "chart",
-    "sparkline",
-    "progress",
-    "gauge",
-    "linear-gauge",
-    "liquid-gauge",
-    "status-badge",
-    "function",
-    "function-form",
-    "pie-chart",
-    "history-table",
-    "variable-editor",
-    "svg-widget",
-    "composite-widget",
-    "dashboard-link",
-    "event-feed",
-    "work-queue",
-    "object-table",
-    "card-grid",
-    "map",
-    "object-tree",
-    "report",
-    "sub-dashboard",
-    "panel",
-    "tab-panel",
-    "label",
-    "image",
-    "html-snippet",
-    "breadcrumbs",
-    "timer",
-    "context-list",
-    "input-form",
-    "drawer-panel",
-    "carousel",
-    "steps-panel",
-    "gantt-chart",
-    "network-graph",
-    "spreadsheet",
-    "nav-menu",
-]
-
-BUNDLE_MANIFEST_FIELDS = [
-    "version",
-    "displayName",
-    "tablePrefix",
-    "schemaName",
-    "objects",
-    "dashboards",
-    "workflows",
-    "blueprints",
-    "migrations",
-    "functions",
-    "bindings",
-    "reports",
-    "alertRules",
-    "correlators",
-    "schedules",
-    "events",
-    "requires",
-    "license",
-    "metadata",
-    "operatorUi",
-    "operatorManifest",
-    "tests",
-]
+CAPABILITY_TO_API = {
+    "POLL": "read",
+    "WRITE": "write",
+    "SUBSCRIBE": "subscribe",
+    "DISCOVERY": "discovery",
+    "OBSERVED_AT": "observed_at",
+    "QUALITY": "quality",
+}
 
 EXAMPLE_PURPOSES = {
     "demo-app": "Minimal bundle demo",
@@ -218,8 +168,8 @@ FEATURE_INDEX = [
     {
         "id": "drivers",
         "title": "Device drivers",
-        "description": "Full catalog via list_drivers / driverCatalog; maturity PRODUCTION|BETA|STUB",
-        "keywords": "driver protocol catalog list_drivers maturity production beta stub",
+        "description": "Full catalog via list_drivers / driverCatalog; maturity PRODUCTION|BETA|STUB and readiness READY_LAB|PARTIAL|SHELL_BETA|STUB_LAB",
+        "keywords": "driver protocol catalog list_drivers maturity production beta stub readiness",
         "docRef": "DRIVERS.md",
     },
     {
@@ -267,6 +217,218 @@ FEATURE_INDEX = [
 ]
 
 
+def _extract_java_set_of(path: Path, const_name: str) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    match = re.search(rf"\b{re.escape(const_name)}\s*=\s*Set\.of\((.*?)\);", text, re.S)
+    if not match:
+        raise RuntimeError(f"Could not find {const_name} = Set.of(...) in {path}")
+    values = re.findall(r'"([^"]+)"', match.group(1))
+    if not values:
+        raise RuntimeError(f"Empty {const_name} in {path}")
+    if len(values) != len(set(values)):
+        raise RuntimeError(f"Duplicate entry in {const_name} in {path}")
+    return values
+
+
+def extract_script_steps() -> list[str]:
+    """Derive script steps from FunctionScriptValidator and cross-check FunctionScriptEngine."""
+    steps = _extract_java_set_of(SCRIPT_VALIDATOR_JAVA, "KNOWN_STEPS")
+    engine_text = SCRIPT_ENGINE_JAVA.read_text(encoding="utf-8")
+    switch_match = re.search(r"return switch \(type\)\s*\{(.*?)\n\s*default\s*->", engine_text, re.S)
+    if not switch_match:
+        raise RuntimeError(f"Could not find switch(type) in {SCRIPT_ENGINE_JAVA}")
+    engine_steps: list[str] = []
+    for case_expr in re.findall(r"\bcase\s+([^-\n]+)->", switch_match.group(1)):
+        engine_steps.extend(re.findall(r'"([^"]+)"', case_expr))
+    if set(steps) != set(engine_steps):
+        raise RuntimeError(
+            f"Script step drift between validator and engine: "
+            f"validatorOnly={sorted(set(steps) - set(engine_steps))}, "
+            f"engineOnly={sorted(set(engine_steps) - set(steps))}"
+        )
+    return steps
+
+
+def extract_widget_types() -> list[str]:
+    """Derive widget types from BundleManifestValidator and cross-check web-console TypeScript."""
+    validator_widgets = _extract_java_set_of(BUNDLE_VALIDATOR_JAVA, "KNOWN_WIDGET_TYPES")
+    ts_text = CONSOLE_DASHBOARD_TS.read_text(encoding="utf-8")
+
+    union_match = re.search(r"export type WidgetType\s*=(.*?);", ts_text, re.S)
+    if not union_match:
+        raise RuntimeError(f"Could not find WidgetType union in {CONSOLE_DASHBOARD_TS}")
+    ts_union = re.findall(r'"([^"]+)"', union_match.group(1))
+
+    arr_match = re.search(r"export const WIDGET_TYPES[^=]*=\s*\(\s*\[(.*?)\]", ts_text, re.S)
+    if not arr_match:
+        raise RuntimeError(f"Could not find WIDGET_TYPES array in {CONSOLE_DASHBOARD_TS}")
+    ts_array = re.findall(r'"([^"]+)"', arr_match.group(1))
+
+    if set(validator_widgets) != set(ts_union) or set(validator_widgets) != set(ts_array):
+        raise RuntimeError(
+            "Widget type drift across BundleManifestValidator and web-console dashboard.ts: "
+            f"validatorOnly={sorted(set(validator_widgets) - set(ts_union))}, "
+            f"tsUnionOnly={sorted(set(ts_union) - set(validator_widgets))}, "
+            f"tsArrayOnly={sorted(set(ts_array) - set(validator_widgets))}"
+        )
+    return validator_widgets
+
+
+def load_bundle_schema() -> dict:
+    if not BUNDLE_SCHEMA_JSON.exists():
+        raise RuntimeError(f"Missing bundle schema: {BUNDLE_SCHEMA_JSON}")
+    return json.loads(BUNDLE_SCHEMA_JSON.read_text(encoding="utf-8"))
+
+
+def extract_bundle_manifest_contract() -> tuple[list[str], list[str], dict]:
+    """Derive bundle manifest fields from bundle.schema.json and cross-check Java BundleManifest."""
+    schema = load_bundle_schema()
+    props = schema.get("properties")
+    if not isinstance(props, dict) or not props:
+        raise RuntimeError(f"Missing properties in {BUNDLE_SCHEMA_JSON}")
+    schema_fields = list(props.keys())
+    required_fields = list(schema.get("required") or [])
+
+    deploy_text = BUNDLE_DEPLOY_JAVA.read_text(encoding="utf-8")
+    rec_match = re.search(r"public record BundleManifest\((.*?)\)\s*\{", deploy_text, re.S)
+    if not rec_match:
+        raise RuntimeError(f"Could not find record BundleManifest in {BUNDLE_DEPLOY_JAVA}")
+    rec_body = re.sub(r"/\*.*?\*/", "", rec_match.group(1), flags=re.S)
+    rec_body = re.sub(r"//.*", "", rec_body)
+    record_fields = [
+        re.findall(r"(\w+)\s*$", part.strip())[0]
+        for part in re.split(r",(?![^<]*>)", rec_body)
+        if part.strip()
+    ]
+    if set(schema_fields) != set(record_fields):
+        raise RuntimeError(
+            "Bundle manifest field drift between bundle.schema.json and BundleManifest record: "
+            f"schemaOnly={sorted(set(schema_fields) - set(record_fields))}, "
+            f"recordOnly={sorted(set(record_fields) - set(schema_fields))}"
+        )
+    return schema_fields, required_fields, schema
+
+
+def _load_readiness_audit():
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("driver_readiness_audit", DRIVER_AUDIT_PY)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _parse_java_driver_metadata(path: Path) -> tuple[str, str]:
+    """Extract (name, description) from Java `new DriverMetadata(...)` with balanced parens."""
+    if not path.is_file():
+        return ("", "")
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    match = re.search(r"new\s+DriverMetadata\s*\(", text)
+    if not match:
+        return ("", "")
+    i = match.end()
+    depth, in_str, esc = 1, False, False
+    args: list[str] = []
+    cur: list[str] = []
+    while i < len(text) and depth > 0:
+        ch = text[i]
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\" and in_str:
+            cur.append(ch)
+            esc = True
+        elif ch == '"':
+            in_str = not in_str
+            cur.append(ch)
+        elif not in_str:
+            if ch == "(":
+                depth += 1
+                cur.append(ch)
+            elif ch == ")":
+                depth -= 1
+                if depth > 0:
+                    cur.append(ch)
+            elif ch == "," and depth == 1:
+                args.append("".join(cur))
+                cur = []
+            else:
+                cur.append(ch)
+        else:
+            cur.append(ch)
+        i += 1
+    if cur:
+        args.append("".join(cur))
+    vals: list[str] = []
+    for arg in args[:4]:
+        parts = re.findall(r'"((?:[^"\\]|\\.)*)"', arg)
+        vals.append("".join(parts).strip() if parts else "")
+    while len(vals) < 4:
+        vals.append("")
+    return (vals[1], vals[3])
+
+
+def _extract_field_verified_ids() -> set[str]:
+    if not DRIVER_EVIDENCE_JAVA.is_file():
+        return set()
+    text = DRIVER_EVIDENCE_JAVA.read_text(encoding="utf-8")
+    match = re.search(r"FIELD_VERIFIED\s*=\s*Set\.of\((.*?)\);", text, re.S)
+    if not match:
+        return set()
+    return set(re.findall(r'"([^"]+)"', match.group(1)))
+
+
+def build_driver_catalog() -> tuple[list[dict], dict]:
+    """Derive driverCatalog and readiness summary directly from code registries and driver packs."""
+    audit_mod = _load_readiness_audit()
+    rows, summary = audit_mod.audit()
+    if summary.get("failCount", 0) > 0:
+        raise RuntimeError(f"Driver readiness audit failed with failCount={summary['failCount']}")
+    packs = json.loads(DRIVER_PACKS_JSON.read_text(encoding="utf-8"))
+    field_verified = _extract_field_verified_ids()
+
+    catalog: list[dict] = []
+    for row in rows:
+        pack_meta = packs[row.pack_id]
+        src_path = ROOT / row.source_path
+        java_name, java_desc = _parse_java_driver_metadata(src_path)
+        description = java_desc or f"{row.driver_id} device driver"
+        name = java_name or row.driver_id
+        api_caps = [CAPABILITY_TO_API.get(cap, cap.lower()) for cap in row.capabilities]
+        if not api_caps:
+            api_caps = ["read"]
+        evidence = "FIELD" if row.driver_id in field_verified else "LOOPBACK_VERIFIED"
+        license_name = pack_meta.get("licenseType", "Apache-2.0")
+        catalog.append(
+            {
+                "driverId": row.driver_id,
+                "name": name,
+                "module": row.pack_id,
+                "description": description,
+                "keywords": f"{row.driver_id} {name} {description} {row.maturity} {row.readiness} {' '.join(api_caps)}",
+                "maturity": row.maturity,
+                "readiness": row.readiness,
+                "evidence": evidence,
+                "capabilities": api_caps,
+                "readOnly": "write" not in api_caps,
+                "license": license_name,
+                "top10": row.top10,
+                "top20": row.top20,
+            }
+        )
+    readiness_summary = {
+        "catalogSize": summary["catalogSize"],
+        "byMaturity": summary["byMaturity"],
+        "byReadiness": summary["byReadiness"],
+        "bySource": summary["bySource"],
+        "top10": summary["top10"],
+        "top20": summary["top20"],
+        "honesty": summary["honesty"],
+    }
+    return catalog, readiness_summary
+
+
 def read_text(path: Path, max_chars: int = 12000) -> str:
     if not path.exists():
         return ""
@@ -297,82 +459,6 @@ def platform_version() -> str:
     except OSError:
         pass
     return "0.7.8"
-
-
-def parse_driver_catalog(drivers_md: str) -> list[dict]:
-    """Parse the complete per-driverId catalog table from drivers.md.
-
-    Prefers the full pack table (Module + Maturity + License + description) under
-    "Complete driverId catalog" / "Полный каталог". Falls back to the legacy
-    3-column table / whole-file scan when those section markers are absent.
-    """
-    catalog: list[dict] = []
-    lines = drivers_md.splitlines()
-    start = -1
-    for i, line in enumerate(lines):
-        lower = line.lower()
-        if (
-            ("complete" in lower and "driverid" in lower and "catalog" in lower)
-            or ("полный каталог" in lower and "driverid" in lower)
-            or (("full list of" in lower or "полный список" in lower) and "drivercatalog" in lower)
-            or ("registered driver catalog" in lower)
-            or ("зарегистрированный каталог" in lower)
-        ):
-            start = i
-            break
-    if start < 0:
-        start = 0
-    in_table = False
-    header_cols: list[str] = []
-    for line in lines[start:]:
-        stripped = line.strip()
-        if stripped.startswith("| `driverId`") or stripped.startswith("| `driverid`"):
-            header_cols = [p.strip().strip("`").lower() for p in stripped.strip("|").split("|")]
-            # Skip maturity/candidate summary tables that lack a Module column.
-            if "module" not in header_cols and "модуль" not in header_cols:
-                in_table = False
-                header_cols = []
-                continue
-            in_table = True
-            continue
-        if not in_table:
-            continue
-        if not stripped.startswith("|"):
-            if catalog:
-                break
-            continue
-        if re.match(r"^\|\s*-+\s*\|", stripped):
-            continue
-        parts = [p.strip() for p in stripped.strip("|").split("|")]
-        if len(parts) < 3:
-            continue
-        driver_id = parts[0].strip("`")
-        if driver_id in {"", "driverId"}:
-            continue
-        # New catalog: id | module | maturity | license | description
-        # Legacy catalog: id | module | description
-        if len(parts) >= 5:
-            module = parts[1].strip("`")
-            description = parts[4]
-            maturity = parts[2]
-            license_name = parts[3]
-        else:
-            module = parts[1].strip("`")
-            description = parts[2]
-            maturity = ""
-            license_name = ""
-        entry = {
-            "driverId": driver_id,
-            "module": module,
-            "description": description,
-            "keywords": f"{driver_id} {description}",
-        }
-        if maturity:
-            entry["maturity"] = maturity
-        if license_name:
-            entry["license"] = license_name
-        catalog.append(entry)
-    return catalog
 
 
 def sanitize_outbox_honesty(value):
@@ -573,8 +659,10 @@ def resolve_embedding_backend() -> tuple[str, int, str | None, str | None]:
     return (HASH_EMBEDDING_MODEL, HASH_EMBEDDING_DIMS, None, None)
 
 
-def attach_chunk_embeddings(chunks: list[dict]) -> dict:
+def attach_chunk_embeddings(chunks: list[dict], no_embed: bool = False) -> dict:
     """Mutates chunks with embedding[]; returns embedding metadata for the pack root."""
+    if no_embed:
+        return {"embeddingModel": "", "embeddingDims": 0, "embeddingCoverage": 0}
     model, dims, base_url, api_key = resolve_embedding_backend()
     if not model:
         return {"embeddingModel": "", "embeddingDims": 0, "embeddingCoverage": 0}
@@ -709,25 +797,14 @@ def build_doc_catalog() -> list[dict]:
     return catalog
 
 
-def load_bundle_schema() -> dict:
-    schema_path = (
-        ROOT
-        / "packages"
-        / "ispf-server"
-        / "src"
-        / "main"
-        / "resources"
-        / "schema"
-        / "bundle.schema.json"
-    )
-    if not schema_path.exists():
-        return {"$id": "bundle.schema.json", "missing": True}
-    return json.loads(schema_path.read_text(encoding="utf-8"))
-
-
-def build_pack() -> dict:
+def build_pack(*, no_embed: bool = False) -> dict:
     version = platform_version()
     examples = load_examples()
+    script_steps = extract_script_steps()
+    widget_types = extract_widget_types()
+    manifest_fields, manifest_required, bundle_schema = extract_bundle_manifest_contract()
+    driver_catalog, driver_readiness_summary = build_driver_catalog()
+
     drivers_path = DOCS / "drivers.md"
     drivers_doc_full = drivers_path.read_text(encoding="utf-8") if drivers_path.exists() else ""
     drivers_doc = drivers_doc_full[:12000]
@@ -736,7 +813,8 @@ def build_pack() -> dict:
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "platformVersion": version,
         "bundleManifest": {
-            "fields": BUNDLE_MANIFEST_FIELDS,
+            "fields": manifest_fields,
+            "required": manifest_required,
             "rules": [
                 "Output declarative bundle JSON only; no Java or React in platform main.",
                 "Use operatorUi and dashboards[] for new operator screens.",
@@ -745,12 +823,13 @@ def build_pack() -> dict:
                 "Logic hosts must be SINGLETON or INSTANCE (ADR-0060); never DEVICE.",
             ],
         },
-        "bundleSchema": load_bundle_schema(),
-        "scriptSteps": SCRIPT_STEPS,
-        "widgetTypes": WIDGET_TYPES,
+        "bundleSchema": bundle_schema,
+        "scriptSteps": script_steps,
+        "widgetTypes": widget_types,
         "featureIndex": FEATURE_INDEX,
         "competitiveGapIndex": parse_competitive_scorecard(DOCS / "competitive-scorecard.md"),
-        "driverCatalog": parse_driver_catalog(drivers_doc_full),
+        "driverCatalog": driver_catalog,
+        "driverReadinessSummary": driver_readiness_summary,
         "exampleSummaries": build_example_summaries(examples),
         "docChunks": build_doc_chunks(),
         "docCatalog": build_doc_catalog(),
@@ -793,7 +872,7 @@ def build_pack() -> dict:
             ],
         },
     }
-    embed_meta = attach_chunk_embeddings(pack["docChunks"])
+    embed_meta = attach_chunk_embeddings(pack["docChunks"], no_embed=no_embed)
     pack.update(embed_meta)
     digest = hashlib.sha256(
         json.dumps(pack, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -802,22 +881,61 @@ def build_pack() -> dict:
     return pack
 
 
-def main() -> None:
-    pack = build_pack()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUT_DIR / "ispf-context-pack.json"
-    out_path.write_text(json.dumps(pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    SERVER_RESOURCE.parent.mkdir(parents=True, exist_ok=True)
-    SERVER_RESOURCE.write_text(json.dumps(pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Wrote {out_path}")
-    print(f"Wrote {SERVER_RESOURCE}")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="Write generated context pack JSON only to this path (skips default repo locations).",
+    )
+    parser.add_argument(
+        "--no-embed",
+        action="store_true",
+        help="Skip computing chunk embeddings (faster contract-only builds).",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Generate in memory and verify code-registry parity without writing any files.",
+    )
+    args = parser.parse_args(argv)
+
+    pack = build_pack(no_embed=args.no_embed or args.check)
+    serialized = json.dumps(pack, indent=2, ensure_ascii=False) + "\n"
+    if "SET status = 'sent'" in serialized:
+        raise RuntimeError("Generated context pack contains forbidden SET status = 'sent' marker")
+
+    if args.check:
+        print(
+            f"context-pack parity OK: version={pack['contextPackVersion']} "
+            f"steps={len(pack['scriptSteps'])} widgets={len(pack['widgetTypes'])} "
+            f"manifestFields={len(pack['bundleManifest']['fields'])} "
+            f"drivers={len(pack['driverCatalog'])} maturity={pack['driverReadinessSummary']['byMaturity']}"
+        )
+        return 0
+
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(serialized, encoding="utf-8")
+        print(f"Wrote {args.output}")
+    else:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        out_path = OUT_DIR / "ispf-context-pack.json"
+        out_path.write_text(serialized, encoding="utf-8")
+        SERVER_RESOURCE.parent.mkdir(parents=True, exist_ok=True)
+        SERVER_RESOURCE.write_text(serialized, encoding="utf-8")
+        print(f"Wrote {out_path}")
+        print(f"Wrote {SERVER_RESOURCE}")
+
     print(
-        f"contextPackVersion={pack['contextPackVersion']} drivers={len(pack['driverCatalog'])} "
-        f"gaps={len(pack.get('competitiveGapIndex', []))} "
+        f"contextPackVersion={pack['contextPackVersion']} steps={len(pack['scriptSteps'])} "
+        f"widgets={len(pack['widgetTypes'])} manifestFields={len(pack['bundleManifest']['fields'])} "
+        f"drivers={len(pack['driverCatalog'])} gaps={len(pack.get('competitiveGapIndex', []))} "
         f"embeddingModel={pack.get('embeddingModel') or 'none'} "
         f"embeddingCoverage={pack.get('embeddingCoverage', 0)}"
     )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

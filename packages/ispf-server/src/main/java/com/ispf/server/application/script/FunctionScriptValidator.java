@@ -44,6 +44,10 @@ public class FunctionScriptValidator {
             "return"
     );
 
+    public static Set<String> knownSteps() {
+        return KNOWN_STEPS;
+    }
+
     private final ObjectMapper objectMapper;
     private final ObjectQuerySpecParser objectQuerySpecParser;
 
