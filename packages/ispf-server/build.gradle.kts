@@ -114,6 +114,8 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-mssqlserver:2.0.5")
     // ADR-0079: MySQL 8.4 Flyway baseline gate (skips when Docker unavailable).
     testImplementation("org.testcontainers:testcontainers-mysql:2.0.5")
+    // Application SQL logins: server-side identifier / literal quoting on a real PostgreSQL (skips without Docker).
+    testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
     // ADR-0080: Oracle Database Free gate (opt-in; needs oracleLabJdbc on the test classpath).
     testImplementation("org.testcontainers:testcontainers-oracle-free:2.0.5")
 }

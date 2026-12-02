@@ -52,7 +52,7 @@ public class TenantSchemaService {
             return;
         }
         String schemaName = isolationValidator.resolveSchemaName(tenantId);
-        String quoted = ApplicationSchemaSupport.quoteIdentifier(schemaName);
+        String quoted = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
         jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + quoted + " CASCADE");
     }
 

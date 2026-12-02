@@ -225,9 +225,9 @@ public class MigrationObjectService {
                     ex.addSuppressed(rollbackEx);
                 }
                 try {
-                    String safeSchema = ApplicationSchemaSupport.quoteIdentifier(schemaName);
+                    String safeSchema = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
                     for (int index = createdTables.size() - 1; index >= 0; index--) {
-                        String safeTable = ApplicationSchemaSupport.quoteIdentifier(createdTables.get(index));
+                        String safeTable = ApplicationSchemaSupport.requireExistingSimpleIdentifier(createdTables.get(index));
                         try (java.sql.Statement jdbc = connection.createStatement()) {
                             // codeql[java/sql-injection]
                             jdbc.execute("DROP TABLE IF EXISTS " + safeSchema + "." + safeTable);
