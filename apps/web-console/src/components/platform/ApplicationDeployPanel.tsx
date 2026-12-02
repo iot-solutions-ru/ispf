@@ -15,6 +15,7 @@ import {
 import ApplicationBundlePanel from "./ApplicationBundlePanel";
 import ApplicationGitPanel from "./ApplicationGitPanel";
 import ApplicationLifecyclePanel from "./ApplicationLifecyclePanel";
+import DeployAuthorLabel from "./DeployAuthorLabel";
 import { ObjectPathField } from "../../ui/index";
 import { formatUserDateTime } from "../../utils/ui/formatDateTime";
 
@@ -166,6 +167,7 @@ export default function ApplicationDeployPanel({
           <section className="application-operations-section">
             <h3>{t("deploy.historyTitle")}</h3>
             <p className="op-muted">{t("deploy.historyHint")}</p>
+            <p className="op-muted">{t("deploy.rollbackSchemaNote")}</p>
 
             {historyQuery.isLoading && <p className="op-muted">{t("deploy.loadingHistory")}</p>}
             {historyQuery.error && <Alert type="error" showIcon title={String(historyQuery.error)} />}
@@ -186,6 +188,7 @@ export default function ApplicationDeployPanel({
                         {entry.active ? ` (${t("deploy.active")})` : ""}
                       </span>
                       <span className="op-muted">{formatDeployedAt(entry.deployedAt)}</span>
+                      <DeployAuthorLabel entry={entry} />
                       {canManage && !entry.active && (
                         <Button
                           disabled={rollbackMutation.isPending}

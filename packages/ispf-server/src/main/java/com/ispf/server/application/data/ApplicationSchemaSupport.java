@@ -1,11 +1,15 @@
 package com.ispf.server.application.data;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import java.util.Locale;
 public final class ApplicationSchemaSupport {
 
     private static final Pattern CREATE_TABLE = Pattern.compile(
@@ -43,20 +47,88 @@ public final class ApplicationSchemaSupport {
     private ApplicationSchemaSupport() {
     }
 
+    /** Longest identifier PostgreSQL stores without silently truncating it. */
+    public static final int MAX_IDENTIFIER_LENGTH = 63;
+    public static final int MAX_APP_ID_LENGTH = 64;
+
+    /** Upper bound for names that already exist (H2 allowed names longer than PostgreSQL does). */
+    private static final int MAX_EXISTING_IDENTIFIER_LENGTH = 255;
+
+    private static final Pattern SIMPLE_IDENTIFIER = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
+    private static final Pattern APP_ID = Pattern.compile("[A-Za-z0-9._:-]{1," + MAX_APP_ID_LENGTH + "}");
+
     public static String defaultSchemaName(String appId) {
         String sanitized = appId.replaceAll("[^a-zA-Z0-9_]", "_").toLowerCase(Locale.ROOT);
         if (sanitized.isBlank()) {
             throw new IllegalArgumentException("appId must contain alphanumeric characters");
         }
-        return "app_" + sanitized;
+        String schema = "app_" + sanitized;
+        if (schema.length() <= MAX_IDENTIFIER_LENGTH) {
+            return schema;
+        }
+        String hash = sha256Hex(appId).substring(0, 8);
+        return schema.substring(0, MAX_IDENTIFIER_LENGTH - hash.length() - 1) + "_" + hash;
     }
 
-    public static String quoteIdentifier(String identifier) {
-        if (identifier == null || !identifier.matches("[a-zA-Z_][a-zA-Z0-9_]*")) {
+    public static boolean isValidAppId(String appId) {
+        return appId != null && APP_ID.matcher(appId).matches();
+    }
+
+    /**
+     * Application ids are embedded in SQL (the {@code application_outbox} view), table prefixes and URLs, so
+     * only {@code [A-Za-z0-9._:-]{1,64}} is accepted. Quotes, backslashes, whitespace and control characters
+     * are refused.
+     *
+     * @return {@code appId} unchanged
+     * @throws IllegalArgumentException when {@code appId} does not match
+     */
+    public static String requireValidAppId(String appId) {
+        if (!isValidAppId(appId)) {
+            throw new IllegalArgumentException(
+                    "Invalid appId: must match [A-Za-z0-9._:-]{1," + MAX_APP_ID_LENGTH + "}"
+            );
+        }
+        return appId;
+    }
+
+    /**
+     * Validation only: accepts {@code [a-zA-Z_][a-zA-Z0-9_]{0,62}} and returns the identifier unchanged. It does
+     * not quote or escape anything and does not change letter case. The name is safe to append to SQL text
+     * unquoted because the allowlist excludes every character that is special in SQL; it can still be a
+     * keyword, so statements built on PostgreSQL take quoted identifiers from the server instead.
+     *
+     * @throws IllegalArgumentException when {@code identifier} is null, longer than 63 characters or not simple
+     */
+    public static String requireSimpleIdentifier(String identifier) {
+        if (identifier == null || identifier.length() > MAX_IDENTIFIER_LENGTH
+                || !SIMPLE_IDENTIFIER.matcher(identifier).matches()) {
             throw new IllegalArgumentException("Invalid SQL identifier: " + identifier);
         }
-        // Fresh buffer after allowlist check — CodeQL treats the result as a validated identifier.
-        return new String(identifier.toCharArray());
+        return identifier;
+    }
+
+    /**
+     * Same allowlist as {@link #requireSimpleIdentifier} without the 63-character cap, for a schema or table
+     * that already exists and must stay reachable (switching to it, dropping it, rolling back a migration): H2
+     * accepted longer names than PostgreSQL does. Never use it for a name that is about to be created.
+     *
+     * @throws IllegalArgumentException when {@code identifier} is null, over 255 characters or not simple
+     */
+    public static String requireExistingSimpleIdentifier(String identifier) {
+        if (identifier == null || identifier.length() > MAX_EXISTING_IDENTIFIER_LENGTH
+                || !SIMPLE_IDENTIFIER.matcher(identifier).matches()) {
+            throw new IllegalArgumentException("Invalid SQL identifier: " + identifier);
+        }
+        return identifier;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable", ex);
+        }
     }
 
     /** Table names from {@code CREATE TABLE} statements. Schema-qualified names are not matched. */

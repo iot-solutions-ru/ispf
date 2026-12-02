@@ -1,5 +1,6 @@
 package com.ispf.server.application.data;
 
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.config.ApplicationSqlIsolationProperties;
 import com.ispf.server.config.TenantIsolationProperties;
 import com.ispf.server.relational.RelationalDbKind;
@@ -15,7 +16,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -55,6 +55,7 @@ public class ApplicationSqlSandbox {
     private final TenantIsolationProperties tenantIsolationProperties;
     private final ObjectProvider<SecretKeySource> secretKeySource;
     private final ObjectProvider<TenantScopeService> tenantScopeService;
+    private final ApplicationExecutionBudgets executionBudgets;
     private final ConcurrentHashMap<String, ConfinedLogin> logins = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> unavailableUntil = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<String>> outboxViewApps = new ConcurrentHashMap<>();
@@ -70,9 +71,11 @@ public class ApplicationSqlSandbox {
             ApplicationSqlIsolationProperties properties,
             TenantIsolationProperties tenantIsolationProperties,
             ObjectProvider<SecretKeySource> secretKeySource,
-            ObjectProvider<TenantScopeService> tenantScopeService
+            ObjectProvider<TenantScopeService> tenantScopeService,
+            ApplicationExecutionBudgets executionBudgets
     ) {
         this.tenantScopeService = tenantScopeService;
+        this.executionBudgets = executionBudgets;
         this.dataSource = dataSource;
         this.platformJdbcTemplate = platformJdbcTemplate;
         this.dialect = dialect;
@@ -128,13 +131,22 @@ public class ApplicationSqlSandbox {
         });
     }
 
+    /**
+     * Run-time application SQL under {@link ApplicationExecutionBudgets}. Deploy-time SQL (migrations, seeds,
+     * fixtures) wraps this call in {@link ApplicationExecutionBudgets#exempt}.
+     */
     public <T> T call(String schemaName, Function<JdbcTemplate, T> work) {
-        ConfinedLogin login = confinedLogin(schemaName);
-        if (login == null) {
-            requirePlatformCaller(schemaName);
-            return schemaSession.callInSchema(schemaName, connection -> work.apply(platformJdbcTemplate));
+        try {
+            ConfinedLogin login = confinedLogin(schemaName);
+            if (login == null) {
+                requirePlatformCaller(schemaName);
+                return schemaSession.callInSchema(schemaName, connection ->
+                        work.apply(executionBudgets.budgetPlatformTemplate(platformJdbcTemplate, schemaName)));
+            }
+            return callConfined(login, work);
+        } catch (RuntimeException ex) {
+            throw ApplicationExecutionBudgets.translate(ex);
         }
-        return callConfined(login, work);
     }
 
     /** One transaction of its own, like {@link ApplicationSchemaSession#runInSchemaTransaction}. */
@@ -178,7 +190,7 @@ public class ApplicationSqlSandbox {
 
     /** Rejects schema names that belong to the platform, a tenant, or another login. */
     public void requireUsableSchemaName(String schemaName) {
-        ApplicationSchemaSupport.quoteIdentifier(schemaName);
+        ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
         String prefix = tenantIsolationProperties.getSchemaPrefix();
         if (ApplicationSqlLogins.isReservedSchema(schemaName, dialect.defaultPlatformSchema())
                 || (prefix != null && !prefix.isBlank()
@@ -213,12 +225,12 @@ public class ApplicationSqlSandbox {
                         new ConfinedConnectionSynchronization(login, holder)
                 );
             }
-            return work.apply(holder.template);
+            return work.apply(executionBudgets.budgetTemplate(holder.connection, login.schemaName()));
         }
         try (Connection connection = openConnection(login)) {
             T result;
             try {
-                result = work.apply(template(connection));
+                result = work.apply(executionBudgets.budgetTemplate(connection, login.schemaName()));
                 connection.commit();
             } catch (RuntimeException | Error ex) {
                 rollbackQuietly(connection);
@@ -251,8 +263,7 @@ public class ApplicationSqlSandbox {
         try {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
-                statement.execute(dialect.activateSchemaSql(
-                        ApplicationSchemaSupport.quoteIdentifier(login.schemaName())));
+                statement.execute(login.activateSchemaSql());
             }
             return connection;
         } catch (SQLException ex) {
@@ -339,6 +350,7 @@ public class ApplicationSqlSandbox {
         String login = ApplicationSqlLogins.loginName(schemaName);
         String password = ApplicationSqlLogins.derivePassword(secretMaterial(), login);
         String url;
+        String activateSchemaSql;
         try (Connection platform = dataSource.getConnection()) {
             platform.setAutoCommit(true);
             url = confinedJdbcUrl(platform);
@@ -357,6 +369,7 @@ public class ApplicationSqlSandbox {
                         schemaName);
             }
             prepareOutboxView(platform, kind == RelationalDbKind.POSTGRESQL, schemaName, login);
+            activateSchemaSql = activateSchemaSql(platform, kind, schemaName);
         } catch (SQLException ex) {
             throw new IllegalStateException("cannot prepare application login " + login + ": " + ex.getMessage(), ex);
         }
@@ -373,7 +386,23 @@ public class ApplicationSqlSandbox {
         config.setInitializationFailTimeout(-1L);
         config.setAutoCommit(false);
         log.info("Application SQL for schema {} runs as confined login {}", schemaName, login);
-        return new ConfinedLogin(schemaName, login, new HikariDataSource(config));
+        return new ConfinedLogin(schemaName, login, new HikariDataSource(config), activateSchemaSql);
+    }
+
+    /**
+     * Built once per login, not per pooled connection, from a name the database returned. PostgreSQL folds the
+     * schema to lower case where the login is provisioned (and cuts it to 63 characters), so that name is quoted by
+     * the server. H2 keeps the allowlisted name unquoted, as before, and the database confirms it.
+     */
+    private String activateSchemaSql(Connection platform, RelationalDbKind kind, String schemaName)
+            throws SQLException {
+        ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
+        String schema = kind == RelationalDbKind.POSTGRESQL
+                ? ApplicationSqlLogins.SqlQuoter.postgres(platform).identifier(
+                        ApplicationSchemaSupport.requireSimpleIdentifier(
+                                ApplicationSqlLogins.postgresSchemaKey(schemaName)))
+                : ApplicationSqlLogins.SqlQuoter.h2(platform).identifier(schemaName);
+        return dialect.activateSchemaSql(schema);
     }
 
     private void prepareOutboxView(Connection platform, boolean postgres, String schemaName, String login) {
@@ -449,10 +478,6 @@ public class ApplicationSqlSandbox {
         return schemaName.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static JdbcTemplate template(Connection connection) {
-        return new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-    }
-
     private static void rollbackQuietly(Connection connection) {
         try {
             connection.rollback();
@@ -485,17 +510,15 @@ public class ApplicationSqlSandbox {
         void run() throws SQLException;
     }
 
-    private record ConfinedLogin(String schemaName, String login, HikariDataSource pool) {
+    private record ConfinedLogin(String schemaName, String login, HikariDataSource pool, String activateSchemaSql) {
     }
 
     private static final class ConfinedConnectionHolder {
         private final Connection connection;
-        private final JdbcTemplate template;
         private boolean completed;
 
         private ConfinedConnectionHolder(Connection connection) {
             this.connection = connection;
-            this.template = template(connection);
         }
     }
 

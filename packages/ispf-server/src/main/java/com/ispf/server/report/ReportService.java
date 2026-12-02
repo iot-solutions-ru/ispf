@@ -13,6 +13,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.report.ApplicationReportStore;
 import com.ispf.server.bootstrap.LabBlueprintBootstrap;
@@ -23,10 +24,14 @@ import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.time.PlatformCalendarParameterEnricher;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
+import org.springframework.jdbc.core.ArgumentPreparedStatementSetter;
+import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,6 +74,7 @@ public class ReportService {
     private final PlatformCalendarParameterEnricher calendarParameterEnricher;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final TreeVariablesReportRows treeVariablesReportRows;
+    private final ApplicationExecutionBudgets executionBudgets;
 
     public ReportService(
             ObjectManager objectManager,
@@ -85,7 +91,8 @@ public class ReportService {
             ObjectMapper objectMapper,
             PlatformCalendarParameterEnricher calendarParameterEnricher,
             TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
-            TreeVariablesReportRows treeVariablesReportRows
+            TreeVariablesReportRows treeVariablesReportRows,
+            ApplicationExecutionBudgets executionBudgets
     ) {
         this.objectManager = objectManager;
         this.blueprintRegistry = blueprintRegistry;
@@ -102,6 +109,7 @@ public class ReportService {
         this.calendarParameterEnricher = calendarParameterEnricher;
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
         this.treeVariablesReportRows = treeVariablesReportRows;
+        this.executionBudgets = executionBudgets;
     }
 
     public static String reportPath(String reportId) {
@@ -634,26 +642,29 @@ public class ReportService {
 
         String query = ReportSqlQuery.validateSelectQuery(report.query());
         validateDataSourcePath(report.dataSourcePath());
+        requirePositiveMaxRows(report.maxRows());
         List<Map<String, Object>>[] result = new List[1];
+        int rowCap;
         if (report.dataSourcePath() != null && !report.dataSourcePath().isBlank()
                 && dataSourcePathResolver.isExternal(report.dataSourcePath())) {
+            rowCap = report.maxRows();
             dataSourceSqlSession.runWithDataSource(report.dataSourcePath(), jdbc ->
-                    result[0] = jdbc.queryForList(query, paramValues.toArray()));
+                    result[0] = queryRows(jdbc, query, paramValues, rowCap));
         } else {
             tenantLocalDataAccessGuard.requireExternalDataAccess();
             String schemaName = dataSourcePathResolver.resolveSchemaForReport(
                     report.dataSourcePath(),
                     report.legacyAppId()
             );
+            rowCap = applicationRowCap(report.maxRows());
             sqlSandbox.run(schemaName, jdbc ->
-                    result[0] = jdbc.queryForList(query, paramValues.toArray()));
+                    result[0] = queryRows(jdbc, query, paramValues, rowCap));
         }
 
         List<Map<String, Object>> rows = result[0];
-        requirePositiveMaxRows(report.maxRows());
-        boolean truncated = rows.size() > report.maxRows();
+        boolean truncated = rows.size() > rowCap;
         if (truncated) {
-            rows = new ArrayList<>(rows.subList(0, report.maxRows()));
+            rows = new ArrayList<>(rows.subList(0, rowCap));
         }
         rows = ReportSqlQuery.normalizeRowKeys(rows);
         return Map.of(
@@ -680,16 +691,17 @@ public class ReportService {
         String schemaName = dataSourcePathResolver.resolveSchemaForReport(null, appId);
 
         String query = ReportSqlQuery.validateSelectQuery(report.querySql());
+        requirePositiveMaxRows(report.maxRows());
+        int rowCap = applicationRowCap(report.maxRows());
         List<Map<String, Object>>[] result = new List[1];
         sqlSandbox.run(schemaName, jdbc ->
-                result[0] = jdbc.queryForList(query, paramValues.toArray())
+                result[0] = queryRows(jdbc, query, paramValues, rowCap)
         );
 
         List<Map<String, Object>> rows = result[0];
-        requirePositiveMaxRows(report.maxRows());
-        boolean truncated = rows.size() > report.maxRows();
+        boolean truncated = rows.size() > rowCap;
         if (truncated) {
-            rows = new ArrayList<>(rows.subList(0, report.maxRows()));
+            rows = new ArrayList<>(rows.subList(0, rowCap));
         }
         List<Map<String, String>> columns = deserializeColumns(report.columnsJson());
         rows = ReportSqlQuery.normalizeRowKeys(rows);
@@ -701,6 +713,31 @@ public class ReportService {
                 "rowCount", rows.size(),
                 "truncated", truncated
         );
+    }
+
+    /** {@code maxRows}, lowered to the application row budget in enforce mode so the report truncates instead. */
+    private int applicationRowCap(int maxRows) {
+        return executionBudgets != null ? executionBudgets.truncatingRowCap(maxRows) : maxRows;
+    }
+
+    /** Reads at most {@code rowCap} rows plus one, which tells the caller the result was truncated. */
+    private static List<Map<String, Object>> queryRows(
+            JdbcTemplate jdbc,
+            String query,
+            List<Object> paramValues,
+            int rowCap
+    ) {
+        return jdbc.query(connection -> {
+            PreparedStatement statement = connection.prepareStatement(query);
+            try {
+                statement.setMaxRows((int) Math.min(Integer.MAX_VALUE, rowCap + 1L));
+                new ArgumentPreparedStatementSetter(paramValues.toArray()).setValues(statement);
+                return statement;
+            } catch (SQLException | RuntimeException ex) {
+                statement.close();
+                throw ex;
+            }
+        }, new ColumnMapRowMapper());
     }
 
     private Map<String, Object> runTreeVariablesDefinition(ReportView report) {

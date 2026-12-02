@@ -60,6 +60,7 @@ class ReportServiceNegativeRefreshTest {
                 null,
                 null,
                 null,
+                null,
                 null
         );
     }

@@ -34,7 +34,7 @@ public class PackageController {
             @Valid @RequestBody ApplicationBundleDeployService.BundleManifest manifest
     ) {
         try {
-            return bundleDeployService.deploy(packageId, manifest);
+            return bundleDeployService.importPackage(packageId, manifest, "api.packages.import", false);
         } catch (CommercialLicenseException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (BundleDependencyException ex) {

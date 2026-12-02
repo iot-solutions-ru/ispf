@@ -124,6 +124,9 @@ public class BundleManifestValidator {
 
         if (appId == null || appId.isBlank()) {
             builder.addError("appId is required");
+        } else if (!ApplicationSchemaSupport.isValidAppId(appId)) {
+            builder.addError("appId must match [A-Za-z0-9._:-]{1,"
+                    + ApplicationSchemaSupport.MAX_APP_ID_LENGTH + "}");
         }
         int formatVersion = BundleFormatVersions.resolve(manifest.formatVersion());
         if (!BundleFormatVersions.isSupported(formatVersion)) {

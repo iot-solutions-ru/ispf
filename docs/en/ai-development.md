@@ -362,11 +362,11 @@ Configure via `application.yml` or env:
 ispf:
   ai:
     enabled: true
-    provider: noop            # noop | openai-compatible | ollama | custom-url
-    base-url: https://api.openai.com/v1
-    model: gpt-4o-mini
-    api-key-env: OPENAI_API_KEY
-    timeout-seconds: 60
+    provider: noop            # default; noop | openai-compatible | ollama | custom-url
+    base-url: ""              # default empty; e.g. http://llm.local:8000/v1 (vLLM) or http://localhost:11434 (Ollama)
+    model: ""                 # default empty; the model id served at base-url
+    api-key-env: OPENAI_API_KEY   # env var name read when api-key is empty
+    timeout-seconds: 600
     max-tokens: 16384
     temperature: 0.2
     agent-max-concurrent-turns-per-user: 2
@@ -385,10 +385,12 @@ Prometheus (when micrometer enabled): `ispf.agent.turns.started.total`, `ispf.ag
 
 | Provider | `base-url` example |
 |----------|-------------------|
-| `openai-compatible` | `https://api.openai.com/v1` |
+| `openai-compatible` | `http://llm.local:8000/v1` (vLLM, llama.cpp server, LocalAI) or the `/v1` URL of an external provider you choose |
 | `ollama` | `http://localhost:11434` |
 | `custom-url` | Any OpenAI-compatible endpoint |
 | `noop` | Default — validate/dry-run work; generate returns 503 |
+
+ISPF has no built-in model and no fallback endpoint: with an empty `base-url` the agent reports the provider as not configured, and BPMN `LLM_COMPLETE` fails with `LLM base URL is not configured` (or `LLM model is not configured` when the model is empty). YandexGPT and GigaChat have no built-in adapter; use them only through an OpenAI-compatible endpoint or gateway you have checked.
 
 API keys are read from env var name in `api-key-env`; never stored in audit log.
 

@@ -47,6 +47,7 @@ class ReportServiceInvalidLayoutTest {
                 new ObjectMapper(),
                 null,
                 null,
+                null,
                 null
         );
     }

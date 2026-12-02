@@ -9,11 +9,13 @@ import com.ispf.core.model.FieldType;
 import com.ispf.server.ai.llm.LlmProviderRegistry;
 import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.application.bundle.BundleManifestJsonSupport;
+import com.ispf.server.audit.AuditActorScope;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.config.AiProperties;
 import com.ispf.server.license.CommercialBundleLicenseSigner;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.operator.OperatorAppUiService;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -345,8 +347,17 @@ public class AiSolutionGeneratorService {
                 throw new IllegalStateException("AI solution bundle signing failed: " + ex.getMessage(), ex);
             }
         }
-        Map<String, Object> deployResult =
-                bundleDeployService.deploy(slug, parsed, trustPlatformGeneratedUnsigned);
+        ApplicationBundleDeployService.BundleManifest deployManifest = parsed;
+        boolean trustUnsigned = trustPlatformGeneratedUnsigned;
+        Map<String, Object> deployResult = AuditActorScope.supplyAsAgent(
+                new AuditActorScope.AgentInvocation(
+                        AuditActorScope.CHANNEL_SOLUTION_GENERATOR,
+                        null,
+                        null,
+                        SecurityContextHolder.getContext().getAuthentication()
+                ),
+                () -> bundleDeployService.deploy(slug, deployManifest, trustUnsigned)
+        );
 
         ensureMonitorVariable(hubPath);
         String alertName = slug + "-monitor";
