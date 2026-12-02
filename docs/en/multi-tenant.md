@@ -11,7 +11,7 @@ Security-model contract (tenancy hard rules + honesty table): [0066-security-mod
 | Actor | Role | `tenant_id` | Capabilities |
 |-------|------|-------------|--------------|
 | Platform ops | `admin` | **NULL** (required) | Create/delete tenants, global security, sees all. Only global admin bypasses `TenantScopeService`. |
-| Tenant local admin | `tenant-admin` | required | Full owner of `root.tenant.{id}.*`: CRUD under branch, create users/roles for that tenant, assign roles within tenant, manage own quotas/usage. **Cannot** create tenants, see other tenants, access `root.platform.*`, or grant global `admin`. |
+| Tenant local admin | `tenant-admin` | required | Full owner of `root.tenant.{id}.*`: CRUD under branch, create users/roles for that tenant, assign roles within tenant, manage own quotas/usage. **Cannot** create tenants, see other tenants, reach the global `root.platform.*` subtree (its own `root.platform.*` is the virtual view of its branch), manage applications or the blueprint catalog, or grant global `admin`. |
 | Tenant user | `operator` / `developer` / custom | required | Scoped to tenant branch + ACL |
 
 **Critical rule:** `admin` role with non-null `tenant_id` is **forbidden**. Global admin always has `tenant_id` NULL. `tenant-admin` never bypasses tenant scope.
@@ -34,6 +34,8 @@ root
 ```
 
 **Principle:** object path is the stable namespace identifier; tenant is not tied to HTTP host.
+
+**Canonical and virtual paths.** Storage, the database and the global admin use canonical paths: `root.tenant.{id}.platform.*`. A tenant account sees the same objects as `root.platform.*` (virtual root): request paths are expanded to its canonical branch and response paths are collapsed back. For a tenant account, `root.platform.*` therefore never means the global platform subtree, and a canonical path of its own branch resolves to the same object as the virtual one.
 
 ## Create tenant + local admin
 
@@ -76,11 +78,35 @@ User with `tenant_id` and **without** global `admin`:
 
 - **Storage** remains `root.tenant.{id}.platform.*`
 - **Sole-tenant / white-label API surface:** request and response paths use `root` / `root.platform.*` as if that were the only world (`TenantVirtualRoot`). Navigation stubs `root.tenant` / `root.tenant.{id}` are hidden.
-- **Write:** create/update/delete blocked with `403` outside the caller’s platform subtree (including other tenants’ canonical paths)
+- **Visibility:** only `root` and `root.tenant.{id}.platform.*` resolve. Another tenant's canonical paths, the global platform subtree, the stubs `root.tenant` / `root.tenant.{id}`, malformed paths and cross-tenant id lookups are refused (`403` on a path the caller supplied, `404` on a lookup by id); the response carries no data of the target. The rule sits in the object tree itself (`ObjectTreeTenantContext`, `ObjectTree`), so every API, the agent tools and the MCP server inherit it.
+- **Write:** create/update/delete blocked outside the caller’s platform subtree (including other tenants’ canonical paths)
 - **Role templates:** `root.platform.*` scope prefixes remap to `root.tenant.{id}.platform.*`
-- History/events/WebSocket enforce the same expand-on-request / collapse-on-response rules
+- **Users and roles:** a tenant admin manages only its tenant's users and roles; deleting a user or role through `DELETE /api/v1/objects/by-path` applies the same check.
+- **Background work** (alert rules, bindings, correlators, event filters, schedules, workflows and their triggers, analytics, jobs, alarm shelving) runs in the scope of the tenant that owns the object, so a tenant rule cannot read or write another branch.
+- History/events/WebSocket enforce the same expand-on-request / collapse-on-response rules. The WebSocket handshake resolves the tenant like an HTTP request, including the OIDC tenant claim (`ispf.tenant.oidc-tenant-claim`); subscriptions outside the caller's branch deliver nothing.
+- **Accounts without a tenant:** once at least one tenant exists, an authenticated account that is neither global `admin` nor assigned to a tenant gets `403` ("Tenant assignment required") on every request except `/api/v1/auth/**`, `/api/v1/info` and `/actuator/**`; if the tenant directory cannot be read the answer is `503`. Before the first tenant is created, a single-tenant installation behaves as before.
 
 Global `admin` sees and writes everything with **canonical** paths (no virtual rewrite). `tenant-admin` has OWNER-level object access within their branch only.
+
+## Platform-scoped resources
+
+Some resources are not tenant data and are managed only by platform accounts:
+
+- **Applications** — `/api/v1/applications/**`, the agent's application tools and marketplace solution install answer `403` to tenant accounts. Application SQL (migrations, seeds, SQL bindings, application reports, script-function SQL) runs as a per-application database login `ispf_app_<schema>` that owns only the application schema; `ispf.applications.sql-isolation.mode` is `auto` (default; falls back to the platform connection with a warning only while no tenant exists), `required` or `off`. Upgrade notes: [release-upgrade](release-upgrade.md#platform-upgrade-application-sql-logins-postgresql).
+- **Blueprint catalog** — global and changed only by platform accounts (tenant create/update/delete is `403`). The `ownerTenantId` parameter restricts a blueprint to one tenant; other tenants cannot see, apply, instantiate or extend it, and its id or name answers `404`.
+- **Installation operations** — tenants, federation, audit, cluster, backup, update, runtime settings, metrics and license stay global-admin only.
+
+## Automated isolation matrix
+
+`CrossTenantMatrixTest` (`packages/ispf-server`, runs with the backend tests) checks the rules above on every build. It reads the routes registered in Spring, the WebSocket endpoints, the `/ws/objects` message types and the MCP tools at test time, seeds tenants A and B with tenant-admin, developer and operator accounts and a set of B resources, and calls each surface as every A role with B's identifiers. A call fails the build when the response contains B data, B's state changes, a write aimed at B is accepted, a platform-only route does not answer `403`, an account without a tenant is not refused, or tenant B later reads what A wrote. A platform-admin control run checks that the probes reach B's resources at all.
+
+A new route, endpoint or tool is probed without editing the test. When the matrix cannot aim it at tenant B, or when the expected answer is not "refused without B data", add an entry with a reason to `packages/ispf-server/src/test/resources/security/cross-tenant-allowlist.yml` (`platform-only`, `global`, `filtered`, `unseeded`, `skip`); the build fails on a route that is neither covered nor listed, and on an entry that names nothing. Open isolation findings are `known-finding` entries that name a `@Disabled` reproduction in `CrossTenantKnownFindingsTest`; when a fix lands, the matrix reports the entry as no longer reproducing until the entry is removed and the reproduction enabled.
+
+```bash
+./gradlew :packages:ispf-server:test --tests 'com.ispf.server.tenant.matrix.*'
+```
+
+Per-probe results: `packages/ispf-server/build/reports/cross-tenant-matrix/report.md`.
 
 ## Local platform DB forbidden for tenants
 

@@ -126,6 +126,8 @@ Canonical detail: [multi-tenant](multi-tenant.md). Tender view: [compliance-tend
 | Logical SaaS A≠B (path + API + `tenant-admin`) | **Done** |
 | OIDC `tenant_id` claim + hard mode schema provision/drop | **Done** |
 | PostgreSQL RLS on shared platform object tables (`ispf.tenant.db-row-isolation`) | **Done** (no-op on H2) |
+| Tree isolation at resolution boundary; tenant-less non-admin `403`; platform-only applications and blueprint catalog; per-application SQL login | **Done** — [multi-tenant § Scope enforcement](multi-tenant.md#scope-enforcement) |
+| Automated cross-tenant matrix over REST, WebSocket and MCP | **Done** in backend CI — [multi-tenant § Automated isolation matrix](multi-tenant.md#automated-isolation-matrix) |
 | Physical per-tenant table routing | **Optional / not claimed** |
 
 Do **not** claim H2 row isolation or physical schema isolation for shared tables.
