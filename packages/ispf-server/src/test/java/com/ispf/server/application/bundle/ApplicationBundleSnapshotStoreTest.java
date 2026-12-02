@@ -59,7 +59,9 @@ class ApplicationBundleSnapshotStoreTest {
                 eq("{}"),
                 eq(null),
                 any(),
-                eq(true)
+                eq(true),
+                eq(null),
+                eq(null)
         );
     }
 
@@ -82,7 +84,44 @@ class ApplicationBundleSnapshotStoreTest {
                 eq("{\"v\":2}"),
                 eq(null),
                 any(),
-                eq(false)
+                eq(false),
+                eq(null),
+                eq(null)
+        );
+    }
+
+    @Test
+    void recordDeploymentWritesAuthorOnInsertAndRedeploy() {
+        ApplicationBundleSnapshotStore.DeployAuthor author =
+                new ApplicationBundleSnapshotStore.DeployAuthor("alice", "human_ui");
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq("demo"), eq("1.0.0")))
+                .thenReturn(0, 1);
+
+        store.recordDeployment("demo", "1.0.0", "{}", null, true, author);
+        store.recordDeployment("demo", "1.0.0", "{}", null, true, author);
+
+        verify(jdbcTemplate).update(
+                contains("deployed_by, actor_kind"),
+                any(),
+                eq("demo"),
+                eq("1.0.0"),
+                eq("{}"),
+                eq(null),
+                any(),
+                eq(true),
+                eq("alice"),
+                eq("human_ui")
+        );
+        verify(jdbcTemplate).update(
+                contains("deployed_by = ?, actor_kind = ?"),
+                eq("{}"),
+                eq(null),
+                any(),
+                eq(true),
+                eq("alice"),
+                eq("human_ui"),
+                eq("demo"),
+                eq("1.0.0")
         );
     }
 
@@ -106,7 +145,9 @@ class ApplicationBundleSnapshotStoreTest {
                 eq("{}"),
                 eq(null),
                 any(),
-                activeCaptor.capture()
+                activeCaptor.capture(),
+                eq(null),
+                eq(null)
         );
         assertTrue(activeCaptor.getValue());
     }
@@ -129,6 +170,8 @@ class ApplicationBundleSnapshotStoreTest {
                 eq(null),
                 any(),
                 activeCaptor.capture(),
+                eq(null),
+                eq(null),
                 eq("demo"),
                 eq("2.0.0")
         );
