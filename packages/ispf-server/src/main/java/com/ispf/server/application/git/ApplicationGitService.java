@@ -198,6 +198,40 @@ public class ApplicationGitService {
         ApplicationGitRemoteClient.FetchedBundle fetched =
                 remoteClient.fetchBundle(provider, remoteUrl, bundlePath, ref, token);
 
+        ApplicationBundleDeployService.BundleManifest auditManifest = parseManifestOrNull(fetched.contentJson());
+        BundleChangeAudit.Change change = (auditManifest != null
+                ? BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, auditManifest)
+                : BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, (String) null))
+                .withSource("git")
+                .withExtra("gitRef", fetched.ref())
+                .withExtra("gitSha", fetched.commitSha());
+        Map<String, Object> gitMeta = gitMeta(provider, remoteUrl, bundlePath, fetched);
+        Map<String, Object> deployResult = changeAudit.record(change, () -> verifyAndDeploy(appId, fetched, gitMeta));
+        if (BundleValidationResult.ERROR.equals(deployResult.get("status"))) {
+            return deployResult;
+        }
+        Map<String, Object> response = new LinkedHashMap<>(deployResult);
+        response.put("git", gitMeta);
+
+        boolean activated = Boolean.TRUE.equals(deployResult.get("snapshotActive"));
+        String version = String.valueOf(deployResult.getOrDefault("version", change.bundleVersion()));
+        snapshotStore.updateGitProvenance(appId, version, fetched.ref(), fetched.commitSha());
+        if (activated) {
+            bindingStore.updateLastSynced(appId, fetched.commitSha(), version, Instant.now());
+        }
+        return response;
+    }
+
+    /**
+     * Parse, license check, validation and deploy of a fetched bundle. Runs inside the audited
+     * operation so rejections are recorded as failures, as on {@code POST /deploy}. A validation
+     * refusal returns status {@code ERROR}, which deploy itself never returns.
+     */
+    private Map<String, Object> verifyAndDeploy(
+            String appId,
+            ApplicationGitRemoteClient.FetchedBundle fetched,
+            Map<String, Object> gitMeta
+    ) {
         @SuppressWarnings("unchecked")
         Map<String, Object> raw;
         ApplicationBundleDeployService.BundleManifest manifest;
@@ -232,29 +266,19 @@ public class ApplicationGitService {
                 Map<String, Object> validationMap = validation.toMap();
                 validationMap.put("errors", errors);
                 failed.put("validation", validationMap);
-                failed.put("git", gitMeta(provider, remoteUrl, bundlePath, fetched));
+                failed.put("git", gitMeta);
                 return failed;
             }
         }
+        return bundleDeployService.deploy(appId, manifest, false, false);
+    }
 
-        ApplicationBundleDeployService.BundleManifest deployManifest = manifest;
-        Map<String, Object> deployResult = changeAudit.record(
-                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, deployManifest)
-                        .withSource("git")
-                        .withExtra("gitRef", fetched.ref())
-                        .withExtra("gitSha", fetched.commitSha()),
-                () -> bundleDeployService.deploy(appId, deployManifest, false, false)
-        );
-        Map<String, Object> response = new LinkedHashMap<>(deployResult);
-        response.put("git", gitMeta(provider, remoteUrl, bundlePath, fetched));
-
-        boolean activated = Boolean.TRUE.equals(deployResult.get("snapshotActive"));
-        String version = String.valueOf(deployResult.getOrDefault("version", manifest.version()));
-        snapshotStore.updateGitProvenance(appId, version, fetched.ref(), fetched.commitSha());
-        if (activated) {
-            bindingStore.updateLastSynced(appId, fetched.commitSha(), version, Instant.now());
+    private ApplicationBundleDeployService.BundleManifest parseManifestOrNull(String json) {
+        try {
+            return objectMapper.readValue(json, ApplicationBundleDeployService.BundleManifest.class);
+        } catch (Exception ex) {
+            return null;
         }
-        return response;
     }
 
     /**
