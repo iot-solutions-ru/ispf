@@ -149,7 +149,7 @@ public class AuditActorResolver {
         raw.codePoints()
                 .map(cp -> Character.isISOControl(cp) ? ' ' : cp)
                 .forEach(cleaned::appendCodePoint);
-        String trimmed = cleaned.toString().trim();
+        String trimmed = AuditTextRedactor.redact(cleaned.toString()).trim();
         if (trimmed.isEmpty()) {
             return null;
         }

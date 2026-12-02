@@ -4,6 +4,7 @@ import com.ispf.server.audit.AuditActor;
 import com.ispf.server.audit.AuditActorKind;
 import com.ispf.server.audit.AuditActorResolver;
 import com.ispf.server.audit.AuditEventService;
+import com.ispf.server.audit.AuditTextRedactor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -260,7 +261,7 @@ public class BundleChangeAudit {
             details.put("errors", errors);
         }
         if (failure != null) {
-            details.put("error", truncate(failure.getClass().getSimpleName() + ": " + failure.getMessage()));
+            details.put("error", safeText(failure.getClass().getSimpleName() + ": " + failure.getMessage()));
         }
         return details;
     }
@@ -421,7 +422,12 @@ public class BundleChangeAudit {
         if (!(errors instanceof List<?> list)) {
             return List.of();
         }
-        return list.stream().limit(MAX_ERROR_SAMPLES).map(item -> truncate(String.valueOf(item))).toList();
+        return list.stream().limit(MAX_ERROR_SAMPLES).map(item -> safeText(String.valueOf(item))).toList();
+    }
+
+    /** Redacts credentials first, so truncation never leaves part of a secret behind. */
+    static String safeText(String value) {
+        return truncate(AuditTextRedactor.redact(value));
     }
 
     static String truncate(String value) {

@@ -245,6 +245,8 @@ class AuditActorResolverTest {
         bind(request, user("alice"));
 
         assertThat(resolver.resolve().reason()).isEqualTo("hotfix INC-42");
+        assertThat(AuditActorResolver.sanitizeReason("retry with https://u:p4ss@git.example.com/r.git"))
+                .isEqualTo("retry with https://[REDACTED]@git.example.com/r.git");
         assertThat(AuditActorResolver.sanitizeReason("x".repeat(900))).hasSize(AuditActorResolver.MAX_REASON_LENGTH);
         assertThat(AuditActorResolver.sanitizeReason("   ")).isNull();
     }

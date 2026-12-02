@@ -134,6 +134,41 @@ class ApplicationGitPullAuditTest {
     }
 
     @Test
+    void credentialsInRemoteErrorsAreRedactedBeforeAudit() {
+        when(remoteClient.fetchBundle(anyString(), anyString(), anyString(), eq("main"), anyString()))
+                .thenThrow(new IllegalStateException(
+                        "GET https://x-access-token:ghs_SECRETvalue0123456789abcd@github.com/acme/app.git"
+                                + "?access_token=qwerty123 failed; Authorization: Bearer eyJsecret.token.value"));
+
+        assertThatThrownBy(() -> service.pullRelease(APP_ID, null)).isInstanceOf(IllegalStateException.class);
+
+        String error = String.valueOf(auditDetails().get("error"));
+        assertThat(error)
+                .doesNotContain("ghs_SECRETvalue0123456789abcd")
+                .doesNotContain("x-access-token")
+                .doesNotContain("qwerty123")
+                .doesNotContain("eyJsecret.token.value")
+                .contains("https://[REDACTED]@github.com/acme/app.git")
+                .contains("access_token=[REDACTED]")
+                .contains("Authorization: Bearer [REDACTED]");
+    }
+
+    @Test
+    void credentialsInValidationErrorsAreRedactedBeforeAudit() {
+        remoteReturns(VALID_BUNDLE);
+        when(validator.validate(eq(APP_ID), any())).thenReturn(BundleValidationResult.error(
+                List.of("dataSources[0].url: https://svc:pa55word@db.internal/app?password=hunter2 unreachable"),
+                List.of(), List.of()));
+
+        service.pullRelease(APP_ID, null);
+
+        assertThat(auditDetails().get("errors").toString())
+                .doesNotContain("pa55word")
+                .doesNotContain("hunter2")
+                .contains("https://[REDACTED]@db.internal/app?password=[REDACTED]");
+    }
+
+    @Test
     void invalidJsonIsAuditedAsFailure() {
         remoteReturns("{not json");
 
