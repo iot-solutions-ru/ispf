@@ -839,6 +839,64 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already require a declared source event
+     * when a target object is set, and then store the trimmed name themselves. A blank target object
+     * skips the lookup. Writing {@code targetObjectPath} checks the names already stored, and
+     * {@code secondEventName} is checked the same way as {@code eventName}. A value with surrounding
+     * whitespace is rejected so the stored name matches the trimmed name create and update keep, and a
+     * {@code secondEventName} list must already be in the normalized form create and update store
+     * ({@code a,b}: no spaces around entries, no empty entries).
+     */
+    public void validateExternalSourceEvent(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"eventName".equals(name)
+                        && !"secondEventName".equals(name)
+                        && !"targetObjectPath".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        if (!text.equals(text.trim())) {
+            throw new IllegalArgumentException(name + " must not have surrounding whitespace");
+        }
+        if ("eventName".equals(name)) {
+            validateSourceEvent(storedText(node, "targetObjectPath"), text);
+            return;
+        }
+        if ("secondEventName".equals(name)) {
+            if (!text.equals(normalizeSecondEventName(text))) {
+                throw new IllegalArgumentException(
+                        "secondEventName must be comma-separated names without spaces or empty entries"
+                );
+            }
+            validateSecondSourceEvents(storedText(node, "targetObjectPath"), text);
+            return;
+        }
+        String eventName = storedText(node, "eventName");
+        if (!eventName.isBlank()) {
+            validateSourceEvent(text, eventName);
+        }
+        String secondEventName = storedText(node, "secondEventName");
+        if (!secondEventName.isBlank()) {
+            validateSecondSourceEvents(text, secondEventName);
+        }
+    }
+
+    private static String storedText(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .filter(String.class::isInstance)
+                .map(Object::toString)
+                .orElse("");
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
