@@ -997,10 +997,7 @@ public class EventCorrelatorService {
             validateSecondSourceEvents(storedText(node, "targetObjectPath"), text);
             return;
         }
-        String eventName = storedText(node, "eventName");
-        if (!eventName.isBlank()) {
-            validateSourceEvent(text, eventName);
-        }
+        validateSourceEvent(text, storedText(node, "eventName"));
         String secondEventName = storedText(node, "secondEventName");
         if (!secondEventName.isBlank()) {
             validateSecondSourceEvents(text, secondEventName);

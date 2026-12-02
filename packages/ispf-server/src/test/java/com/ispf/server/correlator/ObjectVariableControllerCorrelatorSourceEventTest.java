@@ -49,7 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class EventCorrelatorServiceMissingSourceEventVariableTest {
+class ObjectVariableControllerCorrelatorSourceEventTest {
 
     private static final String DEVICE_PATH = "root.platform.devices.evt-proof";
     private static final String OTHER_DEVICE_PATH = "root.platform.devices.evt-other";
@@ -231,6 +231,28 @@ class EventCorrelatorServiceMissingSourceEventVariableTest {
 
         assertEquals("Unknown object: " + deletedPath, exception.getMessage());
         verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("eventName"), any());
+    }
+
+    @Test
+    void targetPathWithBlankStoredEventIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("", ""));
+        when(objectManager.tree()).thenReturn(deviceTree());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "targetObjectPath",
+                        text("targetObjectPath", DEVICE_PATH),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Unknown event: ", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("targetObjectPath"), any());
     }
 
     @Test
