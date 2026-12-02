@@ -58,6 +58,17 @@ From this release, SQL of a registered application runs as a database login that
 
 Helm: `ispf.applications.sqlIsolationMode` in [`values.yaml`](../../deploy/helm/ispf/values.yaml); the chart does not create the PostgreSQL user, so grant `CREATEROLE` and adjust `pg_hba.conf` on the database you point it at.
 
+## Platform upgrade: AI model defaults
+
+From this release no AI setting points at a public service by default. Installs that already set provider, base URL and model are not affected.
+
+| Item | What to do |
+|------|------------|
+| `ispf.ai.model` default | Was `gpt-4o-mini`, now empty. If provider and base URL are set but the model is not, set `ISPF_AI_MODEL` (or `ai.model` in System → Settings) to the model id your model server serves. With an empty model the request goes out with `"model": ""` and the model server rejects it. |
+| BPMN AI tasks | `LLM_COMPLETE` and prompt-only `INVOKE_AGENT` used `https://api.openai.com/v1` when `ispf.ai.base-url` was empty. They now fail with `LLM base URL is not configured`. Set `ISPF_AI_BASE_URL`, or put `baseUrl` in the metadata of the credential named by `modelRef`. With provider `noop` the tasks return the same `AI disabled (noop)` stub as before. |
+| `.env.example` | No AI provider is enabled and every AI line is commented. An existing `.env` keeps its own values. |
+| Unchanged | `ispf.ai.provider` default `noop`, `ispf.ai.base-url` default empty, `api-key-env` default `OPENAI_API_KEY` (read when `ispf.ai.api-key` is empty). |
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)

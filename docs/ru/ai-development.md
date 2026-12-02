@@ -131,10 +131,10 @@ ispf:
 ispf:
   ai:
     enabled: true
-    provider: openai-compatible   # noop | openai-compatible | ollama | custom-url
-    base-url: https://api.openai.com/v1
-    model: gpt-4o-mini
-    api-key-env: OPENAI_API_KEY
+    provider: openai-compatible   # по умолчанию noop; noop | openai-compatible | ollama | custom-url
+    base-url: http://llm.local:8000/v1   # по умолчанию пусто; здесь — свой сервер vLLM в сети предприятия
+    model: Qwen/Qwen2.5-14B-Instruct     # по умолчанию пусто; имя модели на этом сервере
+    api-key-env: OPENAI_API_KEY   # имя переменной окружения с ключом, если api-key не задан
     timeout-seconds: 600
     agent-max-steps: 256
     agent-max-tokens: 16384
@@ -145,6 +145,7 @@ ispf:
 
 - При `agent-require-approval-for-mutate: true` (по умолчанию в промышленном профиле) любые изменяющие действия (`create_object`, `import_package` и др.) приостанавливаются до нажатия кнопки **«Утвердить план»** в интерфейсе, а факт одобрения фиксируется в журнале аудита.
 - Ключ API считывается из переменной окружения, указанной в `api-key-env`, и никогда не сохраняется в базе данных или логах.
+- Встроенной модели и адреса «по умолчанию» нет: пока `base-url` пуст, агент сообщает, что провайдер не настроен, а BPMN-задача `LLM_COMPLETE` завершается ошибкой `LLM base URL is not configured`. Для YandexGPT и GigaChat отдельного адаптера нет; подключайте их только через OpenAI-совместимую точку доступа или шлюз, который вы проверили сами.
 
 ---
 

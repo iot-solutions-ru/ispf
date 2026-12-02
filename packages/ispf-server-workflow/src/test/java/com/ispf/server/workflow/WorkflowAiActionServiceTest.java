@@ -51,6 +51,71 @@ class WorkflowAiActionServiceTest {
     }
 
     @Test
+    void llmCompleteWithoutBaseUrlFailsInsteadOfCallingAPublicDefault() {
+        AiProperties ai = new AiProperties();
+        ai.setProvider("openai-compatible");
+        ai.setBaseUrl("");
+        WorkflowAiActionService configured = new WorkflowAiActionService(ai, emptyCredentials(), new ObjectMapper());
+
+        WorkflowException ex = assertThrows(
+                WorkflowException.class,
+                () -> configured.llmComplete("Summarize pump trend", "platform-default", 1000)
+        );
+        assertTrue(ex.getMessage().contains("base URL is not configured"));
+    }
+
+    @Test
+    void llmCompleteWithoutBaseUrlFailsForPlainModelRef() {
+        AiProperties ai = new AiProperties();
+        ai.setProvider("openai-compatible");
+        WorkflowAiActionService configured = new WorkflowAiActionService(ai, emptyCredentials(), new ObjectMapper());
+
+        WorkflowException ex = assertThrows(
+                WorkflowException.class,
+                () -> configured.llmComplete("Summarize pump trend", "some-model", 1000)
+        );
+        assertTrue(ex.getMessage().contains("ISPF_AI_BASE_URL"));
+    }
+
+    @Test
+    void llmCompleteUsesBaseUrlFromCredentialMetadata() {
+        AiProperties ai = new AiProperties();
+        ai.setProvider("openai-compatible");
+        CredentialLookup credentials = new CredentialLookup() {
+            @Override
+            public Optional<String> resolveSecret(String objectPath) {
+                return Optional.of("site-key");
+            }
+
+            @Override
+            public Map<String, Object> describe(String objectPath) {
+                return Map.of("metadataJson", "{\"baseUrl\":\"http://127.0.0.1:1/v1\",\"model\":\"site-model\"}");
+            }
+        };
+        WorkflowAiActionService configured = new WorkflowAiActionService(ai, credentials, new ObjectMapper());
+
+        WorkflowException ex = assertThrows(
+                WorkflowException.class,
+                () -> configured.llmComplete("Summarize pump trend", "root.platform.credentials.llm", 1000)
+        );
+        assertTrue(ex.getMessage().startsWith("LLM_COMPLETE failed"));
+    }
+
+    private static CredentialLookup emptyCredentials() {
+        return new CredentialLookup() {
+            @Override
+            public Optional<String> resolveSecret(String objectPath) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Map<String, Object> describe(String objectPath) {
+                return Map.of();
+            }
+        };
+    }
+
+    @Test
     void invokeAgentRejectsMaxStepsAboveOne() {
         WorkflowException ex = assertThrows(
                 WorkflowException.class,
