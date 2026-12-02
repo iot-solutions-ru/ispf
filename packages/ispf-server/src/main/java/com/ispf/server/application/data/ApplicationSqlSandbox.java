@@ -378,18 +378,18 @@ public class ApplicationSqlSandbox {
     }
 
     /**
-     * Quoted once per login, not per pooled connection. PostgreSQL folds the schema to lower case where the login
-     * is provisioned (and cuts it to 63 characters), so that name is quoted; the server does the quoting. H2 keeps the allowlisted
-     * name unquoted, as before.
+     * Built once per login, not per pooled connection, from a name the database returned. PostgreSQL folds the
+     * schema to lower case where the login is provisioned (and cuts it to 63 characters), so that name is quoted by
+     * the server. H2 keeps the allowlisted name unquoted, as before, and the database confirms it.
      */
     private String activateSchemaSql(Connection platform, RelationalDbKind kind, String schemaName)
             throws SQLException {
-        String schema = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
-        if (kind == RelationalDbKind.POSTGRESQL) {
-            schema = ApplicationSqlLogins.SqlQuoter.postgres(platform)
-                    .identifier(ApplicationSchemaSupport.requireSimpleIdentifier(
-                            ApplicationSqlLogins.postgresSchemaKey(schema)));
-        }
+        ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
+        String schema = kind == RelationalDbKind.POSTGRESQL
+                ? ApplicationSqlLogins.SqlQuoter.postgres(platform).identifier(
+                        ApplicationSchemaSupport.requireSimpleIdentifier(
+                                ApplicationSqlLogins.postgresSchemaKey(schemaName)))
+                : ApplicationSqlLogins.SqlQuoter.h2(platform).identifier(schemaName);
         return dialect.activateSchemaSql(schema);
     }
 

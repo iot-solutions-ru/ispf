@@ -349,7 +349,7 @@ final class ApplicationSqlLogins {
         if (!replaceable) {
             return false;
         }
-        SqlQuoter quoter = postgres ? SqlQuoter.postgres(platform) : SqlQuoter.h2();
+        SqlQuoter quoter = postgres ? SqlQuoter.postgres(platform) : SqlQuoter.h2(platform);
         StringBuilder ids = new StringBuilder();
         for (String appId : appIds) {
             if (!ApplicationSchemaSupport.isValidAppId(appId)) {
@@ -411,10 +411,11 @@ final class ApplicationSqlLogins {
      */
     static boolean provisionH2(Connection platform, String schemaName, String login, String password)
             throws SQLException {
-        SqlQuoter quoter = SqlQuoter.h2();
+        String checkedPassword = requireH2Password(password);
+        SqlQuoter quoter = SqlQuoter.h2(platform);
         String schema = quoter.identifier(schemaName);
         String user = quoter.identifier(login);
-        String passwordLiteral = quoter.literal(requireH2Password(password));
+        String passwordLiteral = quoter.literal(checkedPassword);
         if (exists(platform, "SELECT 1 FROM information_schema.users WHERE LOWER(user_name) = LOWER(?) AND is_admin",
                 login)) {
             throw new SQLException("H2 user " + login + " has admin rights");
@@ -537,9 +538,13 @@ final class ApplicationSqlLogins {
     }
 
     /**
-     * Turns a name or text into SQL for DDL. PostgreSQL asks the server, so the quoting is the server's own
-     * (it also follows {@code standard_conforming_strings}); H2 keeps allowlisted names unquoted, because quoting
-     * would change their case, and escapes {@code '} in literals.
+     * Turns a name or text into SQL for DDL, and the database does the work in both cases: the text of a statement
+     * only ever contains what the database itself returned.
+     * <p>PostgreSQL quotes with {@code quote_ident} / {@code quote_literal}, so the result also follows
+     * {@code standard_conforming_strings}. H2 keeps an allowlisted name unquoted, because quoting would change its
+     * case: the name is checked in Java first and again by the database, which returns it only when it matches
+     * {@code [A-Za-z_][A-Za-z0-9_]*}. H2 literals are quoted by the database as well (only {@code '} is special in
+     * an H2 string).
      */
     interface SqlQuoter {
 
@@ -561,26 +566,31 @@ final class ApplicationSqlLogins {
             };
         }
 
-        static SqlQuoter h2() {
+        static SqlQuoter h2(Connection connection) {
             return new SqlQuoter() {
                 @Override
-                public String identifier(String name) {
-                    return ApplicationSchemaSupport.requireExistingSimpleIdentifier(name);
+                public String identifier(String name) throws SQLException {
+                    ApplicationSchemaSupport.requireExistingSimpleIdentifier(name);
+                    return serverQuote(connection, "SELECT CASE WHEN REGEXP_LIKE(CAST(? AS VARCHAR),"
+                            + " '^[A-Za-z_][A-Za-z0-9_]*$') THEN CAST(? AS VARCHAR) END", name, name);
                 }
 
                 @Override
-                public String literal(String value) {
-                    return "'" + value.replace("'", "''") + "'";
+                public String literal(String value) throws SQLException {
+                    return serverQuote(connection,
+                            "SELECT '''' || REPLACE(CAST(? AS VARCHAR), '''', '''''') || ''''", value);
                 }
             };
         }
 
-        private static String serverQuote(Connection connection, String sql, String value) throws SQLException {
+        private static String serverQuote(Connection connection, String sql, String... values) throws SQLException {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setString(1, value);
+                for (int i = 0; i < values.length; i++) {
+                    statement.setString(i + 1, values[i]);
+                }
                 try (ResultSet rs = statement.executeQuery()) {
                     if (!rs.next() || rs.getString(1) == null) {
-                        throw new SQLException("The server returned no quoted value");
+                        throw new SQLException("The database returned no quoted value");
                     }
                     return rs.getString(1);
                 }

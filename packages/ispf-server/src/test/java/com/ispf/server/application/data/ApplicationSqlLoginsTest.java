@@ -183,6 +183,29 @@ class ApplicationSqlLoginsTest {
     }
 
     @Test
+    void h2QuoterReturnsTheNameAsIsAndQuotesLiteralsInTheDatabase() throws Exception {
+        String url = "jdbc:h2:mem:logins-" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
+        try (Connection platform = DriverManager.getConnection(url + ";DB_CLOSE_DELAY=-1", "sa", "")) {
+            ApplicationSqlLogins.SqlQuoter quoter = ApplicationSqlLogins.SqlQuoter.h2(platform);
+            assertThat(quoter.identifier("App_Demo1")).isEqualTo("App_Demo1");
+            assertThat(quoter.identifier("a".repeat(70))).isEqualTo("a".repeat(70));
+            for (String bad : new String[] {"a-b", "a b", "a'b", "a\"b", "1a", "", "a;b"}) {
+                assertThatThrownBy(() -> quoter.identifier(bad)).isInstanceOf(IllegalArgumentException.class);
+            }
+            assertThat(quoter.literal("abc")).isEqualTo("'abc'");
+            assertThat(quoter.literal("it's")).isEqualTo("'it''s'");
+            assertThat(quoter.literal("a\\b")).isEqualTo("'a\\b'");
+            for (String value : new String[] {"plain", "it's", "a\\b", "x' OR '1'='1", "\\'; DROP TABLE t; --"}) {
+                try (Statement statement = platform.createStatement();
+                     var rs = statement.executeQuery("SELECT " + quoter.literal(value))) {
+                    rs.next();
+                    assertThat(rs.getString(1)).isEqualTo(value);
+                }
+            }
+        }
+    }
+
+    @Test
     void outboxViewIsNotCreatedWhenNoIdIsValid() throws Exception {
         Connection platform = mock(Connection.class);
         PreparedStatement none = mock(PreparedStatement.class);
