@@ -2,7 +2,9 @@ package com.ispf.server.ai.agent;
 
 import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.operator.OperatorAppUiService;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
@@ -28,11 +30,19 @@ public class OperatorAgentScopeService {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Scope of the operator agent for {@code appId}. {@link OperatorAgentScope#appId()} is the canonical
+     * (tenant-prefixed for tenant callers) id that keys sessions, documents, and memory. A tenant caller only
+     * reaches operator apps of its own tenant: anything else is a 404, with no fallback to platform bundles.
+     */
     public OperatorAgentScope resolve(String appId) throws Exception {
         if (appId == null || appId.isBlank()) {
             throw new IllegalArgumentException("appId is required");
         }
         String normalizedAppId = appId.trim();
+        if (operatorAppUiService.isTenantCaller()) {
+            return resolveForTenant(normalizedAppId);
+        }
         Set<String> prefixes = new LinkedHashSet<>();
         String title = normalizedAppId;
 
@@ -75,6 +85,29 @@ public class OperatorAgentScopeService {
 
         String briefingRoot = prefixes.iterator().next();
         return new OperatorAgentScope(normalizedAppId, title, List.copyOf(prefixes), briefingRoot);
+    }
+
+    /** Canonical id the current caller would use for {@code appId}; no existence check. */
+    public String canonicalAppId(String appId) {
+        return operatorAppUiService.canonicalAppId(appId);
+    }
+
+    private OperatorAgentScope resolveForTenant(String appId) throws Exception {
+        Map<String, Object> ui;
+        try {
+            ui = operatorAppUiService.getUi(appId);
+        } catch (ResponseStatusException | IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Operator app not found: " + appId, ex);
+        }
+        String canonicalAppId = stringOr(ui.get("appId"), operatorAppUiService.canonicalAppId(appId));
+        Set<String> prefixes = new LinkedHashSet<>();
+        collectFromUi(ui, canonicalAppId, prefixes);
+        int tenantPrefixEnd = canonicalAppId.indexOf("__");
+        String localAppId = tenantPrefixEnd > 0 ? canonicalAppId.substring(tenantPrefixEnd + 2) : canonicalAppId;
+        prefixes.add(ApplicationBundleDeployService.applicationTreePath(localAppId));
+        prefixes.add(ApplicationBundleDeployService.operatorAppTreePath(localAppId));
+        String title = stringOr(ui.get("title"), appId);
+        return new OperatorAgentScope(canonicalAppId, title, List.copyOf(prefixes), prefixes.iterator().next());
     }
 
     @SuppressWarnings("unchecked")

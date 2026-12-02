@@ -314,6 +314,18 @@ public class OperatorAppUiService {
         return getUi(resolvedAppId, authentication);
     }
 
+    /**
+     * Storage id of an operator app for the current caller: a tenant caller's ids are prefixed with
+     * {@code <tenantId>__}, so per-app data (documents, agent memory, sessions) keyed by it stays in the tenant.
+     */
+    public String canonicalAppId(String appId) {
+        return resolveTenantAppId(appId == null ? null : appId.trim(), SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    public boolean isTenantCaller() {
+        return tenantScopeService.resolveTenantId(SecurityContextHolder.getContext().getAuthentication()).isPresent();
+    }
+
     private String resolveTenantAppId(String appId, Authentication authentication) {
         if (appId == null || appId.isBlank()) {
             return appId;
