@@ -4,6 +4,7 @@ import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService.PullFromTreeOptions;
 import com.ispf.server.application.bundle.ApplicationBundleSnapshotStore;
+import com.ispf.server.application.bundle.BundleChangeAudit;
 import com.ispf.server.application.bundle.BundleManifestValidator;
 import com.ispf.server.application.bundle.BundleValidationResult;
 import com.ispf.server.application.data.ApplicationDataStore;
@@ -49,6 +50,7 @@ public class ApplicationGitService {
     private final BundleManifestValidator bundleManifestValidator;
     private final CommercialBundleLicenseVerifier licenseVerifier;
     private final ObjectMapper objectMapper;
+    private final BundleChangeAudit changeAudit;
 
     public ApplicationGitService(
             ApplicationGitBindingStore bindingStore,
@@ -60,7 +62,8 @@ public class ApplicationGitService {
             ApplicationBundlePullFromTreeService pullFromTreeService,
             BundleManifestValidator bundleManifestValidator,
             CommercialBundleLicenseVerifier licenseVerifier,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            BundleChangeAudit changeAudit
     ) {
         this.bindingStore = bindingStore;
         this.dataStore = dataStore;
@@ -72,6 +75,7 @@ public class ApplicationGitService {
         this.bundleManifestValidator = bundleManifestValidator;
         this.licenseVerifier = licenseVerifier;
         this.objectMapper = objectMapper;
+        this.changeAudit = changeAudit;
     }
 
     @Transactional(readOnly = true)
@@ -233,7 +237,14 @@ public class ApplicationGitService {
             }
         }
 
-        Map<String, Object> deployResult = bundleDeployService.deploy(appId, manifest, false, false);
+        ApplicationBundleDeployService.BundleManifest deployManifest = manifest;
+        Map<String, Object> deployResult = changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, deployManifest)
+                        .withSource("git")
+                        .withExtra("gitRef", fetched.ref())
+                        .withExtra("gitSha", fetched.commitSha()),
+                () -> bundleDeployService.deploy(appId, deployManifest, false, false)
+        );
         Map<String, Object> response = new LinkedHashMap<>(deployResult);
         response.put("git", gitMeta(provider, remoteUrl, bundlePath, fetched));
 
