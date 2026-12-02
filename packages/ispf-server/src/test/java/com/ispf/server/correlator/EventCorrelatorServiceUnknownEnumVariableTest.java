@@ -3,6 +3,7 @@ package com.ispf.server.correlator;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -206,6 +207,110 @@ class EventCorrelatorServiceUnknownEnumVariableTest {
     }
 
     @Test
+    void sequenceEventNameEqualToSecondEventNameIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "patternType",
+                textSchema("patternType"),
+                true,
+                true,
+                text("patternType", "SEQUENCE")
+        ));
+        correlator.addVariable(new Variable(
+                "secondEventName",
+                textSchema("secondEventName"),
+                true,
+                true,
+                text("secondEventName", "cleared")
+        ));
+        correlator.addVariable(new Variable(
+                "eventName",
+                textSchema("eventName"),
+                true,
+                true,
+                text("eventName", "alarm")
+        ));
+        assertRejected(correlator, "eventName", "cleared", "secondEventName must differ from eventName");
+    }
+
+    @Test
+    void webhookActionWithUnsafeStoredTargetIsRejected() {
+        assertActionTypeRejected("SEND_WEBHOOK", "ftp://example.test/hook", null, "URL scheme must be http or https");
+    }
+
+    @Test
+    void fireEventActionWithoutObjectPathIsRejected() {
+        assertActionTypeRejected("FIRE_EVENT", "alarm", null, "FIRE_EVENT requires objectPath");
+    }
+
+    @Test
+    void openReportActionWithUnknownReportIsRejected() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        assertActionTypeRejected(
+                "OPEN_OPERATOR_REPORT",
+                "root.platform.reports.missing",
+                null,
+                "Unknown report: root.platform.reports.missing"
+        );
+    }
+
+    @Test
+    void workflowActionWithUnknownWorkflowIsRejected() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        assertActionTypeRejected(
+                "RUN_WORKFLOW",
+                "root.platform.workflows.missing",
+                null,
+                "Unknown workflow: root.platform.workflows.missing"
+        );
+    }
+
+    @Test
+    void setVariableActionWithoutObjectPathIsRejected() {
+        assertActionTypeRejected("SET_VARIABLE", "temp=1", null, "SET_VARIABLE requires objectPath");
+    }
+
+    @Test
+    void setVariableActionWithUnknownVariableIsRejected() {
+        ObjectTree tree = new ObjectTree();
+        tree.register(new PlatformObject(
+                "plant",
+                "root.platform.devices.plant",
+                ObjectType.DEVICE,
+                "Plant",
+                "",
+                null
+        ));
+        when(objectManager.tree()).thenReturn(tree);
+        assertActionTypeRejected(
+                "SET_VARIABLE",
+                "temp=1",
+                "root.platform.devices.plant",
+                "Unknown variable: temp"
+        );
+    }
+
+    @Test
+    void actionTargetWriteIsCheckedAgainstStoredFireEvent() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "actionType",
+                textSchema("actionType"),
+                true,
+                true,
+                text("actionType", "FIRE_EVENT")
+        ));
+        correlator.addVariable(new Variable(
+                "actionTarget",
+                textSchema("actionTarget"),
+                true,
+                true,
+                text("actionTarget", "other")
+        ));
+        assertRejected(correlator, "actionTarget", "alarm", "FIRE_EVENT requires objectPath");
+    }
+
+    @Test
     void clearingSecondEventOnSequenceIsRejected() {
         PlatformObject correlator = correlatorNode();
         correlator.addVariable(new Variable(
@@ -223,6 +328,27 @@ class EventCorrelatorServiceUnknownEnumVariableTest {
                 text("secondEventName", "cleared")
         ));
         assertRejected(correlator, "secondEventName", "", "secondEventName is required for SEQUENCE pattern");
+    }
+
+    private void assertActionTypeRejected(String actionType, String storedTarget, String objectPath, String message) {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "actionTarget",
+                textSchema("actionTarget"),
+                true,
+                true,
+                text("actionTarget", storedTarget)
+        ));
+        if (objectPath != null) {
+            correlator.addVariable(new Variable(
+                    "targetObjectPath",
+                    textSchema("targetObjectPath"),
+                    true,
+                    true,
+                    text("targetObjectPath", objectPath)
+            ));
+        }
+        assertRejected(correlator, "actionType", actionType, message);
     }
 
     private void assertRejected(String name, String value, String message) {
@@ -274,7 +400,7 @@ class EventCorrelatorServiceUnknownEnumVariableTest {
                 null,
                 null,
                 null,
-                null,
+                objectManager,
                 null,
                 null,
                 null,

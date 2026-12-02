@@ -239,9 +239,9 @@ public class ObjectVariableController {
             variableMemberAccessService.requireWrite(existing, path, authentication);
             eventFilterObjectService.validateExternalVariable(node, name, value);
             objectVariableService.validateExternalAlertVariable(node, name, value);
+            eventCorrelatorService.validateExternalCorrelatorFields(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
-            eventCorrelatorService.validateExternalEnum(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
             WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;

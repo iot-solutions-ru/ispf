@@ -858,60 +858,90 @@ public class EventCorrelatorService {
 
     /**
      * Direct variable write. Correlator create and update accept only the declared pattern and action names,
-     * then check that the pattern still has its window and second event and that {@code SET_VARIABLE}
-     * still has a {@code variableName=value} target.
+     * then check the pattern against the window, event names and second event, and the action against its
+     * target. This applies the same cross-field rules to a single-field write: {@code patternType},
+     * {@code eventName} and {@code secondEventName} are checked against the stored pattern fields, and
+     * {@code actionType} and {@code actionTarget} against each other (webhook URL, fire event, report,
+     * workflow, and {@code SET_VARIABLE} assignment with its object path). {@code SEND_EMAIL} and
+     * {@code SEND_SMS} targets are checked by {@code validateExternalActionTarget}.
      */
-    public void validateExternalEnum(PlatformObject node, String name, DataRecord value) {
+    public void validateExternalCorrelatorFields(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.CORRELATOR
                 || value == null
                 || value.rowCount() == 0
                 || (!"patternType".equals(name) && !"actionType".equals(name)
-                        && !"actionTarget".equals(name) && !"secondEventName".equals(name))) {
+                        && !"actionTarget".equals(name) && !"secondEventName".equals(name)
+                        && !"eventName".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
             return;
         }
-        if ("patternType".equals(name)) {
-            try {
-                CorrelatorPatternType.valueOf(text);
-            } catch (IllegalArgumentException ex) {
-                throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
+        switch (name) {
+            case "patternType" -> {
+                try {
+                    CorrelatorPatternType.valueOf(text);
+                } catch (IllegalArgumentException ex) {
+                    throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
+                }
+                validateStoredPattern(
+                        text,
+                        storedText(node, "eventName"),
+                        storedText(node, "secondEventName"),
+                        storedInt(node, "windowSeconds")
+                );
             }
-            validateStoredPattern(
-                    text,
-                    storedText(node, "eventName"),
-                    storedText(node, "secondEventName"),
-                    storedInt(node, "windowSeconds")
-            );
-            return;
-        }
-        if ("secondEventName".equals(name)) {
-            validateStoredPattern(
+            case "eventName" -> {
+                if ("SEQUENCE".equals(patternName(node)) && text.equals(storedText(node, "secondEventName"))) {
+                    throw new IllegalArgumentException("secondEventName must differ from eventName");
+                }
+            }
+            case "secondEventName" -> validateStoredPattern(
                     patternName(node),
                     storedText(node, "eventName"),
                     text,
                     storedInt(node, "windowSeconds")
             );
-            return;
-        }
-        if ("actionTarget".equals(name)) {
-            if (CorrelatorActionType.SET_VARIABLE.name().equals(storedText(node, "actionType"))
-                    && !text.contains("=")) {
-                throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
+            case "actionTarget" -> validateStoredAction(node, storedText(node, "actionType"), text);
+            default -> {
+                CorrelatorActionType actionType;
+                try {
+                    actionType = CorrelatorActionType.valueOf(text);
+                } catch (IllegalArgumentException ex) {
+                    throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
+                }
+                validateStoredAction(node, actionType.name(), storedText(node, "actionTarget"));
             }
+        }
+    }
+
+    private void validateStoredAction(PlatformObject node, String actionTypeName, String actionTarget) {
+        CorrelatorActionType actionType;
+        try {
+            actionType = CorrelatorActionType.valueOf(actionTypeName);
+        } catch (IllegalArgumentException ex) {
             return;
         }
-        try {
-            CorrelatorActionType.valueOf(text);
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
+        if (actionType == CorrelatorActionType.SEND_EMAIL || actionType == CorrelatorActionType.SEND_SMS) {
+            return;
         }
-        if (CorrelatorActionType.SET_VARIABLE.name().equals(text)
-                && !storedText(node, "actionTarget").contains("=")) {
+        if (actionType == CorrelatorActionType.SET_VARIABLE && !actionTarget.contains("=")) {
             throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
+        }
+        if (actionTarget.isBlank()) {
+            throw new IllegalArgumentException("actionTarget is required");
+        }
+        String objectPath = storedText(node, "targetObjectPath").trim();
+        switch (actionType) {
+            case SEND_WEBHOOK -> OutboundUrlSafety.requireSafeHttpUrl(actionTarget, "", false);
+            case FIRE_EVENT -> validateFireEventAction(objectPath, actionType, actionTarget);
+            case OPEN_OPERATOR_REPORT -> validateAndResolveOpenReportAction(actionType, actionTarget);
+            case RUN_WORKFLOW -> validateAndResolveWorkflowAction(actionType, actionTarget);
+            case SET_VARIABLE -> validateSetVariableAction(objectPath, actionType, actionTarget);
+            default -> {
+            }
         }
     }
 
