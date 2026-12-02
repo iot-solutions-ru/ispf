@@ -72,6 +72,12 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
     private final Object replayLock = new Object();
     private final AtomicLong replaySeq = new AtomicLong();
     private ReplayCursor replayBuffer = new ReplayCursor(0, REPLAY_CAPACITY);
+    /** Client message types by {@code type}; any other type is ignored. */
+    private final Map<String, MessageHandler> messageHandlers = Map.of(
+            "subscribe", this::handleSubscribe,
+            "subscribe_events", this::handleSubscribeEvents,
+            "presence", this::handlePresence
+    );
 
     public ObjectWebSocketHandler(
             WebSocketProperties webSocketProperties,
@@ -170,28 +176,41 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         dispatchTextMessage(session, node, type);
     }
 
+    /** Message types a client may send on this socket. */
+    public Set<String> messageTypes() {
+        return messageHandlers.keySet();
+    }
+
     private void dispatchTextMessage(WebSocketSession session, JsonNode node, String type) throws IOException {
-        if ("subscribe".equals(type)) {
-            handleSubscribe(session, node);
-            return;
+        MessageHandler handler = messageHandlers.get(type);
+        if (handler != null) {
+            handler.handle(session, node);
         }
-        if ("subscribe_events".equals(type)) {
-            handleSubscribeEvents(session, node);
-            return;
+    }
+
+    /** Direct reply to a client message. Shares the per-session lock with queued sends: one writer at a time. */
+    private void sendReply(WebSocketSession session, Object payload) throws IOException {
+        TextMessage message = new TextMessage(objectMapper.writeValueAsString(payload));
+        synchronized (session) {
+            if (session.isOpen()) {
+                session.sendMessage(message);
+            }
         }
-        if ("presence".equals(type)) {
-            handlePresence(session, node);
-        }
+    }
+
+    @FunctionalInterface
+    private interface MessageHandler {
+        void handle(WebSocketSession session, JsonNode node) throws IOException;
     }
 
     private void handleSubscribeEvents(WebSocketSession session, JsonNode node) throws IOException {
         String appId = node.path("appId").asString(null);
         if (appId == null || appId.isBlank()) {
-            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(Map.of(
+            sendReply(session, Map.of(
                     "type", "subscribe_events_result",
                     "accepted", List.of(),
                     "rejected", List.of(Map.of("event", "*", "reason", "APP_ID_REQUIRED"))
-            ))));
+            ));
             return;
         }
         List<String> events = new ArrayList<>();
@@ -215,7 +234,7 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         response.put("type", "subscribe_events_result");
         response.put("appId", appId);
         response.putAll(result);
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
+        sendReply(session, response);
     }
 
     @SuppressWarnings("unchecked")
@@ -422,7 +441,7 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
                         ))
                         .toList()
         );
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(response)));
+        sendReply(session, response);
     }
 
     private static String sessionTenantId(WebSocketSession session) {
