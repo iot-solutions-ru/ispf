@@ -856,6 +856,32 @@ public class EventCorrelatorService {
         validatePayloadFilter(text);
     }
 
+    /**
+     * Direct variable write. Correlator create and update accept only the declared pattern and action names.
+     */
+    public void validateExternalEnum(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"patternType".equals(name) && !"actionType".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        try {
+            if ("patternType".equals(name)) {
+                CorrelatorPatternType.valueOf(text);
+            } else {
+                CorrelatorActionType.valueOf(text);
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown " + name + ": " + text);
+        }
+    }
+
     private void validatePayloadFilter(String payloadFilterExpr) {
         if (payloadFilterExpr == null || payloadFilterExpr.isBlank()) {
             return;
