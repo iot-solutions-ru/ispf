@@ -172,31 +172,22 @@ public class ApplicationGitService {
      */
     public Map<String, Object> pullRelease(String appId, PullRequest request) {
         requireApp(appId);
-        Map<String, Object> binding = bindingStore.find(appId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Git is not connected for application: " + appId
-                ));
-        String provider = String.valueOf(binding.get("provider"));
-        String remoteUrl = String.valueOf(binding.get("remoteUrl"));
-        String bundlePath = String.valueOf(binding.get("bundlePath"));
-        String defaultBranch = String.valueOf(binding.getOrDefault("defaultBranch", "main"));
-        String credentialPath = String.valueOf(binding.get("credentialObjectPath"));
-        String ref = validateRef(
-                request != null && request.ref() != null && !request.ref().isBlank()
-                        ? request.ref()
-                        : defaultBranch
-        );
-
-        String token = credentialService.resolveSecret(credentialPath)
-                .filter(value -> value != null && !value.isBlank())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "git credential is missing; reconnect with a token"
-                ));
-
-        ApplicationGitRemoteClient.FetchedBundle fetched =
-                remoteClient.fetchBundle(provider, remoteUrl, bundlePath, ref, token);
+        RemoteRelease remote;
+        try {
+            remote = fetchRelease(appId, request);
+        } catch (RuntimeException ex) {
+            changeAudit.recordFailure(
+                    BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, (String) null)
+                            .withSource("git")
+                            .withExtra("stage", "fetch"),
+                    ex
+            );
+            throw ex;
+        }
+        String provider = remote.provider();
+        String remoteUrl = remote.remoteUrl();
+        String bundlePath = remote.bundlePath();
+        ApplicationGitRemoteClient.FetchedBundle fetched = remote.fetched();
 
         ApplicationBundleDeployService.BundleManifest auditManifest = parseManifestOrNull(fetched.contentJson());
         BundleChangeAudit.Change change = (auditManifest != null
@@ -220,6 +211,46 @@ public class ApplicationGitService {
             bindingStore.updateLastSynced(appId, fetched.commitSha(), version, Instant.now());
         }
         return response;
+    }
+
+    private RemoteRelease fetchRelease(String appId, PullRequest request) {
+        Map<String, Object> binding = bindingStore.find(appId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Git is not connected for application: " + appId
+                ));
+        String provider = String.valueOf(binding.get("provider"));
+        String remoteUrl = String.valueOf(binding.get("remoteUrl"));
+        String bundlePath = String.valueOf(binding.get("bundlePath"));
+        String defaultBranch = String.valueOf(binding.getOrDefault("defaultBranch", "main"));
+        String credentialPath = String.valueOf(binding.get("credentialObjectPath"));
+        String ref = validateRef(
+                request != null && request.ref() != null && !request.ref().isBlank()
+                        ? request.ref()
+                        : defaultBranch
+        );
+
+        String token = credentialService.resolveSecret(credentialPath)
+                .filter(value -> value != null && !value.isBlank())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "git credential is missing; reconnect with a token"
+                ));
+
+        return new RemoteRelease(
+                provider,
+                remoteUrl,
+                bundlePath,
+                remoteClient.fetchBundle(provider, remoteUrl, bundlePath, ref, token)
+        );
+    }
+
+    private record RemoteRelease(
+            String provider,
+            String remoteUrl,
+            String bundlePath,
+            ApplicationGitRemoteClient.FetchedBundle fetched
+    ) {
     }
 
     /**

@@ -134,6 +134,17 @@ public class BundleChangeAudit {
         return result;
     }
 
+    /**
+     * Records a change that was refused before its operation could start (for example a Git pull
+     * whose remote could not be fetched). Inside another audited operation nothing is written.
+     */
+    public void recordFailure(Change change, Throwable failure) {
+        if (CURRENT.get() != null) {
+            return;
+        }
+        write(change, resolveActorSafely(), findActiveSafely(change.appId()), null, failure);
+    }
+
     /** Actor of the operation in progress on this thread, or a fresh resolution outside one. */
     public AuditActor currentActor() {
         AuditActor current = CURRENT.get();

@@ -34,7 +34,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Git pull rejections before deploy are audited as failures, like {@code POST /deploy}. */
+/** Git pull failures before deploy (fetch, parse, license, validation) are audited, like {@code POST /deploy}. */
 class ApplicationGitPullAuditTest {
 
     private static final String APP_ID = "git-audit";
@@ -49,6 +49,8 @@ class ApplicationGitPullAuditTest {
     private ApplicationBundleDeployService deployService;
     private BundleManifestValidator validator;
     private CommercialBundleLicenseVerifier licenseVerifier;
+    private ApplicationGitBindingStore bindingStore;
+    private PlatformCredentialService credentialService;
     private ApplicationGitService service;
 
     @BeforeEach
@@ -58,9 +60,9 @@ class ApplicationGitPullAuditTest {
         deployService = mock(ApplicationBundleDeployService.class);
         validator = mock(BundleManifestValidator.class);
         licenseVerifier = mock(CommercialBundleLicenseVerifier.class);
-        ApplicationGitBindingStore bindingStore = mock(ApplicationGitBindingStore.class);
+        bindingStore = mock(ApplicationGitBindingStore.class);
         ApplicationDataStore dataStore = mock(ApplicationDataStore.class);
-        PlatformCredentialService credentialService = mock(PlatformCredentialService.class);
+        credentialService = mock(PlatformCredentialService.class);
         ApplicationBundleSnapshotStore snapshotStore = mock(ApplicationBundleSnapshotStore.class);
 
         when(dataStore.findApp(APP_ID)).thenReturn(Optional.of(Map.of("appId", APP_ID)));
@@ -89,6 +91,46 @@ class ApplicationGitPullAuditTest {
                 objectMapper,
                 changeAudit
         );
+    }
+
+    @Test
+    void missingGitBindingIsAuditedAsFetchFailure() {
+        when(bindingStore.find(APP_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.pullRelease(APP_ID, null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Git is not connected");
+
+        assertThat(auditDetails())
+                .containsEntry("outcome", "failure")
+                .containsEntry("source", "git")
+                .containsEntry("stage", "fetch");
+    }
+
+    @Test
+    void missingTokenIsAuditedAsFetchFailure() {
+        when(credentialService.resolveSecret(anyString())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.pullRelease(APP_ID, null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("git credential is missing");
+
+        assertThat(auditDetails()).containsEntry("outcome", "failure").containsEntry("stage", "fetch");
+    }
+
+    @Test
+    void remoteFetchErrorIsAuditedAsFetchFailure() {
+        when(remoteClient.fetchBundle(anyString(), anyString(), anyString(), eq("main"), anyString()))
+                .thenThrow(new IllegalStateException("remote returned 404"));
+
+        assertThatThrownBy(() -> service.pullRelease(APP_ID, null))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(auditDetails())
+                .containsEntry("outcome", "failure")
+                .containsEntry("stage", "fetch")
+                .containsEntry("error", "IllegalStateException: remote returned 404");
+        verify(deployService, never()).deploy(anyString(), any(), anyBoolean(), anyBoolean());
     }
 
     @Test
