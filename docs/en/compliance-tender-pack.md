@@ -75,6 +75,54 @@ GAMP 5–style categories for computerized systems. ISPF is a **configurable ind
 
 ---
 
+## AI agent and customer data
+
+Checked against the code on `main` (2026-12-02). When you copy a statement into a tender response, copy its limits too.
+
+| Statement | What it rests on | Class |
+| --------- | ---------------- | ----- |
+| **ISPF does not train or fine-tune AI models on customer data.** | The platform has no training or fine-tuning code. It sends inference requests only (`/chat/completions`, Ollama `/api/chat`, `/embeddings` for context-pack search) to the endpoint the customer configured. What happens to those requests on the model side is governed by the model provider's terms, or by the customer when the model is self-hosted. | **Exists** |
+| **The customer connects the AI model; ISPF ships no built-in external model.** | No model weights ship with ISPF. Defaults: `ispf.ai.provider=noop`, empty `base-url`, empty `model`. No AI call is made until an administrator sets them (`ISPF_AI_*` or System → Settings). Supported providers: `openai-compatible` (vLLM, llama.cpp server, LocalAI, or an external provider the customer chooses), `ollama`, `custom-url`. No fallback to a public endpoint: BPMN `LLM_COMPLETE` with an empty base URL fails. YandexGPT and GigaChat have no built-in adapter. | **Exists** |
+| **Data stays inside the customer's perimeter; no telemetry to the vendor.** | No usage telemetry, crash reporting or analytics SDK in the server or the Web Console. OTLP metrics and tracing are off by default and go only to the customer's collector. The default install makes the outbound connections listed below. None of them carries object, telemetry, prompt or user data. With a self-hosted model, the update check off, and the catalog off or pointed at an internal mirror, the server itself connects only to hosts the customer configured. | **Exists**, with the default connections below |
+| **AI agent actions are recorded in the audit journal.** | Agent and MCP tool calls are recorded in the AI tool audit journal `ai_tool_audit`. Some AI paths are not recorded yet, and that journal is separate from the security journal `audit_events`. See the coverage list below and **G-09**. | **Partial** |
+
+If the customer points the agent at an external provider, prompts and the object data the agent reads go to that provider. That is the customer's choice and falls under the provider's terms.
+
+### Outbound connections in a default install
+
+| Connection | When | What is sent | How to turn it off |
+| ---------- | ---- | ------------ | ------------------ |
+| Update check `GET https://api.github.com/repos/iot-solutions-ru/ispf/releases/latest` | Hourly, server side (`ispf.platform.update.check-enabled=true`) | Anonymous request with `User-Agent: ispf-server`; no version, no installation id. GitHub sees the server's public IP. | `ISPF_UPDATE_CHECK_ENABLED=false` |
+| Solution catalog `https://marketplace.ispf.ai` | Server side, only when a user opens the catalog or installs from it (`ispf.marketplace.enabled=true`) | Catalog queries; on install or download, a random installation id and the listing slug; for paid listings, the activation code | `ISPF_MARKETPLACE_ENABLED=false`, or `ISPF_MARKETPLACE_DEFAULT_URL` pointed at an internal mirror |
+| Map tiles `https://{a,b,c}.tile.openstreetmap.org` | From the user's browser, when a dashboard map widget uses the default tile URL | Ordinary tile requests, which show the map area being viewed | Set the widget `tileUrl` to an internal tile server |
+
+Everything else that leaves the server goes where the customer points it: the AI base URL, federation peers, SIEM webhook, notification channels, application outbox, OTLP collector, Git remotes, device drivers.
+
+### AI agent audit coverage today
+
+Recorded in `ai_tool_audit`. Each row holds the signed-in user who ran the agent or MCP client, tool name, status, errors, provider, model, token counts, turn and step number, and time. Arguments are stored as a SHA-256 hash, not as text.
+
+- AI Studio agent, Admin Copilot and the operator agent profile: every completed model round (`agent_llm_round`), every tool call, including calls refused by a guard (`agent_tool_<name>`), parse errors, turn finish, and plan approval with the approving user (`agent_plan_approved`).
+- MCP clients over HTTP (`/api/v1/ai/mcp`) and stdio: every tool call, including MCP meta tools (`mcp_<tool>`).
+- `POST /api/v1/ai/tools/validate-bundle` (`validate_bundle`), `POST /api/v1/ai/tools/dry-run-deploy` (`dry_run_deploy`), `GET /api/v1/ai/models` (`list_models`), `POST /api/v1/ai/bundles/generate` (`generate_bundle`).
+
+Read access: `GET /api/v1/ai/agent/sessions/{id}/audit` (admin, JSON or CSV) while the session exists; totals in `GET /api/v1/ai/agent/metrics`.
+
+Not covered yet (tracked as **G-09**):
+
+1. `POST /api/v1/ai/solutions/generate`, including `apply=true`, which deploys a tree, dashboards and an alert, writes no `ai_tool_audit` row.
+2. BPMN AI tasks `LLM_COMPLETE` and `INVOKE_AGENT` write no `ai_tool_audit` row.
+3. `ai_tool_audit` is not part of `audit_events`. It is not in `GET /api/v1/audit/events`, its CSV export, the SIEM webhook or the hash chain. Agent actions write nothing to `audit_events`: for example, an object deleted by the agent produces no `object.deleted` event; only a delete through the REST API does.
+4. Object changes made by the agent are recorded in `object_config_audit` with actor `system`, not the user's name, and are not marked as agent changes.
+5. Bundle deploy, rollback and import, and edits of the object tree, functions, dashboards and alerts, are not written to `audit_events` for any actor, agent or human. Pull request [#986](https://github.com/iot-solutions-ru/ispf/pull/986) (open, not merged) adds `bundle.*` events with the actor kind for bundle deploy, import, rollback and delete. It does not add events for edits of the object tree, functions, dashboards and alerts.
+6. The full arguments and results of tool calls are kept only in the agent session. A session is deleted after `ispf.ai.agent-session-ttl-hours` (default 24) without activity. After that the REST export for the session returns 404. The `ai_tool_audit` rows stay in the database and can only be read with SQL.
+7. When an `ai_tool_audit` write fails, the server logs a warning and the action still runs.
+8. Not recorded: a model call that fails or is cancelled, a repeated call refused by the loop guard when it stops the turn, a `list_reports` call that ends in a clarifying question, and the model call made by the agent's answer check (LLM judge).
+
+Tender wording that is true today: *"AI agent and MCP tool calls are recorded in the AI tool audit journal with the user, tool, result, model and time."* Do not write "all AI agent actions are recorded in the audit journal" until G-09 is closed.
+
+---
+
 ## Gap register
 
 Open items that tenders often treat as blockers. Track engineering work under Phase 27 BL rows — this register is the tender-facing view.
@@ -89,6 +137,7 @@ Open items that tenders often treat as blockers. Track engineering work under Ph
 | G-06 | **IEC 62443 certification** | This lite mapping | No accredited 62443 product certificate | Out of scope for BL-192 docs; future if sponsored |
 | G-07 | **GAMP / CSV package** | This checklist + engineering docs | No supplier IQ/OQ templates or validated-state claim | Customer validation; [certification](certification.md) training only |
 | G-08 | **Security doc drift** | Scorecard / code: TOTP REAL; [security](security.md) MFA + per-var ACL + tenancy/RLS pointers aligned (2026-08-30) | Prefer this pack + tests for tender evidence; re-check after WebAuthn (BL-194) | Docs maintenance |
+| G-09 | **AI agent audit coverage** | Agent and MCP tool calls in `ai_tool_audit` (user, tool, status, model, time; arguments as hash) | Solution generator and BPMN AI tasks not recorded; `ai_tool_audit` not in `audit_events` / SIEM / hash chain; agent object changes recorded as actor `system`; full arguments kept only for the session lifetime — see [AI agent audit coverage today](#ai-agent-audit-coverage-today) | [ai-development](ai-development.md); bundle deploy audit with actor kind: [PR #986](https://github.com/iot-solutions-ru/ispf/pull/986) (open) |
 
 ---
 
@@ -100,7 +149,7 @@ Open items that tenders often treat as blockers. Track engineering work under Ph
 | Tenant isolation modes | [multi-tenant](multi-tenant.md) |
 | Object change history | [collaboration](collaboration.md) — `object_config_audit` |
 | Security audit API | `GET /api/v1/audit/events`, `GET /api/v1/audit/events/export` |
-| AI tool audit | [ai-development](ai-development.md) — `GET .../sessions/{id}/audit` |
+| AI tool audit | [ai-development](ai-development.md) — `GET .../sessions/{id}/audit`; coverage and gaps: [AI agent and customer data](#ai-agent-and-customer-data) |
 | Offline / DMZ install | [air-gap-deployment](air-gap-deployment.md) |
 | License / SBOM obligations | [license-compliance](license-compliance.md) |
 | Training (not compliance cert) | [certification](certification.md) |
