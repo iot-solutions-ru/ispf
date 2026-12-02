@@ -817,6 +817,35 @@ public class EventCorrelatorService {
         }
     }
 
+    /**
+     * Direct variable write. Correlator create and update already require {@code minOccurrences} of at least 1
+     * and then store it themselves. A value above {@link Integer#MAX_VALUE} is rejected so {@code intValue()}
+     * cannot wrap it to zero. An integral fraction such as {@code 0.0} is read as that integer.
+     */
+    public void validateExternalMinOccurrences(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"minOccurrences".equals(name)) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        Long occurrences = readLongValue(raw);
+        if (occurrences == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException("minOccurrences must be an integer");
+            }
+            return;
+        }
+        if (occurrences < 1) {
+            throw new IllegalArgumentException("minOccurrences must be >= 1");
+        }
+        if (occurrences > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("minOccurrences must be <= " + Integer.MAX_VALUE);
+        }
+    }
+
     private static String patternName(PlatformObject node) {
         return node.getVariable("patternType")
                 .flatMap(variable -> variable.value())
