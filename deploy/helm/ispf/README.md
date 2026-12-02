@@ -56,6 +56,7 @@ helm uninstall ispf -n ispf
 | `edge.enabled` / `edge.arm64` | Hints for ARM edge nodes (see [edge/arm64](../../edge/arm64/README.md)) |
 | `ingress.enabled` | Expose via Ingress |
 | `ispf.applications.sqlIsolationMode` | Application SQL logins: `auto` / `required` / `off` |
+| `ispf.applications.executionBudgetsMode` | Application execution budgets: `off` / `warn` (default, log + metric only) / `enforce`; limits under `ispf.applications.executionBudgets` |
 
 ### PostgreSQL requirements
 

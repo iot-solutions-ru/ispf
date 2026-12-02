@@ -45,5 +45,21 @@ data:
         sql-isolation:
           mode: {{ .Values.ispf.applications.sqlIsolationMode | default "auto" | quote }}
           max-pool-size: {{ .Values.ispf.applications.sqlIsolationMaxPoolSize | default 4 }}
+        execution-budgets:
+          mode: {{ .Values.ispf.applications.executionBudgetsMode | default "warn" | quote }}
+{{- with .Values.ispf.applications.executionBudgets }}
+{{- if .sqlStatementTimeout }}
+          sql-statement-timeout: {{ .sqlStatementTimeout | quote }}
+{{- end }}
+{{- if hasKey . "sqlMaxRows" }}
+          sql-max-rows: {{ .sqlMaxRows | int }}
+{{- end }}
+{{- if .functionTimeout }}
+          function-timeout: {{ .functionTimeout | quote }}
+{{- end }}
+{{- if hasKey . "maxConcurrentPerApp" }}
+          max-concurrent-per-app: {{ .maxConcurrentPerApp | int }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
