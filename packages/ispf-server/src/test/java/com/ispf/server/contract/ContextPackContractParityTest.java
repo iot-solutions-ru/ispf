@@ -64,6 +64,32 @@ class ContextPackContractParityTest {
         verifyDriverCatalogDocs(root);
     }
 
+    @Test
+    void catalogGeneratorNamesMissingSpliceMarkerAndFile(@TempDir Path tempDir) throws Exception {
+        Path root = repoRoot();
+        String python = resolvePython();
+        Path doc = tempDir.resolve("drivers.md");
+        Files.writeString(doc, "## Registered driver catalog (1)\n\nbody without the end heading\n", StandardCharsets.UTF_8);
+        String script = """
+                import importlib.util, pathlib, sys
+                spec = importlib.util.spec_from_file_location('gen', 'tools/driver-stubs/generate-driver-catalog-docs.py')
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                doc = pathlib.Path(sys.argv[1])
+                def msg(pattern, end):
+                    try:
+                        mod.extract_spliced(doc, pattern, end, 'x')
+                    except SystemExit as e:
+                        return str(e)
+                    raise AssertionError('expected SystemExit')
+                end_msg = msg(mod.EN_CATALOG_HEADING, '### Missing end heading')
+                assert 'End marker not found' in end_msg and '### Missing end heading' in end_msg and str(doc) in end_msg, end_msg
+                start_msg = msg(mod.RU_CATALOG_HEADING, '### x')
+                assert 'Start heading not found' in start_msg and str(doc) in start_msg, start_msg
+                """;
+        runCommand(root, python, "-c", script, doc.toString());
+    }
+
     private static void verifyScriptSteps(Path root, Map<String, Object> pack) throws IOException {
         @SuppressWarnings("unchecked")
         List<String> packSteps = (List<String>) pack.get("scriptSteps");

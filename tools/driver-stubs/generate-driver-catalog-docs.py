@@ -534,7 +534,9 @@ def extract_spliced(path: Path, start_pattern: re.Pattern[str], end_marker: str,
     if match is None:
         raise SystemExit(f"Start heading not found in {path}: {start_pattern.pattern}")
     start = match.start()
-    end = text.index(end_marker, start)
+    end = text.find(end_marker, start)
+    if end < 0:
+        raise SystemExit(f"End marker not found in {path} after the catalog heading: {end_marker!r}")
     return text[:start] + body.rstrip() + "\n\n" + text[end:]
 
 
