@@ -71,6 +71,7 @@ ispf:
       # 0 disables a single budget (sqlStatementTimeout, sqlMaxRows, functionTimeout, maxConcurrentPerApp).
       maxConcurrentPerApp: 32
       # At most one WARN line per application and budget per interval; the metric counts every exceedance.
+      # 0 turns the throttle off: every overrun is logged.
       logInterval: 60s
 
 # The chart does not create the database user: grant it CREATEROLE (see ispf.applications above).
