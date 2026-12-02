@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "ISPF local session",
-    "description": "Local profile on http://localhost:8080. The login request stores token. The server does not publish /v3/api-docs or /swagger-ui.html.",
+    "description": "Local profile on http://localhost:8080. The login request stores token. Full generated OpenAPI 3 is served at /v3/api-docs (developer+ by default); /swagger-ui.html stays disabled.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

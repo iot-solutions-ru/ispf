@@ -24,3 +24,11 @@ ispf:
       enabled: true
   mqtt:
     enabled: false
+
+springdoc:
+  api-docs:
+    enabled: ${ispf.openapi.enabled:true}
+  swagger-ui:
+    enabled: false
+  show-actuator: false
+  writer-with-order-by-keys: true

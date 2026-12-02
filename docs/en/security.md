@@ -75,6 +75,8 @@ All users and roles are mirrored into the object tree under `root.platform.secur
 | `GET / POST /api/v1/work-queue/**`, cancel workflow instance | ✓ | ✓ | ✓ | — |
 | `POST /api/v1/events/fire` | ✓ | ✓ | ✓ | — |
 | Solution authoring (`/objects`, `/applications`, `/blueprints`, `/alert-rules`, `/correlators`, `/schedules`, `/ai/**`) | ✓ | ✓ | — | — |
+| Filtered OpenAPI 3 spec (`/v3/api-docs`, `/v3/api-docs.yaml`, `/v3/api-docs/platform`; configurable via `ispf.openapi.*`) | ✓ | ✓ | — | — |
+| Admin OpenAPI 3 group (`/v3/api-docs/admin`, `/v3/api-docs.yaml/admin`) | ✓ | — | — | — |
 | Platform administration (`/security/**`, `/objects/by-path/acl`, `/platform/backup/**`, `/platform/metrics`, `/runtime-settings`, `/federation/**`, `/tenants/**`) | ✓ | — | — | — |
 
 ### Scoped Tokens for Hosted UI Packs ([ADR-0073](decisions/0073-hosted-ui-pack-trust.md))

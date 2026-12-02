@@ -8,7 +8,7 @@
 
 **Аутентификация:** в заголовке `Authorization: Bearer <токен>` передаётся токен, полученный после вызова `POST /api/v1/auth/login` (в локальном профиле создаются тестовые учётные записи `admin`/`admin`, `developer`/`developer`, `operator`/`operator`; в промышленном профиле также поддерживаются JWT-токены от Keycloak). Подробная таблица прав по ролям приведена в разделе **[Безопасность и RBAC](security.md)**.
 
-**Готовые вызовы для локального профиля:** [local-session.http](../http/local-session.http), [local-session.ps1](../http/local-session.ps1), [Postman](../http/local-session.postman_collection.json). [OpenAPI](../http/local-session.openapi.yaml) описывает только эти вызовы. `/v3/api-docs` и `/swagger-ui.html` отвечают 404.
+**Готовые вызовы для локального профиля:** [local-session.http](../http/local-session.http), [local-session.ps1](../http/local-session.ps1), [Postman](../http/local-session.postman_collection.json) и минимальный фрагмент [local-session.openapi.yaml](../http/local-session.openapi.yaml). Полная машиночитаемая спецификация OpenAPI 3 генерируется из контроллеров сервера по адресу `/v3/api-docs` (по умолчанию доступна для `developer+`); `/swagger-ui.html` остаётся отключённым.
 
 ---
 
@@ -170,7 +170,28 @@ Content-Type: application/json
 
 ---
 
-## 7. WebSocket и стандартные коды ответов
+## 7. Генерируемая спецификация OpenAPI 3 (`/v3/api-docs`)
+
+`ispf-server` формирует спецификацию OpenAPI 3 непосредственно из контроллеров Spring MVC через `OpenApiConfiguration` (`springdoc`); Swagger UI не публикуется (`/swagger-ui.html` остаётся отключённым).
+
+| Маршрут | Доступ по умолчанию | Содержимое и фильтрация |
+|---------|---------------------|-------------------------|
+| `GET /v3/api-docs` · `/v3/api-docs.yaml` | `developer+` (`CONFIG`) | Отфильтрованный контракт платформы: скрывает административные и внутренние маршруты и удаляет неиспользуемые схемы; публичные методы (`/api/v1/info`, `/api/v1/auth/{login,logout,config,me}`) помечены `security: []` |
+| `GET /v3/api-docs/platform` · `/v3/api-docs.yaml/platform` | `developer+` (`CONFIG`) | Отфильтрованный контракт без административных маршрутов (даже при `include-admin-endpoints=true`) |
+| `GET /v3/api-docs/admin` · `/v3/api-docs.yaml/admin` | `admin` (`ADMIN`) | Полный контракт сервера, включая безопасность, аудит, федерацию, тенантов, резервное копирование, настройки, лицензирование и Actuator |
+
+Из контракта по умолчанию и группы `platform` исключаются (`OpenApiEndpointPolicy`): `/api/v1/security/**`, `/api/v1/federation/**`, `/api/v1/tenants/**`, `/api/v1/audit/**`, `/api/v1/objects/by-path/acl`, `/api/v1/events/journal/purge`, `/api/v1/platform/{backup,runtime-settings,update,diagnostics,cluster,redis,nats,storage,mcp,reports,automation-index,metrics,function-invocations,function-audit-status,binding-invocations,binding-audit-status,installation-id,license}/**`, `/api/v1/agent/store-forward/**`, `/api/v1/ai/mcp`, `/api/v1/ai/agent/metrics`, `/api/v1/ai/agent/*/audit`, `/api/v1/alarm-shelves/requests/*/approve|reject`, `/api/v1/certification/**`, `/api/v1/partners/**` и `/actuator/**`.
+
+| Параметр | Переменная окружения | По умолчанию | Назначение |
+|----------|----------------------|--------------|------------|
+| `ispf.openapi.enabled` | `ISPF_OPENAPI_ENABLED` | `true` | Отключение `/v3/api-docs*` (`false` отключает генерацию и эндпоинты) |
+| `ispf.openapi.access-level` | `ISPF_OPENAPI_ACCESS_LEVEL` | `CONFIG` | Порог доступа: `PUBLIC`, `READ`, `CONFIG` (`developer`/`admin`) или `ADMIN` |
+| `ispf.openapi.include-admin-endpoints` | `ISPF_OPENAPI_INCLUDE_ADMIN_ENDPOINTS` | `false` | Включает административные маршруты в `/v3/api-docs` и принудительно повышает порог доступа до `ADMIN` вне зависимости от `access-level` |
+| `ispf.openapi.admin-group-enabled` | `ISPF_OPENAPI_ADMIN_GROUP_ENABLED` | `true` | Регистрирует группу `/v3/api-docs/admin`; доступ к ней всегда ограничен ролью `admin`, а токены UI-паков (`uiPackAppId`) получают `403` на всех OpenAPI-маршрутах |
+
+---
+
+## 8. WebSocket и стандартные коды ответов
 
 - **Подписка на живые обновления дерева объектов:** `WS /ws/objects` (с заголовком `Sec-WebSocket-Protocol: ispf-bearer, <токен>`). Подробный формат команд подписки приведён в разделе **[Шины сообщений (`messaging.md`)](messaging.md)**.
 - **Коды ответов HTTP:** `200 OK` (успех), `400 Bad Request` (ошибка валидации входных данных или манифеста), `401 Unauthorized` / `403 Forbidden` (недостаточно прав), `404 Not Found` (узел дерева не найден), `409 Conflict` (конфликт версий `revision`), `423 Locked` (ветка дерева взята в аренду другим инженером).

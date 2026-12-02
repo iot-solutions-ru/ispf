@@ -20,10 +20,24 @@ public final class WebConsoleSecurity {
             return false;
         }
         String path = normalizedPath(request);
-        if (path.startsWith("/api/") || path.startsWith("/actuator") || path.startsWith("/ws")) {
+        if (path.startsWith("/api/")
+                || path.startsWith("/actuator")
+                || path.startsWith("/ws")
+                || isOpenApiOrSwaggerPath(path)) {
             return false;
         }
         return true;
+    }
+
+    public static boolean isOpenApiOrSwaggerPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        return "/v3".equals(path)
+                || path.startsWith("/v3/")
+                || "/swagger-ui.html".equals(path)
+                || "/swagger-ui".equals(path)
+                || path.startsWith("/swagger-ui/");
     }
 
     static String normalizedPath(HttpServletRequest request) {
