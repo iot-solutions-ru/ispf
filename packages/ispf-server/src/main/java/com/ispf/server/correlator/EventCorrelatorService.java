@@ -839,6 +839,42 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already check an SMS target
+     * and then store the action themselves. A blank target stays allowed.
+     */
+    public void validateExternalSms(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"actionType".equals(name) && !"actionTarget".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        String type = "actionType".equals(name) ? text : storedText(node, "actionType");
+        String target = "actionTarget".equals(name) ? text : storedText(node, "actionTarget");
+        if (!CorrelatorActionType.SEND_SMS.name().equals(type)) {
+            return;
+        }
+        if (notificationDispatchService == null) {
+            throw new IllegalStateException("SMS checks are not configured");
+        }
+        notificationDispatchService.validateSmsTarget(target);
+    }
+
+    private static String storedText(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .filter(String.class::isInstance)
+                .map(Object::toString)
+                .orElse("");
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
