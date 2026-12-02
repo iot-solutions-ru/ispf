@@ -33,6 +33,7 @@ public class ApplicationDataStore {
     }
 
     public void registerApp(String appId, String displayName, String tablePrefix, String schemaName) {
+        ApplicationSchemaSupport.requireValidAppId(appId);
         String resolvedSchema = schemaName != null && !schemaName.isBlank()
                 ? schemaName
                 : ApplicationSchemaSupport.defaultSchemaName(appId);

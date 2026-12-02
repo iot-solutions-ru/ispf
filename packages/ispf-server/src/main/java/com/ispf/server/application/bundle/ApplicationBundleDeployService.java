@@ -14,6 +14,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.server.application.api.ApplicationController;
 import com.ispf.server.application.bundle.BundleTreeArtifactsApplier.BundleApplyLog;
 import com.ispf.server.application.data.ApplicationDataService;
+import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.tree.ApplicationObjectTreeService;
 import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.migration.MigrationObjectService;
@@ -127,6 +128,7 @@ public class ApplicationBundleDeployService {
             boolean withSeeds,
             List<BundleSeed> seeds
     ) {
+        ApplicationSchemaSupport.requireValidAppId(appId);
         return changeAudit.record(
                 BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, manifest),
                 () -> deployUnaudited(

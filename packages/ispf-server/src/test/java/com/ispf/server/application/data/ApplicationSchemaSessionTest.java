@@ -58,10 +58,10 @@ class ApplicationSchemaSessionTest {
     }
 
     @Test
-    void quoteIdentifierRejectsHyphenatedNames() {
+    void requireSimpleIdentifierRejectsHyphenatedNames() {
         assertThat(org.junit.jupiter.api.Assertions.assertThrows(
                 IllegalArgumentException.class,
-                () -> ApplicationSchemaSupport.quoteIdentifier("employees-app")
+                () -> ApplicationSchemaSupport.requireSimpleIdentifier("employees-app")
         ).getMessage()).contains("Invalid SQL identifier");
     }
 }

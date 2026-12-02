@@ -199,9 +199,9 @@ public class ApplicationSchemaSession {
     private void switchSearchPath(Connection connection, String schemaName) throws SQLException {
         requireSessionSchemaSwitch(schemaName);
         // Allowlisted identifier — dialect SQL may include companion schemas (e.g. ", public").
-        final String safeSchema = ApplicationSchemaSupport.quoteIdentifier(schemaName);
+        final String safeSchema = ApplicationSchemaSupport.requireSimpleIdentifier(schemaName);
         try (Statement statement = connection.createStatement()) {
-            // Schema name is allowlisted in quoteIdentifier (^[A-Za-z_][A-Za-z0-9_]*$).
+            // Schema name is allowlisted by requireSimpleIdentifier (^[A-Za-z_][A-Za-z0-9_]{0,62}$).
             // codeql[java/sql-injection]
             statement.execute(dialect.activateSchemaSql(safeSchema));
         }
@@ -219,9 +219,9 @@ public class ApplicationSchemaSession {
     }
 
     private void createSchemaIfMissing(Connection connection, String schemaName) throws SQLException {
-        final String safeSchema = ApplicationSchemaSupport.quoteIdentifier(schemaName);
+        final String safeSchema = ApplicationSchemaSupport.requireSimpleIdentifier(schemaName);
         try (Statement statement = connection.createStatement()) {
-            // Schema name is allowlisted in quoteIdentifier (^[A-Za-z_][A-Za-z0-9_]*$).
+            // Schema name is allowlisted by requireSimpleIdentifier (^[A-Za-z_][A-Za-z0-9_]{0,62}$).
             // codeql[java/sql-injection]
             statement.execute(dialect.createSchemaIfNotExistsSql(safeSchema));
         }

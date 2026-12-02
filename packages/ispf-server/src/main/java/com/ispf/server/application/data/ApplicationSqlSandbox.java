@@ -178,7 +178,7 @@ public class ApplicationSqlSandbox {
 
     /** Rejects schema names that belong to the platform, a tenant, or another login. */
     public void requireUsableSchemaName(String schemaName) {
-        ApplicationSchemaSupport.quoteIdentifier(schemaName);
+        ApplicationSchemaSupport.requireSimpleIdentifier(schemaName);
         String prefix = tenantIsolationProperties.getSchemaPrefix();
         if (ApplicationSqlLogins.isReservedSchema(schemaName, dialect.defaultPlatformSchema())
                 || (prefix != null && !prefix.isBlank()
@@ -250,9 +250,12 @@ public class ApplicationSqlSandbox {
         }
         try {
             connection.setAutoCommit(false);
+            String schema = ApplicationSchemaSupport.requireSimpleIdentifier(login.schemaName());
+            if (dialect.kind() == RelationalDbKind.POSTGRESQL) {
+                schema = ApplicationSqlLogins.SqlQuoter.postgres(connection).identifier(schema);
+            }
             try (Statement statement = connection.createStatement()) {
-                statement.execute(dialect.activateSchemaSql(
-                        ApplicationSchemaSupport.quoteIdentifier(login.schemaName())));
+                statement.execute(dialect.activateSchemaSql(schema));
             }
             return connection;
         } catch (SQLException ex) {

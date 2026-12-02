@@ -37,6 +37,7 @@ public class ApplicationDataService {
     public Map<String, Object> register(String appId, String displayName, String tablePrefix, String schemaName) {
         // Application schemas live on the platform database, which tenant callers may not use.
         requirePlatformCaller();
+        ApplicationSchemaSupport.requireValidAppId(appId);
         if (schemaName != null && !schemaName.isBlank()) {
             sqlSandbox.requireUsableSchemaName(schemaName.trim());
         }
