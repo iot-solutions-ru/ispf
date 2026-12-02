@@ -95,6 +95,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.mockito:mockito-core")
+    testImplementation("org.awaitility:awaitility")
     // Application outbox Kafka transport + BL-142 KafkaDriverRuntimeIntegrationTest.
     // Keep in lockstep with extra["kafka.version"] and ispf-driver-kafka clients.
     implementation("org.apache.kafka:kafka-clients:4.4.0")

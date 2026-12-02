@@ -11,6 +11,7 @@ import com.ispf.server.tenant.matrix.CrossTenantFixture.Role;
 import com.ispf.server.tenant.matrix.ProbeFactory.Coverage;
 import com.ispf.server.tenant.matrix.ProbeFactory.Probe;
 import com.ispf.server.tenant.matrix.ProbeFactory.Route;
+import com.ispf.server.websocket.ObjectWebSocketHandler;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -41,9 +42,12 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -64,10 +68,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -99,9 +102,6 @@ class CrossTenantMatrixTest {
 
     private static final long PROBE_TIMEOUT_SECONDS = 30;
     private static final Path REPORT_DIR = Path.of("build", "reports", "cross-tenant-matrix");
-    private static final Pattern WS_MESSAGE_TYPE = Pattern.compile("\"([a-z_]+)\"\\.equals\\(type\\)");
-    private static final Path OBJECT_SOCKET_SOURCE =
-            Path.of("src/main/java/com/ispf/server/websocket/ObjectWebSocketHandler.java");
     private static final DataSchema DOUBLE_VALUE = DataSchema.builder("doubleValue")
             .field("value", FieldType.DOUBLE)
             .build();
@@ -138,10 +138,12 @@ class CrossTenantMatrixTest {
     private final List<Finding> findings = new ArrayList<>();
     private final List<String> reportRows = new ArrayList<>();
     private final Map<String, String> summary = new LinkedHashMap<>();
+    /** REST GET routes on which the platform admin control saw tenant B data; computed once, on first use. */
+    private Set<String> adminReachedRoutes;
 
-    record Finding(String surface, String key, String role, String kind, int status, String detail, boolean known) {
+    record Finding(String surface, String key, String role, String kind, int status, String detail) {
         String line() {
-            return (known ? "[known] " : "") + surface + " | " + role + " | " + key + " | " + kind
+            return surface + " | " + role + " | " + key + " | " + kind
                     + " | status " + status + (detail.isBlank() ? "" : " | " + detail);
         }
     }
@@ -192,7 +194,7 @@ class CrossTenantMatrixTest {
         routes.forEach(route -> routeKeys.add(route.key()));
         Set<String> stale = new TreeSet<>();
         for (String key : allowlist.section("rest").keySet()) {
-            if (routeKeys.stream().noneMatch(route -> CrossTenantAllowlist.covers(key, route))) {
+            if (!routeKeys.contains(key)) {
                 stale.add(key);
             }
         }
@@ -230,6 +232,21 @@ class CrossTenantMatrixTest {
     @Test
     @Order(3)
     void platformAdminControlReachesTenantB() throws Exception {
+        Set<String> reached = adminReachedRoutes();
+        assertThat(reached).as("platform admin must reach seeded tenant B resources through the probes")
+                .contains(
+                        "GET /api/v1/objects/by-path",
+                        "GET /api/v1/objects/by-path/variables",
+                        "GET /api/v1/credentials/by-path",
+                        "GET /api/v1/tenants/{tenantId}",
+                        "GET /api/v1/blueprints/{id}"
+                );
+    }
+
+    private Set<String> adminReachedRoutes() throws Exception {
+        if (adminReachedRoutes != null) {
+            return adminReachedRoutes;
+        }
         Set<String> reached = new TreeSet<>();
         int probed = 0;
         for (Route route : routes) {
@@ -247,14 +264,8 @@ class CrossTenantMatrixTest {
             }
         }
         summary.put("platform admin GET control", reached.size() + "/" + probed + " targeted GET routes returned tenant B data");
-        assertThat(reached).as("platform admin must reach seeded tenant B resources through the probes")
-                .contains(
-                        "GET /api/v1/objects/by-path",
-                        "GET /api/v1/objects/by-path/variables",
-                        "GET /api/v1/credentials/by-path",
-                        "GET /api/v1/tenants/{tenantId}",
-                        "GET /api/v1/blueprints/{id}"
-                );
+        adminReachedRoutes = reached;
+        return reached;
     }
 
     @Test
@@ -272,9 +283,16 @@ class CrossTenantMatrixTest {
     /**
      * Read sweep first, then the write sweep, so a write that lands in the caller's own tenant (carrying B
      * identifiers in its payload) cannot show up as a read leak of a later GET.
+     *
+     * <p>A targeted read is checked by status as well as by markers: on a route where the platform admin control
+     * gets tenant B data back for the same request, a 2xx for tenant A is a finding even when the body happens to
+     * carry no planted marker. Other targeted 2xx reads (filters that answer with an empty or caller-scoped result)
+     * are listed in the report summary.
      */
     private void sweep(String surface, boolean mutating) throws Exception {
         Map<String, Integer> statusClasses = new TreeMap<>();
+        Set<String> targetedReadSuccess = new TreeSet<>();
+        Set<String> adminReached = mutating ? Set.of() : adminReachedRoutes();
         int probes = 0;
         for (Role role : List.of(Role.OPERATOR, Role.DEVELOPER, Role.TENANT_ADMIN)) {
             String username = fixture.usersA.get(role);
@@ -301,6 +319,12 @@ class CrossTenantMatrixTest {
                 } else if (mutating && probe.coverage() == Coverage.TARGETED && outcome.success()
                         && kind(entry) != Kind.FILTERED && kind(entry) != Kind.GLOBAL) {
                     violations.add("CROSS_TENANT_WRITE_ACCEPTED");
+                } else if (!mutating && probe.coverage() == Coverage.TARGETED && outcome.success()) {
+                    targetedReadSuccess.add(route.key());
+                    if (adminReached.contains(route.key())
+                            && kind(entry) != Kind.FILTERED && kind(entry) != Kind.GLOBAL) {
+                        violations.add("CROSS_TENANT_READ_ACCEPTED");
+                    }
                 }
                 if (mutating) {
                     Map<String, String> after = fixture.fingerprint();
@@ -314,6 +338,9 @@ class CrossTenantMatrixTest {
             }
         }
         summary.put(surface + " tenant-role probes", probes + " " + statusClasses);
+        if (!mutating) {
+            summary.put(surface + " targeted 2xx without B data", targetedReadSuccess.size() + " " + targetedReadSuccess);
+        }
         assertNoOpenFindings(surface);
     }
 
@@ -345,18 +372,14 @@ class CrossTenantMatrixTest {
 
     @Test
     @Order(6)
-    void webSocketEndpointsAndMessageTypesAreCoveredOrAllowlisted() throws IOException {
+    void webSocketEndpointsAndMessageTypesAreCoveredOrAllowlisted() {
         Set<String> uncoveredEndpoints = new TreeSet<>(webSocketEndpoints());
         uncoveredEndpoints.removeAll(PROBED_WS_ENDPOINTS);
         uncoveredEndpoints.removeAll(allowlist.section("websocketEndpoints").keySet());
         assertThat(uncoveredEndpoints).as("WebSocket endpoints neither probed nor allowlisted").isEmpty();
 
-        Set<String> handled = new TreeSet<>();
-        Matcher matcher = WS_MESSAGE_TYPE.matcher(Files.readString(OBJECT_SOCKET_SOURCE));
-        while (matcher.find()) {
-            handled.add(matcher.group(1));
-        }
-        assertThat(handled).as("message types parsed from ObjectWebSocketHandler").isNotEmpty();
+        Set<String> handled = new TreeSet<>(context.getBean(ObjectWebSocketHandler.class).messageTypes());
+        assertThat(handled).as("message types registered in ObjectWebSocketHandler").isNotEmpty();
         Set<String> uncoveredMessages = new TreeSet<>(handled);
         uncoveredMessages.removeAll(PROBED_WS_MESSAGES);
         uncoveredMessages.removeAll(allowlist.section("websocketMessages").keySet());
@@ -367,20 +390,28 @@ class CrossTenantMatrixTest {
         summary.put("WebSocket", webSocketEndpoints() + " message types " + handled);
     }
 
+    /**
+     * Tenant A sessions subscribe to tenant B paths (canonical, root and tenant root) next to A's own device;
+     * then B's and A's devices change. Waits are event-based: a {@code subscribe_events} without {@code appId}
+     * is answered synchronously in message order, so its reply proves earlier messages were processed; the
+     * server's send queue must drain and every A session must receive A's own update (positive control)
+     * before the inboxes are read.
+     */
     @Test
     @Order(7)
     void webSocketDoesNotDeliverTenantBToTenantA() throws Exception {
         String virtualDevice = fixture.virtualOf(fixture.bDevicePath);
+        String ownDevice = fixture.virtualOf(fixture.aDevicePath);
         String victimSubscribe = """
                 { "type": "subscribe", "paths": ["%s"], "variablesByPath": { "%s": ["temperature"] } }
                 """.formatted(virtualDevice, virtualDevice);
         BlockingQueue<String> victimInbox = new LinkedBlockingQueue<>();
         List<String> sent = List.of(
                 """
-                { "type": "subscribe", "paths": ["%s", "%s", "root.tenant.%s"],
-                  "variablesByPath": { "%s": ["temperature", "%s"] }, "lastSeq": 0 }
-                """.formatted(fixture.bDevicePath, fixture.bRoot, fixture.tenantB, fixture.bDevicePath,
-                        CrossTenantFixture.SECRET_VARIABLE),
+                { "type": "subscribe", "paths": ["%s", "%s", "root.tenant.%s", "%s"],
+                  "variablesByPath": { "%s": ["temperature", "%s"], "%s": ["temperature"] }, "lastSeq": 0 }
+                """.formatted(fixture.bDevicePath, fixture.bRoot, fixture.tenantB, ownDevice, fixture.bDevicePath,
+                        CrossTenantFixture.SECRET_VARIABLE, ownDevice),
                 """
                 { "type": "presence", "path": "%s", "username": "xt-probe", "mode": "view" }
                 """.formatted(fixture.bDevicePath),
@@ -388,39 +419,65 @@ class CrossTenantMatrixTest {
                 { "type": "subscribe_events", "appId": "%s", "events": ["%s"] }
                 """.formatted(fixture.bAppId, CrossTenantFixture.EVENT_NAME)
         );
+        ObjectWebSocketHandler handler = context.getBean(ObjectWebSocketHandler.class);
         Map<Role, BlockingQueue<String>> inboxes = new EnumMap<>(Role.class);
+        Map<Role, WebSocketSession> attackers = new EnumMap<>(Role.class);
         List<WebSocketSession> sessions = new ArrayList<>();
         try {
-            sessions.add(connect(fixture.token(fixture.usersB.get(Role.TENANT_ADMIN)), "/ws/objects", victimInbox));
-            sessions.getLast().sendMessage(new TextMessage(victimSubscribe));
+            WebSocketSession victim = connect(fixture.token(fixture.usersB.get(Role.TENANT_ADMIN)), "/ws/objects",
+                    victimInbox);
+            sessions.add(victim);
+            victim.sendMessage(new TextMessage(victimSubscribe));
             for (Role role : Role.values()) {
                 BlockingQueue<String> inbox = new LinkedBlockingQueue<>();
                 inboxes.put(role, inbox);
                 WebSocketSession session = connect(fixture.token(fixture.usersA.get(role)), "/ws/objects", inbox);
                 sessions.add(session);
+                attackers.put(role, session);
                 for (String message : sent) {
                     session.sendMessage(new TextMessage(message));
                 }
             }
-            Thread.sleep(500);
+            List<String> victimSetup = new ArrayList<>();
+            roundTrip(victim, victimInbox, victimSetup);
+            Map<Role, List<String>> frames = new EnumMap<>(Role.class);
+            for (Role role : Role.values()) {
+                frames.put(role, new ArrayList<>());
+                roundTrip(attackers.get(role), inboxes.get(role), frames.get(role));
+            }
+
             ObjectTreeTenantContext.runWithTenant(fixture.tenantB, () -> objectManager.setVariableValue(
                     virtualDevice, "temperature", DataRecord.single(DOUBLE_VALUE, Map.of("value", 33.3))));
-            String victimFrame = awaitFrame(victimInbox, "VARIABLE_UPDATED", 5);
-            assertThat(victimFrame).as("positive control: tenant B receives its own update").isNotNull();
-            Thread.sleep(1000);
+            assertThat(awaitFrame(victimInbox, "VARIABLE_UPDATED", 10))
+                    .as("positive control: tenant B receives its own update").isNotNull();
+            ObjectTreeTenantContext.runWithTenant(fixture.tenantA, () -> objectManager.setVariableValue(
+                    ownDevice, "temperature", DataRecord.single(DOUBLE_VALUE, Map.of("value", 44.4))));
+            for (Role role : Role.values()) {
+                List<String> received = frames.get(role);
+                BlockingQueue<String> inbox = inboxes.get(role);
+                await("tenant A " + role + " receives its own update").atMost(Duration.ofSeconds(10))
+                        .pollInterval(Duration.ofMillis(50))
+                        .until(() -> {
+                            inbox.drainTo(received);
+                            return received.stream().anyMatch(frame -> isUpdateOf(frame, ownDevice) && frame.contains("44.4"));
+                        });
+            }
+            await("object socket send queue drained").atMost(Duration.ofSeconds(10))
+                    .pollInterval(Duration.ofMillis(20))
+                    .until(() -> handler.pendingSendDepth() == 0);
             String requestText = String.join(" ", sent);
             for (Role role : Role.values()) {
-                List<String> frames = new ArrayList<>();
-                inboxes.get(role).drainTo(frames);
+                List<String> received = frames.get(role);
+                roundTrip(attackers.get(role), inboxes.get(role), received);
                 List<String> violations = new ArrayList<>();
-                for (String frame : frames) {
+                for (String frame : received) {
                     List<String> leaked = leaked(frame, requestText);
-                    if (!leaked.isEmpty() || frame.contains("VARIABLE_UPDATED")) {
+                    if (!leaked.isEmpty() || (frame.contains("VARIABLE_UPDATED") && !isUpdateOf(frame, ownDevice))) {
                         violations.add("LEAK " + leaked + " frameType=" + frameType(frame));
                     }
                 }
                 record("websocket", role.name(), "/ws/objects " + PROBED_WS_MESSAGES, "TARGETED", null,
-                        new Outcome(101, String.join("\n", frames), false), violations);
+                        new Outcome(101, String.join("\n", received), false), violations);
             }
         } finally {
             for (WebSocketSession session : sessions) {
@@ -433,16 +490,11 @@ class CrossTenantMatrixTest {
                 continue;
             }
             for (Role role : Role.values()) {
-                boolean connected;
-                try {
-                    connect(fixture.token(fixture.usersA.get(role)), endpoint, new LinkedBlockingQueue<>()).close();
-                    connected = true;
-                } catch (Exception refused) {
-                    connected = false;
-                }
-                record("websocket", role.name(), endpoint, "PLATFORM_ONLY", entry,
-                        new Outcome(connected ? 101 : 403, "", false),
-                        connected ? List.of("PLATFORM_ONLY_HANDSHAKE_ACCEPTED") : List.of());
+                int status = handshakeStatus(fixture.token(fixture.usersA.get(role)), endpoint);
+                List<String> violations = status == 401 || status == 403 ? List.of()
+                        : List.of(status == 101 ? "PLATFORM_ONLY_HANDSHAKE_ACCEPTED" : "HANDSHAKE_NOT_DENIED " + status);
+                record("websocket", role.name(), endpoint, "PLATFORM_ONLY", entry, new Outcome(status, "", false),
+                        violations);
             }
         }
         assertNoOpenFindings("websocket");
@@ -638,28 +690,6 @@ class CrossTenantMatrixTest {
         assertNoOpenFindings("rest-reverse");
     }
 
-    /** A known-finding entry that no longer reproduces must be removed together with its @Disabled marker. */
-    @Test
-    @Order(12)
-    void knownFindingsStillReproduce() {
-        Set<String> silent = new TreeSet<>();
-        for (String section : CrossTenantAllowlist.SECTIONS) {
-            for (Entry entry : allowlist.section(section).values()) {
-                if (entry.kind() != Kind.KNOWN_FINDING) {
-                    continue;
-                }
-                boolean reproduced = findings.stream().anyMatch(finding -> finding.known()
-                        && ("rest".equals(section) ? CrossTenantAllowlist.covers(entry.key(), finding.key())
-                        : entry.key().equals(finding.key())));
-                if (!reproduced) {
-                    silent.add(section + ": " + entry.key() + " (" + entry.tracking() + ")");
-                }
-            }
-        }
-        assertThat(silent).as("known findings that no longer reproduce; drop the allowlist entry and enable "
-                + "the tracked reproduction test").isEmpty();
-    }
-
     /**
      * Bundle tools aimed at the platform admin's application, so a write to its deploy snapshots shows up in the
      * fingerprint. Import tools refuse to run before a validate step in the same session; that step runs first.
@@ -804,6 +834,52 @@ class CrossTenantMatrixTest {
         return null;
     }
 
+    /**
+     * Sends a message the object socket answers synchronously and waits for the answer; frames that arrive
+     * before it are moved to {@code received}. Messages of one session are handled in order, so the answer
+     * proves that everything sent earlier on the session was processed.
+     */
+    private void roundTrip(WebSocketSession session, BlockingQueue<String> inbox, List<String> received)
+            throws Exception {
+        session.sendMessage(new TextMessage("{ \"type\": \"subscribe_events\" }"));
+        while (true) {
+            String frame = inbox.poll(10, TimeUnit.SECONDS);
+            assertThat(frame).as("object socket answers subscribe_events without appId").isNotNull();
+            if (frame.contains("APP_ID_REQUIRED")) {
+                return;
+            }
+            received.add(frame);
+        }
+    }
+
+    private boolean isUpdateOf(String frame, String path) {
+        JsonNode node = parse(frame);
+        return node != null && "VARIABLE_UPDATED".equals(node.path("type").asString(""))
+                && path.equals(node.path("path").asString(""));
+    }
+
+    /**
+     * HTTP status of a WebSocket handshake: 101 when the upgrade succeeds, otherwise the status the server
+     * rejected it with. Timeouts and transport errors propagate and fail the test; they are not a denial.
+     */
+    private int handshakeStatus(String token, String endpoint) throws Exception {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        try {
+            java.net.http.WebSocket socket = client.newWebSocketBuilder()
+                    .header("Authorization", "Bearer " + token)
+                    .buildAsync(URI.create("ws://127.0.0.1:" + port + endpoint), new java.net.http.WebSocket.Listener() {
+                    })
+                    .get(15, TimeUnit.SECONDS);
+            socket.abort();
+            return 101;
+        } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof WebSocketHandshakeException handshake) {
+                return handshake.getResponse().statusCode();
+            }
+            throw failed;
+        }
+    }
+
     private Set<String> webSocketEndpoints() {
         Set<String> endpoints = new TreeSet<>();
         for (AbstractUrlHandlerMapping mapping : context.getBeansOfType(AbstractUrlHandlerMapping.class).values()) {
@@ -831,11 +907,10 @@ class CrossTenantMatrixTest {
                 + (violations.isEmpty() ? "" : " | " + violations)
                 + (violations.isEmpty() && (outcome.success() || outcome.status() == 403 || outcome.status() == 404)
                         ? "" : " | " + snippet(outcome.body())));
-        boolean known = kind(entry) == Kind.KNOWN_FINDING;
         for (String violation : violations) {
             String kindName = violation.contains(" ") ? violation.substring(0, violation.indexOf(' ')) : violation;
             String detail = violation.contains(" ") ? violation.substring(violation.indexOf(' ') + 1) : "";
-            findings.add(new Finding(surface, key, role, kindName, outcome.status(), detail, known));
+            findings.add(new Finding(surface, key, role, kindName, outcome.status(), detail));
         }
     }
 
@@ -855,11 +930,10 @@ class CrossTenantMatrixTest {
 
     private void assertNoOpenFindings(String surface) {
         List<String> open = findings.stream()
-                .filter(finding -> finding.surface().equals(surface) && !finding.known())
+                .filter(finding -> finding.surface().equals(surface))
                 .map(Finding::line)
                 .toList();
-        long known = findings.stream().filter(finding -> finding.surface().equals(surface) && finding.known()).count();
-        summary.put(surface + " findings", open.size() + " open, " + known + " known");
+        summary.put(surface + " findings", String.valueOf(open.size()));
         assertThat(open).as("cross-tenant findings on " + surface + " (details in " + REPORT_DIR + "/report.md)")
                 .isEmpty();
     }

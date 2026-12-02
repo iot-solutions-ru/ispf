@@ -113,6 +113,8 @@ final class CrossTenantFixture {
     final String globalDeviceName = "xtglobal" + suffix;
     final String globalSecret = "xtglobalsecret" + suffix;
     final String scheduleSecret = "xt-b-schedule-" + suffix;
+    /** Valid zone id no default or probe uses; planted as tenant B's device time zone. */
+    static final String B_TIME_ZONE = "Pacific/Chatham";
     final String changeSetSecret = "XT B change set " + suffix;
     final String documentSecret = "xt-b-document-" + suffix;
     final String formulaSecret = "XT B formula " + suffix;
@@ -216,8 +218,12 @@ final class CrossTenantFixture {
                         { "parentPath": "root.platform.devices", "name": "%s", "type": "DEVICE" }
                         """.formatted(aDeviceName))).andReturn(), "A device");
         aDevicePath = "root.platform.devices." + aDeviceName;
-        ObjectTreeTenantContext.runWithTenant(tenantA, () -> objectManager.upsertEvent(aDevicePath,
-                new EventDescriptor(EVENT_NAME, "XT event", STRING_VALUE, EventLevel.WARNING)));
+        ObjectTreeTenantContext.runWithTenant(tenantA, () -> {
+            objectManager.createVariable(aDevicePath, "temperature", DOUBLE_VALUE, true, true,
+                    DataRecord.single(DOUBLE_VALUE, Map.of("value", 20.0)), true, 7);
+            objectManager.upsertEvent(aDevicePath,
+                    new EventDescriptor(EVENT_NAME, "XT event", STRING_VALUE, EventLevel.WARNING));
+        });
     }
 
     /** Pending shelf request inside tenant A, for checks that stay within one tenant. */
@@ -249,6 +255,8 @@ final class CrossTenantFixture {
                     DataRecord.single(STRING_VALUE, Map.of("value", secretValue)), false, null);
             objectManager.createVariable(virtualDevice, "temperature", DOUBLE_VALUE, true, true,
                     DataRecord.single(DOUBLE_VALUE, Map.of("value", 21.5)), true, 7);
+            objectManager.createVariable(virtualDevice, "timeZone", STRING_VALUE, true, true,
+                    DataRecord.single(STRING_VALUE, Map.of("value", B_TIME_ZONE)), false, null);
             objectManager.upsertEvent(virtualDevice,
                     new EventDescriptor(EVENT_NAME, "XT event", STRING_VALUE, EventLevel.WARNING));
         });
@@ -509,6 +517,7 @@ final class CrossTenantFixture {
         markers.add(documentSecret);
         markers.add(formulaSecret);
         markers.add(roleSecret);
+        markers.add(B_TIME_ZONE);
         return markers;
     }
 

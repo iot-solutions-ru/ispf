@@ -14,8 +14,9 @@ import java.util.Set;
 
 /**
  * Explicit exceptions for the cross-tenant matrix, loaded from {@value #RESOURCE}.
- * Every entry names one route, WebSocket endpoint / message type or MCP tool and must carry a reason.
- * A REST key ending in {@code /**} names a route family (method or {@code *}, then a path prefix).
+ * Every entry names exactly one route ({@code METHOD /pattern} as registered), WebSocket endpoint / message type or
+ * MCP tool and must carry a reason. Wildcard and prefix keys are rejected: an entry must never cover a route that
+ * did not exist when it was written.
  */
 final class CrossTenantAllowlist {
 
@@ -31,16 +32,14 @@ final class CrossTenantAllowlist {
         /** No tenant-B fixture exists for this identifier type; the probe uses a random id. Leak and mutation checks still apply. */
         UNSEEDED,
         /** Not probed at all (would end the probing session or has no HTTP semantics). */
-        SKIP,
-        /** Open finding; the matching probe is reported but does not fail. Must name the @Disabled reproduction. */
-        KNOWN_FINDING;
+        SKIP;
 
         static Kind parse(String raw) {
             return Kind.valueOf(raw.trim().replace('-', '_').toUpperCase(Locale.ROOT));
         }
     }
 
-    record Entry(String section, String key, Kind kind, String reason, String tracking) {
+    record Entry(String section, String key, Kind kind, String reason) {
     }
 
     static final Set<String> SECTIONS = Set.of("rest", "websocketEndpoints", "websocketMessages", "mcpTools");
@@ -87,7 +86,6 @@ final class CrossTenantAllowlist {
                 String key = string(map.get("key"));
                 String kindRaw = string(map.get("kind"));
                 String reason = string(map.get("reason"));
-                String tracking = string(map.get("tracking"));
                 if (key.isBlank() || kindRaw.isBlank()) {
                     problems.add(section.getKey() + ": entry without key or kind: " + map);
                     continue;
@@ -102,11 +100,11 @@ final class CrossTenantAllowlist {
                     problems.add(section.getKey() + ": " + key + " has unknown kind " + kindRaw);
                     continue;
                 }
-                if (kind == Kind.KNOWN_FINDING && tracking.isBlank()) {
-                    problems.add(section.getKey() + ": " + key + " is a known finding without tracking");
+                if (!isExactKey(section.getKey(), key)) {
+                    problems.add(section.getKey() + ": " + key + " is not an exact key (no wildcards or prefixes)");
                 }
                 Entry previous = entries.get(section.getKey())
-                        .put(key, new Entry(section.getKey(), key, kind, reason, tracking));
+                        .put(key, new Entry(section.getKey(), key, kind, reason));
                 if (previous != null) {
                     problems.add(section.getKey() + ": duplicate entry " + key);
                 }
@@ -119,42 +117,19 @@ final class CrossTenantAllowlist {
         return problems;
     }
 
-    /**
-     * Exact entry, else the longest REST family entry ({@code "* /api/v1/x/**"} or {@code "POST /api/v1/x/**"})
-     * whose prefix covers the route. A family entry also covers routes added later under the same prefix.
-     */
     Optional<Entry> find(String section, String key) {
-        Entry exact = entries.get(section).get(key);
-        if (exact != null || !"rest".equals(section)) {
-            return Optional.ofNullable(exact);
-        }
-        Entry best = null;
-        for (Entry entry : entries.get(section).values()) {
-            if (covers(entry.key(), key) && (best == null || entry.key().length() > best.key().length())) {
-                best = entry;
-            }
-        }
-        return Optional.ofNullable(best);
+        return Optional.ofNullable(entries.get(section).get(key));
     }
 
-    static boolean isFamily(String entryKey) {
-        return entryKey.endsWith("/**");
-    }
-
-    static boolean covers(String entryKey, String routeKey) {
-        if (!isFamily(entryKey)) {
-            return entryKey.equals(routeKey);
-        }
-        int entrySpace = entryKey.indexOf(' ');
-        int routeSpace = routeKey.indexOf(' ');
-        if (entrySpace < 0 || routeSpace < 0) {
+    /** REST: one HTTP method, one space, a path; no {@code *} segment anywhere. Others: no {@code *} either. */
+    static boolean isExactKey(String section, String key) {
+        if (key.contains("*")) {
             return false;
         }
-        String method = entryKey.substring(0, entrySpace);
-        String prefix = entryKey.substring(entrySpace + 1, entryKey.length() - 3);
-        String path = routeKey.substring(routeSpace + 1);
-        return ("*".equals(method) || method.equals(routeKey.substring(0, routeSpace)))
-                && (path.equals(prefix) || path.startsWith(prefix + "/"));
+        if (!"rest".equals(section)) {
+            return true;
+        }
+        return key.matches("[A-Z]+ /\\S*");
     }
 
     Map<String, Entry> section(String section) {

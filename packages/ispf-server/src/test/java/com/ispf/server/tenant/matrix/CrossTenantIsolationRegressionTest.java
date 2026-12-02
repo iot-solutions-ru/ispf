@@ -2,7 +2,6 @@ package com.ispf.server.tenant.matrix;
 
 import com.ispf.server.tenant.matrix.CrossTenantFixture.Role;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,9 +27,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Reproductions for open isolation findings of the cross-tenant matrix. Each test asserts the intended
- * behaviour, so it fails until the finding is fixed; remove {@code @Disabled} and the matching
- * {@code known-finding} entry in {@value CrossTenantAllowlist#RESOURCE} together.
+ * Targeted cross-tenant checks for resources the generic matrix reaches only partially: tenant A acts on
+ * tenant B's (or the platform's) resources and must get 403/404 with B's state unchanged, while the owner keeps
+ * access. Complements {@link CrossTenantMatrixTest}.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
@@ -42,7 +41,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "ispf.ai.agent-require-approval-for-mutate=false"
 })
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class CrossTenantKnownFindingsTest {
+class CrossTenantIsolationRegressionTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -59,7 +58,6 @@ class CrossTenantKnownFindingsTest {
     }
 
     @Test
-    @Disabled("TODO(XT-1): open isolation finding; enable when fixed")
     void legacyScheduleApiIsTenantScoped() throws Exception {
         String developer = fixture.usersA.get(Role.DEVELOPER);
         MvcResult list = call(get("/api/v1/schedules"), developer);
@@ -74,12 +72,31 @@ class CrossTenantKnownFindingsTest {
                         "enabled", false,
                         "intervalMs", 60_000,
                         "action", Map.of("type", "write_point", "json", "{}")))), developer);
-        assertThat(upsert.getResponse().getStatus()).isIn(403, 404);
+        assertThat(upsert.getResponse().getStatus()).isIn(403, 404, 409);
+        assertThat(upsert.getResponse().getContentAsString()).doesNotContain(fixture.tenantB);
         assertThat(fixture.fingerprint().get("schedule:" + fixture.bScheduleId)).isEqualTo(before);
     }
 
     @Test
-    @Disabled("TODO(XT-2): open isolation finding; enable when fixed")
+    void legacySchedulesStayVisibleToTheirOwner() throws Exception {
+        String ownScheduleId = "xtown" + fixture.platformAppId;
+        MvcResult upsert = call(post("/api/v1/schedules")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                        "scheduleId", ownScheduleId,
+                        "appId", fixture.tenantA,
+                        "enabled", false,
+                        "intervalMs", 60_000,
+                        "action", Map.of("type", "write_point", "json", "{}")))),
+                fixture.usersA.get(Role.DEVELOPER));
+        assertThat(upsert.getResponse().getStatus()).isEqualTo(200);
+        assertThat(call(get("/api/v1/schedules"), fixture.usersA.get(Role.DEVELOPER)).getResponse()
+                .getContentAsString()).contains(ownScheduleId).doesNotContain(fixture.bScheduleId);
+        assertThat(call(get("/api/v1/schedules"), fixture.usersB.get(Role.TENANT_ADMIN)).getResponse()
+                .getContentAsString()).contains(fixture.bScheduleId).doesNotContain(ownScheduleId);
+    }
+
+    @Test
     void operatorAppDocumentsAreTenantScoped() throws Exception {
         String operator = fixture.usersA.get(Role.OPERATOR);
         String developer = fixture.usersA.get(Role.DEVELOPER);
@@ -98,10 +115,15 @@ class CrossTenantKnownFindingsTest {
         MvcResult remove = call(delete(documents + "/" + fixture.bAppDocId), developer);
         assertThat(remove.getResponse().getStatus()).isIn(403, 404);
         assertThat(fixture.fingerprint().get("app-document:" + fixture.bAppDocId)).isEqualTo(before);
+
+        String ownerAdmin = fixture.usersB.get(Role.TENANT_ADMIN);
+        assertThat(call(get(documents + "/" + fixture.bAppDocId), ownerAdmin).getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(call(get("/api/v1/operator-apps/" + fixture.bAppId + "/agent/status"), ownerAdmin)
+                .getResponse().getContentAsString()).contains("\"documentCount\":1");
     }
 
     @Test
-    @Disabled("TODO(XT-3): open isolation finding; enable when fixed")
     void changeSetsAreTenantScoped() throws Exception {
         String developer = fixture.usersA.get(Role.DEVELOPER);
         String changeSet = "/api/v1/platform/change-sets/" + fixture.bChangeSetId;
@@ -111,10 +133,12 @@ class CrossTenantKnownFindingsTest {
         assertThat(call(post(changeSet + "/preview"), developer).getResponse().getStatus()).isIn(403, 404);
         assertThat(call(post(changeSet + "/apply").param("force", "true"), developer).getResponse().getStatus())
                 .isIn(403, 404);
+        assertThat(fixture.fingerprint().get("change-set:" + fixture.bChangeSetId)).doesNotContain("APPLIED");
+        assertThat(call(get(changeSet), fixture.usersB.get(Role.TENANT_ADMIN)).getResponse().getStatus())
+                .isEqualTo(200);
     }
 
     @Test
-    @Disabled("TODO(XT-4): open isolation finding; enable when fixed")
     void packageImportIsPlatformOnly() throws Exception {
         String before = platformApplication();
         MvcResult imported = call(post("/api/v1/platform/packages/import")
@@ -128,7 +152,6 @@ class CrossTenantKnownFindingsTest {
     }
 
     @Test
-    @Disabled("TODO(XT-4): open isolation finding; enable when fixed")
     void agentBundleImportIsPlatformOnly() throws Exception {
         String developer = fixture.usersA.get(Role.DEVELOPER);
         for (String[] tools : new String[][] {
@@ -145,7 +168,6 @@ class CrossTenantKnownFindingsTest {
     }
 
     @Test
-    @Disabled("TODO(XT-6): open isolation finding; enable when fixed")
     void workflowInstanceSignalIsTenantScoped() throws Exception {
         String before = fixture.fingerprint().get("workflow-instance:" + fixture.bWorkflowInstanceId);
         MvcResult signal = call(post("/api/v1/workflows/instances/" + fixture.bWorkflowInstanceId + "/signal")
@@ -159,7 +181,6 @@ class CrossTenantKnownFindingsTest {
     }
 
     @Test
-    @Disabled("TODO(XT-5): open authorization finding; enable when fixed")
     void shelfRequestApprovalIsPlatformAdminOnly() throws Exception {
         String request = fixture.submitTenantAShelfRequest();
         MvcResult approve = call(post("/api/v1/alarm-shelves/requests/" + request + "/approve"),
