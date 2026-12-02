@@ -48,20 +48,20 @@ data:
         execution-budgets:
           mode: {{ .Values.ispf.applications.executionBudgetsMode | default "warn" | quote }}
 {{- with .Values.ispf.applications.executionBudgets }}
-{{- if .sqlStatementTimeout }}
-          sql-statement-timeout: {{ .sqlStatementTimeout | quote }}
+{{- if hasKey . "sqlStatementTimeout" }}
+          sql-statement-timeout: {{ .sqlStatementTimeout | toString | quote }}
 {{- end }}
 {{- if hasKey . "sqlMaxRows" }}
           sql-max-rows: {{ .sqlMaxRows | int }}
 {{- end }}
-{{- if .functionTimeout }}
-          function-timeout: {{ .functionTimeout | quote }}
+{{- if hasKey . "functionTimeout" }}
+          function-timeout: {{ .functionTimeout | toString | quote }}
 {{- end }}
 {{- if hasKey . "maxConcurrentPerApp" }}
           max-concurrent-per-app: {{ .maxConcurrentPerApp | int }}
 {{- end }}
-{{- if .logInterval }}
-          log-interval: {{ .logInterval | quote }}
+{{- if hasKey . "logInterval" }}
+          log-interval: {{ .logInterval | toString | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
