@@ -138,6 +138,60 @@ class BundleChangeAuditTest {
     }
 
     @Test
+    void auditWriteErrorDoesNotChangeOperationResult() {
+        doThrow(new NoClassDefFoundError("missing")).when(auditEventService)
+                .logInNewTransaction(anyString(), anyString(), anyString(), anyString(), anyString(), anyMap());
+
+        Map<String, Object> result = audit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, "demo", (String) null),
+                () -> Map.of("status", "OK")
+        );
+
+        assertThat(result).containsEntry("status", "OK");
+    }
+
+    @Test
+    void operationErrorIsRecordedAsFailureAndRethrown() {
+        assertThatThrownBy(() -> audit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, "demo", "1.0.0"),
+                () -> {
+                    throw new LinkageError("broken driver jar");
+                }
+        )).isInstanceOf(LinkageError.class);
+
+        assertThat(captureDetails(BundleChangeAudit.ACTION_DEPLOY, "system"))
+                .containsEntry("outcome", "failure")
+                .containsEntry("error", "LinkageError: broken driver jar");
+        assertThat(audit.currentActor().kind().wireValue()).isEqualTo("system");
+    }
+
+    @Test
+    void virtualMachineErrorIsRethrownWithoutAuditWrite() {
+        assertThatThrownBy(() -> audit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, "demo", "1.0.0"),
+                () -> {
+                    throw new OutOfMemoryError("simulated");
+                }
+        )).isInstanceOf(OutOfMemoryError.class);
+
+        verify(auditEventService, times(0)).logInNewTransaction(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyMap());
+    }
+
+    @Test
+    void validationRefusalErrorsAreSampledFromValidationBlock() {
+        audit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, "demo", "1.0.0"),
+                () -> Map.of("status", "ERROR", "validation", Map.of("errors", List.of("bad path")))
+        );
+
+        assertThat(captureDetails(BundleChangeAudit.ACTION_DEPLOY, "system"))
+                .containsEntry("outcome", "failure")
+                .containsEntry("errorCount", 1)
+                .containsEntry("errors", List.of("bad path"));
+    }
+
+    @Test
     void currentActorIsSharedInsideOperationAndClearedAfter() {
         String inside = audit.record(
                 BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, "demo", (String) null),

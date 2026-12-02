@@ -28,7 +28,9 @@ import java.util.Set;
  *
  * <p>The outermost operation on a thread owns the event. A rollback that redeploys, or an uninstall
  * that removes bundle objects, is recorded once under the outer action. An audit write that fails is
- * logged and does not change the outcome of the operation.
+ * logged and does not change the outcome of the operation. Operations that end with an {@link Error}
+ * are recorded as failures too, except {@link VirtualMachineError}s (out of memory, stack overflow),
+ * which are only logged and rethrown at once.
  */
 @Service
 public class BundleChangeAudit {
@@ -119,6 +121,12 @@ public class BundleChangeAudit {
         } catch (Exception ex) {
             write(change, actor, before, null, ex);
             throw ex;
+        } catch (VirtualMachineError fatal) {
+            log.error("Bundle audit skipped for {} {}: {}", change.action(), change.appId(), fatal.toString());
+            throw fatal;
+        } catch (Error error) {
+            write(change, actor, before, null, error);
+            throw error;
         } finally {
             CURRENT.remove();
         }
@@ -135,8 +143,10 @@ public class BundleChangeAudit {
     private AuditActor resolveActorSafely() {
         try {
             return actorResolver.resolve();
-        } catch (RuntimeException ex) {
-            log.warn("Bundle audit: actor resolution failed: {}", ex.getMessage());
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable ex) {
+            log.warn("Bundle audit: actor resolution failed: {}", ex.toString());
             return new AuditActor(null, AuditActorKind.UNKNOWN, "other",
                     null, false, null, null, null, null);
         }
@@ -149,7 +159,10 @@ public class BundleChangeAudit {
         try {
             Optional<ApplicationBundleSnapshotStore.BundleSnapshot> active = snapshotStore.findActive(appId.trim());
             return active != null ? active : Optional.empty();
-        } catch (RuntimeException ex) {
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable ex) {
+            log.debug("Bundle audit: previous version lookup failed: {}", ex.toString());
             return Optional.empty();
         }
     }
@@ -159,7 +172,7 @@ public class BundleChangeAudit {
             AuditActor actor,
             Optional<ApplicationBundleSnapshotStore.BundleSnapshot> before,
             Object result,
-            Exception failure
+            Throwable failure
     ) {
         try {
             Map<String, Object> details = buildDetails(change, actor, before, result, failure);
@@ -171,8 +184,10 @@ public class BundleChangeAudit {
                     change.appId(),
                     details
             );
-        } catch (RuntimeException ex) {
-            log.error("Bundle audit write failed for {} {}: {}", change.action(), change.appId(), ex.getMessage());
+        } catch (VirtualMachineError fatal) {
+            throw fatal;
+        } catch (Throwable ex) {
+            log.error("Bundle audit write failed for {} {}: {}", change.action(), change.appId(), ex.toString());
         }
     }
 
@@ -181,7 +196,7 @@ public class BundleChangeAudit {
             AuditActor actor,
             Optional<ApplicationBundleSnapshotStore.BundleSnapshot> before,
             Object result,
-            Exception failure
+            Throwable failure
     ) {
         Map<String, Object> resultMap = asMap(result);
         String status = failure != null ? "ERROR" : stringValue(resultMap.get("status"), "OK");
@@ -224,8 +239,12 @@ public class BundleChangeAudit {
         if (resultMap.get("snapshot") != null) {
             details.put("snapshot", resultMap.get("snapshot"));
         }
-        List<String> errors = errorSamples(resultMap.get("errors"));
-        if (resultMap.get("errors") instanceof List<?> list && !list.isEmpty()) {
+        Object rawErrors = resultMap.get("errors");
+        if (rawErrors == null && resultMap.get("validation") instanceof Map<?, ?> validation) {
+            rawErrors = validation.get("errors");
+        }
+        List<String> errors = errorSamples(rawErrors);
+        if (rawErrors instanceof List<?> list && !list.isEmpty()) {
             details.put("errorCount", list.size());
             details.put("errors", errors);
         }
@@ -235,7 +254,7 @@ public class BundleChangeAudit {
         return details;
     }
 
-    private String afterManifestJson(Change change, String version, Exception failure) {
+    private String afterManifestJson(Change change, String version, Throwable failure) {
         try {
             if (change.manifest() != null) {
                 return objectMapper.writeValueAsString(change.manifest());
@@ -370,7 +389,7 @@ public class BundleChangeAudit {
         return body instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
     }
 
-    static String outcome(String status, Exception failure) {
+    static String outcome(String status, Throwable failure) {
         if (failure != null) {
             return "failure";
         }
