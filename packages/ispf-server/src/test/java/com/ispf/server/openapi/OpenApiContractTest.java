@@ -23,7 +23,6 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -189,7 +188,23 @@ class OpenApiContractTest {
         assertFalse(adminPaths.path("/api/v1/security/users").isMissingNode(), "Admin spec missing /api/v1/security/users");
         assertFalse(adminPaths.path("/api/v1/platform/runtime-settings").isMissingNode(), "Admin spec missing /api/v1/platform/runtime-settings");
         assertFalse(adminPaths.path("/api/v1/objects/by-path/acl").isMissingNode(), "Admin spec missing /api/v1/objects/by-path/acl");
-        assertNotNull(objectMapper.readTree(adminJson).path("components").path("schemas"));
+        // Schema pruning in the platform group must not leak into the shared OpenAPI bean used by admin.
+        JsonNode adminSchemas = objectMapper.readTree(adminJson).path("components").path("schemas");
+        JsonNode platformSchemas = root.path("components").path("schemas");
+        assertTrue(adminSchemas.isObject() && platformSchemas.isObject(), "Both specs must declare component schemas");
+        assertTrue(
+                adminSchemas.size() > platformSchemas.size(),
+                "Admin spec must keep schemas that the platform spec prunes: admin=" + adminSchemas.size()
+                        + " platform=" + platformSchemas.size()
+        );
+        platformSchemas.propertyNames().forEach(name ->
+                assertFalse(adminSchemas.path(name).isMissingNode(), "Admin spec missing platform schema " + name));
+
+        // Licensing metadata is AGPL (not Apache) and no hardcoded localhost server is published.
+        assertEquals("AGPL-3.0-only", root.path("info").path("license").path("name").asString());
+        assertTrue(root.path("servers").isMissingNode() || root.path("servers").isEmpty()
+                        || !root.path("servers").toString().contains("localhost:8080"),
+                "OpenAPI must not hardcode http://localhost:8080 servers");
 
         // Every /api/v1/... path documented in docs/http/local-session.openapi.yaml is present in live /v3/api-docs.
         Path localSessionSpec = Path.of("../../docs/http/local-session.openapi.yaml");

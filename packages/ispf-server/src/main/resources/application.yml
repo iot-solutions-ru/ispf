@@ -225,6 +225,7 @@ ispf:
     access-level: ${ISPF_OPENAPI_ACCESS_LEVEL:CONFIG}
     include-admin-endpoints: ${ISPF_OPENAPI_INCLUDE_ADMIN_ENDPOINTS:false}
     admin-group-enabled: ${ISPF_OPENAPI_ADMIN_GROUP_ENABLED:true}
+    server-url: ${ISPF_OPENAPI_SERVER_URL:}
   security:
     oidc-client-id: ${ISPF_OIDC_CLIENT_ID:ispf-web-console}
     local-role-header-enabled: ${ISPF_LOCAL_ROLE_HEADER_ENABLED:false}

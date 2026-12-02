@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -38,6 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContextPackContractParityTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final long COMMAND_TIMEOUT_MINUTES = 3;
+    /** Drivers with no external peer by design; ODBC is excluded (its tests run through H2, not an ODBC bridge). */
+    private static final Set<String> NO_EXTERNAL_PEER = Set.of("virtual", "file", "folder", "application", "flexible", "jdbc");
 
     @Test
     void generatedContextPackAndCatalogDocsMatchLiveRegistries(@TempDir Path tempDir) throws Exception {
@@ -167,6 +171,7 @@ class ContextPackContractParityTest {
         }
         assertEquals(expectedDriverIds, byDriverId.keySet(), "generated driverCatalog IDs drifted from matrix");
 
+        Set<String> interopModules = interopWorkflowModules(root);
         Map<String, Integer> expectedMaturityCounts = new TreeMap<>();
         for (String driverId : expectedDriverIds) {
             Map<String, Object> row = byDriverId.get(driverId);
@@ -174,6 +179,7 @@ class ContextPackContractParityTest {
             expectedMaturityCounts.merge(expectedMaturity.name(), 1, Integer::sum);
 
             assertEquals(expectedMaturity.name(), row.get("maturity"), driverId + " maturity mismatch");
+            assertEquals(expectedAssurance(driverId, interopModules), row.get("assurance"), driverId + " assurance mismatch");
             assertEquals(packByDriverId.get(driverId), row.get("module"), driverId + " module mismatch");
 
             Set<String> expectedCaps = DriverCatalogMetadata.resolveCapabilities(driverId);
@@ -210,26 +216,79 @@ class ContextPackContractParityTest {
             assertTrue(sectionMatcher.find(), "Catalog table section missing in " + relPath);
 
             Matcher rowMatcher = Pattern
-                    .compile("^\\|\\s*`([^`]+)`\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(PRODUCTION|BETA|STUB)\\s*\\|", Pattern.MULTILINE)
+                    .compile("^\\|\\s*`([^`]+)`\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(PRODUCTION|LAB-TESTED|BETA|STUB)\\s*\\|\\s*(PRODUCTION|BETA|STUB)\\s*\\|", Pattern.MULTILINE)
                     .matcher(sectionMatcher.group(1));
+            Map<String, String> docAssuranceByDriver = new LinkedHashMap<>();
             Map<String, String> docMaturityByDriver = new LinkedHashMap<>();
             while (rowMatcher.find()) {
-                docMaturityByDriver.put(rowMatcher.group(1), rowMatcher.group(3));
+                docAssuranceByDriver.put(rowMatcher.group(1), rowMatcher.group(3));
+                docMaturityByDriver.put(rowMatcher.group(1), rowMatcher.group(4));
             }
             assertEquals(
                     DriverCatalogMetadata.matrixDriverIds(),
-                    docMaturityByDriver.keySet(),
+                    docAssuranceByDriver.keySet(),
                     relPath + " catalog rows drifted from DriverProductionMatrix"
             );
-            for (Map.Entry<String, String> entry : docMaturityByDriver.entrySet()) {
-                assertEquals(
-                        DriverCatalogMetadata.resolveMaturity(entry.getKey()).name(),
-                        entry.getValue(),
-                        relPath + " maturity label drifted for " + entry.getKey()
-                );
-                assertFalse("STUB".equals(entry.getValue()), relPath + " still marks " + entry.getKey() + " as STUB");
+            Set<String> interopModules = interopWorkflowModules(root);
+            Map<String, Integer> assuranceCounts = new TreeMap<>();
+            for (String driverId : docAssuranceByDriver.keySet()) {
+                String registry = DriverCatalogMetadata.resolveMaturity(driverId).name();
+                assertEquals(registry, docMaturityByDriver.get(driverId), relPath + " registry maturity drifted for " + driverId);
+                String label = docAssuranceByDriver.get(driverId);
+                assuranceCounts.merge(label, 1, Integer::sum);
+                assertFalse("STUB".equals(label), relPath + " still marks " + driverId + " as STUB");
+                assertEquals(expectedAssurance(driverId, interopModules), label, relPath + " assurance label drifted for " + driverId);
+            }
+            verifyAssuranceMarker(root, assuranceCounts);
+        }
+    }
+
+    /**
+     * Conservative, tender-facing label rule. PRODUCTION assurance needs a real peer: named field
+     * verification, a third-party fixture in the interop CI matrix, or no external peer by design.
+     * A registry PRODUCTION driver with only an in-process lab codec is LAB-TESTED.
+     */
+    private static String expectedAssurance(String driverId, Set<String> interopModules) {
+        DriverMaturity registry = DriverCatalogMetadata.resolveMaturity(driverId);
+        if (registry != DriverMaturity.PRODUCTION) {
+            return registry.name();
+        }
+        boolean field = "FIELD".equals(DriverCatalogMetadata.resolveEvidence(driverId).name());
+        boolean interop = DriverCatalogMetadata.interopGradleModule(driverId).filter(interopModules::contains).isPresent();
+        return field || interop || NO_EXTERNAL_PEER.contains(driverId) ? "PRODUCTION" : "LAB-TESTED";
+    }
+
+    private static Set<String> interopWorkflowModules(Path root) throws IOException {
+        Set<String> modules = new LinkedHashSet<>();
+        boolean inModuleList = false;
+        for (String line : Files.readAllLines(root.resolve(".github/workflows/driver-interop.yml"))) {
+            if (line.matches("^\\s+module:\\s*$")) {
+                inModuleList = true;
+                continue;
+            }
+            if (!inModuleList) {
+                continue;
+            }
+            Matcher item = Pattern.compile("^\\s+-\\s+(ispf-driver-[\\w-]+)\\s*$").matcher(line);
+            if (item.matches()) {
+                modules.add(item.group(1));
+            } else if (!line.isBlank()) {
+                inModuleList = false;
             }
         }
+        assertFalse(modules.isEmpty(), "no interop modules parsed from driver-interop.yml");
+        return modules;
+    }
+
+    private static void verifyAssuranceMarker(Path root, Map<String, Integer> counts) throws IOException {
+        Matcher marker = Pattern
+                .compile("<!--\\s*assurance-counts:\\s*production=(\\d+)\\s+lab-tested=(\\d+)\\s+beta=(\\d+)\\s+stub=(\\d+)\\s*-->")
+                .matcher(Files.readString(root.resolve("docs/en/drivers.md")));
+        assertTrue(marker.find(), "docs/en/drivers.md must carry an <!-- assurance-counts: ... --> marker");
+        assertEquals(counts.getOrDefault("PRODUCTION", 0), Integer.parseInt(marker.group(1)), "assurance PRODUCTION count stale");
+        assertEquals(counts.getOrDefault("LAB-TESTED", 0), Integer.parseInt(marker.group(2)), "assurance LAB-TESTED count stale");
+        assertEquals(counts.getOrDefault("BETA", 0), Integer.parseInt(marker.group(3)), "assurance BETA count stale");
+        assertEquals(counts.getOrDefault("STUB", 0), Integer.parseInt(marker.group(4)), "assurance STUB count stale");
     }
 
     private static Set<String> extractQuotedLiterals(String source) {
@@ -259,7 +318,7 @@ class ContextPackContractParityTest {
         for (String cmd : windows ? List.of("python", "python3") : List.of("python3", "python")) {
             try {
                 Process p = new ProcessBuilder(cmd, "--version").start();
-                if (p.waitFor() == 0) {
+                if (p.waitFor(30, TimeUnit.SECONDS) && p.exitValue() == 0) {
                     return cmd;
                 }
             } catch (Exception ignored) {
@@ -274,8 +333,22 @@ class ContextPackContractParityTest {
                 .directory(workdir.toFile())
                 .redirectErrorStream(true)
                 .start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int exit = process.waitFor();
-        assertEquals(0, exit, "Command failed (" + String.join(" ", command) + "):\n" + output);
+        StringBuilder captured = new StringBuilder();
+        Thread reader = new Thread(() -> {
+            try {
+                captured.append(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+                // stream closed when the process is destroyed on timeout
+            }
+        }, "contract-parity-reader");
+        reader.setDaemon(true);
+        reader.start();
+        if (!process.waitFor(COMMAND_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+            process.destroyForcibly();
+            throw new AssertionError("Command timed out after " + COMMAND_TIMEOUT_MINUTES + " min ("
+                    + String.join(" ", command) + "):\n" + captured);
+        }
+        reader.join(5_000);
+        assertEquals(0, process.exitValue(), "Command failed (" + String.join(" ", command) + "):\n" + captured);
     }
 }

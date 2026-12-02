@@ -360,7 +360,7 @@ jobs:
           key: driver-packs-dev-${{ hashFiles('gradle/driver-packs.json', 'build.gradle.kts', 'buildSrc/**', 'packages/ispf-driver-virtual/**', 'packages/ispf-driver-mqtt/**', 'packages/ispf-driver-modbus/**', 'packages/ispf-driver-http/**', 'packages/ispf-driver-cwmp/**', 'packages/ispf-driver-flexible/**', 'packages/ispf-driver-gps-tracker/**', 'packages/ispf-driver-application/**', 'packages/ispf-driver-jdbc/**') }}
 
   pr-fast-ok:
-    needs: [changes, backend, driver-packs, web-console, agent-regression, marketplace-catalog, helm-chart, examples-index]
+    needs: [changes, backend, driver-packs, web-console, agent-regression, marketplace-catalog, helm-chart, examples-index, contract-parity]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -373,13 +373,15 @@ jobs:
           echo "marketplace-catalog=${{ needs.marketplace-catalog.result }}"
           echo "helm-chart=${{ needs.helm-chart.result }}"
           echo "examples-index=${{ needs.examples-index.result }}"
+          echo "contract-parity=${{ needs.contract-parity.result }}"
           if [[ "${{ needs.backend.result }}" == "failure"
              || "${{ needs.driver-packs.result }}" == "failure"
              || "${{ needs.web-console.result }}" == "failure"
              || "${{ needs.agent-regression.result }}" == "failure"
              || "${{ needs.marketplace-catalog.result }}" == "failure"
              || "${{ needs.helm-chart.result }}" == "failure"
-             || "${{ needs.examples-index.result }}" == "failure" ]]; then
+             || "${{ needs.examples-index.result }}" == "failure"
+             || "${{ needs.contract-parity.result }}" == "failure" ]]; then
             echo "pr-fast failed"
             exit 1
           fi
@@ -389,7 +391,8 @@ jobs:
              || "${{ needs.agent-regression.result }}" == "cancelled"
              || "${{ needs.marketplace-catalog.result }}" == "cancelled"
              || "${{ needs.helm-chart.result }}" == "cancelled"
-             || "${{ needs.examples-index.result }}" == "cancelled" ]]; then
+             || "${{ needs.examples-index.result }}" == "cancelled"
+             || "${{ needs.contract-parity.result }}" == "cancelled" ]]; then
             exit 1
           fi
           echo "pr-fast passed (skipped jobs are OK for path-only changes)"

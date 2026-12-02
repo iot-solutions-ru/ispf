@@ -177,7 +177,7 @@ Content-Type: application/json
 | Маршрут | Доступ по умолчанию | Содержимое и фильтрация |
 |---------|---------------------|-------------------------|
 | `GET /v3/api-docs` · `/v3/api-docs.yaml` | `developer+` (`CONFIG`) | Отфильтрованный контракт платформы: скрывает административные и внутренние маршруты и удаляет неиспользуемые схемы; публичные методы (`/api/v1/info`, `/api/v1/auth/{login,logout,config,me}`) помечены `security: []` |
-| `GET /v3/api-docs/platform` · `/v3/api-docs.yaml/platform` | `developer+` (`CONFIG`) | Отфильтрованный контракт без административных маршрутов (даже при `include-admin-endpoints=true`) |
+| `GET /v3/api-docs/platform` · `/v3/api-docs.yaml/platform` | `developer+` (`CONFIG`); `admin` при `include-admin-endpoints=true` | Отфильтрованный контракт (в нём никогда нет административных маршрутов). Порог доступа общий с `/v3/api-docs`, поэтому при `include-admin-endpoints=true` он повышается до `admin` вместе с ним |
 | `GET /v3/api-docs/admin` · `/v3/api-docs.yaml/admin` | `admin` (`ADMIN`) | Полный контракт сервера, включая безопасность, аудит, федерацию, тенантов, резервное копирование, настройки, лицензирование и Actuator |
 
 Из контракта по умолчанию и группы `platform` исключаются (`OpenApiEndpointPolicy`): `/api/v1/security/**`, `/api/v1/federation/**`, `/api/v1/tenants/**`, `/api/v1/audit/**`, `/api/v1/objects/by-path/acl`, `/api/v1/events/journal/purge`, `/api/v1/platform/{backup,runtime-settings,update,diagnostics,cluster,redis,nats,storage,mcp,reports,automation-index,metrics,function-invocations,function-audit-status,binding-invocations,binding-audit-status,installation-id,license}/**`, `/api/v1/agent/store-forward/**`, `/api/v1/ai/mcp`, `/api/v1/ai/agent/metrics`, `/api/v1/ai/agent/*/audit`, `/api/v1/alarm-shelves/requests/*/approve|reject`, `/api/v1/certification/**`, `/api/v1/partners/**` и `/actuator/**`.
@@ -188,6 +188,9 @@ Content-Type: application/json
 | `ispf.openapi.access-level` | `ISPF_OPENAPI_ACCESS_LEVEL` | `CONFIG` | Порог доступа: `PUBLIC`, `READ`, `CONFIG` (`developer`/`admin`) или `ADMIN` |
 | `ispf.openapi.include-admin-endpoints` | `ISPF_OPENAPI_INCLUDE_ADMIN_ENDPOINTS` | `false` | Включает административные маршруты в `/v3/api-docs` и принудительно повышает порог доступа до `ADMIN` вне зависимости от `access-level` |
 | `ispf.openapi.admin-group-enabled` | `ISPF_OPENAPI_ADMIN_GROUP_ENABLED` | `true` | Регистрирует группу `/v3/api-docs/admin`; доступ к ней всегда ограничен ролью `admin`, а токены UI-паков (`uiPackAppId`) получают `403` на всех OpenAPI-маршрутах |
+| `ispf.openapi.server-url` | `ISPF_OPENAPI_SERVER_URL` | пусто | Необязательный базовый адрес в `servers` (абсолютный или относительный, например `/`). Если пусто, `servers` не публикуется, и клиенты берут адрес из запроса, которым получена спецификация |
+
+`info.license` — `AGPL-3.0-only`; в описании указан `LICENSE-COMMERCIAL.md` для коммерческой лицензии.
 
 ---
 

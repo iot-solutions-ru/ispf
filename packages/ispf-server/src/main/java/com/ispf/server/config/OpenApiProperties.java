@@ -23,6 +23,19 @@ public class OpenApiProperties {
     private AccessLevel accessLevel = AccessLevel.CONFIG;
     private boolean includeAdminEndpoints = false;
     private boolean adminGroupEnabled = true;
+    /**
+     * Optional absolute or relative base URL published in {@code servers}. Blank (default) publishes no
+     * {@code servers}, so springdoc and clients resolve the base URL from the incoming request.
+     */
+    private String serverUrl = "";
+
+    public String getServerUrl() {
+        return serverUrl;
+    }
+
+    public void setServerUrl(String serverUrl) {
+        this.serverUrl = serverUrl;
+    }
 
     public boolean isEnabled() {
         return enabled;

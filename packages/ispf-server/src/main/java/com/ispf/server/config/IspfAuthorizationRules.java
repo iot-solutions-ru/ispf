@@ -231,8 +231,7 @@ public final class IspfAuthorizationRules {
                         "/v3/api-docs/admin",
                         "/v3/api-docs/admin/**",
                         "/v3/api-docs.yaml/admin",
-                        "/v3/api-docs.yaml/admin/**",
-                        "/v3/api-docs/admin.yaml"
+                        "/v3/api-docs.yaml/admin/**"
                 )
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 

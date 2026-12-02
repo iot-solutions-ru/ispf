@@ -31,13 +31,16 @@ public class OpenApiConfiguration {
     public static final String BEARER_SCHEME_NAME = "bearerAuth";
 
     @Bean
-    public OpenAPI ispfOpenApi(ObjectProvider<BuildProperties> buildPropertiesProvider) {
+    public OpenAPI ispfOpenApi(
+            ObjectProvider<BuildProperties> buildPropertiesProvider,
+            OpenApiProperties properties
+    ) {
         BuildProperties buildProperties = buildPropertiesProvider.getIfAvailable();
         String version = buildProperties != null && buildProperties.getVersion() != null
                 ? buildProperties.getVersion()
                 : "0.1.0";
 
-        return new OpenAPI()
+        OpenAPI openApi = new OpenAPI()
                 .info(new Info()
                         .title("ISPF Platform API")
                         .version(version)
@@ -45,14 +48,13 @@ public class OpenApiConfiguration {
                                 "Machine-readable OpenAPI 3 contract generated from ISPF server controllers. "
                                         + "Default /v3/api-docs and /v3/api-docs/platform omit admin-only and "
                                         + "internal endpoints; /v3/api-docs/admin exposes the full administrative API "
-                                        + "to admin principals."
+                                        + "to admin principals. ISPF is licensed under AGPL-3.0; a separate "
+                                        + "commercial license is available (see LICENSE-COMMERCIAL.md in the "
+                                        + "ISPF repository)."
                         )
                         .license(new License()
-                                .name("Apache-2.0")
-                                .url("https://www.apache.org/licenses/LICENSE-2.0")))
-                .servers(List.of(new Server()
-                        .url("http://localhost:8080")
-                        .description("Default local ISPF server base URL")))
+                                .name("AGPL-3.0-only")
+                                .url("https://www.gnu.org/licenses/agpl-3.0.html")))
                 .components(new Components()
                         .addSecuritySchemes(BEARER_SCHEME_NAME, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
@@ -60,6 +62,11 @@ public class OpenApiConfiguration {
                                 .bearerFormat("JWT")
                                 .description("Platform Bearer token or OIDC JWT")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME_NAME));
+        String serverUrl = properties.getServerUrl();
+        if (serverUrl != null && !serverUrl.isBlank()) {
+            openApi.servers(List.of(new Server().url(serverUrl.trim())));
+        }
+        return openApi;
     }
 
     @Bean
