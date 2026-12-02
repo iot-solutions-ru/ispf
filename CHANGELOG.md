@@ -20,7 +20,6 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 ### Added
 
 - **Tender pack: AI agent and customer data** — [compliance-tender-pack](docs/en/compliance-tender-pack.md#ai-agent-and-customer-data) states what the code does today on model training, who connects the model, outbound connections in a default install (update check, solution catalog, map tiles) and AI agent audit coverage; the open audit gaps are listed as G-09. Russian section in [docs/ru/compliance-tender-pack.md](docs/ru/compliance-tender-pack.md).
-- **AI output rights notice (draft, pending legal review)** — [ai-output-rights](docs/en/ai-output-rights.md) / [ru](docs/ru/ai-output-rights.md): agent output produced in the customer's installation belongs to the customer, no warranty of originality, model provider terms may apply. Separate notice; `LICENSE` and `LICENSE-COMMERCIAL.md` are unchanged.
 - **modbus-tcp SCADA write/poll** — typed HOLDING writes encode FLOAT/INT/DOUBLE with byte order via `encodeValue`; `holdingWriteFc` chooses FC06 or FC16 (default 16). Dense maps can batch FC01–FC04 reads with `pollMaxGap` (default `0` for install compatibility). Optional non-positive `*FrameOffset` aligns PDU starts with Modbus Poll-style frames. Partial poll success keeps the device RUNNING when at least one point reads; write verify + short holdoff reduce poll overwrite of a lagging PLC image.
 
 ### Changed

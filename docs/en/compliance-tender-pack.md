@@ -114,7 +114,7 @@ Not covered yet (tracked as **G-09**):
 2. BPMN AI tasks `LLM_COMPLETE` and `INVOKE_AGENT` write no `ai_tool_audit` row.
 3. `ai_tool_audit` is not part of `audit_events`. It is not in `GET /api/v1/audit/events`, its CSV export, the SIEM webhook or the hash chain. Agent actions write nothing to `audit_events`: for example, an object deleted by the agent produces no `object.deleted` event; only a delete through the REST API does.
 4. Object changes made by the agent are recorded in `object_config_audit` with actor `system`, not the user's name, and are not marked as agent changes.
-5. Bundle deploy, rollback and import, and edits of the object tree, functions, dashboards and alerts, are not written to `audit_events` for any actor, agent or human. Deploy audit with an actor kind is being added in a separate change.
+5. Bundle deploy, rollback and import, and edits of the object tree, functions, dashboards and alerts, are not written to `audit_events` for any actor, agent or human. Pull request [#986](https://github.com/iot-solutions-ru/ispf/pull/986) (open, not merged) adds `bundle.*` events with the actor kind for bundle deploy, import, rollback and delete. It does not add events for edits of the object tree, functions, dashboards and alerts.
 6. The full arguments and results of tool calls are kept only in the agent session. A session is deleted after `ispf.ai.agent-session-ttl-hours` (default 24) without activity. After that the REST export for the session returns 404. The `ai_tool_audit` rows stay in the database and can only be read with SQL.
 7. When an `ai_tool_audit` write fails, the server logs a warning and the action still runs.
 8. Not recorded: a model call that fails or is cancelled, a repeated call refused by the loop guard when it stops the turn, a `list_reports` call that ends in a clarifying question, and the model call made by the agent's answer check (LLM judge).
@@ -137,7 +137,7 @@ Open items that tenders often treat as blockers. Track engineering work under Ph
 | G-06 | **IEC 62443 certification** | This lite mapping | No accredited 62443 product certificate | Out of scope for BL-192 docs; future if sponsored |
 | G-07 | **GAMP / CSV package** | This checklist + engineering docs | No supplier IQ/OQ templates or validated-state claim | Customer validation; [certification](certification.md) training only |
 | G-08 | **Security doc drift** | Scorecard / code: TOTP REAL; [security](security.md) MFA + per-var ACL + tenancy/RLS pointers aligned (2026-08-30) | Prefer this pack + tests for tender evidence; re-check after WebAuthn (BL-194) | Docs maintenance |
-| G-09 | **AI agent audit coverage** | Agent and MCP tool calls in `ai_tool_audit` (user, tool, status, model, time; arguments as hash) | Solution generator and BPMN AI tasks not recorded; `ai_tool_audit` not in `audit_events` / SIEM / hash chain; agent object changes recorded as actor `system`; full arguments kept only for the session lifetime — see [AI agent audit coverage today](#ai-agent-audit-coverage-today) | [ai-development](ai-development.md); deploy audit with actor kind in a separate change |
+| G-09 | **AI agent audit coverage** | Agent and MCP tool calls in `ai_tool_audit` (user, tool, status, model, time; arguments as hash) | Solution generator and BPMN AI tasks not recorded; `ai_tool_audit` not in `audit_events` / SIEM / hash chain; agent object changes recorded as actor `system`; full arguments kept only for the session lifetime — see [AI agent audit coverage today](#ai-agent-audit-coverage-today) | [ai-development](ai-development.md); bundle deploy audit with actor kind: [PR #986](https://github.com/iot-solutions-ru/ispf/pull/986) (open) |
 
 ---
 
@@ -150,7 +150,6 @@ Open items that tenders often treat as blockers. Track engineering work under Ph
 | Object change history | [collaboration](collaboration.md) — `object_config_audit` |
 | Security audit API | `GET /api/v1/audit/events`, `GET /api/v1/audit/events/export` |
 | AI tool audit | [ai-development](ai-development.md) — `GET .../sessions/{id}/audit`; coverage and gaps: [AI agent and customer data](#ai-agent-and-customer-data) |
-| Rights to AI agent output | [ai-output-rights](ai-output-rights.md) (draft, pending legal review) |
 | Offline / DMZ install | [air-gap-deployment](air-gap-deployment.md) |
 | License / SBOM obligations | [license-compliance](license-compliance.md) |
 | Training (not compliance cert) | [certification](certification.md) |
