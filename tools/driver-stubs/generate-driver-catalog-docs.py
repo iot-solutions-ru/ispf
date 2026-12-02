@@ -528,17 +528,20 @@ def render_ru(rows, summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def extract_spliced(path: Path, start_markers: tuple[str, ...], end_marker: str, body: str) -> str:
+def extract_spliced(path: Path, start_pattern: re.Pattern[str], end_marker: str, body: str) -> str:
     text = path.read_text(encoding="utf-8")
-    start = None
-    for marker in start_markers:
-        if marker in text:
-            start = text.index(marker)
-            break
-    if start is None:
-        raise SystemExit(f"Start marker not found in {path}: {start_markers}")
+    match = start_pattern.search(text)
+    if match is None:
+        raise SystemExit(f"Start heading not found in {path}: {start_pattern.pattern}")
+    start = match.start()
     end = text.index(end_marker, start)
     return text[:start] + body.rstrip() + "\n\n" + text[end:]
+
+
+EN_CATALOG_HEADING = re.compile(r"^## Registered driver catalog \(\d+\)$", re.MULTILINE)
+RU_CATALOG_HEADING = re.compile(
+    r"^## (?:Зарегистрированный каталог драйверов|Каталог зарегистрированных драйверов) \(\d+\)$", re.MULTILINE
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -558,13 +561,13 @@ def main(argv: list[str] | None = None) -> int:
 
     en_doc_new = extract_spliced(
         en_doc,
-        ("## Registered driver catalog (163)", "## Registered driver catalog (162)", "## Registered driver catalog (58)"),
+        EN_CATALOG_HEADING,
         "### v0.1 limitations (native / full stack required)",
         en_body,
     )
     ru_doc_new = extract_spliced(
         ru_doc,
-        ("## Зарегистрированный каталог драйверов (163)", "## Зарегистрированный каталог драйверов (162)", "## Каталог зарегистрированных драйверов (58)"),
+        RU_CATALOG_HEADING,
         "### Ограничения v0.1 (нужен native / полный стек)",
         ru_body,
     )
