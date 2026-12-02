@@ -4,6 +4,7 @@ import com.ispf.server.federation.FederationOnBehalfOfFilter;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.UiPackScopedAccessFilter;
 import com.ispf.server.tenant.TenantRlsFilter;
+import com.ispf.server.tenant.TenantTreeScopeFilter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,7 +28,8 @@ public class LocalSecurityConfig {
             IspfSecurityProperties properties,
             PlatformUserService userService,
             FederationOnBehalfOfFilter onBehalfOfFilter,
-            TenantRlsFilter tenantRlsFilter
+            TenantRlsFilter tenantRlsFilter,
+            TenantTreeScopeFilter tenantTreeScopeFilter
     ) throws Exception {
         http
                 // Stateless bearer / local role headers — no cookie session, CSRF tokens are not applicable.
@@ -49,9 +51,11 @@ public class LocalSecurityConfig {
             // Delegate only after channel auth; derive tenant RLS from the delegated principal.
             http.addFilterAfter(onBehalfOfFilter, LocalRoleHeaderFilter.class);
             http.addFilterAfter(tenantRlsFilter, FederationOnBehalfOfFilter.class);
+            http.addFilterAfter(tenantTreeScopeFilter, TenantRlsFilter.class);
             http.authorizeHttpRequests(IspfAuthorizationRules::apply);
         } else {
             http.addFilterBefore(tenantRlsFilter, UsernamePasswordAuthenticationFilter.class);
+            http.addFilterAfter(tenantTreeScopeFilter, TenantRlsFilter.class);
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         }
 

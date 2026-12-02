@@ -203,16 +203,21 @@ class ApplicationTenantAndSqlIsolationApiTest {
     }
 
     @Test
-    void blueprintsCreatedByATenantAreHiddenFromOtherTenants() throws Exception {
+    void blueprintsRestrictedToATenantAreHiddenFromOtherTenants() throws Exception {
         String suffix = suffix();
         String admin = login("admin", "admin");
-        String alpha = createTenant(admin, "balpha" + suffix);
-        String beta = createTenant(admin, "bbeta" + suffix);
+        String alphaTenant = "balpha" + suffix;
+        String betaTenant = "bbeta" + suffix;
+        String alpha = createTenant(admin, alphaTenant);
+        String beta = createTenant(admin, betaTenant);
         String alphaName = "iso-bp-alpha-" + suffix;
         String globalName = "iso-bp-global-" + suffix;
 
-        String alphaId = createBlueprint(alpha, alphaName);
-        String globalId = createBlueprint(admin, globalName);
+        postBlueprint(alpha, "iso-bp-by-tenant-" + suffix, null, null).andExpect(status().isForbidden());
+        assertThat(blueprintNames(admin)).doesNotContain("iso-bp-by-tenant-" + suffix);
+
+        String alphaId = createBlueprint(admin, alphaName, alphaTenant);
+        String globalId = createBlueprint(admin, globalName, null);
 
         assertThat(blueprintNames(beta)).doesNotContain(alphaName).contains(globalName);
         assertThat(blueprintNames(alpha)).contains(alphaName, globalName);
@@ -221,25 +226,27 @@ class ApplicationTenantAndSqlIsolationApiTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/blueprints/by-name/" + alphaName).header("Authorization", "Bearer " + beta))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(put("/api/v1/blueprints/" + alphaId)
-                        .header("Authorization", "Bearer " + beta)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"description\":\"changed\"}"))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(delete("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + beta))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(delete("/api/v1/blueprints/" + globalId).header("Authorization", "Bearer " + alpha))
-                .andExpect(status().isForbidden());
+        for (String token : new String[] {alpha, beta}) {
+            mockMvc.perform(put("/api/v1/blueprints/" + alphaId)
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"description\":\"changed\"}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/v1/blueprints/" + globalId).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
 
         for (String parent : new String[] {alphaId, alphaName}) {
-            postBlueprint(beta, "iso-bp-beta-" + suffix, parent)
+            postBlueprint(admin, "iso-bp-beta-" + suffix, parent, betaTenant)
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.detail").value("Parent model not found: " + parent));
-            postBlueprint(admin, "iso-bp-platform-" + suffix, parent)
+            postBlueprint(admin, "iso-bp-platform-" + suffix, parent, null)
                     .andExpect(status().isBadRequest());
         }
-        postBlueprint(beta, "iso-bp-beta-" + suffix, globalId).andExpect(status().isOk());
-        postBlueprint(alpha, "iso-bp-alpha-child-" + suffix, alphaId).andExpect(status().isOk());
+        postBlueprint(admin, "iso-bp-beta-" + suffix, globalId, betaTenant).andExpect(status().isOk());
+        postBlueprint(admin, "iso-bp-alpha-child-" + suffix, alphaId, alphaTenant).andExpect(status().isOk());
 
         createObject(beta, "iso-dev-" + suffix, alphaName)
                 .andExpect(status().isBadRequest())
@@ -364,17 +371,27 @@ class ApplicationTenantAndSqlIsolationApiTest {
                         """.formatted(DEMO_DEVICE, variable, query)));
     }
 
-    private String createBlueprint(String token, String name) throws Exception {
-        MvcResult result = postBlueprint(token, name, null)
+    private String createBlueprint(String token, String name, String ownerTenant) throws Exception {
+        MvcResult result = postBlueprint(token, name, null, ownerTenant)
                 .andExpect(status().isOk())
                 .andReturn();
         return result.getResponse().getContentAsString()
                 .replaceAll("(?s).*?\"id\"\\s*:\\s*\"([^\"]+)\".*", "$1");
     }
 
-    private org.springframework.test.web.servlet.ResultActions postBlueprint(String token, String name, String parent)
-            throws Exception {
-        String parameters = parent == null ? "{}" : "{\"extendsBlueprintId\":\"" + parent + "\"}";
+    private org.springframework.test.web.servlet.ResultActions postBlueprint(
+            String token, String name, String parent, String ownerTenant) throws Exception {
+        StringBuilder parameters = new StringBuilder("{");
+        if (parent != null) {
+            parameters.append("\"extendsBlueprintId\":\"").append(parent).append("\",");
+        }
+        if (ownerTenant != null) {
+            parameters.append("\"ownerTenantId\":\"").append(ownerTenant).append("\",");
+        }
+        if (parameters.length() > 1) {
+            parameters.setLength(parameters.length() - 1);
+        }
+        parameters.append('}');
         return mockMvc.perform(post("/api/v1/blueprints")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)

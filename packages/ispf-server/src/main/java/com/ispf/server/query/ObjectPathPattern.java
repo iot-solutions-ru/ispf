@@ -1,5 +1,7 @@
 package com.ispf.server.query;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
+
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -18,10 +20,17 @@ public final class ObjectPathPattern {
         if (path == null || pattern == null || pattern.isBlank()) {
             return false;
         }
-        if (pattern.contains("*")) {
-            return compileGlob(pattern).matcher(path).matches();
+        if (!ObjectTreeTenantContext.isCanonicalVisible(path)) {
+            return false;
         }
-        return path.equals(pattern) || path.startsWith(pattern);
+        String canonicalPattern = ObjectTreeTenantContext.canonicalizePattern(pattern);
+        if (!isValidPattern(canonicalPattern)) {
+            return false;
+        }
+        if (canonicalPattern.contains("*")) {
+            return compileGlob(canonicalPattern).matcher(path).matches();
+        }
+        return path.equals(canonicalPattern) || path.startsWith(canonicalPattern);
     }
 
     /**
@@ -33,8 +42,24 @@ public final class ObjectPathPattern {
         if (pattern == null || pattern.isBlank()) {
             return "";
         }
-        int star = pattern.indexOf('*');
-        return star < 0 ? pattern : pattern.substring(0, star);
+        String canonicalPattern = ObjectTreeTenantContext.canonicalizePattern(pattern);
+        int star = canonicalPattern.indexOf('*');
+        return star < 0 ? canonicalPattern : canonicalPattern.substring(0, star);
+    }
+
+    private static boolean isValidPattern(String pattern) {
+        if (pattern == null || pattern.isBlank()
+                || pattern.indexOf('/') >= 0
+                || pattern.indexOf('\\') >= 0
+                || pattern.indexOf('\0') >= 0) {
+            return false;
+        }
+        for (String segment : pattern.split("\\.", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Pattern compileGlob(String pattern) {

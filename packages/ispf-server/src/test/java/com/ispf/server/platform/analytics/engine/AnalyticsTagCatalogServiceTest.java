@@ -101,6 +101,32 @@ class AnalyticsTagCatalogServiceTest {
     }
 
     @Test
+    void tenantCountEscapesLikeWildcardsInTenantIdAndPrefix() {
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object> arg = ArgumentCaptor.forClass(Object.class);
+        when(jdbcTemplate.queryForObject(sql.capture(), eq(Long.class), arg.capture())).thenReturn(0L);
+
+        com.ispf.core.object.ObjectTreeTenantContext.runWithTenant("a_b", () ->
+                assertThat(catalogService.countHistoryEnabledVariables(null)).isZero());
+
+        assertThat(sql.getValue()).contains("LIKE ? ESCAPE '!'");
+        assertThat(arg.getValue()).isEqualTo("root.tenant.a!_b.%");
+    }
+
+    @Test
+    void prefixCountEscapesLikeWildcardsInThePrefix() {
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object> like = ArgumentCaptor.forClass(Object.class);
+        when(jdbcTemplate.queryForObject(sql.capture(), eq(Long.class), any(Object.class), like.capture()))
+                .thenReturn(0L);
+
+        catalogService.countHistoryEnabledVariables("root.platform.devices.dev_1%");
+
+        assertThat(sql.getValue()).contains("LIKE ? ESCAPE '!'");
+        assertThat(like.getValue()).isEqualTo("root.platform.devices.dev!_1!%.%");
+    }
+
+    @Test
     void countsAllHistoryEnabledVariablesWhenPrefixBlank() {
         when(jdbcTemplate.queryForObject(any(String.class), eq(Long.class))).thenReturn(7L);
 

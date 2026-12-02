@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.config.ClusterProperties;
@@ -96,39 +97,41 @@ public class ProcessProgramRunner {
     }
 
     private void runProgram(ProcessProgramObjectService.ProcessProgramDefinition program, Instant now) {
-        String expression = program.controlExpression();
-        if (expression == null || expression.isBlank()) {
-            processProgramObjectService.recordCycle(program.path(), now, null);
-            return;
-        }
-        String contextPath = program.targetObjectPath() != null && !program.targetObjectPath().isBlank()
-                ? program.targetObjectPath().trim()
-                : program.path();
-        try {
-            if (!interlockAllows(program, contextPath)) {
-                processProgramObjectService.recordCycle(program.path(), now, "interlock blocked");
+        ObjectTreeTenantContext.runForOwnerPath(program.path(), () -> {
+            String expression = program.controlExpression();
+            if (expression == null || expression.isBlank()) {
+                processProgramObjectService.recordCycle(program.path(), now, null);
                 return;
             }
-            ExpressionEvaluationService.EvaluateResult result = expressionEvaluationService.evaluate(
-                    contextPath,
-                    expression,
-                    null
-            );
-            if (!result.valid()) {
-                processProgramObjectService.recordCycle(program.path(), now, result.error());
-                return;
+            String contextPath = program.targetObjectPath() != null && !program.targetObjectPath().isBlank()
+                    ? program.targetObjectPath().trim()
+                    : program.path();
+            try {
+                if (!interlockAllows(program, contextPath)) {
+                    processProgramObjectService.recordCycle(program.path(), now, "interlock blocked");
+                    return;
+                }
+                ExpressionEvaluationService.EvaluateResult result = expressionEvaluationService.evaluate(
+                        contextPath,
+                        expression,
+                        null
+                );
+                if (!result.valid()) {
+                    processProgramObjectService.recordCycle(program.path(), now, result.error());
+                    return;
+                }
+                String output = stringify(result.result());
+                if (program.outputVariable() != null && !program.outputVariable().isBlank()) {
+                    writeOutput(contextPath, program.outputVariable().trim(), result.result());
+                }
+                processProgramObjectService.recordCycle(program.path(), now, null, output);
+            } catch (ObjectNotFoundException ex) {
+                log.warn("Process program {} missing object: {}", program.path(), ex.getMessage());
+                processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
+            } catch (Exception ex) {
+                processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
             }
-            String output = stringify(result.result());
-            if (program.outputVariable() != null && !program.outputVariable().isBlank()) {
-                writeOutput(contextPath, program.outputVariable().trim(), result.result());
-            }
-            processProgramObjectService.recordCycle(program.path(), now, null, output);
-        } catch (ObjectNotFoundException ex) {
-            log.warn("Process program {} missing object: {}", program.path(), ex.getMessage());
-            processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
-        } catch (Exception ex) {
-            processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
-        }
+        });
     }
 
     private boolean interlockAllows(

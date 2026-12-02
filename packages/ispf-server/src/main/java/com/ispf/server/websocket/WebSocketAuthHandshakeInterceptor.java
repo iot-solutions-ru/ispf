@@ -3,7 +3,7 @@ package com.ispf.server.websocket;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.config.IspfSecurityProperties;
 import com.ispf.server.config.KeycloakJwtRoleConverter;
-import com.ispf.server.tenant.TenantStore;
+import com.ispf.server.tenant.TenantScopeService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.server.ServerHttpRequest;
@@ -16,6 +16,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
@@ -34,19 +35,19 @@ public class WebSocketAuthHandshakeInterceptor implements HandshakeInterceptor {
     public static final String AUTHENTICATION_ATTRIBUTE = "ispf.ws.authentication";
 
     private final ObjectProvider<PlatformTokenAuthenticator> platformTokenAuthenticator;
-    private final TenantStore tenantStore;
+    private final TenantScopeService tenantScopeService;
     private final IspfSecurityProperties securityProperties;
     private final ObjectProvider<JwtDecoder> jwtDecoder;
     private final KeycloakJwtRoleConverter roleConverter = new KeycloakJwtRoleConverter();
 
     public WebSocketAuthHandshakeInterceptor(
             ObjectProvider<PlatformTokenAuthenticator> platformTokenAuthenticator,
-            TenantStore tenantStore,
+            TenantScopeService tenantScopeService,
             IspfSecurityProperties securityProperties,
             ObjectProvider<JwtDecoder> jwtDecoder
     ) {
         this.platformTokenAuthenticator = platformTokenAuthenticator;
-        this.tenantStore = tenantStore;
+        this.tenantScopeService = tenantScopeService;
         this.securityProperties = securityProperties;
         this.jwtDecoder = jwtDecoder;
     }
@@ -90,13 +91,13 @@ public class WebSocketAuthHandshakeInterceptor implements HandshakeInterceptor {
                 .map(user -> {
                     attributes.put("username", user.username());
                     attributes.put("roles", user.roles());
-                    putTenantId(attributes, user.username(), user.roles());
                     // Mirror LocalBearerTokenFilter: any authenticated local user gets operator baseline.
                     Set<String> resolvedRoles = new LinkedHashSet<>(user.roles());
                     if (!user.roles().isEmpty()) {
                         resolvedRoles.add(IspfRoles.OPERATOR);
                     }
-                    putAuthentication(attributes, user.username(), resolvedRoles);
+                    putAuthentication(attributes, new UsernamePasswordAuthenticationToken(
+                            user.username(), null, authorities(resolvedRoles)));
                     return true;
                 })
                 .orElse(false);
@@ -139,8 +140,7 @@ public class WebSocketAuthHandshakeInterceptor implements HandshakeInterceptor {
             }
             attributes.put("username", username);
             attributes.put("roles", roles);
-            putTenantId(attributes, username, roles);
-            putAuthentication(attributes, username, roles);
+            putAuthentication(attributes, new JwtAuthenticationToken(jwt, authorities(roles), username));
             return true;
         } catch (JwtException ex) {
             return false;
@@ -168,21 +168,19 @@ public class WebSocketAuthHandshakeInterceptor implements HandshakeInterceptor {
         return token.indexOf('.', second + 1) < 0;
     }
 
-    private static void putAuthentication(Map<String, Object> attributes, String username, Collection<String> roles) {
-        List<SimpleGrantedAuthority> authorities = roles.stream()
+    private static List<SimpleGrantedAuthority> authorities(Collection<String> roles) {
+        return roles.stream()
                 .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
                 .toList();
-        attributes.put(
-                AUTHENTICATION_ATTRIBUTE,
-                new UsernamePasswordAuthenticationToken(username, null, authorities)
-        );
     }
 
-    private void putTenantId(Map<String, Object> attributes, String username, List<String> roles) {
-        if (roles != null && roles.stream().anyMatch(IspfRoles.ADMIN::equalsIgnoreCase)) {
-            return;
-        }
-        tenantStore.findTenantIdForUser(username).ifPresent(tenantId -> attributes.put("tenantId", tenantId));
+    /**
+     * Stores the session authentication and the tenant it is scoped to. The tenant is resolved exactly like on
+     * HTTP requests ({@link TenantScopeService#resolveTenantId}), so an OIDC tenant claim counts on WebSocket too.
+     */
+    private void putAuthentication(Map<String, Object> attributes, Authentication authentication) {
+        attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);
+        tenantScopeService.resolveTenantId(authentication).ifPresent(tenantId -> attributes.put("tenantId", tenantId));
     }
 
     @Override

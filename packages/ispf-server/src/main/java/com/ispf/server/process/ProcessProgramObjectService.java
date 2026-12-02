@@ -14,9 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Cyclic process-control program catalog (BL-172).
@@ -61,14 +64,21 @@ public class ProcessProgramObjectService {
     @Transactional(readOnly = true)
     public List<ProcessProgramDefinition> listEnabled() {
         List<ProcessProgramDefinition> programs = new ArrayList<>();
-        if (objectManager.tree().findByPath(ProcessProgramPaths.PROCESS_PROGRAMS_ROOT).isEmpty()) {
-            return programs;
-        }
-        for (PlatformObject child : objectManager.tree().childrenOf(ProcessProgramPaths.PROCESS_PROGRAMS_ROOT)) {
-            if (child.type() != ObjectType.PROCESS_PROGRAM) {
-                continue;
+        Set<String> seen = new HashSet<>();
+        if (objectManager.tree().findByPath(ProcessProgramPaths.PROCESS_PROGRAMS_ROOT).isPresent()) {
+            for (PlatformObject child : objectManager.tree().childrenOf(ProcessProgramPaths.PROCESS_PROGRAMS_ROOT)) {
+                if (child.type() == ObjectType.PROCESS_PROGRAM && seen.add(child.path())) {
+                    toDefinition(child.path(), child).filter(ProcessProgramDefinition::enabled).ifPresent(programs::add);
+                }
             }
-            toDefinition(child.path(), child).filter(ProcessProgramDefinition::enabled).ifPresent(programs::add);
+        }
+        List<PlatformObject> typed = new ArrayList<>(
+                objectManager.tree().findByTypes(Set.of(ObjectType.PROCESS_PROGRAM)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
+                toDefinition(node.path(), node).filter(ProcessProgramDefinition::enabled).ifPresent(programs::add);
+            }
         }
         return programs;
     }

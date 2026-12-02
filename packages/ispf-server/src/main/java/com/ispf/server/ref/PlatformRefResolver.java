@@ -1,9 +1,11 @@
 package com.ispf.server.ref;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.ref.PlatformRef;
 
 /**
- * Resolves {@code @} in {@link PlatformRef} to the rule-owner object path.
+ * Resolves {@code @} in {@link PlatformRef} to the rule-owner object path and canonicalizes
+ * virtual {@code root.platform.*} references within the active tenant scope.
  */
 public final class PlatformRefResolver {
 
@@ -14,7 +16,12 @@ public final class PlatformRefResolver {
         if (ref == null) {
             throw new IllegalArgumentException("ref is required");
         }
-        return ref.resolveObject(ruleObjectPath);
+        PlatformRef resolved = ref.resolveObject(ruleObjectPath);
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(resolved.object());
+        if (canonical != null && !canonical.equals(resolved.object())) {
+            return new PlatformRef(canonical, resolved.kind(), resolved.name(), resolved.field());
+        }
+        return resolved;
     }
 
     public static String resolveObjectPath(PlatformRef ref, String ruleObjectPath) {

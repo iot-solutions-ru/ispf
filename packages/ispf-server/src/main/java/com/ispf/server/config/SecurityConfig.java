@@ -3,6 +3,7 @@ package com.ispf.server.config;
 import com.ispf.server.federation.FederationOnBehalfOfFilter;
 import com.ispf.server.security.UiPackScopedAccessFilter;
 import com.ispf.server.tenant.TenantRlsFilter;
+import com.ispf.server.tenant.TenantTreeScopeFilter;
 import com.ispf.server.websocket.WebSocketAuthSupport;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -40,7 +41,8 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             FederationOnBehalfOfFilter onBehalfOfFilter,
-            TenantRlsFilter tenantRlsFilter
+            TenantRlsFilter tenantRlsFilter,
+            TenantTreeScopeFilter tenantTreeScopeFilter
     ) throws Exception {
         http
                 // Stateless JWT / bearer API — no cookie session, CSRF tokens are not applicable.
@@ -54,6 +56,7 @@ public class SecurityConfig {
                 // Delegate after JWT channel auth; derive tenant RLS from the delegated principal.
                 .addFilterAfter(onBehalfOfFilter, BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(tenantRlsFilter, FederationOnBehalfOfFilter.class)
+                .addFilterAfter(tenantTreeScopeFilter, TenantRlsFilter.class)
                 .addFilterBefore(new UiPackScopedAccessFilter(), AuthorizationFilter.class);
 
         return http.build();

@@ -4,6 +4,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.driver.DriverRuntimeService;
@@ -141,13 +142,15 @@ public class PlatformSchedulerService {
             )) {
                 continue;
             }
-            try {
-                executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now);
-                scheduleObjectService.recordTick(schedule.path(), now, null);
-            } catch (Exception ex) {
-                log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
-                scheduleObjectService.recordError(schedule.path(), ex.getMessage());
-            }
+            ObjectTreeTenantContext.runForOwnerPath(schedule.path(), () -> {
+                try {
+                    executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now);
+                    scheduleObjectService.recordTick(schedule.path(), now, null);
+                } catch (Exception ex) {
+                    log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
+                    scheduleObjectService.recordError(schedule.path(), ex.getMessage());
+                }
+            });
         }
     }
 

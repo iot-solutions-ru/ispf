@@ -1,5 +1,7 @@
 package com.ispf.server.object;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
+import com.ispf.server.tenant.TenantNamespaceChangedEvent;
 import com.ispf.server.object.pubsub.StructureChangeSubscriptionRegistry;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -50,6 +52,9 @@ public class ClusterStructureReplicaApplier {
                 return;
             }
         }
+        if ((type == ObjectChangeType.CREATED || type == ObjectChangeType.DELETED) && isTenantPartitionRoot(path)) {
+            eventPublisher.publishEvent(new TenantNamespaceChangedEvent(path));
+        }
         if (structureSubscriptionRegistry.interest(type, path).liveObserver()) {
             eventPublisher.publishEvent(
                     variableName != null && !variableName.isBlank()
@@ -57,5 +62,14 @@ public class ClusterStructureReplicaApplier {
                             : ObjectChangeEvent.structureReplicaIngress(type, path)
             );
         }
+    }
+
+    /** {@code root.tenant}, {@code root.tenant.<id>} or {@code root.tenant.<id>.platform}; deeper changes are ignored. */
+    static boolean isTenantPartitionRoot(String path) {
+        if (!ObjectTreeTenantContext.isTenantNamespacePath(path)) {
+            return false;
+        }
+        String[] segments = path.split("\\.", -1);
+        return segments.length <= 3 || (segments.length == 4 && "platform".equals(segments[3]));
     }
 }

@@ -5,6 +5,7 @@ import com.ispf.analytics.engine.AnalyticsTagDefinition;
 import com.ispf.analytics.engine.HistorianTagPaths;
 import com.ispf.core.binding.BindingRulesConstants;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.config.AnalyticsProperties;
 import com.ispf.server.object.BindingRulesService;
@@ -98,27 +99,37 @@ public class AnalyticsTagCatalogService {
         if (!objectManager.isInitialized()) {
             return List.of();
         }
+        List<AnalyticsTagDefinition> all;
         if (catalogCacheLoaded && !cachedAllTags.isEmpty()) {
-            return cachedAllTags;
+            all = cachedAllTags;
+        } else {
+            synchronized (catalogLock) {
+                if (catalogCacheLoaded && !cachedAllTags.isEmpty()) {
+                    all = cachedAllTags;
+                } else if (!objectManager.isInitialized()) {
+                    return List.of();
+                } else {
+                    List<AnalyticsTagDefinition> built = List.copyOf(
+                            ObjectTreeTenantContext.callUnscoped(this::buildAllTagDefinitions));
+                    // Never permanently cache an empty catalog — boot/deploy races can see no @bindingRules yet.
+                    if (!built.isEmpty()) {
+                        cachedAllTags = built;
+                        catalogCacheLoaded = true;
+                    } else {
+                        cachedAllTags = List.of();
+                        catalogCacheLoaded = false;
+                    }
+                    all = built;
+                }
+            }
         }
-        synchronized (catalogLock) {
-            if (catalogCacheLoaded && !cachedAllTags.isEmpty()) {
-                return cachedAllTags;
-            }
-            if (!objectManager.isInitialized()) {
-                return List.of();
-            }
-            List<AnalyticsTagDefinition> built = List.copyOf(buildAllTagDefinitions());
-            // Never permanently cache an empty catalog — boot/deploy races can see no @bindingRules yet.
-            if (!built.isEmpty()) {
-                cachedAllTags = built;
-                catalogCacheLoaded = true;
-            } else {
-                cachedAllTags = List.of();
-                catalogCacheLoaded = false;
-            }
-            return built;
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped()) {
+            return all;
         }
+        return all.stream()
+                .filter(tag -> ObjectTreeTenantContext.isCanonicalVisible(tag.objectPath(), scope))
+                .toList();
     }
 
     private List<AnalyticsTagDefinition> buildAllTagDefinitions() {
@@ -157,7 +168,11 @@ public class AnalyticsTagCatalogService {
 
     @Transactional(readOnly = true)
     public List<AnalyticsTagDefinition> listTagDefinitionsForObject(String objectPath) {
-        return listTagDefinitionsForObject(objectPath, extensionHelperIds());
+        String effectivePath = objectPath;
+        if (!ObjectTreeTenantContext.current().isUnscoped()) {
+            effectivePath = objectManager.tree().requireVisiblePath(objectPath);
+        }
+        return listTagDefinitionsForObject(effectivePath, extensionHelperIds());
     }
 
     private List<AnalyticsTagDefinition> listTagDefinitionsForObject(
@@ -185,7 +200,32 @@ public class AnalyticsTagCatalogService {
      */
     @Transactional(readOnly = true)
     public long countHistoryEnabledVariables(String pathPrefix) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
         if (pathPrefix == null || pathPrefix.isBlank()) {
+            if (scope.isTenant()) {
+                String tenantPrefix = ObjectTreeTenantContext.TENANT_NAMESPACE_PREFIX + scope.tenantId() + ".";
+                Long count = jdbcTemplate.queryForObject(
+                        """
+                                SELECT COUNT(*) FROM object_variables
+                                WHERE history_enabled = true
+                                  AND object_path LIKE ? ESCAPE '!'
+                                """,
+                        Long.class,
+                        escapeLike(tenantPrefix) + "%"
+                );
+                return count == null ? 0L : count;
+            }
+            if (scope.isGlobalPlatform()) {
+                Long count = jdbcTemplate.queryForObject(
+                        """
+                                SELECT COUNT(*) FROM object_variables
+                                WHERE history_enabled = true
+                                  AND object_path NOT LIKE 'root.tenant.%'
+                                """,
+                        Long.class
+                );
+                return count == null ? 0L : count;
+            }
             Long all = jdbcTemplate.queryForObject(
                     """
                             SELECT COUNT(*) FROM object_variables
@@ -195,25 +235,47 @@ public class AnalyticsTagCatalogService {
             );
             return all == null ? 0L : all;
         }
+        String effectivePrefix = pathPrefix;
+        if (!scope.isUnscoped()) {
+            if (!ObjectTreeTenantContext.isValidPrefix(pathPrefix)) {
+                return 0L;
+            }
+            effectivePrefix = ObjectTreeTenantContext.canonicalizePrefix(pathPrefix, scope);
+            if (!ObjectTreeTenantContext.isCanonicalVisible(effectivePrefix, scope)) {
+                return 0L;
+            }
+        }
         Long count = jdbcTemplate.queryForObject(
                 """
                         SELECT COUNT(*) FROM object_variables
                         WHERE history_enabled = true
-                          AND (object_path = ? OR object_path LIKE ?)
+                          AND (object_path = ? OR object_path LIKE ? ESCAPE '!')
                         """,
                 Long.class,
-                pathPrefix,
-                pathPrefix + ".%"
+                effectivePrefix,
+                escapeLike(effectivePrefix) + ".%"
         );
         return count == null ? 0L : count;
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Transactional(readOnly = true)
     public List<AnalyticsTagCatalogEntry> listCatalogEntries(String pathPrefix) {
         List<AnalyticsTagDefinition> definitions = listAllTagDefinitions();
+        String effectivePrefix = pathPrefix;
+        if (pathPrefix != null && !pathPrefix.isBlank() && !ObjectTreeTenantContext.current().isUnscoped()) {
+            if (!ObjectTreeTenantContext.isValidPrefix(pathPrefix)) {
+                return List.of();
+            }
+            effectivePrefix = ObjectTreeTenantContext.canonicalizePrefix(pathPrefix);
+        }
+        String prefixFilter = effectivePrefix;
         return definitions.stream()
-                .filter(definition -> pathPrefix == null || pathPrefix.isBlank()
-                        || definition.objectPath().startsWith(pathPrefix))
+                .filter(definition -> prefixFilter == null || prefixFilter.isBlank()
+                        || definition.objectPath().startsWith(prefixFilter))
                 .map(definition -> {
                     try {
                         return toCatalogEntry(definition, definitions);
@@ -248,8 +310,14 @@ public class AnalyticsTagCatalogService {
     public Optional<AnalyticsTagCatalogEntry> findCatalogEntryByTagPath(String tagPath) {
         String objectPath = HistorianTagPaths.objectPath(tagPath);
         String ruleId = HistorianTagPaths.ruleId(tagPath);
-        return listTagDefinitionsForObject(objectPath).stream()
-                .filter(definition -> definition.tagPath().equals(tagPath)
+        String resolvedObjectPath = ObjectTreeTenantContext.current().isUnscoped()
+                ? objectPath
+                : objectManager.tree().requireVisiblePath(objectPath);
+        String expectedTagPath = resolvedObjectPath.equals(objectPath)
+                ? tagPath
+                : HistorianTagPaths.encode(resolvedObjectPath, ruleId);
+        return listTagDefinitionsForObject(resolvedObjectPath).stream()
+                .filter(definition -> definition.tagPath().equals(expectedTagPath)
                         || definition.ruleId().equals(ruleId))
                 .findFirst()
                 .map(definition -> toCatalogEntry(definition, listAllTagDefinitions()));
@@ -269,20 +337,34 @@ public class AnalyticsTagCatalogService {
         if (HistorianTagPaths.isComposite(tagPath)) {
             String objectPath = HistorianTagPaths.objectPath(tagPath);
             String ruleId = HistorianTagPaths.ruleId(tagPath);
-            return listTagDefinitionsForObject(objectPath).stream()
-                    .filter(definition -> definition.tagPath().equals(tagPath)
+            Optional<String> visible = ObjectTreeTenantContext.current().isUnscoped()
+                    ? Optional.of(objectPath)
+                    : objectManager.tree().resolveVisiblePath(objectPath);
+            if (visible.isEmpty()) {
+                return Optional.empty();
+            }
+            String resolvedObjectPath = visible.get();
+            String expectedTagPath = resolvedObjectPath.equals(objectPath)
+                    ? tagPath
+                    : HistorianTagPaths.encode(resolvedObjectPath, ruleId);
+            return listTagDefinitionsForObject(resolvedObjectPath, extensionHelperIds()).stream()
+                    .filter(definition -> definition.tagPath().equals(expectedTagPath)
                             || definition.ruleId().equals(ruleId))
                     .findFirst();
         }
-        return listTagDefinitionsForObject(tagPath).stream().findFirst();
+        Optional<String> visible = ObjectTreeTenantContext.current().isUnscoped()
+                ? Optional.of(tagPath)
+                : objectManager.tree().resolveVisiblePath(tagPath);
+        return visible.flatMap(path -> listTagDefinitionsForObject(path, extensionHelperIds()).stream().findFirst());
     }
 
     @Transactional(readOnly = true)
     public List<AnalyticsTagDefinition> tagsAffectedBySource(String objectPath, String variableName) {
+        String canonicalSourcePath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         return listEnabledTags().stream()
                 .filter(AnalyticsTagDefinition::onChangeEnabled)
                 .filter(tag -> tag.sources().stream().anyMatch(source ->
-                        source.path().equals(objectPath) && source.variable().equals(variableName)))
+                        source.path().equals(canonicalSourcePath) && source.variable().equals(variableName)))
                 .toList();
     }
 

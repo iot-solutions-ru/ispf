@@ -1,5 +1,6 @@
 package com.ispf.server.plugin.blueprint;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.EventDescriptor;
@@ -84,6 +85,16 @@ public class BlueprintController {
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
     }
 
+    /**
+     * The blueprint catalog ({@code root.platform.*-blueprints}) is global: a tenant-scoped caller may use it but
+     * not change it. Checked before anything is touched, so a refused request has no side effect.
+     */
+    private static void requireGlobalCatalogScope() {
+        if (ObjectTreeTenantContext.current().isTenant()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The blueprint catalog is global; tenant users cannot change it");
+        }
+    }
+
     @GetMapping
     public List<BlueprintDto> list() {
         String tenantId = ownership.callerTenantId();
@@ -128,6 +139,7 @@ public class BlueprintController {
 
     @PostMapping
     public BlueprintDto create(@Valid @RequestBody CreateModelRequest request) {
+        requireGlobalCatalogScope();
         Instant now = Instant.now();
         Map<String, String> parameters = ownership.withOwner(enrichParametersWithFormulaRefs(
                 request.bindings(),
@@ -166,6 +178,7 @@ public class BlueprintController {
 
     @PutMapping("/{id}")
     public BlueprintDto update(@PathVariable String id, @Valid @RequestBody UpdateModelRequest request) {
+        requireGlobalCatalogScope();
         BlueprintDefinition existing = requireModifiableBlueprint(id);
         List<BlueprintBindingRule> bindings = request.bindings() != null ? request.bindings() : existing.bindings();
         Map<String, String> baseParameters = request.parameters() != null ? request.parameters() : existing.parameters();
@@ -206,6 +219,7 @@ public class BlueprintController {
 
     @DeleteMapping("/{id}")
     public void delete(@PathVariable String id) {
+        requireGlobalCatalogScope();
         requireModifiableBlueprint(id);
         blueprintEngine.deleteBlueprint(id);
         blueprintPersistence.delete(id);
@@ -257,6 +271,7 @@ public class BlueprintController {
 
     @PostMapping("/from-object")
     public BlueprintDto createFromObject(@Valid @RequestBody CreateFromObjectRequest request) {
+        requireGlobalCatalogScope();
         try {
             BlueprintDefinition model = blueprintEngine.createFromObject(
                     request.sourcePath(),
@@ -284,7 +299,10 @@ public class BlueprintController {
         } else {
             list = blueprintEngine.attachments();
         }
-        return list.stream().map(BlueprintAttachmentDto::from).toList();
+        return list.stream()
+                .filter(attachment -> ObjectTreeTenantContext.isCanonicalVisible(attachment.objectPath()))
+                .map(BlueprintAttachmentDto::from)
+                .toList();
     }
 
     @PostMapping("/{id}/upgrade")
@@ -349,7 +367,8 @@ public class BlueprintController {
             BlueprintDefinition model = requireModifiableBlueprint(id);
             LinkedHashSet<String> targets = new LinkedHashSet<>();
             for (BlueprintAttachment attachment : blueprintEngine.attachments()) {
-                if (id.equals(attachment.blueprintId())) {
+                if (id.equals(attachment.blueprintId())
+                        && ObjectTreeTenantContext.isCanonicalVisible(attachment.objectPath())) {
                     targets.add(attachment.objectPath());
                 }
             }

@@ -1,5 +1,6 @@
 package com.ispf.server.platform;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.driver.ingress.ElasticWorkerScaler;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.report.ReportService;
@@ -104,7 +105,7 @@ public class PlatformJobWorkerScheduler {
             String path = stringPayload(job.payload(), "path");
             @SuppressWarnings("unchecked")
             Map<String, Object> parameters = (Map<String, Object>) job.payload().getOrDefault("parameters", Map.of());
-            return reportService.run(path, parameters);
+            return ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
         }
         throw new IllegalArgumentException("Unsupported job type: " + job.jobType());
     }

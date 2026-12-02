@@ -29,6 +29,19 @@ public class TenantRlsSecurityConfiguration {
     }
 
     @Bean
+    TenantTreeScopeFilter tenantTreeScopeFilter(TenantScopeService tenantScopeService) {
+        return new TenantTreeScopeFilter(tenantScopeService);
+    }
+
+    @Bean
+    FilterRegistrationBean<TenantTreeScopeFilter> tenantTreeScopeFilterRegistration(TenantTreeScopeFilter filter) {
+        FilterRegistrationBean<TenantTreeScopeFilter> registration = new FilterRegistrationBean<>(filter);
+        // Only run inside SecurityFilterChain (after auth filters), not as a servlet filter.
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
     FilterRegistrationBean<FederationOnBehalfOfFilter> federationOnBehalfOfFilterRegistration(
             FederationOnBehalfOfFilter filter
     ) {

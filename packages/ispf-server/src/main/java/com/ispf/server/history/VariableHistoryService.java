@@ -6,6 +6,7 @@ import com.ispf.core.model.FieldDefinition;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.model.DataRecordValues;
 import com.ispf.core.object.HistorySampleMode;
+import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.config.VariableHistoryProperties;
@@ -577,21 +578,23 @@ public class VariableHistoryService {
             Instant to,
             int limit
     ) {
-        if (objectManager.require(objectPath).getVariable(variableName).isEmpty()) {
+        PlatformObject object = objectManager.require(objectPath);
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
+        if (object.getVariable(variableName).isEmpty()) {
             throw new IllegalArgumentException("Unknown variable: " + variableName);
         }
 
         String field = fieldName == null || fieldName.isBlank() ? "value" : fieldName;
 
-        if (!isHistorizedVariable(objectPath, variableName)) {
-            return new VariableHistoryResponse(objectPath, variableName, field, List.of());
+        if (!isHistorizedVariable(canonicalPath, variableName)) {
+            return new VariableHistoryResponse(canonicalPath, variableName, field, List.of());
         }
 
         if (limit < 0) {
             throw new IllegalArgumentException("History limit must not be negative");
         }
         if (limit == 0) {
-            return new VariableHistoryResponse(objectPath, variableName, field, List.of());
+            return new VariableHistoryResponse(canonicalPath, variableName, field, List.of());
         }
         int cappedLimit = Math.min(limit, 10_000);
 
@@ -599,7 +602,7 @@ public class VariableHistoryService {
         List<VariableHistorySample> samples;
         try {
             samples = queryStore.query(
-                    objectPath,
+                    canonicalPath,
                     variableName,
                     field,
                     from,
@@ -612,7 +615,7 @@ public class VariableHistoryService {
             );
         }
 
-        return new VariableHistoryResponse(objectPath, variableName, field, samples);
+        return new VariableHistoryResponse(canonicalPath, variableName, field, samples);
     }
 
     /**
@@ -629,12 +632,13 @@ public class VariableHistoryService {
             String bucketSpec,
             int maxBuckets
     ) {
-        var object = objectManager.require(objectPath);
+        PlatformObject object = objectManager.require(objectPath);
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
         String field = fieldName == null || fieldName.isBlank() ? "value" : fieldName;
         Duration bucket = parseBucket(bucketSpec);
         if (object.getVariable(variableName).isEmpty()) {
             return new VariableHistoryAggregateResponse(
-                    objectPath,
+                    canonicalPath,
                     variableName,
                     field,
                     formatBucket(bucket),
@@ -643,10 +647,10 @@ public class VariableHistoryService {
             );
         }
         Instant resolvedTo = to != null ? to : Instant.now();
-        Instant resolvedFrom = from != null ? from : resolveHistoryStart(objectPath, variableName, resolvedTo);
+        Instant resolvedFrom = from != null ? from : resolveHistoryStart(canonicalPath, variableName, resolvedTo);
         if (resolvedFrom.isAfter(resolvedTo)) {
             return new VariableHistoryAggregateResponse(
-                    objectPath,
+                    canonicalPath,
                     variableName,
                     field,
                     formatBucket(bucket),
@@ -655,9 +659,9 @@ public class VariableHistoryService {
             );
         }
 
-        if (!isHistorizedVariable(objectPath, variableName)) {
+        if (!isHistorizedVariable(canonicalPath, variableName)) {
             return new VariableHistoryAggregateResponse(
-                    objectPath,
+                    canonicalPath,
                     variableName,
                     field,
                     formatBucket(bucket),
@@ -671,7 +675,7 @@ public class VariableHistoryService {
         }
         if (maxBuckets == 0) {
             return new VariableHistoryAggregateResponse(
-                    objectPath,
+                    canonicalPath,
                     variableName,
                     field,
                     formatBucket(bucket),
@@ -687,7 +691,7 @@ public class VariableHistoryService {
             HistorianRollupQueryService rollupSvc = rollupQueryService.getIfAvailable();
             Optional<HistorianRollupQueryService.RollupQueryResult> rollup = rollupSvc != null
                     ? rollupSvc.tryRollupQuery(
-                            objectPath,
+                            canonicalPath,
                             variableName,
                             field,
                             resolvedFrom,
@@ -703,7 +707,7 @@ public class VariableHistoryService {
                 JdbcMssqlObservedAtRollupQueryService observedSvc = observedAtRollupQueryService.getIfAvailable();
                 Optional<HistorianRollupQueryService.RollupQueryResult> observed = observedSvc != null
                         ? observedSvc.tryAggregate(
-                                objectPath,
+                                canonicalPath,
                                 variableName,
                                 field,
                                 resolvedFrom,
@@ -717,7 +721,7 @@ public class VariableHistoryService {
                     dataSource = observed.orElseThrow().dataSource();
                 } else {
                     result = queryStore.aggregateBuckets(
-                            objectPath,
+                            canonicalPath,
                             variableName,
                             field,
                             resolvedFrom,
@@ -734,7 +738,7 @@ public class VariableHistoryService {
         }
 
         return new VariableHistoryAggregateResponse(
-                objectPath,
+                canonicalPath,
                 variableName,
                 field,
                 formatBucket(bucket),

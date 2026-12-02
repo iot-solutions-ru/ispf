@@ -569,12 +569,12 @@ public class ObjectController {
         String actor = authentication != null ? authentication.getName() : "system";
         try {
             if (platformUserService.isSecurityUserPath(path)) {
-                platformUserService.deleteUser(platformUserService.usernameFromPath(path));
+                platformUserService.deleteUser(platformUserService.usernameFromPath(path), authentication);
                 auditEventService.logObjectDeleted(actor, path);
                 return;
             }
             if (platformRoleService.isSecurityRolePath(path)) {
-                platformRoleService.deleteRole(platformRoleService.roleNameFromPath(path));
+                platformRoleService.deleteRole(platformRoleService.roleNameFromPath(path), authentication);
                 auditEventService.logObjectDeleted(actor, path);
                 return;
             }

@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -92,13 +95,15 @@ public class SqlBindingObjectService {
         requireRefreshMode(definition.refresh());
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
         String dataSourcePath = requireDataSource(definition.dataSourcePath());
-        requireExistingTarget(definition.targetObjectPath());
+        String targetObjectPath = requireExistingTarget(definition.targetObjectPath());
+        String triggerObjectPath = resolveTriggerObjectPath(definition.triggerObjectPath());
         ensureCatalogInternal();
         ApplicationSchemaSupport.validateSelectQuery(definition.query(), "Binding query");
         String nodeName = sanitizeNodeName(definition.bindingId());
         String path = BINDINGS_ROOT + "." + nodeName;
-        if (objectManager.tree().findByPath(path).isEmpty()) {
-            objectManager.create(
+        PlatformObject node = objectManager.tree().findByPath(path).orElse(null);
+        if (node == null) {
+            node = objectManager.create(
                     BINDINGS_ROOT,
                     nodeName,
                     ObjectType.BINDING,
@@ -107,18 +112,19 @@ public class SqlBindingObjectService {
                     null
             );
         }
-        ensureStructure(path);
-        setString(path, "targetObjectPath", definition.targetObjectPath());
-        setString(path, "variable", definition.variable());
-        setString(path, "dataSourcePath", dataSourcePath);
-        setString(path, "query", definition.query());
-        setString(path, "valueField", definition.valueField());
-        setString(path, "refresh", normalizeRefreshMode(definition.refresh()));
-        setInteger(path, "refreshIntervalMs", definition.refreshIntervalMs());
-        setString(path, "triggerObjectPath", definition.triggerObjectPath());
-        setString(path, "triggerFunctionName", definition.triggerFunctionName());
-        setBoolean(path, "enabled", definition.enabled());
-        ensureVariable(definition.targetObjectPath(), definition.variable());
+        String canonicalPath = node != null && node.path() != null ? node.path() : path;
+        ensureStructure(canonicalPath);
+        setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        setString(canonicalPath, "variable", definition.variable());
+        setString(canonicalPath, "dataSourcePath", dataSourcePath);
+        setString(canonicalPath, "query", definition.query());
+        setString(canonicalPath, "valueField", definition.valueField());
+        setString(canonicalPath, "refresh", normalizeRefreshMode(definition.refresh()));
+        setInteger(canonicalPath, "refreshIntervalMs", definition.refreshIntervalMs());
+        setString(canonicalPath, "triggerObjectPath", triggerObjectPath);
+        setString(canonicalPath, "triggerFunctionName", definition.triggerFunctionName());
+        setBoolean(canonicalPath, "enabled", definition.enabled());
+        ensureVariable(targetObjectPath, definition.variable());
     }
 
     @Transactional(readOnly = true)
@@ -131,10 +137,12 @@ public class SqlBindingObjectService {
 
     @Transactional(readOnly = true)
     public List<BindingDefinition> listForFunctionSuccess(String objectPath, String functionName) {
+        String canonicalObjectPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         return listAll().stream()
                 .filter(BindingDefinition::enabled)
                 .filter(b -> "on_function_success".equals(b.refresh()))
-                .filter(b -> objectPath.equals(b.triggerObjectPath()))
+                .filter(b -> canonicalObjectPath.equals(b.triggerObjectPath())
+                        || objectPath.equals(b.triggerObjectPath()))
                 .filter(b -> matchesTriggerFunction(b.triggerFunctionName(), functionName))
                 .toList();
     }
@@ -157,7 +165,8 @@ public class SqlBindingObjectService {
         if (node.type() != ObjectType.BINDING) {
             throw new IllegalArgumentException("Not a SQL binding object: " + path);
         }
-        return toDefinition(path, node)
+        String canonicalPath = node.path() != null ? node.path() : path;
+        return toDefinition(canonicalPath, node)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid binding: " + path));
     }
 
@@ -177,9 +186,10 @@ public class SqlBindingObjectService {
         if (node.type() != ObjectType.BINDING) {
             throw new IllegalArgumentException("Not a SQL binding object: " + path);
         }
-        String bindingId = path.substring(path.lastIndexOf('.') + 1);
+        String canonicalPath = node.path() != null ? node.path() : path;
+        String bindingId = canonicalPath.substring(canonicalPath.lastIndexOf('.') + 1);
         upsert(new BindingDefinition(
-                path,
+                canonicalPath,
                 bindingId,
                 definition.targetObjectPath(),
                 definition.variable(),
@@ -193,7 +203,7 @@ public class SqlBindingObjectService {
                 definition.enabled(),
                 definition.lastRefreshedAt()
         ));
-        return getByPath(path);
+        return getByPath(canonicalPath);
     }
 
     @Transactional
@@ -228,14 +238,23 @@ public class SqlBindingObjectService {
         if (source.type() != ObjectType.DATA_SOURCE) {
             throw new IllegalArgumentException("Not a data source object: " + trimmed);
         }
-        return trimmed;
+        return source.path() != null ? source.path() : trimmed;
     }
 
-    private void requireExistingTarget(String objectPath) {
+    private String requireExistingTarget(String objectPath) {
         if (objectPath == null || objectPath.isBlank()) {
-            return;
+            return "";
         }
-        objectManager.require(objectPath);
+        PlatformObject target = objectManager.require(objectPath);
+        return target != null && target.path() != null ? target.path() : objectPath;
+    }
+
+    private String resolveTriggerObjectPath(String triggerObjectPath) {
+        if (triggerObjectPath == null || triggerObjectPath.isBlank()) {
+            return "";
+        }
+        PlatformObject trigger = objectManager.require(triggerObjectPath);
+        return trigger != null && trigger.path() != null ? trigger.path() : triggerObjectPath;
     }
 
     public String pathForBindingId(String bindingId) {
@@ -288,14 +307,12 @@ public class SqlBindingObjectService {
      */
     @Transactional
     public int disableForTargetSubtree(String path) {
-        if (path == null || path.isBlank() || objectManager.tree().findByPath(BINDINGS_ROOT).isEmpty()) {
+        if (path == null || path.isBlank()) {
             return 0;
         }
+        String canonicalPath = ObjectTreeTenantContext.canonicalizeInputPath(path);
         int disabled = 0;
-        for (PlatformObject child : objectManager.tree().childrenOf(BINDINGS_ROOT)) {
-            if (child.type() != ObjectType.BINDING) {
-                continue;
-            }
+        for (PlatformObject child : collectBindingNodes()) {
             Optional<BindingDefinition> definition = toDefinition(child.path(), child);
             if (definition.isEmpty() || !definition.get().enabled()) {
                 continue;
@@ -304,12 +321,37 @@ public class SqlBindingObjectService {
             if (target == null || target.isBlank()) {
                 continue;
             }
-            if (target.equals(path) || target.startsWith(path + ".")) {
+            String canonicalTarget = ObjectTreeTenantContext.extractTenantId(child.path())
+                    .map(tid -> ObjectTreeTenantContext.canonicalizeInputPath(
+                            target, ObjectTreeTenantContext.Scope.tenant(tid)))
+                    .orElse(target);
+            if (canonicalTarget.equals(canonicalPath) || canonicalTarget.startsWith(canonicalPath + ".")) {
                 setBoolean(child.path(), "enabled", false);
                 disabled++;
             }
         }
         return disabled;
+    }
+
+    private List<PlatformObject> collectBindingNodes() {
+        List<PlatformObject> nodes = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        if (objectManager.tree().findByPath(BINDINGS_ROOT).isPresent()) {
+            for (PlatformObject child : objectManager.tree().childrenOf(BINDINGS_ROOT)) {
+                if (child.type() == ObjectType.BINDING && seen.add(child.path())) {
+                    nodes.add(child);
+                }
+            }
+        }
+        List<PlatformObject> typed = new ArrayList<>(
+                objectManager.tree().findByTypes(Set.of(ObjectType.BINDING)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
+                nodes.add(node);
+            }
+        }
+        return nodes;
     }
 
     /**
@@ -318,14 +360,8 @@ public class SqlBindingObjectService {
      */
     private List<BindingDefinition> listAll() {
         List<BindingDefinition> bindings = new ArrayList<>();
-        if (objectManager.tree().findByPath(BINDINGS_ROOT).isEmpty()) {
-            return bindings;
-        }
-        for (PlatformObject child : objectManager.tree().childrenOf(BINDINGS_ROOT)) {
-            if (child.type() != ObjectType.BINDING) {
-                continue;
-            }
-            toDefinition(child.path(), child).ifPresent(bindings::add);
+        for (PlatformObject node : collectBindingNodes()) {
+            toDefinition(node.path(), node).ifPresent(bindings::add);
         }
         return bindings;
     }
@@ -345,51 +381,53 @@ public class SqlBindingObjectService {
     }
 
     private void executeRefresh(BindingDefinition binding, SqlBindingValues.OnQueryFailure onQueryFailure) {
-        if (disabledOrphanBindingPaths.contains(binding.path())) {
-            return;
-        }
-        try {
-            tenantLocalDataAccessGuard.requireAllowedDataSourcePath(binding.dataSourcePath());
-            SqlBindingValues.Extracted extracted = queryValue(binding, onQueryFailure);
-            if (extracted.ok()) {
-                objectManager.setSystemVariableValue(
-                        binding.targetObjectPath(),
-                        binding.variable(),
-                        DataRecord.single(DOUBLE_SCHEMA, Map.of("value", extracted.value()))
-                );
-            } else {
-                markBadQuality(binding, extracted);
-            }
-            setString(binding.path(), "lastRefreshedAt", Instant.now().toString());
-        } catch (ObjectNotFoundException ex) {
-            // Orphan target must not abort the refresh fan-out for remaining bindings (H4 parity).
-            if (disabledOrphanBindingPaths.add(binding.path())) {
-                log.warn(
-                        "Disabling SQL binding {} (missing target {} / {}): {}",
-                        binding.path(),
-                        binding.targetObjectPath(),
-                        binding.variable(),
-                        ex.getMessage()
-                );
-                try {
-                    setBoolean(binding.path(), "enabled", false);
-                } catch (RuntimeException disableEx) {
-                    log.warn("Could not disable SQL binding {}: {}", binding.path(), disableEx.getMessage());
-                }
-            }
-        } catch (IllegalArgumentException ex) {
-            if (isMissingVariable(ex)) {
-                log.warn(
-                        "Skipping SQL binding {}: target variable missing ({} / {}): {}",
-                        binding.path(),
-                        binding.targetObjectPath(),
-                        binding.variable(),
-                        ex.getMessage()
-                );
+        ObjectTreeTenantContext.runForOwnerPath(binding.path(), () -> {
+            if (disabledOrphanBindingPaths.contains(binding.path())) {
                 return;
             }
-            throw ex;
-        }
+            try {
+                tenantLocalDataAccessGuard.requireAllowedDataSourcePath(binding.dataSourcePath());
+                SqlBindingValues.Extracted extracted = queryValue(binding, onQueryFailure);
+                if (extracted.ok()) {
+                    objectManager.setSystemVariableValue(
+                            binding.targetObjectPath(),
+                            binding.variable(),
+                            DataRecord.single(DOUBLE_SCHEMA, Map.of("value", extracted.value()))
+                    );
+                } else {
+                    markBadQuality(binding, extracted);
+                }
+                setString(binding.path(), "lastRefreshedAt", Instant.now().toString());
+            } catch (ObjectNotFoundException ex) {
+                // Orphan target must not abort the refresh fan-out for remaining bindings (H4 parity).
+                if (disabledOrphanBindingPaths.add(binding.path())) {
+                    log.warn(
+                            "Disabling SQL binding {} (missing target {} / {}): {}",
+                            binding.path(),
+                            binding.targetObjectPath(),
+                            binding.variable(),
+                            ex.getMessage()
+                    );
+                    try {
+                        setBoolean(binding.path(), "enabled", false);
+                    } catch (RuntimeException disableEx) {
+                        log.warn("Could not disable SQL binding {}: {}", binding.path(), disableEx.getMessage());
+                    }
+                }
+            } catch (IllegalArgumentException ex) {
+                if (isMissingVariable(ex)) {
+                    log.warn(
+                            "Skipping SQL binding {}: target variable missing ({} / {}): {}",
+                            binding.path(),
+                            binding.targetObjectPath(),
+                            binding.variable(),
+                            ex.getMessage()
+                    );
+                    return;
+                }
+                throw ex;
+            }
+        });
     }
 
     private SqlBindingValues.Extracted queryValue(

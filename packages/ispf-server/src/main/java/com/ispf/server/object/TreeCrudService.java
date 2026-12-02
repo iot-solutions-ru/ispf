@@ -73,6 +73,7 @@ public class TreeCrudService {
         if (objectTree.findByPath(fullPath).isPresent()) {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }
+        String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
         PlatformObject node = new PlatformObject(
                 UUID.randomUUID().toString(),
                 fullPath,
@@ -80,7 +81,7 @@ public class TreeCrudService {
                 displayName,
                 description,
                 templateId,
-                PlatformCatalogSortOrder.forPath(fullPath).orElseGet(() -> nextSortOrder(parentPath))
+                PlatformCatalogSortOrder.forPath(fullPath).orElseGet(() -> nextSortOrder(canonicalParent))
         );
         objectTree.register(node);
         forgetCreatedNodeIfTransactionRollsBack(fullPath);
@@ -117,26 +118,30 @@ public class TreeCrudService {
             throw new IllegalArgumentException("parentPath is required");
         }
         var objectTree = objectManager.tree();
-        objectTree.require(parentPath);
-        List<PlatformObject> children = structuralChildrenOf(parentPath);
+        PlatformObject parent = objectTree.require(parentPath);
+        String canonicalParent = parent.path();
+        List<PlatformObject> children = structuralChildrenOf(canonicalParent);
         if (children.isEmpty()) {
             throw new IllegalArgumentException("No children under: " + parentPath);
         }
         if (orderedPaths == null || orderedPaths.size() != children.size()) {
             throw new IllegalArgumentException("orderedPaths must list all direct children");
         }
+        List<String> canonicalOrdered = orderedPaths.stream()
+                .map(path -> objectTree.require(path).path())
+                .toList();
         Set<String> expected = children.stream().map(PlatformObject::path).collect(Collectors.toSet());
-        Set<String> provided = new LinkedHashSet<>(orderedPaths);
+        Set<String> provided = new LinkedHashSet<>(canonicalOrdered);
         if (!expected.equals(provided)) {
             throw new IllegalArgumentException("orderedPaths must match direct children of " + parentPath);
         }
-        for (int index = 0; index < orderedPaths.size(); index++) {
-            String path = orderedPaths.get(index);
+        for (int index = 0; index < canonicalOrdered.size(); index++) {
+            String path = canonicalOrdered.get(index);
             PlatformObject node = objectTree.require(path);
             node.setSortOrder(index);
             objectManager.persistNode(node);
         }
-        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, parentPath));
+        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, canonicalParent));
     }
 
     /** Direct children visible in the structural tree (excludes visual-group members). */
@@ -150,10 +155,11 @@ public class TreeCrudService {
     @Transactional
     public PlatformObject reconcileType(String path, ObjectType expectedType) {
         PlatformObject node = objectManager.tree().require(path);
+        String canonical = node.path();
         if (node.type() != expectedType) {
-            objectManager.tree().updateNodeType(path, expectedType);
+            objectManager.tree().updateNodeType(canonical, expectedType);
             objectManager.persistNode(node);
-            objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, path));
+            objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, canonical));
         }
         return node;
     }
@@ -162,22 +168,23 @@ public class TreeCrudService {
     public void ensureSystemCatalogFolder(String path, ObjectType type, String templateId) {
         SystemObjectDescriptions.Entry entry = SystemObjectDescriptions.resolve(path)
                 .orElseThrow(() -> new IllegalStateException("Missing system description: " + path));
-        if (objectManager.tree().findByPath(path).isPresent()) {
-            objectManager.updateInfo(path, entry.displayName(), entry.description());
-            reconcileType(path, type);
+        String canonicalPath = objectManager.tree().requireVisiblePath(path);
+        if (objectManager.tree().findByPath(canonicalPath).isPresent()) {
+            objectManager.updateInfo(canonicalPath, entry.displayName(), entry.description());
+            reconcileType(canonicalPath, type);
             return;
         }
-        Optional<ObjectNodeEntity> persisted = nodeRepository.findByPath(path);
+        Optional<ObjectNodeEntity> persisted = nodeRepository.findByPath(canonicalPath);
         if (persisted.isPresent()) {
             attachPersistedNode(persisted.get());
-            objectManager.updateInfo(path, entry.displayName(), entry.description());
-            reconcileType(path, type);
+            objectManager.updateInfo(canonicalPath, entry.displayName(), entry.description());
+            reconcileType(canonicalPath, type);
             return;
         }
-        int lastDot = path.lastIndexOf('.');
+        int lastDot = canonicalPath.lastIndexOf('.');
         create(
-                path.substring(0, lastDot),
-                path.substring(lastDot + 1),
+                canonicalPath.substring(0, lastDot),
+                canonicalPath.substring(lastDot + 1),
                 type,
                 entry.displayName(),
                 entry.description(),
@@ -229,17 +236,21 @@ public class TreeCrudService {
         if (path == null || path.isBlank() || "root".equals(path)) {
             throw new IllegalArgumentException("Cannot delete root object");
         }
-        List<ObjectNodeEntity> toDelete = nodeRepository.findByPathPrefixOrderByPathLengthDesc(path);
-        if (toDelete.isEmpty() && objectManager.tree().findByPath(path).isEmpty()) {
+        String canonical = objectManager.tree().requireVisiblePath(path);
+        if ("root".equals(canonical)) {
+            throw new IllegalArgumentException("Cannot delete root object");
+        }
+        List<ObjectNodeEntity> toDelete = nodeRepository.findByPathPrefixOrderByPathLengthDesc(canonical);
+        if (toDelete.isEmpty() && objectManager.tree().findByPath(canonical).isEmpty()) {
             throw new ObjectNotFoundException(path);
         }
-        stopDriversUnder(path);
-        objectManager.removePathFromMemoryIfPresent(path);
+        stopDriversUnder(canonical);
+        objectManager.removePathFromMemoryIfPresent(canonical);
         for (ObjectNodeEntity entity : toDelete) {
             variableRepository.deleteByObjectPath(entity.getPath());
             nodeRepository.deleteById(entity.getId());
         }
-        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.DELETED, path));
+        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.DELETED, canonical));
     }
 
     /**
@@ -262,11 +273,12 @@ public class TreeCrudService {
     @Transactional
     public void persistNodeTree(String path) {
         PlatformObject node = objectManager.tree().require(path);
+        String canonical = node.path();
         objectManager.persistNode(node);
         for (Variable variable : node.variables().values()) {
-            objectManager.persistVariable(path, variable);
+            objectManager.persistVariable(canonical, variable);
         }
-        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, path));
+        objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, canonical));
     }
 
     private int nextSortOrder(String parentPath) {

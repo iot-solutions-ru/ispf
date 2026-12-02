@@ -3,6 +3,7 @@ package com.ispf.server.object;
 import com.ispf.core.binding.BindingActivators;
 import com.ispf.core.binding.BindingRule;
 import com.ispf.core.binding.BindingVariableRef;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.ref.PlatformRef;
 import com.ispf.expression.BindingDependencyParser;
 import com.ispf.server.plugin.blueprint.UnresolvedBindingPlaceholders;
@@ -112,15 +113,24 @@ public class BindingDependencyIndex {
     }
 
     private void registerRule(String ruleObjectPath, BindingRule rule) {
+        ObjectTreeTenantContext.Scope ownerScope = ObjectTreeTenantContext.extractTenantId(ruleObjectPath)
+                .map(ObjectTreeTenantContext.Scope::tenant)
+                .orElse(null);
         BindingActivators activators = rule.activators();
         for (BindingVariableRef ref : activators.onVariableChange()) {
             String sourcePath = resolveActivatorPath(ruleObjectPath, ref.objectPath());
+            if (ownerScope != null) {
+                sourcePath = ObjectTreeTenantContext.canonicalizeInputPath(sourcePath, ownerScope);
+            }
             String variableName = ref.variableName();
             consumersByKey.computeIfAbsent(key(sourcePath, variableName), ignored -> ConcurrentHashMap.newKeySet())
                     .add(ruleObjectPath);
         }
         for (BindingVariableRef ref : BindingDependencyParser.parseRefAtDependencies(rule.expression())) {
-            consumersByKey.computeIfAbsent(key(ref.objectPath(), ref.variableName()), ignored -> ConcurrentHashMap.newKeySet())
+            String sourcePath = ownerScope != null
+                    ? ObjectTreeTenantContext.canonicalizeInputPath(ref.objectPath(), ownerScope)
+                    : ref.objectPath();
+            consumersByKey.computeIfAbsent(key(sourcePath, ref.variableName()), ignored -> ConcurrentHashMap.newKeySet())
                     .add(ruleObjectPath);
         }
         String onEvent = activators.onEvent();
@@ -132,7 +142,10 @@ public class BindingDependencyIndex {
         }
         PlatformRef eventRef = activators.eventRef(ruleObjectPath);
         if (eventRef != null && eventRef.isEvent()) {
-            eventConsumersByKey.computeIfAbsent(eventKey(eventRef.object(), eventRef.name()),
+            String eventObject = ownerScope != null
+                    ? ObjectTreeTenantContext.canonicalizeInputPath(eventRef.object(), ownerScope)
+                    : eventRef.object();
+            eventConsumersByKey.computeIfAbsent(eventKey(eventObject, eventRef.name()),
                             ignored -> ConcurrentHashMap.newKeySet())
                     .add(ruleObjectPath);
         } else if (onEvent != null) {

@@ -1,11 +1,14 @@
 package com.ispf.server.api;
 
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.server.application.data.ApplicationSqlIsolationUnavailableException;
+import com.ispf.server.tenant.TenantDirectoryUnavailableException;
 import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
@@ -41,10 +44,31 @@ public class ApiExceptionHandler {
         return detail;
     }
 
+    @ExceptionHandler(UnknownObjectReferenceException.class)
+    public ProblemDetail handleUnknownObjectReference(UnknownObjectReferenceException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+        detail.setTitle("Object not found");
+        return detail;
+    }
+
     @ExceptionHandler(WorkflowInstanceNotFoundException.class)
     public ProblemDetail handleWorkflowInstanceNotFound(WorkflowInstanceNotFoundException exception) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
         detail.setTitle("Workflow instance not found");
+        return detail;
+    }
+
+    @ExceptionHandler(WorkflowWebhookIndexUnavailableException.class)
+    public ProblemDetail handleWorkflowWebhookIndexUnavailable(WorkflowWebhookIndexUnavailableException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        detail.setTitle("Workflow webhook index unavailable");
+        return detail;
+    }
+
+    @ExceptionHandler(TenantDirectoryUnavailableException.class)
+    public ProblemDetail handleTenantDirectoryUnavailable(TenantDirectoryUnavailableException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        detail.setTitle("Tenant directory unavailable");
         return detail;
     }
 

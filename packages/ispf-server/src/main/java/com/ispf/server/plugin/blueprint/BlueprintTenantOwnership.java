@@ -13,9 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Blueprint definitions are one platform catalog. A blueprint created by a tenant account carries the
- * tenant id in {@link #PARAM_OWNER_TENANT}; other tenants neither see nor change it. Blueprints without
- * an owner are platform blueprints: every tenant can read and apply them, only platform accounts change them.
+ * Blueprint definitions are one platform catalog that only platform accounts change. A platform account can
+ * restrict a blueprint to one tenant with {@link #PARAM_OWNER_TENANT}; other tenants neither see nor use it.
+ * Blueprints without an owner are readable and usable by every tenant.
  */
 @Component
 public class BlueprintTenantOwnership {
@@ -66,7 +66,10 @@ public class BlueprintTenantOwnership {
         return model;
     }
 
-    /** Tenant callers always own what they create or change; only platform accounts may set the tag. */
+    /**
+     * Only platform accounts reach this (the controller refuses tenant callers first); a tenant caller would
+     * still be stamped with its own id rather than trusted to set the tag.
+     */
     public Map<String, String> withOwner(Map<String, String> parameters, String existingOwner) {
         String tenantId = callerTenantId();
         Map<String, String> result = new LinkedHashMap<>(parameters != null ? parameters : Map.of());

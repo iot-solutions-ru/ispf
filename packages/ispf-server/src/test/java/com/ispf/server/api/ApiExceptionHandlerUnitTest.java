@@ -2,6 +2,7 @@ package com.ispf.server.api;
 
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,17 @@ class ApiExceptionHandlerUnitTest {
         assertThat(detail.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
         assertThat(detail.getTitle()).isEqualTo("Invalid PlatformRef");
         assertThat(String.valueOf(detail.getDetail())).contains("Invalid PlatformRef: root.platform.devices.probe/123bad");
+    }
+
+    @Test
+    void unavailableWebhookIndexReturnsServiceUnavailable() {
+        ApiExceptionHandler handler = new ApiExceptionHandler();
+        ProblemDetail detail = handler.handleWorkflowWebhookIndexUnavailable(
+                new WorkflowWebhookIndexUnavailableException("Workflow webhook index unavailable; retry later",
+                        new IllegalStateException("tree scan failed"))
+        );
+        assertThat(detail.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+        assertThat(String.valueOf(detail.getDetail())).isEqualTo("Workflow webhook index unavailable; retry later");
     }
 
     @Test

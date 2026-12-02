@@ -2,6 +2,7 @@ package com.ispf.server.websocket;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.application.catalog.ApplicationEventCatalogService;
 import com.ispf.server.config.WebSocketProperties;
 import com.ispf.server.concurrent.ElasticWorkerLauncher;
@@ -151,6 +152,25 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
         JsonNode node = objectMapper.readTree(message.getPayload());
         String type = node.path("type").asString("");
+        String tenantId = sessionTenantId(session);
+        if (tenantId != null) {
+            try {
+                ObjectTreeTenantContext.runWithTenant(tenantId, () -> {
+                    try {
+                        dispatchTextMessage(session, node, type);
+                    } catch (IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                });
+            } catch (java.io.UncheckedIOException ex) {
+                throw ex.getCause();
+            }
+            return;
+        }
+        dispatchTextMessage(session, node, type);
+    }
+
+    private void dispatchTextMessage(WebSocketSession session, JsonNode node, String type) throws IOException {
         if ("subscribe".equals(type)) {
             handleSubscribe(session, node);
             return;
@@ -282,7 +302,27 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
             String eventPath,
             String variableName
     ) {
-        if (interest == null || !interest.matches(eventPath, variableName) || !canSessionRead(session, eventPath)) {
+        String tenantId = sessionTenantId(session);
+        if (tenantId != null && !ObjectTreeTenantContext.isCanonicalVisible(
+                eventPath, ObjectTreeTenantContext.Scope.tenant(tenantId))) {
+            return false;
+        }
+        if (interest == null || !interest.matches(eventPath, variableName)) {
+            return false;
+        }
+        return canSessionAccess(session, eventPath, variableName);
+    }
+
+    private boolean canSessionAccess(WebSocketSession session, String eventPath, String variableName) {
+        String tenantId = sessionTenantId(session);
+        if (tenantId != null) {
+            return ObjectTreeTenantContext.callWithTenant(tenantId, () -> checkSessionAccess(session, eventPath, variableName));
+        }
+        return checkSessionAccess(session, eventPath, variableName);
+    }
+
+    private boolean checkSessionAccess(WebSocketSession session, String eventPath, String variableName) {
+        if (!canSessionRead(session, eventPath)) {
             return false;
         }
         if (variableName == null || variableName.isBlank()) {
@@ -358,7 +398,15 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         if (path == null || username == null) {
             return;
         }
-        String canonical = TenantVirtualRoot.toCanonical(path, sessionTenantId(session));
+        String tenantId = sessionTenantId(session);
+        if (tenantId != null && !ObjectTreeTenantContext.isValidPath(path)) {
+            return;
+        }
+        String canonical = TenantVirtualRoot.toCanonical(path, tenantId);
+        if (tenantId != null && !ObjectTreeTenantContext.isCanonicalVisible(
+                canonical, ObjectTreeTenantContext.Scope.tenant(tenantId))) {
+            return;
+        }
         session.getAttributes().put("username", username);
         session.getAttributes().put("presencePath", canonical);
         presenceService.heartbeat(canonical, username, mode);
@@ -386,13 +434,26 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         if (interest == null || tenantId == null || tenantId.isBlank()) {
             return interest;
         }
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.Scope.tenant(tenantId);
         Set<String> pathWide = new HashSet<>();
         for (String path : interest.pathWide) {
-            pathWide.add(TenantVirtualRoot.toCanonical(path, tenantId));
+            if (!ObjectTreeTenantContext.isValidPath(path)) {
+                continue;
+            }
+            String canonical = TenantVirtualRoot.toCanonical(path, tenantId);
+            if (ObjectTreeTenantContext.isCanonicalVisible(canonical, scope)) {
+                pathWide.add(canonical);
+            }
         }
         Map<String, Set<String>> variablesByPath = new java.util.HashMap<>();
         for (Map.Entry<String, Set<String>> entry : interest.variablesByPath.entrySet()) {
-            variablesByPath.put(TenantVirtualRoot.toCanonical(entry.getKey(), tenantId), entry.getValue());
+            if (!ObjectTreeTenantContext.isValidPath(entry.getKey())) {
+                continue;
+            }
+            String canonical = TenantVirtualRoot.toCanonical(entry.getKey(), tenantId);
+            if (ObjectTreeTenantContext.isCanonicalVisible(canonical, scope)) {
+                variablesByPath.put(canonical, entry.getValue());
+            }
         }
         return new SessionInterest(pathWide, variablesByPath);
     }
@@ -636,14 +697,16 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         }
         Set<WebSocketSession> targets = new HashSet<>();
         for (WebSocketSession session : candidates) {
-            if (!canSessionRead(session, eventPath)) {
+            String tenantId = sessionTenantId(session);
+            if (tenantId != null && !ObjectTreeTenantContext.isCanonicalVisible(
+                    eventPath, ObjectTreeTenantContext.Scope.tenant(tenantId))) {
+                continue;
+            }
+            if (!canSessionAccess(session, eventPath, variableName)) {
                 continue;
             }
             if (variableName == null || variableName.isBlank()) {
                 targets.add(session);
-                continue;
-            }
-            if (!canSessionReadVariable(session, eventPath, variableName)) {
                 continue;
             }
             Object raw = session.getAttributes().get(SUBSCRIBE_ATTR);

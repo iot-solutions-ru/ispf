@@ -1,11 +1,13 @@
 package com.ispf.server.object;
 
 import com.ispf.core.model.DataRecord;
+import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import com.ispf.server.spi.WorkflowObjectAccess;
 import org.springframework.stereotype.Service;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,6 +33,11 @@ public class WorkflowObjectAccessService implements WorkflowObjectAccess {
     @Override
     public List<PlatformObject> all() {
         return objectManager.tree().all();
+    }
+
+    @Override
+    public List<PlatformObject> findByType(ObjectType type) {
+        return objectManager.tree().findByTypes(EnumSet.of(type));
     }
 
     @Override

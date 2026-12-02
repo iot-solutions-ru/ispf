@@ -1,5 +1,6 @@
 package com.ispf.server.automation;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.EventDescriptor;
@@ -27,11 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class AutomationTreeService {
@@ -168,16 +172,26 @@ public class AutomationTreeService {
 
     public List<AlertRule> listAlertRules() {
         List<AlertRule> rules = new ArrayList<>();
-        collectAlertRules(objectManager.tree().childrenOf(ALERT_RULES_ROOT), rules);
+        Set<String> seen = new HashSet<>();
+        collectAlertRules(objectManager.tree().childrenOf(ALERT_RULES_ROOT), rules, seen);
+        List<PlatformObject> typed = new ArrayList<>(objectManager.tree().findByTypes(Set.of(ObjectType.ALERT)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
+                rules.add(toAlertRule(node));
+            }
+        }
         return rules;
     }
 
-    private void collectAlertRules(List<PlatformObject> nodes, List<AlertRule> rules) {
+    private void collectAlertRules(List<PlatformObject> nodes, List<AlertRule> rules, Set<String> seen) {
         for (PlatformObject node : nodes) {
             if (node.type() == ObjectType.ALERT) {
-                rules.add(toAlertRule(node));
+                if (seen.add(node.path())) {
+                    rules.add(toAlertRule(node));
+                }
             } else {
-                collectAlertRules(objectManager.tree().childrenOf(node.path()), rules);
+                collectAlertRules(objectManager.tree().childrenOf(node.path()), rules, seen);
             }
         }
     }
@@ -257,11 +271,11 @@ public class AutomationTreeService {
             String clearEventName
     ) {
         String path = uniqueRulePath(name);
-        createAlertRuleNode(path, name, targetObjectPath, watchVariable, conditionExpr, eventName,
-                payloadVariable, enabled, edgeTrigger, delaySeconds, sustainWhileTrue, priority, ackRequired, null,
-                notificationWebhookUrl, notificationEmailTarget, anomalyModelId,
+        String canonicalPath = createAlertRuleNode(path, name, targetObjectPath, watchVariable, conditionExpr,
+                eventName, payloadVariable, enabled, edgeTrigger, delaySeconds, sustainWhileTrue, priority,
+                ackRequired, null, notificationWebhookUrl, notificationEmailTarget, anomalyModelId,
                 deactivateExpr, deactivateDelaySeconds, pollIntervalMs, triggerMessage, clearEventName);
-        AlertRule rule = getAlertRule(path);
+        AlertRule rule = getAlertRule(canonicalPath);
         indexRefresh.afterAlertRuleCreated(rule);
         return rule;
     }
@@ -306,76 +320,77 @@ public class AutomationTreeService {
             String notificationWebhookUrl, String notificationEmailTarget, String anomalyModelId,
             String deactivateExpr, Integer deactivateDelaySeconds, Integer pollIntervalMs,
             String triggerMessage, String clearEventName) {
-        AlertRule previous = getAlertRule(path);
         PlatformObject node = requireAlertRule(path);
+        String canonicalPath = node.path() != null ? node.path() : path;
+        AlertRule previous = toAlertRule(node);
         if (name != null && !name.isBlank()) {
-            objectManager.updateInfo(path, name, node.description());
+            objectManager.updateInfo(canonicalPath, name, node.description());
         }
         if (targetObjectPath != null) {
-            setString(path, "targetObjectPath", targetObjectPath);
+            setString(canonicalPath, "targetObjectPath", targetObjectPath);
         }
         if (watchVariable != null) {
-            setString(path, "watchVariable", watchVariable);
+            setString(canonicalPath, "watchVariable", watchVariable);
         }
         if (conditionExpr != null) {
-            setString(path, "conditionExpr", conditionExpr);
+            setString(canonicalPath, "conditionExpr", conditionExpr);
         }
         if (eventName != null) {
-            setString(path, "eventName", eventName);
+            setString(canonicalPath, "eventName", eventName);
         }
         if (payloadVariable != null) {
-            setString(path, "payloadVariable", payloadVariable);
+            setString(canonicalPath, "payloadVariable", payloadVariable);
         }
         if (enabled != null) {
-            setBoolean(path, "enabled", enabled);
+            setBoolean(canonicalPath, "enabled", enabled);
         }
         if (edgeTrigger != null) {
-            setBoolean(path, "edgeTrigger", edgeTrigger);
+            setBoolean(canonicalPath, "edgeTrigger", edgeTrigger);
         }
         if (delaySeconds != null) {
-            setInteger(path, "delaySeconds", delaySeconds);
+            setInteger(canonicalPath, "delaySeconds", delaySeconds);
         }
         if (sustainWhileTrue != null) {
-            setBoolean(path, "sustainWhileTrue", sustainWhileTrue);
+            setBoolean(canonicalPath, "sustainWhileTrue", sustainWhileTrue);
         }
         if (priority != null) {
-            setString(path, "priority", priority);
+            setString(canonicalPath, "priority", priority);
         }
         if (ackRequired != null) {
-            setBoolean(path, "ackRequired", ackRequired);
+            setBoolean(canonicalPath, "ackRequired", ackRequired);
         }
         if (rateLimitSeconds != null) {
-            setInteger(path, "rateLimitSeconds", rateLimitSeconds);
+            setInteger(canonicalPath, "rateLimitSeconds", rateLimitSeconds);
         }
         if (notificationWebhookUrl != null) {
-            setRuntimeString(path, "notificationWebhookUrl", notificationWebhookUrl);
+            setRuntimeString(canonicalPath, "notificationWebhookUrl", notificationWebhookUrl);
         }
         if (notificationEmailTarget != null) {
-            setRuntimeString(path, "notificationEmailTarget", notificationEmailTarget);
+            setRuntimeString(canonicalPath, "notificationEmailTarget", notificationEmailTarget);
         }
         if (anomalyModelId != null) {
-            setString(path, "anomalyModelId", anomalyModelId);
+            setString(canonicalPath, "anomalyModelId", anomalyModelId);
         }
         if (deactivateExpr != null) {
-            setString(path, "deactivateExpr", deactivateExpr);
+            setString(canonicalPath, "deactivateExpr", deactivateExpr);
         }
         if (deactivateDelaySeconds != null) {
-            setInteger(path, "deactivateDelaySeconds", deactivateDelaySeconds);
+            setInteger(canonicalPath, "deactivateDelaySeconds", deactivateDelaySeconds);
         }
         if (pollIntervalMs != null) {
-            setInteger(path, "pollIntervalMs", pollIntervalMs);
+            setInteger(canonicalPath, "pollIntervalMs", pollIntervalMs);
         }
         if (triggerMessage != null) {
-            setString(path, "triggerMessage", triggerMessage);
+            setString(canonicalPath, "triggerMessage", triggerMessage);
         }
         if (clearEventName != null) {
-            setString(path, "clearEventName", clearEventName);
+            setString(canonicalPath, "clearEventName", clearEventName);
         }
-        objectManager.persistNodeTree(path);
-        AlertRule rule = getAlertRule(path);
-        ensureAlertRuleEvents(path, rule.eventName(), rule.clearEventName());
+        objectManager.persistNodeTree(canonicalPath);
+        AlertRule rule = getAlertRule(canonicalPath);
+        ensureAlertRuleEvents(canonicalPath, rule.eventName(), rule.clearEventName());
         indexRefresh.afterAlertRuleUpdated(previous, rule);
-        return getAlertRule(path);
+        return getAlertRule(canonicalPath);
     }
 
     public void setAlertRuleConditionTrueSince(String path, Instant conditionTrueSince) {
@@ -534,8 +549,8 @@ public class AutomationTreeService {
     @Transactional
     public void deleteAlertRule(String path) {
         AlertRule rule = getAlertRule(path);
-        alertRuleRuntimeStore.remove(path);
-        objectManager.delete(path);
+        alertRuleRuntimeStore.remove(rule.id());
+        objectManager.delete(rule.id());
         indexRefresh.afterAlertRuleDeleted(rule);
     }
 
@@ -579,7 +594,7 @@ public class AutomationTreeService {
         correlators.ensureEscalationCorrelator();
     }
 
-    private void createAlertRuleNode(
+    private String createAlertRuleNode(
             String path,
             String displayName,
             String targetObjectPath,
@@ -605,38 +620,40 @@ public class AutomationTreeService {
     ) {
         ensureParent(path);
         String name = leafName(path);
-        objectManager.create(parentPath(path), name, ObjectType.ALERT, displayName,
+        PlatformObject created = objectManager.create(parentPath(path), name, ObjectType.ALERT, displayName,
                 "CEL alert rule", "alert-rule-v1");
-        ensureAlertRuleStructureInternal(path);
-        setString(path, "targetObjectPath", targetObjectPath);
-        setString(path, "watchVariable", watchVariable);
-        setString(path, "conditionExpr", conditionExpr);
-        setString(path, "eventName", eventName);
-        setString(path, "payloadVariable", payloadVariable != null ? payloadVariable : "");
-        setBoolean(path, "enabled", enabled);
-        setBoolean(path, "edgeTrigger", edgeTrigger);
-        setInteger(path, "delaySeconds", delaySeconds);
-        setBoolean(path, "sustainWhileTrue", sustainWhileTrue);
-        setString(path, "priority", priority != null && !priority.isBlank() ? priority : "HIGH");
-        setBoolean(path, "ackRequired", ackRequired);
+        String canonicalPath = created.path() != null ? created.path() : path;
+        ensureAlertRuleStructureInternal(canonicalPath);
+        setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        setString(canonicalPath, "watchVariable", watchVariable);
+        setString(canonicalPath, "conditionExpr", conditionExpr);
+        setString(canonicalPath, "eventName", eventName);
+        setString(canonicalPath, "payloadVariable", payloadVariable != null ? payloadVariable : "");
+        setBoolean(canonicalPath, "enabled", enabled);
+        setBoolean(canonicalPath, "edgeTrigger", edgeTrigger);
+        setInteger(canonicalPath, "delaySeconds", delaySeconds);
+        setBoolean(canonicalPath, "sustainWhileTrue", sustainWhileTrue);
+        setString(canonicalPath, "priority", priority != null && !priority.isBlank() ? priority : "HIGH");
+        setBoolean(canonicalPath, "ackRequired", ackRequired);
         if (notificationWebhookUrl != null) {
-            setRuntimeString(path, "notificationWebhookUrl", notificationWebhookUrl);
+            setRuntimeString(canonicalPath, "notificationWebhookUrl", notificationWebhookUrl);
         }
         if (notificationEmailTarget != null) {
-            setRuntimeString(path, "notificationEmailTarget", notificationEmailTarget);
+            setRuntimeString(canonicalPath, "notificationEmailTarget", notificationEmailTarget);
         }
-        setString(path, "anomalyModelId", anomalyModelId != null ? anomalyModelId : "");
-        setString(path, "deactivateExpr", deactivateExpr != null ? deactivateExpr : "");
-        setInteger(path, "deactivateDelaySeconds", deactivateDelaySeconds != null ? deactivateDelaySeconds : 0);
-        setInteger(path, "pollIntervalMs", pollIntervalMs != null ? pollIntervalMs : 0);
-        setString(path, "triggerMessage", triggerMessage != null ? triggerMessage : "");
-        setString(path, "clearEventName", clearEventName != null ? clearEventName : "");
-        objectManager.persistNodeTree(path);
+        setString(canonicalPath, "anomalyModelId", anomalyModelId != null ? anomalyModelId : "");
+        setString(canonicalPath, "deactivateExpr", deactivateExpr != null ? deactivateExpr : "");
+        setInteger(canonicalPath, "deactivateDelaySeconds", deactivateDelaySeconds != null ? deactivateDelaySeconds : 0);
+        setInteger(canonicalPath, "pollIntervalMs", pollIntervalMs != null ? pollIntervalMs : 0);
+        setString(canonicalPath, "triggerMessage", triggerMessage != null ? triggerMessage : "");
+        setString(canonicalPath, "clearEventName", clearEventName != null ? clearEventName : "");
+        objectManager.persistNodeTree(canonicalPath);
         if (lastConditionMet != null) {
-            alertRuleRuntimeStore.setLastConditionMet(path, lastConditionMet);
-            alertRuleRuntimeFlusher.flushNow(path);
+            alertRuleRuntimeStore.setLastConditionMet(canonicalPath, lastConditionMet);
+            alertRuleRuntimeFlusher.flushNow(canonicalPath);
         }
-        ensureAlertRuleEvents(path, eventName, clearEventName);
+        ensureAlertRuleEvents(canonicalPath, eventName, clearEventName);
+        return canonicalPath;
     }
 
     /**
@@ -644,11 +661,11 @@ public class AutomationTreeService {
      */
     @Transactional
     public void ensureAlertRuleEvents(String alertPath, String eventName, String clearEventName) {
-        requireAlertRule(alertPath);
-        PlatformObject alert = objectManager.require(alertPath);
+        PlatformObject alert = requireAlertRule(alertPath);
+        String canonicalPath = alert.path() != null ? alert.path() : alertPath;
         if (eventName != null && !eventName.isBlank() && !alert.events().containsKey(eventName)) {
             objectManager.upsertEvent(
-                    alertPath,
+                    canonicalPath,
                     new EventDescriptor(
                             eventName,
                             "Alert raise event",
@@ -656,11 +673,11 @@ public class AutomationTreeService {
                             EventLevel.ERROR
                     )
             );
-            alert = objectManager.require(alertPath);
+            alert = objectManager.require(canonicalPath);
         }
         if (clearEventName != null && !clearEventName.isBlank() && !alert.events().containsKey(clearEventName)) {
             objectManager.upsertEvent(
-                    alertPath,
+                    canonicalPath,
                     new EventDescriptor(
                             clearEventName,
                             "Alert clear event",

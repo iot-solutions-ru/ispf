@@ -1,5 +1,6 @@
 package com.ispf.server.operator;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.ai.agent.AgentProfile;
 import com.ispf.server.ai.agent.AgentSession;
 import com.ispf.server.ai.agent.AgentSessionStore;
@@ -133,7 +134,7 @@ public class OperatorAgentController {
             }
         };
 
-        ScheduledFuture<?> pollTask = progressStreamScheduler.scheduleAtFixedRate(() -> {
+        ScheduledFuture<?> pollTask = progressStreamScheduler.scheduleAtFixedRate(ObjectTreeTenantContext.wrap((Runnable) () -> {
             if (finished.get()) {
                 return;
             }
@@ -150,7 +151,7 @@ public class OperatorAgentController {
                 stopPolling.run();
                 emitter.completeWithError(ex);
             }
-        }, 0, AGENT_PROGRESS_SSE_POLL_MS, TimeUnit.MILLISECONDS);
+        }), 0, AGENT_PROGRESS_SSE_POLL_MS, TimeUnit.MILLISECONDS);
         pollTaskRef.set(pollTask);
 
         emitter.onCompletion(() -> {
