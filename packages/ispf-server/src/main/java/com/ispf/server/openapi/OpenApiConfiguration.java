@@ -48,13 +48,12 @@ public class OpenApiConfiguration {
                                 "Machine-readable OpenAPI 3 contract generated from ISPF server controllers. "
                                         + "Default /v3/api-docs and /v3/api-docs/platform omit admin-only and "
                                         + "internal endpoints; /v3/api-docs/admin exposes the full administrative API "
-                                        + "to admin principals. ISPF is licensed under AGPL-3.0; a separate "
-                                        + "commercial license is available (see LICENSE-COMMERCIAL.md in the "
-                                        + "ISPF repository)."
+                                        + "to admin principals. ISPF is dual-licensed: AGPL-3.0 or a commercial "
+                                        + "license (see LICENSE and LICENSE-COMMERCIAL.md in the ISPF repository)."
                         )
                         .license(new License()
-                                .name("AGPL-3.0-only")
-                                .url("https://www.gnu.org/licenses/agpl-3.0.html")))
+                                .name("AGPL-3.0-only OR LicenseRef-ISPF-Commercial")
+                                .url("https://github.com/iot-solutions-ru/ispf/blob/main/LICENSE-COMMERCIAL.md")))
                 .components(new Components()
                         .addSecuritySchemes(BEARER_SCHEME_NAME, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)

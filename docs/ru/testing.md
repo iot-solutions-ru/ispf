@@ -12,6 +12,8 @@
 
 > **Совет:** для повседневной проверки перед отправкой PR используйте быстрый набор `testPrFast` (или скрипт `./tools/ci/pr-fast.sh` / `.\tools\ci\pr-fast.ps1`), а не полный `./gradlew test` по всем 162 модулям драйверов.
 
+> **Для backend-тестов нужен Python 3 в `PATH`** (интерпретатор можно задать переменной `PYTHON`): `ContextPackContractParityTest` запускает `tools/ai-pack/build.py` и `tools/driver-stubs/generate-driver-catalog-docs.py --check`; при ошибке тест выводит объединённый stdout/stderr скрипта.
+
 ```bash
 # Быстрый пред-PR прогон серверного ядра (как в CI pr-fast)
 ./gradlew testPrFast \

@@ -190,7 +190,7 @@ Content-Type: application/json
 | `ispf.openapi.admin-group-enabled` | `ISPF_OPENAPI_ADMIN_GROUP_ENABLED` | `true` | Регистрирует группу `/v3/api-docs/admin`; доступ к ней всегда ограничен ролью `admin`, а токены UI-паков (`uiPackAppId`) получают `403` на всех OpenAPI-маршрутах |
 | `ispf.openapi.server-url` | `ISPF_OPENAPI_SERVER_URL` | пусто | Необязательный базовый адрес в `servers` (абсолютный или относительный, например `/`). Если пусто, `servers` не публикуется, и клиенты берут адрес из запроса, которым получена спецификация |
 
-`info.license` — `AGPL-3.0-only`; в описании указан `LICENSE-COMMERCIAL.md` для коммерческой лицензии.
+`info.license` — `AGPL-3.0-only OR LicenseRef-ISPF-Commercial` (двойное лицензирование; `url` ведёт на `LICENSE-COMMERCIAL.md`, в описании также упомянут `LICENSE`).
 
 ---
 

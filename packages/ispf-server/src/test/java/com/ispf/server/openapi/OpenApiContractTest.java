@@ -200,8 +200,9 @@ class OpenApiContractTest {
         platformSchemas.propertyNames().forEach(name ->
                 assertFalse(adminSchemas.path(name).isMissingNode(), "Admin spec missing platform schema " + name));
 
-        // Licensing metadata is AGPL (not Apache) and no hardcoded localhost server is published.
-        assertEquals("AGPL-3.0-only", root.path("info").path("license").path("name").asString());
+        // Licensing metadata is dual AGPL / commercial (not Apache) and no hardcoded localhost server is published.
+        assertEquals("AGPL-3.0-only OR LicenseRef-ISPF-Commercial", root.path("info").path("license").path("name").asString());
+        assertTrue(root.path("info").path("description").asString().contains("LICENSE-COMMERCIAL.md"));
         assertTrue(root.path("servers").isMissingNode() || root.path("servers").isEmpty()
                         || !root.path("servers").toString().contains("localhost:8080"),
                 "OpenAPI must not hardcode http://localhost:8080 servers");

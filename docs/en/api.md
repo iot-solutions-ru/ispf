@@ -157,7 +157,7 @@ Excluded from the default and `platform` specs (`OpenApiEndpointPolicy`): `/api/
 | `ispf.openapi.admin-group-enabled` | `ISPF_OPENAPI_ADMIN_GROUP_ENABLED` | `true` | Registers `/v3/api-docs/admin`; `/v3/api-docs/admin` always requires `admin` and `uiPackAppId`-scoped tokens are always `403` on all OpenAPI endpoints |
 | `ispf.openapi.server-url` | `ISPF_OPENAPI_SERVER_URL` | empty | Optional base URL published in `servers` (absolute, or relative such as `/`). Empty publishes no `servers`, so clients resolve the base URL from the request that fetched the spec |
 
-`info.license` is `AGPL-3.0-only`; the description points to `LICENSE-COMMERCIAL.md` for the commercial license.
+`info.license` is `AGPL-3.0-only OR LicenseRef-ISPF-Commercial` (dual licensing; `url` points to `LICENSE-COMMERCIAL.md`, the description also references `LICENSE`).
 
 ---
 

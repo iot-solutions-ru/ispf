@@ -346,9 +346,11 @@ class ContextPackContractParityTest {
         if (!process.waitFor(COMMAND_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
             process.destroyForcibly();
             throw new AssertionError("Command timed out after " + COMMAND_TIMEOUT_MINUTES + " min ("
-                    + String.join(" ", command) + "):\n" + captured);
+                    + String.join(" ", command) + "); combined stdout/stderr so far:\n" + captured);
         }
         reader.join(5_000);
-        assertEquals(0, process.exitValue(), "Command failed (" + String.join(" ", command) + "):\n" + captured);
+        int exit = process.exitValue();
+        assertEquals(0, exit, "Command failed with exit code " + exit + " (" + String.join(" ", command)
+                + "); combined stdout/stderr:\n" + captured);
     }
 }
