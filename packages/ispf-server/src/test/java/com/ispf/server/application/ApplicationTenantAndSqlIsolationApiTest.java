@@ -1,10 +1,13 @@
 package com.ispf.server.application;
 
+import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleBlueprint;
+import com.ispf.server.application.bundle.BundleArtifactDeployers;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.event.EventJournalRecord;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -64,6 +67,12 @@ class ApplicationTenantAndSqlIsolationApiTest {
 
     @Autowired
     private ApplicationSqlSandbox sqlSandbox;
+
+    @Autowired
+    private BlueprintPersistenceService blueprintPersistence;
+
+    @Autowired
+    private BundleArtifactDeployers bundleDeployers;
 
     @Test
     void tenantAdminCannotRegisterMigrateOrBindApplications() throws Exception {
@@ -265,6 +274,22 @@ class ApplicationTenantAndSqlIsolationApiTest {
         mockMvc.perform(get("/api/v1/blueprints/" + alphaId).header("Authorization", "Bearer " + alpha))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(alphaName));
+    }
+
+    @Test
+    void bundleDeployDoesNotOverwriteAStoredTenantBlueprintOutsideTheRegistry() {
+        String name = "iso-bp-stored-" + suffix();
+        blueprintPersistence.persist(new com.ispf.plugin.blueprint.BlueprintDefinition(
+                UUID.randomUUID().toString(), name, "", com.ispf.plugin.blueprint.BlueprintType.INSTANCE,
+                com.ispf.core.object.ObjectType.DEVICE, "", List.of(), List.of(), List.of(), List.of(),
+                java.util.Map.of("ownerTenantId", "alpha"), Instant.now(), Instant.now()), false);
+
+        assertThat(blueprintPersistence.findOwnerTenantByName(name)).contains("alpha");
+        assertThatThrownBy(() -> bundleDeployers.deployBlueprint(new BundleBlueprint(name, "", 
+                com.ispf.plugin.blueprint.BlueprintType.INSTANCE, com.ispf.core.object.ObjectType.DEVICE, null,
+                null, null, null, null, null, null, null)))
+                .isInstanceOf(com.ispf.plugin.blueprint.BlueprintException.class);
+        assertThat(blueprintPersistence.findOwnerTenantByName(name)).contains("alpha");
     }
 
     @Test

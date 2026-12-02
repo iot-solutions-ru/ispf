@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class BundleArtifactDeployersBlueprintOwnershipTest {
 
@@ -66,6 +68,18 @@ class BundleArtifactDeployersBlueprintOwnershipTest {
                 .hasMessageContaining("tenant");
 
         assertThat(registry.findByName("shared-name")).contains(tenantOwned);
+        verify(persistence, never()).persist(any(), anyBoolean());
+    }
+
+    @Test
+    void bundlesDoNotTakeOverAStoredTenantBlueprintMissingFromTheRegistry() {
+        when(persistence.findOwnerTenantByName("stored-only")).thenReturn(Optional.of("alpha"));
+
+        assertThatThrownBy(() -> deployers.deployBlueprint(bundleBlueprint("stored-only", null)))
+                .isInstanceOf(BlueprintException.class)
+                .hasMessageContaining("tenant");
+
+        assertThat(registry.findByName("stored-only")).isEmpty();
         verify(persistence, never()).persist(any(), anyBoolean());
     }
 

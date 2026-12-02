@@ -196,7 +196,8 @@ public class BundleArtifactDeployers {
     public void deployBlueprint(BundleBlueprint blueprint) throws BlueprintException {
         Instant now = Instant.now();
         var existingReg = blueprintRegistry.findByName(blueprint.name());
-        if (existingReg.isPresent() && BlueprintEngine.ownerTenantId(existingReg.get()) != null) {
+        if ((existingReg.isPresent() && BlueprintEngine.ownerTenantId(existingReg.get()) != null)
+                || blueprintPersistence.findOwnerTenantByName(blueprint.name()).isPresent()) {
             throw new BlueprintException("Blueprint name " + blueprint.name() + " is already used by a tenant blueprint");
         }
         Map<String, String> bundleParameters = platformParameters(blueprint.parameters());
