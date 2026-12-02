@@ -1,10 +1,12 @@
 package com.ispf.server.application.schedule;
 
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.driver.DriverRuntimeService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.function.FunctionService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.PlatformLeaderLockService;
@@ -25,6 +27,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -199,6 +203,58 @@ class PlatformSchedulerServiceGateTest {
                 eq("legacy-1")
         );
         verify(jdbcTemplate, never()).update(contains("last_tick_at"), any(), any());
+    }
+
+    @Test
+    void tenantLegacyScheduleRunsInItsTenantScopeWithoutSystemTrust() {
+        AtomicReference<ObjectTreeTenantContext.Scope> scope = new AtomicReference<>();
+        AtomicBoolean trusted = new AtomicBoolean(true);
+        captureInvocationContext(scope, trusted);
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of(dueLegacyRow("tenant-tick", "acme")));
+
+        scheduler.tickSchedules();
+
+        assertThat(scope.get()).isEqualTo(ObjectTreeTenantContext.Scope.tenant("acme"));
+        assertThat(trusted).isFalse();
+    }
+
+    @Test
+    void platformLegacyScheduleRunsInGlobalPlatformScopeAsSystem() {
+        AtomicReference<ObjectTreeTenantContext.Scope> scope = new AtomicReference<>();
+        AtomicBoolean trusted = new AtomicBoolean(false);
+        captureInvocationContext(scope, trusted);
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of(dueLegacyRow("platform-tick", null)));
+
+        scheduler.tickSchedules();
+
+        assertThat(scope.get()).isEqualTo(ObjectTreeTenantContext.Scope.globalPlatform());
+        assertThat(trusted).isTrue();
+    }
+
+    private void captureInvocationContext(
+            AtomicReference<ObjectTreeTenantContext.Scope> scope,
+            AtomicBoolean trusted
+    ) {
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of());
+        when(functionService.invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class)))
+                .thenAnswer(invocation -> {
+                    scope.set(ObjectTreeTenantContext.current());
+                    trusted.set(FunctionInvocationScope.isSystemTrusted());
+                    return null;
+                });
+    }
+
+    private static Map<String, Object> dueLegacyRow(String scheduleId, String tenantId) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("schedule_id", scheduleId);
+        row.put("interval_ms", 60_000L);
+        row.put("last_tick_at", Timestamp.from(Instant.now().minusSeconds(3600)));
+        row.put("action_type", "invoke_function");
+        row.put("action_json", "{\"objectPath\":\"objects.a\",\"functionName\":\"run\"}");
+        row.put("tenant_id", tenantId);
+        return row;
     }
 
     @Test
