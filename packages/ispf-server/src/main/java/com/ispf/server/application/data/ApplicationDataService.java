@@ -5,8 +5,10 @@ import com.ispf.server.application.tree.ApplicationObjectTreeService;
 import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.migration.MigrationLedger;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -176,6 +178,16 @@ public class ApplicationDataService {
                 }
             }
         }));
+    }
+
+    /** Applications are platform-managed: a tenant caller gets 403 before anything is read or written. */
+    public void requirePlatformAccount() {
+        if (tenantLocalDataAccessGuard != null && tenantLocalDataAccessGuard.isTenantCaller()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Applications are managed by platform accounts; tenant accounts cannot deploy them"
+            );
+        }
     }
 
     private void requirePlatformCaller() {

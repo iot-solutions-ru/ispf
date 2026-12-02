@@ -161,6 +161,7 @@ public class ApplicationBundleDeployService {
             boolean withSeeds,
             List<BundleSeed> seeds
     ) {
+        dataService.requirePlatformAccount();
         BundleSemverSupport.requireValid(manifest.version());
         if (verifyLicense) {
             licenseVerifier.verifyOrWarn(appId, manifest, trustedMarketplaceFreeInstall);
