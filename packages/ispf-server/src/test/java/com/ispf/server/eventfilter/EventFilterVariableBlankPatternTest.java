@@ -32,6 +32,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,7 +45,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class EventFilterObjectServiceBlankPatternTest {
+class EventFilterVariableBlankPatternTest {
 
     private static final String FILTER_PATH = "root.platform.event-filters.pattern-proof";
     private static final Authentication ADMIN = new UsernamePasswordAuthenticationToken(
@@ -94,44 +95,61 @@ class EventFilterObjectServiceBlankPatternTest {
 
     @Test
     void blankEventNamePatternIsRejected() {
-        stub(filter());
+        reject("eventNamePattern", text("eventNamePattern", "   "), "eventNamePattern must not be blank");
+    }
 
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> controller().setVariable(FILTER_PATH, "eventNamePattern", text("eventNamePattern", "   "), ADMIN, HttpHeaders.EMPTY)
-        );
+    @Test
+    void emptyEventNamePatternIsRejected() {
+        reject("eventNamePattern", text("eventNamePattern", ""), "eventNamePattern must not be blank");
+    }
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertEquals("eventNamePattern must not be blank", exception.getReason());
-        verify(objectManager, never()).setVariableValue(eq(FILTER_PATH), eq("eventNamePattern"), any());
+    @Test
+    void nullEventNamePatternIsRejected() {
+        reject("eventNamePattern", nullText("eventNamePattern"), "eventNamePattern must not be blank");
+    }
+
+    @Test
+    void nonStringEventNamePatternIsRejected() {
+        DataSchema schema = DataSchema.builder("eventNamePattern").field("value", FieldType.INTEGER).build();
+        reject("eventNamePattern", DataRecord.single(schema, Map.of("value", 1)), "eventNamePattern must not be blank");
     }
 
     @Test
     void blankSourcePathPatternIsRejected() {
-        stub(filter());
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> controller().setVariable(FILTER_PATH, "sourceObjectPathPattern", text("sourceObjectPathPattern", "   "), ADMIN, HttpHeaders.EMPTY)
-        );
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertEquals("sourceObjectPathPattern must not be blank", exception.getReason());
-        verify(objectManager, never()).setVariableValue(eq(FILTER_PATH), eq("sourceObjectPathPattern"), any());
+        reject("sourceObjectPathPattern", text("sourceObjectPathPattern", "   "), "sourceObjectPathPattern must not be blank");
     }
 
     @Test
     void starEventNamePatternReachesSetVariableValue() {
+        accept("eventNamePattern", text("eventNamePattern", "*"));
+    }
+
+    @Test
+    void nonBlankSourcePathPatternReachesSetVariableValue() {
+        accept("sourceObjectPathPattern", text("sourceObjectPathPattern", "root.platform.**"));
+    }
+
+    private void reject(String name, DataRecord value, String message) {
+        stub(filter());
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(FILTER_PATH, name, value, ADMIN, HttpHeaders.EMPTY)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(message, exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(FILTER_PATH), eq(name), any());
+    }
+
+    private void accept(String name, DataRecord value) {
         PlatformObject filter = filter();
         stub(filter);
-        DataRecord star = text("eventNamePattern", "*");
-        when(objectManager.setVariableValue(FILTER_PATH, "eventNamePattern", star))
-                .thenReturn(filter.getVariable("eventNamePattern").orElseThrow());
+        when(objectManager.setVariableValue(FILTER_PATH, name, value))
+                .thenReturn(filter.getVariable(name).orElseThrow());
 
-        VariableDto result = controller().setVariable(FILTER_PATH, "eventNamePattern", star, ADMIN, HttpHeaders.EMPTY);
+        VariableDto result = controller().setVariable(FILTER_PATH, name, value, ADMIN, HttpHeaders.EMPTY);
 
-        assertEquals("eventNamePattern", result.name());
-        verify(objectManager).setVariableValue(FILTER_PATH, "eventNamePattern", star);
+        assertEquals(name, result.name());
+        verify(objectManager).setVariableValue(FILTER_PATH, name, value);
     }
 
     private void stub(PlatformObject filter) {
@@ -179,6 +197,12 @@ class EventFilterObjectServiceBlankPatternTest {
 
     private static DataRecord text(String name, String value) {
         return DataRecord.single(schema(name), Map.of("value", value));
+    }
+
+    private static DataRecord nullText(String name) {
+        Map<String, Object> values = new HashMap<>();
+        values.put("value", null);
+        return DataRecord.single(schema(name), values);
     }
 
     private static DataSchema schema(String name) {
