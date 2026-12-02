@@ -843,7 +843,7 @@ public class EventCorrelatorService {
      * and then store the action themselves. A blank target stays allowed. When notification
      * checks are not wired, the write is left to the caller instead of failing the request.
      */
-    public void validateExternalSms(PlatformObject node, String name, DataRecord value) {
+    public void validateExternalActionTarget(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.CORRELATOR
                 || value == null
