@@ -91,6 +91,14 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.PUT, "/api/v1/operator-apps/**")
                 .hasAnyRole(IspfRoles.ROLES_CONFIG);
 
+        // First match wins: a narrower rule must come before a broader rule that covers it
+        // (IspfAuthorizationRulesOrderTest).
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/approve")
+                .hasAnyRole(IspfRoles.ROLES_ADMIN);
+
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/reject")
+                .hasAnyRole(IspfRoles.ROLES_ADMIN);
+
         auth.requestMatchers("/api/v1/alarm-shelves/**")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
@@ -129,12 +137,6 @@ public final class IspfAuthorizationRules {
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 
         auth.requestMatchers("/api/v1/audit/**")
-                .hasAnyRole(IspfRoles.ROLES_ADMIN);
-
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/approve")
-                .hasAnyRole(IspfRoles.ROLES_ADMIN);
-
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/reject")
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 
         auth.requestMatchers(HttpMethod.POST, "/api/v1/events/journal/purge")

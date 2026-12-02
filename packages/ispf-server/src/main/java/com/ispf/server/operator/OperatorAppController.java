@@ -71,6 +71,8 @@ public class OperatorAppController {
     public Map<String, Object> getUi(@PathVariable String appId, Authentication authentication) {
         try {
             return service.getUi(appId, authentication);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
         } catch (Exception ex) {
@@ -85,6 +87,8 @@ public class OperatorAppController {
     ) {
         try {
             return service.createApp(appId, request.title());
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (Exception ex) {

@@ -1811,12 +1811,12 @@ public class TreeFirstAgentService {
         if (session.runState().agentProfile() != AgentProfile.OPERATOR) {
             throw new IllegalStateException("Session is not an operator agent session");
         }
+        OperatorAgentScope scope = operatorScopeService.resolve(appId);
         String boundApp = session.runState().operatorAppId();
-        if (boundApp != null && !boundApp.equals(appId)) {
+        if (boundApp != null && !boundApp.equals(scope.appId())) {
             throw new IllegalArgumentException("Session belongs to operator app: " + boundApp);
         }
-        OperatorAgentScope scope = operatorScopeService.resolve(appId);
-        session.runState().setOperatorAppId(appId);
+        session.runState().setOperatorAppId(scope.appId());
         session.setRootPath(scope.briefingRoot());
         return runTurn(session, message, authentication, actor);
     }
