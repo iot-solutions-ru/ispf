@@ -240,7 +240,15 @@ def en_purpose(driver_id: str, java_desc: str, mat: str, stub_meta: dict) -> str
     return f"{driver_id} device driver"
 
 
-def ru_purpose(driver_id: str, en: str, java_name: str, mat: str, readiness: str, stub_meta: dict) -> str:
+RU_ASSURANCE_NOTE = {
+    "PRODUCTION": "",
+    "LAB-TESTED": " (проверен лабораторным кодеком и loopback-тестом; без interop и полевой проверки)",
+    "BETA": " (бета: подмножество протокола или оболочка)",
+    "STUB": " (заглушка)",
+}
+
+
+def ru_purpose(driver_id: str, en: str, java_name: str, mat: str, assurance: str, stub_meta: dict) -> str:
     if driver_id in PURPOSE_RU:
         return PURPOSE_RU[driver_id]
     if mat == "STUB" and driver_id in stub_meta:
@@ -248,9 +256,7 @@ def ru_purpose(driver_id: str, en: str, java_name: str, mat: str, readiness: str
         desc = stub_meta[driver_id].get("description", "")
         return f"{name}: {desc} (stub TCP-доступности; кодек пока не реализован)"
     if java_name and en:
-        if mat == "PRODUCTION":
-            return f"{java_name}: {en} (лабораторный кодек и loopback-тест)"
-        return f"{java_name}: {en} ({readiness})"
+        return f"{java_name}: {en}{RU_ASSURANCE_NOTE.get(assurance, '')}"
     return en
 
 
@@ -267,12 +273,13 @@ def build_rows():
         java_path = ROOT / "packages" / module / "src/main/java" / (entry["driverClass"].replace(".", "/") + ".java")
         java_name, java_desc = parse_java_driver_metadata(java_path)
         en = en_purpose(driver_id, java_desc, audit_row.maturity, stub_meta)
-        ru = ru_purpose(driver_id, en, java_name, audit_row.maturity, audit_row.readiness, stub_meta)
+        ru = ru_purpose(driver_id, en, java_name, audit_row.maturity, audit_row.assurance, stub_meta)
         rows.append(
             (
                 driver_id,
                 module,
                 audit_row.maturity,
+                audit_row.assurance,
                 audit_row.readiness,
                 entry.get("licenseType", "Apache-2.0"),
                 en,
@@ -292,6 +299,9 @@ def render_en(rows, summary: dict) -> str:
     shell_beta = by_ready.get("SHELL_BETA", 0)
     partial = by_ready.get("PARTIAL", 0)
     stub_lab = by_ready.get("STUB_LAB", 0)
+    by_assurance = summary["byAssurance"]
+    a_prod = by_assurance.get("PRODUCTION", 0)
+    a_lab = by_assurance.get("LAB-TESTED", 0)
 
     lines = [
         f"## Registered driver catalog ({len(rows)})",
@@ -301,6 +311,18 @@ def render_en(rows, summary: dict) -> str:
         "The `capabilities` field — string set from `DriverCapabilityRegistry` / `DriverProductionMatrix` (ADR-0022): `read`, `write`, `subscribe`, `discovery`, `observed_at`, `quality`. Example: `opcua` → `read`, `write`, `subscribe`, `discovery`, `observed_at`.",
         "",
         "`evidence` is `LOOPBACK_VERIFIED` or `FIELD`. `FIELD` is a named plant gate (`DriverEvidenceRegistry`); that set is empty, so every catalog driver is `LOOPBACK_VERIFIED`. `readOnly` is true when `write` is absent. The Web Console shows both next to the maturity badge. `list_drivers` returns the same fields.",
+        "",
+        "### Assurance labels (what the evidence actually proves)",
+        "",
+        "The registry `maturity` is a code-level label. The catalog below also states an **assurance** label that is derived from evidence (`tools/driver-readiness-audit.py`, enforced by `ContextPackContractParityTest`). Use the assurance label — not the registry label — in tenders and acceptance documents:",
+        "",
+        "| Assurance | Rule |",
+        "|-----------|------|",
+        "| `PRODUCTION` | Registry `PRODUCTION` **and** at least one of: named plant verification in `DriverEvidenceRegistry` (`FIELD`); a real third-party peer in the `driver-interop.yml` CI matrix (Mosquitto, Modbus/OPC UA/SNMP/BACnet/IEC 104/DNP3/DLMS/EtherNet-IP/S7 fixtures); the driver has no external peer by design (`virtual`, `file`, `folder`, `application`, `flexible`, `jdbc`) |",
+        "| `LAB-TESTED` | Registry `PRODUCTION`, but the only evidence is an in-process lab codec plus a loopback test: no third-party peer, no real device, no field run. Do **not** present as production-proven |",
+        "| `BETA` / `STUB` | Same as the registry label |",
+        "",
+        f"Counts: **{a_prod}** `PRODUCTION`, **{a_lab}** `LAB-TESTED`, **{beta}** `BETA`, **{stub}** `STUB` (registry: {prod} `PRODUCTION`). A driver moves to `PRODUCTION` assurance only by adding an interop-lab fixture or a named `FIELD` verification — never by editing documentation.",
         "",
         "### Matrix & readiness status (derived from `DriverProductionMatrix`)",
         "",
@@ -318,7 +340,7 @@ def render_en(rows, summary: dict) -> str:
         "| `opc-da`, `opc-bridge` | BETA | `SHELL_BETA` | Classic OPC shells — prefer `opcua` or external DA→UA |",
         "| `icmp`, `smb`, `wmi` | BETA | `PARTIAL` | Compact reachability probe, SMB parser-only test, or Windows-only WMI |",
         "| Field-PHY & lab-subset protocols (`profinet`, `ethercat`, `iec61850`, `profibus`, `canopen`, `zigbee`, `bluetooth-le`, `grpc`, `pulsar`, …) | BETA | `PARTIAL` | Lab subset or TCP gateway without hardware PHY/full field stack |",
-        "| `vmware`, `smi-s` | PRODUCTION | `READY_LAB` | vSphere SOAP (`Login` + `RetrieveProperties`) / SMI-S CIM-XML parse |",
+        "| `vmware`, `smi-s` | LAB-TESTED | `READY_LAB` | vSphere SOAP (`Login` + `RetrieveProperties`) / SMI-S CIM-XML parse |",
         "",
         "Loopback tests (BL-26): `EthernetIpDeviceDriverTest`, `OpcDaDeviceDriverTest`, `OpcBridgeDeviceDriverTest`, `CorbaDeviceDriverTest`, `VmwareDeviceDriverTest` (`useHttp`), `SmisDeviceDriverTest` (`useHttp`).",
         "",
@@ -328,11 +350,11 @@ def render_en(rows, summary: dict) -> str:
         "",
         "What each driver does (all packs from `gradle/driver-packs.json`, maturity/readiness from `DriverProductionMatrix`):",
         "",
-        "| `driverId` | Module | Maturity | License | What it does |",
-        "|------------|--------|----------|---------|--------------|",
+        "| `driverId` | Module | Assurance | Registry maturity | License | What it does |",
+        "|------------|--------|-----------|-------------------|---------|--------------|",
     ]
-    for driver_id, module, mat, _readiness, lic, en, _ru in rows:
-        lines.append(f"| `{driver_id}` | `{module}` | {mat} | {lic} | {en.replace('|', '\\|')} |")
+    for driver_id, module, mat, assurance, _readiness, lic, en, _ru in rows:
+        lines.append(f"| `{driver_id}` | `{module}` | {assurance} | {mat} | {lic} | {en.replace('|', '\\|')} |")
     lines.append("")
     lines.append(
         "Detailed configs for base drivers — in the sections below. Others follow the same pattern: `driverConfigJson` + `driverPointMappingsJson`, see `DriverMetadata` in the module."
@@ -350,6 +372,9 @@ def render_ru(rows, summary: dict) -> str:
     shell_beta = by_ready.get("SHELL_BETA", 0)
     partial = by_ready.get("PARTIAL", 0)
     stub_lab = by_ready.get("STUB_LAB", 0)
+    by_assurance = summary["byAssurance"]
+    a_prod = by_assurance.get("PRODUCTION", 0)
+    a_lab = by_assurance.get("LAB-TESTED", 0)
 
     lines = [
         f"## Зарегистрированный каталог драйверов ({len(rows)})",
@@ -359,6 +384,20 @@ def render_ru(rows, summary: dict) -> str:
         "Поле `capabilities` — строковый набор из `DriverCapabilityRegistry` / `DriverProductionMatrix` (ADR-0022): `read`, `write`, `subscribe`, `discovery`, `observed_at`, `quality`. Пример: `opcua` → `read`, `write`, `subscribe`, `discovery`, `observed_at`.",
         "",
         "`evidence` — `LOOPBACK_VERIFIED` или `FIELD`. `FIELD` — именной заводской допуск (`DriverEvidenceRegistry`); этот набор пуст, поэтому каждый драйвер каталога — `LOOPBACK_VERIFIED`. `readOnly` истинен, когда нет `write`. Веб-консоль показывает оба признака рядом с бейджем зрелости. `list_drivers` возвращает те же поля.",
+        "",
+        "### Уровни доказанности (что подтверждено фактически)",
+        "",
+        "Зрелость в реестре (`maturity`) — метка уровня кода. Ниже в каталоге указан также **уровень доказанности**, выводимый из свидетельств (`tools/driver-readiness-audit.py`, проверяется `ContextPackContractParityTest`). В тендерах и приёмочных документах используйте уровень доказанности, а не метку реестра:",
+        "",
+        "| Уровень | Правило |",
+        "|---------|---------|",
+        "| `PRODUCTION` | В реестре `PRODUCTION` **и** выполнено хотя бы одно: именная проверка на площадке в `DriverEvidenceRegistry` (`FIELD`); реальный сторонний партнёр в матрице CI `driver-interop.yml` (Mosquitto, стенды Modbus/OPC UA/SNMP/BACnet/IEC 104/DNP3/DLMS/EtherNet-IP/S7); у драйвера по построению нет внешнего партнёра (`virtual`, `file`, `folder`, `application`, `flexible`, `jdbc`) |",
+        "| `LAB-TESTED` | В реестре `PRODUCTION`, но подтверждением служит только лабораторный кодек в одном процессе и loopback-тест: нет стороннего партнёра, реального устройства и полевой проверки. **Нельзя** выдавать за проверенный в промышленной эксплуатации |",
+        "| `BETA` / `STUB` | Совпадает с меткой реестра |",
+        "",
+        f"Итого: **{a_prod}** `PRODUCTION`, **{a_lab}** `LAB-TESTED`, **{beta}** `BETA`, **{stub}** `STUB` (в реестре `PRODUCTION` — {prod}). Драйвер получает уровень `PRODUCTION` только после добавления стенда в interop-лабораторию или именной проверки `FIELD`, а не правкой документации.",
+        "",
+        "Расшифровка кодов готовности (`readiness`): `READY_LAB` — в реестре `PRODUCTION`, есть исходники и loopback-тест (лабораторный уровень, не полевой); `PARTIAL` — `BETA` или неполная реализация; `SHELL_BETA` — оболочка из top-20 в статусе `BETA`; `STUB_LAB` — заглушка протокола с тестом контракта пакета.",
         "",
         "### Порядок перевода драйверов из `BETA` в `PRODUCTION` и допуск к площадке",
         "",
@@ -381,11 +420,11 @@ def render_ru(rows, summary: dict) -> str:
         "",
         "Что делает каждый драйвер (все packs из `gradle/driver-packs.json`, зрелость из `DriverProductionMatrix`):",
         "",
-        "| `driverId` | Модуль | Зрелость | Лицензия | Назначение |",
-        "|------------|--------|----------|----------|------------|",
+        "| `driverId` | Модуль | Уровень доказанности | Зрелость в реестре | Лицензия | Назначение |",
+        "|------------|--------|----------------------|--------------------|----------|------------|",
     ]
-    for driver_id, module, mat, _readiness, lic, _en, ru in rows:
-        lines.append(f"| `{driver_id}` | `{module}` | {mat} | {lic} | {ru.replace('|', '\\|')} |")
+    for driver_id, module, mat, assurance, _readiness, lic, _en, ru in rows:
+        lines.append(f"| `{driver_id}` | `{module}` | {assurance} | {mat} | {lic} | {ru.replace('|', '\\|')} |")
     lines.append("")
     lines.append(
         "Подробные конфиги базовых драйверов — в разделах ниже. Остальные следуют тому же шаблону: `driverConfigJson` + `driverPointMappingsJson`, см. `DriverMetadata` в модуле."

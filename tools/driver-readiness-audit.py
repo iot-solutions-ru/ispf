@@ -47,6 +47,29 @@ MATRIX_JAVA = (
 )
 INTEROP_YML = ROOT / ".github" / "workflows" / "driver-interop.yml"
 DRIVERS_MD = ROOT / "docs" / "en" / "drivers.md"
+EVIDENCE_JAVA = (
+    ROOT
+    / "packages"
+    / "ispf-server-driver"
+    / "src"
+    / "main"
+    / "java"
+    / "com"
+    / "ispf"
+    / "server"
+    / "driver"
+    / "DriverEvidenceRegistry.java"
+)
+
+# Assurance label policy (tender-facing, conservative). The registry `maturity` is a code-level label;
+# this label states what evidence backs it:
+#   PRODUCTION  - registry PRODUCTION AND (named field verification in DriverEvidenceRegistry
+#                 OR a real third-party peer in .github/workflows/driver-interop.yml
+#                 OR no external peer exists by design, see NO_EXTERNAL_PEER)
+#   LAB-TESTED  - registry PRODUCTION but evidence is only an in-process lab codec + loopback test
+#   BETA / STUB - registry label unchanged
+# ODBC is deliberately not in NO_EXTERNAL_PEER: its tests run through H2, not an ODBC bridge.
+NO_EXTERNAL_PEER = frozenset({"virtual", "file", "folder", "application", "flexible", "jdbc"})
 
 WRITE_IMPL_RE = re.compile(
     r"\.(writeProperty|writePoint|writeTag|writeRegister|writeCoil|submit|publish|setOid|setParameter|"
@@ -97,6 +120,7 @@ class DriverRow:
     write_looks_stub: bool | None = None
     production_javadoc_stub: bool | None = None
     readiness: str = "UNKNOWN"
+    assurance: str = ""
     findings: list[Finding] = field(default_factory=list)
 
 
@@ -240,6 +264,25 @@ def docs_mentions(driver_id: str, docs: str) -> set[str]:
     return found
 
 
+def load_field_verified_ids() -> set[str]:
+    if not EVIDENCE_JAVA.is_file():
+        return set()
+    match = re.search(r"FIELD_VERIFIED\s*=\s*Set\.of\((.*?)\);", EVIDENCE_JAVA.read_text(encoding="utf-8"), re.S)
+    return set(re.findall(r'"([^"]+)"', match.group(1))) if match else set()
+
+
+def assurance_label(row: DriverRow, field_verified: set[str]) -> str:
+    if row.maturity != "PRODUCTION":
+        return row.maturity
+    if row.driver_id in field_verified:
+        return "PRODUCTION"
+    if row.interop_in_workflow:
+        return "PRODUCTION"
+    if row.driver_id in NO_EXTERNAL_PEER:
+        return "PRODUCTION"
+    return "LAB-TESTED"
+
+
 def classify(row: DriverRow) -> str:
     if any(f.severity == "FAIL" for f in row.findings):
         return "BLOCKED"
@@ -266,6 +309,7 @@ def audit() -> tuple[list[DriverRow], dict]:
     docs = DRIVERS_MD.read_text(encoding="utf-8") if DRIVERS_MD.exists() else ""
 
     rows: list[DriverRow] = []
+    field_verified = load_field_verified_ids()
     for pack_id, meta in sorted(packs.items(), key=lambda kv: kv[1]["driverId"]):
         driver_id = meta["driverId"]
         driver_class = meta["driverClass"]
@@ -438,6 +482,7 @@ def audit() -> tuple[list[DriverRow], dict]:
                 )
 
         row.readiness = classify(row)
+        row.assurance = assurance_label(row, field_verified)
         rows.append(row)
 
     summary = {
@@ -449,6 +494,7 @@ def audit() -> tuple[list[DriverRow], dict]:
         "expectedCatalogSize": EXPECTED_CATALOG,
         "byMaturity": {},
         "byReadiness": {},
+        "byAssurance": {},
         "bySource": {},
         "failCount": sum(1 for r in rows for f in r.findings if f.severity == "FAIL"),
         "warnCount": sum(1 for r in rows for f in r.findings if f.severity == "WARN"),
@@ -464,6 +510,7 @@ def audit() -> tuple[list[DriverRow], dict]:
     for r in rows:
         summary["byMaturity"][r.maturity] = summary["byMaturity"].get(r.maturity, 0) + 1
         summary["byReadiness"][r.readiness] = summary["byReadiness"].get(r.readiness, 0) + 1
+        summary["byAssurance"][r.assurance] = summary["byAssurance"].get(r.assurance, 0) + 1
         summary["bySource"][r.source] = summary["bySource"].get(r.source, 0) + 1
     return rows, summary
 
@@ -488,6 +535,9 @@ def render_md(rows: list[DriverRow], summary: dict) -> str:
         "| Readiness | "
         + ", ".join(f"`{k}`={v}" for k, v in sorted(summary["byReadiness"].items()))
         + " |",
+        "| Assurance | "
+        + ", ".join(f"`{k}`={v}" for k, v in sorted(summary["byAssurance"].items()))
+        + " |",
         "| Source | "
         + ", ".join(f"`{k}`={v}" for k, v in sorted(summary["bySource"].items()))
         + " |",
@@ -502,6 +552,14 @@ def render_md(rows: list[DriverRow], summary: dict) -> str:
         "| `STUB_LAB` | Protocol stub + pack contract test (loopback; still no codec) |",
         "| `STUB` | Protocol catalog stub without pack contract test |",
         "| `BLOCKED` | Honesty FAIL |",
+        "",
+        "### Assurance legend (tender-facing label)",
+        "",
+        "| Label | Meaning |",
+        "|-------|---------|",
+        "| `PRODUCTION` | Registry PRODUCTION **and** a real peer: named field verification, a third-party peer in `driver-interop.yml`, or no external peer by design |",
+        "| `LAB-TESTED` | Registry PRODUCTION but only an in-process lab codec + loopback test; not interop- or field-proven |",
+        "| `BETA` / `STUB` | Registry label unchanged |",
         "",
         "## FAIL findings",
         "",
@@ -543,13 +601,13 @@ def render_md(rows: list[DriverRow], summary: dict) -> str:
         "",
         "## Full catalog (163)",
         "",
-        "| driverId | pack | maturity | source | readiness | FAIL/WARN |",
-        "|----------|------|----------|--------|-----------|----------|",
+        "| driverId | pack | maturity | assurance | source | readiness | FAIL/WARN |",
+        "|----------|------|----------|-----------|--------|-----------|----------|",
     ]
     for r in rows:
         codes = ",".join(f.code for f in r.findings if f.severity in ("FAIL", "WARN")) or "—"
         out.append(
-            f"| `{r.driver_id}` | `{r.pack_id}` | {r.maturity} | {r.source} | `{r.readiness}` | {codes} |"
+            f"| `{r.driver_id}` | `{r.pack_id}` | {r.maturity} | {r.assurance} | {r.source} | `{r.readiness}` | {codes} |"
         )
     out += [
         "",
