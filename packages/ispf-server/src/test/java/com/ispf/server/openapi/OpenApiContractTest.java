@@ -203,6 +203,11 @@ class OpenApiContractTest {
         // Licensing metadata is dual AGPL / commercial (not Apache) and no hardcoded localhost server is published.
         assertEquals("AGPL-3.0-only OR LicenseRef-ISPF-Commercial", root.path("info").path("license").path("name").asString());
         assertTrue(root.path("info").path("description").asString().contains("LICENSE-COMMERCIAL.md"));
+        JsonNode license = root.path("info").path("license");
+        assertTrue(license.path("url").asString().endsWith("docs/en/license.md"), "license.url must be the dual-license overview");
+        String infoDescription = root.path("info").path("description").asString();
+        assertTrue(infoDescription.contains("/blob/main/LICENSE)"), "description must link the AGPL LICENSE");
+        assertTrue(infoDescription.contains("/blob/main/LICENSE-COMMERCIAL.md)"), "description must link the commercial license");
         assertTrue(root.path("servers").isMissingNode() || root.path("servers").isEmpty()
                         || !root.path("servers").toString().contains("localhost:8080"),
                 "OpenAPI must not hardcode http://localhost:8080 servers");

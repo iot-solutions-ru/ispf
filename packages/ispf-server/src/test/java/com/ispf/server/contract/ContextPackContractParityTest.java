@@ -329,28 +329,41 @@ class ContextPackContractParityTest {
     }
 
     private static void runCommand(Path workdir, String... command) throws IOException, InterruptedException {
+        String rendered = String.join(" ", command);
+        long startedNanos = System.nanoTime();
         Process process = new ProcessBuilder(command)
                 .directory(workdir.toFile())
                 .redirectErrorStream(true)
                 .start();
-        StringBuilder captured = new StringBuilder();
+        StringBuffer captured = new StringBuffer();
         Thread reader = new Thread(() -> {
-            try {
-                captured.append(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            try (var in = process.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    captured.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                }
             } catch (IOException ignored) {
                 // stream closed when the process is destroyed on timeout
             }
         }, "contract-parity-reader");
         reader.setDaemon(true);
         reader.start();
-        if (!process.waitFor(COMMAND_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+        boolean finished = process.waitFor(COMMAND_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+        if (!finished) {
+            long pid = process.pid();
             process.destroyForcibly();
-            throw new AssertionError("Command timed out after " + COMMAND_TIMEOUT_MINUTES + " min ("
-                    + String.join(" ", command) + "); combined stdout/stderr so far:\n" + captured);
+            process.waitFor(10, TimeUnit.SECONDS);
+            reader.join(5_000);
+            throw new AssertionError("Command timed out after " + COMMAND_TIMEOUT_MINUTES + " min (limit "
+                    + TimeUnit.MINUTES.toSeconds(COMMAND_TIMEOUT_MINUTES) + "s, pid " + pid + ", workdir "
+                    + workdir + ", killed): " + rendered + "\nOutput captured before the kill:\n"
+                    + (captured.length() == 0 ? "<none: no output was produced>" : captured));
         }
         reader.join(5_000);
         int exit = process.exitValue();
-        assertEquals(0, exit, "Command failed with exit code " + exit + " (" + String.join(" ", command)
-                + "); combined stdout/stderr:\n" + captured);
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
+        assertEquals(0, exit, "Command failed with exit code " + exit + " after " + elapsedMs + " ms (" + rendered
+                + ", workdir " + workdir + "); combined stdout/stderr:\n" + captured);
     }
 }

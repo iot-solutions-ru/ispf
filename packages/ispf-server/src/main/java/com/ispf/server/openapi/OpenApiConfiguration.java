@@ -30,6 +30,11 @@ public class OpenApiConfiguration {
 
     public static final String BEARER_SCHEME_NAME = "bearerAuth";
 
+    private static final String REPO_BLOB_URL = "https://github.com/iot-solutions-ru/ispf/blob/main/";
+    private static final String LICENSE_OVERVIEW_URL = REPO_BLOB_URL + "docs/en/license.md";
+    private static final String LICENSE_AGPL_URL = REPO_BLOB_URL + "LICENSE";
+    private static final String LICENSE_COMMERCIAL_URL = REPO_BLOB_URL + "LICENSE-COMMERCIAL.md";
+
     @Bean
     public OpenAPI ispfOpenApi(
             ObjectProvider<BuildProperties> buildPropertiesProvider,
@@ -48,12 +53,10 @@ public class OpenApiConfiguration {
                                 "Machine-readable OpenAPI 3 contract generated from ISPF server controllers. "
                                         + "Default /v3/api-docs and /v3/api-docs/platform omit admin-only and "
                                         + "internal endpoints; /v3/api-docs/admin exposes the full administrative API "
-                                        + "to admin principals. ISPF is dual-licensed: AGPL-3.0 or a commercial "
-                                        + "license (see LICENSE and LICENSE-COMMERCIAL.md in the ISPF repository)."
+                                        + "to admin principals. ISPF is dual-licensed: AGPL-3.0 (" + LICENSE_AGPL_URL
+                                        + ") or a commercial license (" + LICENSE_COMMERCIAL_URL + ")."
                         )
-                        .license(new License()
-                                .name("AGPL-3.0-only OR LicenseRef-ISPF-Commercial")
-                                .url("https://github.com/iot-solutions-ru/ispf/blob/main/LICENSE-COMMERCIAL.md")))
+                        .license(dualLicense()))
                 .components(new Components()
                         .addSecuritySchemes(BEARER_SCHEME_NAME, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
@@ -66,6 +69,13 @@ public class OpenApiConfiguration {
             openApi.servers(List.of(new Server().url(serverUrl.trim())));
         }
         return openApi;
+    }
+
+    private static License dualLicense() {
+        License license = new License()
+                .name("AGPL-3.0-only OR LicenseRef-ISPF-Commercial")
+                .url(LICENSE_OVERVIEW_URL);
+        return license;
     }
 
     @Bean
