@@ -131,6 +131,31 @@ class EventCorrelatorServiceNegativeCooldownTest {
     }
 
     @Test
+    void hugeCooldownNamesTheBound() {
+        DataSchema schema = DataSchema.builder("cooldownSeconds").field("value", FieldType.DOUBLE).build();
+        rejectRecord(
+                "cooldownSeconds",
+                DataRecord.single(schema, Map.of("value", 1e20)),
+                "cooldownSeconds must be <= " + Integer.MAX_VALUE
+        );
+        rejectRecord(
+                "cooldownSeconds",
+                DataRecord.single(schema, Map.of("value", -1e20)),
+                "cooldownSeconds must not be negative"
+        );
+    }
+
+    @Test
+    void notANumberCooldownIsRejected() {
+        DataSchema schema = DataSchema.builder("cooldownSeconds").field("value", FieldType.STRING).build();
+        rejectRecord(
+                "cooldownSeconds",
+                DataRecord.single(schema, Map.of("value", "NaN")),
+                "cooldownSeconds must be an integer"
+        );
+    }
+
+    @Test
     void negativeCooldownOnAnotherObjectTypeIsStored() {
         PlatformObject device = new PlatformObject(
                 "cooldown-proof",

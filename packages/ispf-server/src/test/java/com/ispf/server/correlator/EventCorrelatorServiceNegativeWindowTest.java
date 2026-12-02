@@ -229,6 +229,35 @@ class EventCorrelatorServiceNegativeWindowTest {
         service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(30.0d));
     }
 
+    @Test
+    void hugeWindowVariableNamesTheBound() {
+        EventCorrelatorService service = service();
+
+        IllegalArgumentException tooLarge = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(1e20d))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLarge.getMessage());
+
+        IllegalArgumentException tooLargeText = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", textWindow("1e20"))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLargeText.getMessage());
+
+        IllegalArgumentException tooSmall = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(-1e20d))
+        );
+        assertEquals("windowSeconds must be >= 0", tooSmall.getMessage());
+
+        IllegalArgumentException notANumber = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", textWindow("NaN"))
+        );
+        assertEquals("windowSeconds must be an integer", notANumber.getMessage());
+    }
+
     private void assertZeroWindowRejected(String pattern, String message) {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
         when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(pattern));

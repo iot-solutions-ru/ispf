@@ -830,12 +830,7 @@ public class EventCorrelatorService {
             return ((Number) raw).longValue();
         }
         if (raw instanceof Number number) {
-            double asDouble = number.doubleValue();
-            if (!Double.isFinite(asDouble) || asDouble != Math.rint(asDouble)
-                    || asDouble > Long.MAX_VALUE || asDouble < Long.MIN_VALUE) {
-                return null;
-            }
-            return (long) asDouble;
+            return integralToLong(number.doubleValue());
         }
         if (raw instanceof String text && !text.isBlank()) {
             String trimmed = text.trim();
@@ -843,18 +838,24 @@ public class EventCorrelatorService {
                 return Long.valueOf(trimmed);
             } catch (NumberFormatException ex) {
                 try {
-                    double asDouble = Double.parseDouble(trimmed);
-                    if (Double.isFinite(asDouble) && asDouble == Math.rint(asDouble)
-                            && asDouble <= Long.MAX_VALUE && asDouble >= Long.MIN_VALUE) {
-                        return (long) asDouble;
-                    }
+                    return integralToLong(Double.parseDouble(trimmed));
                 } catch (NumberFormatException ignored) {
                     return null;
                 }
-                return null;
             }
         }
         return null;
+    }
+
+    /**
+     * An integral value outside the {@code long} range is clamped, so the caller's range check names the bound
+     * instead of reporting a non-integer. NaN and a fraction have no integer reading and return {@code null}.
+     */
+    private static Long integralToLong(double value) {
+        if (Double.isNaN(value) || (Double.isFinite(value) && value != Math.rint(value))) {
+            return null;
+        }
+        return (long) value;
     }
 
     /**
