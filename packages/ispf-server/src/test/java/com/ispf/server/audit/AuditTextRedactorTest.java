@@ -44,6 +44,28 @@ class AuditTextRedactorTest {
     }
 
     @Test
+    void masksJsonSecretFields() {
+        String redacted = AuditTextRedactor.redact(
+                "{\"user\":\"bob\",\"token\":\"abc123\",\"password\": \"p@ss \\\"w\",\"access_token\":\"t1\","
+                        + "\"api_key\":\"k1\",\"apiKey\" : \"k2\",\"secret\":\"s1\",\"client_secret\":\"s2\"}");
+
+        assertThat(redacted)
+                .isEqualTo("{\"user\":\"bob\",\"token\":\"[REDACTED]\",\"password\": \"[REDACTED]\","
+                        + "\"access_token\":\"[REDACTED]\",\"api_key\":\"[REDACTED]\",\"apiKey\" : \"[REDACTED]\","
+                        + "\"secret\":\"[REDACTED]\",\"client_secret\":\"[REDACTED]\"}");
+    }
+
+    @Test
+    void genericKeyIsNotMaskedButApiAndPrivateKeysAre() {
+        assertThat(AuditTextRedactor.redact("duplicate key=users_pkey in table; \"key\":\"name\""))
+                .isEqualTo("duplicate key=users_pkey in table; \"key\":\"name\"");
+        assertThat(AuditTextRedactor.redact("https://h/p?key=abc&api_key=k1&private_key=pk&apikey=k3"))
+                .isEqualTo("https://h/p?key=abc&api_key=[REDACTED]&private_key=[REDACTED]&apikey=[REDACTED]");
+        assertThat(AuditTextRedactor.redact("{\"private_key\":\"-----BEGIN\"}"))
+                .isEqualTo("{\"private_key\":\"[REDACTED]\"}");
+    }
+
+    @Test
     void masksBareProviderTokens() {
         assertThat(AuditTextRedactor.redact("token ghp_abcdefghijklmnopqrstuvwxyz0123 is expired"))
                 .doesNotContain("ghp_abcdefghijklmnopqrstuvwxyz0123");

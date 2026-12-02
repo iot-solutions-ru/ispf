@@ -18,9 +18,15 @@ public final class AuditTextRedactor {
 
     private static final Pattern SECRET_PARAM = Pattern.compile(
             "(?i)([?&;\\s\"']"
-                    + "(?:access_token|refresh_token|id_token|private_token|token|api_key|apikey|key"
+                    + "(?:access_token|refresh_token|id_token|private_token|token|api_key|apikey|private_key|privatekey|secret_key|access_key"
                     + "|password|passwd|pwd|secret|client_secret|sig|signature|x-amz-signature|x-amz-credential)"
                     + "=)[^&\\s\"'<>#]+");
+
+    /** JSON string fields such as {@code "token":"abc"} or {@code "apiKey" : "abc"}. Generic {@code key} is not listed. */
+    private static final Pattern JSON_SECRET_FIELD = Pattern.compile(
+            "(?i)(\"(?:access_token|refresh_token|id_token|private_token|token|api_?key|private_?key|secret_?key"
+                    + "|access_?key|password|passwd|pwd|secret|client_?secret|credentials?)\"\\s*:\\s*\")"
+                    + "(?:[^\"\\\\]|\\\\.)*\"");
 
     /** {@code Authorization: Bearer abc}, {@code authorization=Basic abc}, {@code "Authorization":"token abc"}. */
     private static final Pattern AUTHORIZATION = Pattern.compile(
@@ -44,6 +50,7 @@ public final class AuditTextRedactor {
         String result = URL_USERINFO.matcher(text).replaceAll("$1" + MASK + "@");
         result = replace(AUTHORIZATION, result, m -> m.group(1) + (m.group(2) != null ? m.group(2) + " " : "") + MASK);
         result = BEARER.matcher(result).replaceAll("$1 " + MASK);
+        result = JSON_SECRET_FIELD.matcher(result).replaceAll("$1" + MASK + "\"");
         result = SECRET_PARAM.matcher(result).replaceAll("$1" + Matcher.quoteReplacement(MASK));
         result = KNOWN_TOKEN.matcher(result).replaceAll(Matcher.quoteReplacement(MASK));
         return result;
