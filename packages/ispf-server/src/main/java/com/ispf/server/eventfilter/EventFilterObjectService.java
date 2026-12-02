@@ -141,6 +141,8 @@ public class EventFilterObjectService {
     /**
      * Direct variable write. Upsert validates the same fields and then stores them itself.
      * A blank {@code eventNamePattern} or {@code sourceObjectPathPattern} is rejected, including a string of spaces.
+     * {@code minSeverity} and {@code maxSeverity} use the stored other bound, so a write cannot
+     * leave a value outside 0..100 or a minimum above the maximum.
      */
     public void validateExternalVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -166,6 +168,15 @@ public class EventFilterObjectService {
                 if (raw instanceof String text && text.isBlank()) {
                     throw new IllegalArgumentException(name + " must not be blank");
                 }
+            }
+            case "minSeverity", "maxSeverity" -> {
+                Long severity = readWindow(raw);
+                if (severity == null) {
+                    return;
+                }
+                long min = "minSeverity".equals(name) ? severity : readLong(node, "minSeverity").orElse(0L);
+                long max = "maxSeverity".equals(name) ? severity : readLong(node, "maxSeverity").orElse(100L);
+                validateSeverity(min, max);
             }
             default -> {
             }
