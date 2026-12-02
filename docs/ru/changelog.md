@@ -12,6 +12,7 @@ Changelog отдельных application bundles — в манифестах п�
 ### Добавлено
 
 - **modbus-tcp SCADA write/poll** — типизированная запись HOLDING (FLOAT/INT/DOUBLE + byte order), `holdingWriteFc` 6/16 (по умолчанию 16), пакетное чтение с `pollMaxGap` (по умолчанию `0`), опциональные неположительные `*FrameOffset`, частичный успех poll и holdoff после write.
+- **Аудит изменений пакетов** — деплой, импорт пакета, откат, создание/обновление/удаление объектов пакета и удаление приложения пишут по одной записи в `audit_events` (категория `bundle`) при успехе и при ошибке, со всех точек входа (REST, Git pull, маркетплейс, ИИ-генератор, MCP и инструменты агента). В деталях: автор, `actorKind` (`human_ui`, `api_token`, `ai_agent`, `system`, `unknown`), способ аутентификации, область арендатора, версия пакета и предыдущая версия, краткий diff манифеста и необязательный `X-ISPF-Change-Reason`. Миграция V102 добавляет в `application_bundle_snapshots` необязательные столбцы `deployed_by` / `actor_kind`; `GET /api/v1/applications/{appId}/deploy/history` и списки истории в консоли показывают их для новых развертываний. Веб-консоль отправляет `X-ISPF-Client: web-console` (метка, не влияет на права). Откат по-прежнему не отменяет SQL-миграции — см. [applications](applications.md#аудит-изменений-и-авторы-развертываний).
 
 ### Изменено
 

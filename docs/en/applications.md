@@ -194,6 +194,25 @@ POST /api/v1/applications/{appId}/bundle/pull-from-tree
 
 - **Authoring vs Strict Ship Validation ([ADR-0060](decisions/0060-solution-authoring-constraints.md)):** by default (`strict=false`), placing logic on a `DEVICE` node (`LOGIC_HOST_DEVICE`) is reported as a `WARNING` so iterative prototyping is not blocked. With `strict=true` (or CLI `ispf validate --strict` / `ispf deploy --strict`), architecture violations return HTTP `400` (`deployed: false`).
 - **Transactional preflight:** before mutating the object tree, `deploy` validates all target paths and executes `migrations[]` in a database transaction. If a SQL statement fails, the batch rolls back and drops any tables created by that failed attempt.
+- **Rollback scope:** `deploy/rollback` re-applies the stored manifest of the chosen version (objects, functions, dashboards, workflows). It does **not** revert SQL migrations that later versions already applied: tables and columns added after the target version stay in place. Plan schema changes to be backward compatible, or ship a forward migration that undoes them.
+
+#### Change audit and deployment authors
+
+Deploy, package import (`POST /api/v1/platform/packages/import`, agent `import_package`), rollback, bundle-object create/update/delete, and application uninstall each write one event to `audit_events` (category `bundle`, target `application` / `{appId}`), on success **and** on failure. Calls from the REST API, Git pull, marketplace install, the AI solution generator, MCP and in-app agent tools all go through the same service, so every path is covered. Events are part of the tamper-evident hash chain and are readable by platform admins via `GET /api/v1/audit/events?category=bundle`.
+
+`detailsJson` carries `outcome` (`success` / `partial` / `failure`), `bundleVersion`, `previousVersion`, `actorKind`, `authMethod`, `tenantScope` (and `tenantId` for tenant callers), `source` when the entry point is known (`api.applications.deploy`, `api.packages.import`, `agent.import_package`, `git`), a manifest `diff` summary (per-section added / removed / changed counts and changed top-level fields), applied / removed / skipped counts and up to three error samples. AI callers add `channel` (`mcp`, `agent`, `solution_generator`), `agentTool` and `agentSessionId`. An optional `X-ISPF-Change-Reason` request header (max 500 characters) is stored as `reason`.
+
+`GET .../deploy/history` rows add `deployedBy` and `actorKind` for deploys recorded after migration V102; older rows omit both fields.
+
+| `actorKind` | Meaning |
+|-------------|---------|
+| `human_ui` | Signed-in user in the Web Console (session or OIDC token plus the console's `X-ISPF-Client: web-console` header), or a ui-pack session |
+| `api_token` | Session or OIDC bearer token without the console header (scripts, CLI, CI) |
+| `ai_agent` | MCP tool call, in-app agent tool, or AI solution generator |
+| `system` | No principal and no HTTP request (startup, schedulers) |
+| `unknown` | Anything the server cannot attribute reliably (role header in dev, federation on-behalf calls, anonymous requests) |
+
+`X-ISPF-Client` is declared by the client: it labels the event and never grants access. Audit writes are fail-open — a failed audit insert is logged at `ERROR` and does not block the deploy.
 
 ---
 
