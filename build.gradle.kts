@@ -545,6 +545,14 @@ tasks.register<Exec>("buildContextPack") {
     inputs.file(layout.projectDirectory.file("packages/ispf-server-driver/src/main/java/com/ispf/server/driver/DriverProductionMatrix.java"))
     inputs.file(layout.projectDirectory.file("packages/ispf-server-driver/src/main/java/com/ispf/server/driver/DriverEvidenceRegistry.java"))
     inputs.file(layout.projectDirectory.file("apps/web-console/src/types/dashboard.ts"))
+    inputs.file(layout.projectDirectory.file(".github/workflows/driver-interop.yml"))
+    // driver-readiness-audit.py derives assurance labels from driver sources and loopback tests.
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("packages")) {
+            include("ispf-driver-*/src/main/java/**/*.java")
+            include("ispf-driver-*/src/test/java/**/*Test.java")
+        },
+    )
     inputs.dir(layout.projectDirectory.dir("docs/en"))
     inputs.dir(layout.projectDirectory.dir("examples"))
     outputs.file(contextPackResource)
