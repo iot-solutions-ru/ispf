@@ -111,6 +111,21 @@ Limits of the current implementation:
 
 Helm: `ispf.applications.executionBudgetsMode` and `ispf.applications.executionBudgets.*` (including `logInterval`) in [`values.yaml`](../../deploy/helm/ispf/values.yaml).
 
+## Platform upgrade: tenant-owned records and isolation checks
+
+Migration `V103` adds a nullable `tenant_id` to `platform_schedules` and `platform_change_sets`. Existing rows keep `NULL`, which means platform-owned. On installations without tenants only the last four rows of the table (workflow, alarm-shelf, operator-app UI and federation tunnel) change behaviour.
+
+| Item | Change | What to do |
+|------|--------|------------|
+| Legacy schedules (`/api/v1/schedules`) | Tenant-owned. A tenant account lists and upserts only its own schedules; the global admin sees all. A `scheduleId` already used by another owner answers `409`. A tenant schedule runs its action in the tenant's scope with normal checks instead of as trusted system code. Rows created before the upgrade are platform-only. | A tenant that relied on a schedule created by the platform admin before the upgrade recreates it with its own account (a new `scheduleId` if the old one stays). Prefer tree schedules for new work. |
+| Change sets (`/api/v1/platform/change-sets`) | Tenant-owned; list, read, apply and force-apply only within the owner (the global admin sees all). A tenant change set applies its operations in the tenant's scope. Older change sets are platform-only. | Re-create pending tenant change sets after the upgrade if a tenant account must apply them. |
+| Package import and bundle deploy | `POST /api/v1/platform/packages/import` and the agent tools `import_package` / `deploy_step_import` answer `403` to tenant accounts, before any snapshot is stored. | Import packages with a platform account. |
+| Operator-app documents and operator agent | Keyed by the tenant-qualified application id; a tenant account no longer falls back to bundles, manifests or reports outside its scope. Documents a tenant stored before the upgrade under the unqualified id are not shown. | Re-upload such documents, or move the rows to the tenant-qualified id (`<tenantId>__<appId>`). |
+| Workflow instance control | Claim, user-task completion, signal, message and timer delivery answer `404` for an instance that is missing or outside the caller's scope (a missing instance used to answer `400`). | Clients that branch on `400` for an unknown instance handle `404`. |
+| Alarm-shelf approval | `POST /api/v1/alarm-shelves/approvals/{id}/approve` and `/reject` require `admin`, as documented. | Grant `admin` to approvers. |
+| `GET /api/v1/operator-apps/{appId}/ui` | An unknown or invisible app answers `404` instead of `500`. | — |
+| `/ws/federation/tunnel` | A handshake without peer credentials answers `401` (`400` for a registration without a site name) instead of `200` without upgrade. | — |
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)

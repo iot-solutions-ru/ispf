@@ -4,7 +4,7 @@
 
 **Accepted** (2026-10-12) — consolidates the shipped security contract; does not change runtime behaviour.
 
-**Amended** (2026-12-02) — tenancy layer and hard rules 7–10 reflect the core tree isolation (#982), the platform-scoped applications API, blueprint catalog and per-application SQL logins (#983), and the automated cross-tenant matrix.
+**Amended** (2026-12-02) — tenancy layer and hard rules 7–10 reflect the core tree isolation (#982), the platform-scoped applications API, blueprint catalog and per-application SQL logins (#983), and the automated cross-tenant matrix with the tenant-owned schedules, change sets and operator-app records it covers.
 
 ## Context
 
@@ -38,8 +38,8 @@ Denial order: unauthenticated → RBAC → tenant path visibility → object ACL
 6. **Production defaults:** `local-role-header-enabled=false`; prefer OIDC/`prod` profile; MFA optional until enabled (`ispf.security.mfa.*`).
 7. **Tenant callers resolve only `root` and `root.tenant.{own}.platform.*`.** Other tenants' canonical paths, the global platform subtree, the `root.tenant` stubs, malformed paths and cross-tenant id lookups are refused with `403` / `404` and no data of the target. Background work on a tenant object runs in that tenant's scope. The WebSocket handshake resolves the tenant like HTTP, including the OIDC tenant claim.
 8. **An account that is neither global `admin` nor assigned to a tenant gets `403` once any tenant exists** (except `/api/v1/auth/**`, `/api/v1/info`, `/actuator/**`); an unreadable tenant directory answers `503`. Tenant scope fails closed.
-9. **Applications and the blueprint catalog are platform-scoped.** Tenant accounts get `403` on `/api/v1/applications/**`, the agent's application tools, solution install and blueprint create/update/delete. A blueprint restricted with `ownerTenantId` is invisible to other tenants. Application SQL runs as a per-application login `ispf_app_<schema>` that owns only its schema (`ispf.applications.sql-isolation.mode`).
-10. **Every REST route, WebSocket endpoint and message type, and MCP tool is probed by the cross-tenant matrix or listed with a reason** in `security/cross-tenant-allowlist.yml` (`CrossTenantMatrixTest`); a new surface that is neither fails the build. Open findings are `known-finding` entries with a `@Disabled` reproduction and are not covered by the "Done" claims below until fixed.
+9. **Applications and the blueprint catalog are platform-scoped.** Tenant accounts get `403` on `/api/v1/applications/**`, the agent's application tools, package import, solution install and blueprint create/update/delete; the check runs before anything is stored. Records kept in shared platform tables (legacy schedules, change sets) carry their owning tenant, are visible and applied only within it, and run tenant work in the tenant's scope rather than as trusted system code. A blueprint restricted with `ownerTenantId` is invisible to other tenants. Application SQL runs as a per-application login `ispf_app_<schema>` that owns only its schema (`ispf.applications.sql-isolation.mode`).
+10. **Every REST route, WebSocket endpoint and message type, and MCP tool is probed by the cross-tenant matrix or listed with a reason** in `security/cross-tenant-allowlist.yml` (`CrossTenantMatrixTest`); entries name exact keys (no wildcards), and a new surface that is neither covered nor listed fails the build. The "Done" claims below hold for the probed surfaces; every allowlist entry bounds them and states why the surface is not probed as tenant data.
 
 ### 3. Tenancy honesty
 
@@ -51,7 +51,7 @@ Denial order: unauthenticated → RBAC → tenant path visibility → object ACL
 | Tenant-less non-admin refused once a tenant exists | **Done** |
 | Applications API and blueprint catalog writes platform-only; `ownerTenantId` visibility | **Done** (#983) |
 | Per-application SQL login confined to its schema | **Done** on PostgreSQL and H2 (`sql-isolation.mode=auto` falls back to the platform connection only while no tenant exists) |
-| Automated cross-tenant matrix (REST, WebSocket, MCP) | **Done** in backend CI; open `known-finding` entries bound the claims above |
+| Automated cross-tenant matrix (REST, WebSocket, MCP) | **Done** in backend CI; the claims above hold for the probed surfaces, bounded by the allowlist entries (exact keys, each with a reason) |
 | OIDC `tenant_id` claim (`ispf.tenant.oidc-tenant-claim`) | **Done** |
 | PostgreSQL RLS (`ispf.tenant.db-row-isolation`, default true) | **Done** on PostgreSQL; **no-op on H2** |
 | Hard mode schema provision/drop (`isolation-mode=hard`) | **Done** (hooks); platform tables still shared + RLS |
