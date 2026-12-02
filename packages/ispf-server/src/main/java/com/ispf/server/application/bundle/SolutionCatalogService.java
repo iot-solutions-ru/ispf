@@ -26,6 +26,7 @@ public class SolutionCatalogService {
     private final DropInAnalyticsPackLoader analyticsPackLoader;
     private final ObjectMapper objectMapper;
     private final ApplicationSqlSandbox sqlSandbox;
+    private final BundleChangeAudit changeAudit;
 
     public SolutionCatalogService(
             ApplicationDataStore dataStore,
@@ -34,7 +35,8 @@ public class SolutionCatalogService {
             ApplicationGitService applicationGitService,
             DropInAnalyticsPackLoader analyticsPackLoader,
             ObjectMapper objectMapper,
-            ApplicationSqlSandbox sqlSandbox
+            ApplicationSqlSandbox sqlSandbox,
+            BundleChangeAudit changeAudit
     ) {
         this.dataStore = dataStore;
         this.snapshotStore = snapshotStore;
@@ -43,6 +45,7 @@ public class SolutionCatalogService {
         this.analyticsPackLoader = analyticsPackLoader;
         this.objectMapper = objectMapper;
         this.sqlSandbox = sqlSandbox;
+        this.changeAudit = changeAudit;
     }
 
     public Map<String, Object> catalog() {
@@ -73,6 +76,14 @@ public class SolutionCatalogService {
             throw new IllegalArgumentException("appId is required");
         }
         String normalized = appId.trim();
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DELETE, normalized, (String) null)
+                        .withExtra("scope", "application"),
+                () -> uninstallApplicationUnaudited(normalized)
+        );
+    }
+
+    private Map<String, Object> uninstallApplicationUnaudited(String normalized) throws Exception {
         Map<String, Object> app = dataStore.findApp(normalized)
                 .orElseThrow(() -> new IllegalArgumentException("Application is not installed: " + normalized));
 

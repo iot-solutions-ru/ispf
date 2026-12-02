@@ -1,6 +1,7 @@
 package com.ispf.server.config;
 
 import com.ispf.server.security.PlatformUserService;
+import com.ispf.server.security.SourceTaggedAuthenticationToken;
 import com.ispf.server.security.UiPackScope;
 import com.ispf.server.security.UiPackScopedAuthority;
 import jakarta.servlet.FilterChain;
@@ -8,7 +9,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -72,7 +72,8 @@ public class LocalBearerTokenFilter extends OncePerRequestFilter {
                 if (packApp != null && !packApp.isBlank()) {
                     authorities.add(new SimpleGrantedAuthority(UiPackScopedAuthority.ROLE));
                 }
-                var authentication = new UsernamePasswordAuthenticationToken(
+                var authentication = new SourceTaggedAuthenticationToken(
+                        SourceTaggedAuthenticationToken.Source.SESSION_TOKEN,
                         user.username(),
                         null,
                         authorities

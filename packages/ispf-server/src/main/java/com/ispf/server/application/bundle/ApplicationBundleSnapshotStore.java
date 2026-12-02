@@ -53,6 +53,23 @@ public class ApplicationBundleSnapshotStore {
             String operatorManifestJson,
             boolean active
     ) {
+        recordDeployment(appId, bundleVersion, manifestJson, operatorManifestJson, active, null);
+    }
+
+    /**
+     * @param author who made this attempt; null leaves {@code deployed_by} and {@code actor_kind} NULL,
+     *               which history readers treat as "not recorded"
+     */
+    public void recordDeployment(
+            String appId,
+            String bundleVersion,
+            String manifestJson,
+            String operatorManifestJson,
+            boolean active,
+            DeployAuthor author
+    ) {
+        String deployedBy = author != null ? author.deployedBy() : null;
+        String actorKind = author != null ? author.actorKind() : null;
         if (active) {
             jdbcTemplate.update(
                     "UPDATE %s SET is_active = %s WHERE app_id = ?"
@@ -75,13 +92,16 @@ public class ApplicationBundleSnapshotStore {
             jdbcTemplate.update("""
                     UPDATE %s
                     SET manifest_json = ?, operator_manifest_json = ?, deployed_at = ?, is_active = ?,
-                        deploy_source = NULL, git_ref = NULL, git_sha = NULL
+                        deploy_source = NULL, git_ref = NULL, git_sha = NULL,
+                        deployed_by = ?, actor_kind = ?
                     WHERE app_id = ? AND bundle_version = ?
                     """.formatted(deploymentsTable),
                     manifestJson,
                     operatorManifestJson,
                     Timestamp.from(Instant.now()),
                     active,
+                    deployedBy,
+                    actorKind,
                     appId,
                     bundleVersion
             );
@@ -90,8 +110,9 @@ public class ApplicationBundleSnapshotStore {
 
         jdbcTemplate.update("""
                 INSERT INTO %s (
-                    id, app_id, bundle_version, manifest_json, operator_manifest_json, deployed_at, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    id, app_id, bundle_version, manifest_json, operator_manifest_json, deployed_at, is_active,
+                    deployed_by, actor_kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.formatted(deploymentsTable),
                 UUID.randomUUID(),
                 appId,
@@ -99,7 +120,9 @@ public class ApplicationBundleSnapshotStore {
                 manifestJson,
                 operatorManifestJson,
                 Timestamp.from(Instant.now()),
-                active
+                active,
+                deployedBy,
+                actorKind
         );
     }
 
@@ -148,7 +171,8 @@ public class ApplicationBundleSnapshotStore {
 
     public List<Map<String, Object>> listHistory(String appId) {
         return jdbcTemplate.query("""
-                SELECT bundle_version, deployed_at, is_active, deploy_source, git_ref, git_sha
+                SELECT bundle_version, deployed_at, is_active, deploy_source, git_ref, git_sha,
+                       deployed_by, actor_kind
                 FROM %s
                 WHERE app_id = ?
                 ORDER BY deployed_at DESC
@@ -169,6 +193,14 @@ public class ApplicationBundleSnapshotStore {
                     String gitSha = rs.getString("git_sha");
                     if (gitSha != null && !gitSha.isBlank()) {
                         row.put("gitSha", gitSha);
+                    }
+                    String deployedBy = rs.getString("deployed_by");
+                    if (deployedBy != null && !deployedBy.isBlank()) {
+                        row.put("deployedBy", deployedBy);
+                    }
+                    String actorKind = rs.getString("actor_kind");
+                    if (actorKind != null && !actorKind.isBlank()) {
+                        row.put("actorKind", actorKind);
                     }
                     return row;
                 },
@@ -227,6 +259,10 @@ public class ApplicationBundleSnapshotStore {
                 rs.getTimestamp("deployed_at").toInstant(),
                 rs.getBoolean("is_active")
         );
+    }
+
+    /** Author of a deployment row: principal name (or {@code system}) and actor kind wire value. */
+    public record DeployAuthor(String deployedBy, String actorKind) {
     }
 
     public record BundleSnapshot(

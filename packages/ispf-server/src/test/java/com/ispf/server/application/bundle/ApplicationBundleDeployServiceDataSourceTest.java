@@ -63,7 +63,8 @@ class ApplicationBundleDeployServiceDataSourceTest {
                 mock(BundleTreeArtifactsApplier.class),
                 mock(BundleOperatorUiSync.class),
                 mock(HostedUiPackLinkEnricher.class),
-                mock(FunctionTestRunner.class)
+                mock(FunctionTestRunner.class),
+                BundleChangeAuditFixtures.recording(mock(com.ispf.server.audit.AuditEventService.class))
         );
     }
 

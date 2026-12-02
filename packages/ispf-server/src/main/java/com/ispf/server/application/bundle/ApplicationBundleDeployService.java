@@ -23,6 +23,7 @@ import com.ispf.server.operator.OperatorAppObjectTreeService;
 import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.application.uipack.HostedUiPackLinkEnricher;
 import com.ispf.server.application.test.FunctionTestRunner;
+import com.ispf.server.audit.AuditActor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -50,6 +51,7 @@ public class ApplicationBundleDeployService {
     private final BundleOperatorUiSync operatorUiSync;
     private final HostedUiPackLinkEnricher hostedUiPackLinkEnricher;
     private final FunctionTestRunner functionTestRunner;
+    private final BundleChangeAudit changeAudit;
 
     public ApplicationBundleDeployService(
             ApplicationDataService dataService,
@@ -65,7 +67,8 @@ public class ApplicationBundleDeployService {
             BundleTreeArtifactsApplier treeArtifacts,
             BundleOperatorUiSync operatorUiSync,
             HostedUiPackLinkEnricher hostedUiPackLinkEnricher,
-            FunctionTestRunner functionTestRunner
+            FunctionTestRunner functionTestRunner,
+            BundleChangeAudit changeAudit
     ) {
         this.dataService = dataService;
         this.objectTreeService = objectTreeService;
@@ -81,6 +84,7 @@ public class ApplicationBundleDeployService {
         this.operatorUiSync = operatorUiSync;
         this.hostedUiPackLinkEnricher = hostedUiPackLinkEnricher;
         this.functionTestRunner = functionTestRunner;
+        this.changeAudit = changeAudit;
     }
 
     public Map<String, Object> deploy(String appId, BundleManifest manifest) {
@@ -115,6 +119,38 @@ public class ApplicationBundleDeployService {
     }
 
     public Map<String, Object> deploy(
+            String appId,
+            BundleManifest manifest,
+            boolean trustedMarketplaceFreeInstall,
+            boolean verifyLicense,
+            boolean runTests,
+            boolean withSeeds,
+            List<BundleSeed> seeds
+    ) {
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, manifest),
+                () -> deployUnaudited(
+                        appId, manifest, trustedMarketplaceFreeInstall, verifyLicense, runTests, withSeeds, seeds)
+        );
+    }
+
+    /**
+     * Package import: the same apply as {@link #deploy(String, BundleManifest, boolean, boolean, boolean)}
+     * with license verification on, recorded in the audit trail as {@code bundle.import}.
+     */
+    public Map<String, Object> importPackage(
+            String packageId,
+            BundleManifest manifest,
+            String source,
+            boolean runTests
+    ) {
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_IMPORT, packageId, manifest).withSource(source),
+                () -> deploy(packageId, manifest, false, true, runTests)
+        );
+    }
+
+    private Map<String, Object> deployUnaudited(
             String appId,
             BundleManifest manifest,
             boolean trustedMarketplaceFreeInstall,
@@ -207,7 +243,8 @@ public class ApplicationBundleDeployService {
                         manifest.version(),
                         manifestJson,
                         operatorManifestJson,
-                        activateSnapshot
+                        activateSnapshot,
+                        currentDeployAuthor()
                 );
                 response.put("snapshot", activateSnapshot ? "recorded-active" : "recorded-inactive");
                 response.put("snapshotActive", activateSnapshot);
@@ -469,15 +506,38 @@ public class ApplicationBundleDeployService {
         return errors == null || errors.isEmpty();
     }
 
+    private ApplicationBundleSnapshotStore.DeployAuthor currentDeployAuthor() {
+        AuditActor actor = changeAudit.currentActor();
+        String deployedBy = actor.actorLabel();
+        if (deployedBy.length() > 128) {
+            deployedBy = deployedBy.substring(0, 128);
+        }
+        return new ApplicationBundleSnapshotStore.DeployAuthor(deployedBy, actor.kind().wireValue());
+    }
+
     public Map<String, Object> createBundleObjects(String appId) {
-        return syncTreeArtifactsFromActiveManifest(appId, true);
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_OBJECTS_CREATE, appId, (String) null),
+                () -> syncTreeArtifactsFromActiveManifest(appId, true)
+        );
     }
 
     public Map<String, Object> updateBundleObjects(String appId) {
-        return syncTreeArtifactsFromActiveManifest(appId, false);
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_OBJECTS_UPDATE, appId, (String) null),
+                () -> syncTreeArtifactsFromActiveManifest(appId, false)
+        );
     }
 
     public Map<String, Object> removeBundleObjects(String appId) throws Exception {
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DELETE, appId, (String) null)
+                        .withExtra("scope", "objects"),
+                () -> removeBundleObjectsUnaudited(appId)
+        );
+    }
+
+    private Map<String, Object> removeBundleObjectsUnaudited(String appId) throws Exception {
         BundleManifest manifest = requireActiveManifest(appId);
         List<String> removed = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
@@ -626,7 +686,18 @@ public class ApplicationBundleDeployService {
                 + ApplicationObjectTreeService.sanitizeNodeName(appId);
     }
 
+    /**
+     * Re-applies the manifest stored for {@code bundleVersion}. Only the manifest is restored: SQL
+     * migrations already applied to the application schema are not reverted.
+     */
     public Map<String, Object> rollback(String appId, String bundleVersion) throws Exception {
+        return changeAudit.record(
+                BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_ROLLBACK, appId, bundleVersion),
+                () -> rollbackUnaudited(appId, bundleVersion)
+        );
+    }
+
+    private Map<String, Object> rollbackUnaudited(String appId, String bundleVersion) throws Exception {
         ApplicationBundleSnapshotStore.BundleSnapshot snapshot = snapshotStore.findByVersion(appId, bundleVersion)
                 .orElseThrow(() -> new IllegalArgumentException("Bundle version not found: " + bundleVersion));
 
