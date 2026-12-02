@@ -843,7 +843,9 @@ public class EventCorrelatorService {
      * when a target object is set, and then store the trimmed name themselves. A blank target object
      * skips the lookup. Writing {@code targetObjectPath} checks the names already stored, and
      * {@code secondEventName} is checked the same way as {@code eventName}. A value with surrounding
-     * whitespace is rejected so the stored name matches the trimmed name create and update keep.
+     * whitespace is rejected so the stored name matches the trimmed name create and update keep, and a
+     * {@code secondEventName} list must already be in the normalized form create and update store
+     * ({@code a,b}: no spaces around entries, no empty entries).
      */
     public void validateExternalSourceEvent(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -867,9 +869,10 @@ public class EventCorrelatorService {
             return;
         }
         if ("secondEventName".equals(name)) {
-            String normalized = normalizeSecondEventName(text);
-            if (!text.equals(normalized)) {
-                throw new IllegalArgumentException("secondEventName must not have surrounding whitespace");
+            if (!text.equals(normalizeSecondEventName(text))) {
+                throw new IllegalArgumentException(
+                        "secondEventName must be comma-separated names without spaces or empty entries"
+                );
             }
             validateSecondSourceEvents(storedText(node, "targetObjectPath"), text);
             return;

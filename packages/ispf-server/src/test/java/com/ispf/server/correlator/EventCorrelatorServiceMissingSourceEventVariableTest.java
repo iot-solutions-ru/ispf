@@ -258,6 +258,31 @@ class EventCorrelatorServiceMissingSourceEventVariableTest {
     }
 
     @Test
+    void unnormalizedSecondEventListIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorWithSecondEvent(DEVICE_PATH, "alarm"));
+        for (String list : List.of("alarm, cleared", "alarm,,cleared")) {
+            ResponseStatusException exception = assertThrows(
+                    ResponseStatusException.class,
+                    () -> controller().setVariable(
+                            CORRELATOR_PATH,
+                            "secondEventName",
+                            text("secondEventName", list),
+                            ADMIN,
+                            HttpHeaders.EMPTY
+                    )
+            );
+
+            assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+            assertEquals(
+                    "secondEventName must be comma-separated names without spaces or empty entries",
+                    exception.getReason()
+            );
+        }
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("secondEventName"), any());
+    }
+
+    @Test
     void declaredSecondEventReachesSetVariableValue() {
         PlatformObject correlator = correlatorWithSecondEvent(DEVICE_PATH, "cleared");
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
