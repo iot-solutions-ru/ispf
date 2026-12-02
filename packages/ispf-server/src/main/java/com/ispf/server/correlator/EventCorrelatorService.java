@@ -813,6 +813,24 @@ public class EventCorrelatorService {
         }
     }
 
+    /**
+     * Direct variable write. Correlator create and update already require {@code minOccurrences} of at least 1
+     * and then store it themselves.
+     */
+    public void validateExternalMinOccurrences(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"minOccurrences".equals(name)) {
+            return;
+        }
+        Long occurrences = readWindow(value.firstRow().get("value"));
+        if (occurrences != null && occurrences < 1) {
+            throw new IllegalArgumentException("minOccurrences must be >= 1");
+        }
+    }
+
     private static String patternName(PlatformObject node) {
         return node.getVariable("patternType")
                 .flatMap(variable -> variable.value())
