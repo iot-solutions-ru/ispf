@@ -13,12 +13,13 @@ import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.SLOW_
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.deploy;
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.invoke;
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.migrate;
+import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.runReport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Enforce mode over HTTP: application SQL above a budget is stopped, migrations are not. */
+/** Enforce mode over HTTP: application SQL above a budget is stopped, reports truncate, migrations are untouched. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -59,6 +60,22 @@ class ExecutionBudgetEnforceApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.error_code").value("OK"))
                 .andExpect(jsonPath("$.result.rows", hasSize(3)));
+    }
+
+    @Test
+    void reportsTruncateInsteadOfFailing() throws Exception {
+        long before = recorder.totalExceeded();
+
+        runReport(mockMvc, APP_ID, APP_ID + "-capped")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowCount").value(3))
+                .andExpect(jsonPath("$.truncated").value(true));
+        runReport(mockMvc, APP_ID, APP_ID + "-wide")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowCount").value(5))
+                .andExpect(jsonPath("$.truncated").value(true));
+
+        assertThat(recorder.totalExceeded()).isEqualTo(before);
     }
 
     @Test

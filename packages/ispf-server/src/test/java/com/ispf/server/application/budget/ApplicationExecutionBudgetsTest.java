@@ -8,13 +8,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -237,15 +241,19 @@ class ApplicationExecutionBudgetsTest {
     }
 
     @Test
-    void enforceModeRefusesResultOfFunctionThatOverranWithoutCheckpoint() {
+    void enforceModeKeepsResultOfFunctionThatFinishedLate() {
         properties.setMode(Mode.ENFORCE);
         properties.setFunctionTimeout(Duration.ofMillis(20));
         ApplicationExecutionBudgets budgets = budgets();
 
-        assertThatThrownBy(() -> budgets.callFunction("demo", () -> {
+        String result = budgets.callFunction("demo", () -> {
             sleep(60);
             return "done";
-        })).isInstanceOf(ExecutionBudgetExceededException.class);
+        });
+
+        assertThat(result).isEqualTo("done");
+        assertThat(counter("function-time", "warned", "function")).isEqualTo(1.0);
+        assertThat(counter("function-time", "enforced", "function")).isZero();
     }
 
     @Test
@@ -295,6 +303,75 @@ class ApplicationExecutionBudgetsTest {
         assertThat(counter("concurrency", "enforced", "function")).isEqualTo(1.0);
         assertThat(enforcing.callFunction("demo", () -> "after")).isEqualTo("after");
         assertThat(enforcing.callFunction("other", () -> "other app")).isEqualTo("other app");
+    }
+
+    @Test
+    void concurrencyCountersLeaveWhenTheLastCallEnds() throws Exception {
+        properties.setMaxConcurrentPerApp(1);
+        ApplicationExecutionBudgets budgets = budgets();
+
+        for (int i = 0; i < 100; i++) {
+            String objectPath = "root.platform.devices.device-" + i;
+            budgets.callFunction(objectPath, () -> "done");
+            assertThatThrownBy(() -> budgets.callFunction(objectPath, () -> {
+                throw new IllegalStateException("script failed");
+            })).isInstanceOf(IllegalStateException.class);
+        }
+        assertThat(budgets.scopesRunning()).isZero();
+
+        properties.setMode(Mode.ENFORCE);
+        ApplicationExecutionBudgets enforcing = budgets();
+        assertThatThrownBy(() -> runWhileAnotherCallHoldsTheSlot(enforcing))
+                .isInstanceOf(ExecutionBudgetExceededException.class);
+        assertThat(enforcing.scopesRunning()).isZero();
+    }
+
+    @Test
+    void platformTemplateKeepsTheTransactionTimeout() {
+        properties.setSqlStatementTimeout(Duration.ofSeconds(60));
+        JdbcTemplate platform = new JdbcTemplate(dataSource);
+        TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        transaction.setTimeout(1);
+
+        for (Mode mode : List.of(Mode.WARN, Mode.ENFORCE)) {
+            properties.setMode(mode);
+            ApplicationExecutionBudgets budgets = budgets();
+            long start = System.nanoTime();
+
+            assertThatThrownBy(() -> transaction.executeWithoutResult(status -> call(() ->
+                    budgets.budgetPlatformTemplate(platform, "app_demo").queryForObject(ENDLESS_QUERY, Long.class))))
+                    .isInstanceOf(DataAccessException.class);
+
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(20));
+        }
+        assertThat(recorder.totalExceeded()).isZero();
+    }
+
+    @Test
+    void unwrapAndGeneratedKeysStayBudgeted() throws SQLException {
+        properties.setMode(Mode.ENFORCE);
+        properties.setSqlMaxRows(3);
+        Connection budgeted = budgets().budgetConnection(connection, "app_demo");
+        try (Statement statement = budgeted.createStatement()) {
+            statement.execute("CREATE TABLE budget_keys (id INT AUTO_INCREMENT PRIMARY KEY, v INT)");
+            statement.executeUpdate("INSERT INTO budget_keys (v) VALUES (1)", Statement.RETURN_GENERATED_KEYS);
+
+            assertThat(budgeted.unwrap(Connection.class)).isSameAs(budgeted);
+            assertThat(statement.unwrap(Statement.class)).isSameAs(statement);
+            try (ResultSet keys = statement.getGeneratedKeys()) {
+                assertThat(Proxy.isProxyClass(keys.getClass())).isTrue();
+                assertThat(keys.getStatement()).isSameAs(statement);
+            }
+            try (ResultSet rows = statement.executeQuery(TEN_ROWS)) {
+                assertThat(rows.getStatement()).isSameAs(statement);
+                assertThat(rows.unwrap(ResultSet.class)).isSameAs(rows);
+                assertThatThrownBy(() -> {
+                    while (rows.next()) {
+                        // drain
+                    }
+                }).isInstanceOf(ExecutionBudgetSqlException.class);
+            }
+        }
     }
 
     @Test

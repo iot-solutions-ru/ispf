@@ -26,9 +26,9 @@ public class ExecutionBudgetRecorder {
     private static final int MAX_THROTTLE_KEYS = 10_000;
 
     public enum Action {
-        /** Warn mode: reported, the work went on. */
+        /** Reported only; the work went on (warn mode, a still-running sweep, or a call that already finished). */
         WARNED("warned"),
-        /** Enforce mode: the statement was cancelled or the call refused. */
+        /** Enforce mode: the statement was cancelled, its rows refused or the call stopped. */
         ENFORCED("enforced");
 
         private final String tag;
@@ -87,7 +87,7 @@ public class ExecutionBudgetRecorder {
         }
         log.warn("Application execution budget {} exceeded by {} ({}): observed {}{}, limit {}{}; {}{}{}",
                 budget.tag(), scope, source, observed, budget.unit(), limit, budget.unit(),
-                action == Action.ENFORCED ? "stopped (enforce mode)" : "allowed to continue (warn mode)",
+                action == Action.ENFORCED ? "stopped" : "allowed to continue",
                 detail == null || detail.isBlank() ? "" : ". " + detail,
                 suppressed > 0 ? " (" + suppressed + " more since the last report)" : "");
     }

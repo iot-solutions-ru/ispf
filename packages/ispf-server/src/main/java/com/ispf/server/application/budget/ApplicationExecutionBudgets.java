@@ -12,11 +12,11 @@ import org.springframework.stereotype.Component;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
@@ -38,7 +38,8 @@ public class ApplicationExecutionBudgets {
 
     private final ApplicationExecutionBudgetProperties properties;
     private final ExecutionBudgetRecorder recorder;
-    private final ConcurrentHashMap<String, AtomicInteger> runningByScope = new ConcurrentHashMap<>();
+    /** Calls running per scope; a scope leaves the map when its last call ends, so object paths do not pile up. */
+    private final ConcurrentHashMap<String, Integer> runningByScope = new ConcurrentHashMap<>();
     private final Set<InFlight> inFlight = ConcurrentHashMap.newKeySet();
 
     public ApplicationExecutionBudgets(ApplicationExecutionBudgetProperties properties, ExecutionBudgetRecorder recorder) {
@@ -93,7 +94,7 @@ public class ApplicationExecutionBudgets {
             return work.get();
         }
         String resolvedScope = scope == null || scope.isBlank() ? "unknown" : scope;
-        AtomicInteger running = acquireSlot(resolvedScope);
+        boolean slotHeld = acquireSlot(resolvedScope);
         long timeoutNanos = properties.getFunctionTimeout().toNanos();
         FunctionRun run = new FunctionRun(this, resolvedScope, System.nanoTime(), timeoutNanos);
         if (timeoutNanos > 0) {
@@ -108,8 +109,8 @@ public class ApplicationExecutionBudgets {
         } finally {
             ACTIVE_FUNCTION.remove();
             inFlight.remove(run);
-            if (running != null) {
-                running.decrementAndGet();
+            if (slotHeld) {
+                releaseSlot(resolvedScope);
             }
         }
         finishFunction(run);
@@ -144,7 +145,17 @@ public class ApplicationExecutionBudgets {
                 return BudgetedJdbc.connection(connection, ApplicationExecutionBudgets.this, schemaName,
                         () -> DataSourceUtils.releaseConnection(connection, platform));
             }
-        });
+        }) {
+            /**
+             * The transaction is bound to {@code platform}, not to the wrapper, so its {@code @Transactional(timeout)}
+             * is applied here. The statement proxy then keeps the smaller of that timeout and the statement budget.
+             */
+            @Override
+            protected void applyStatementSettings(Statement statement) throws SQLException {
+                super.applyStatementSettings(statement);
+                DataSourceUtils.applyTimeout(statement, platform, getQueryTimeout());
+            }
+        };
         template.setExceptionTranslator(platformJdbcTemplate.getExceptionTranslator());
         template.setFetchSize(platformJdbcTemplate.getFetchSize());
         template.setMaxRows(platformJdbcTemplate.getMaxRows());
@@ -155,6 +166,16 @@ public class ApplicationExecutionBudgets {
     /** A template on one budgeted connection; closing is left to the owner of {@code connection}. */
     public JdbcTemplate budgetTemplate(Connection connection, String schemaName) {
         return new JdbcTemplate(new SingleConnectionDataSource(budgetConnection(connection, schemaName), true));
+    }
+
+    /**
+     * Row cap for a caller that truncates its own result, such as a report with {@code maxRows}: {@code requested},
+     * lowered to the row budget in enforce mode. Setting {@code cap + 1} as the statement's max rows (one row to
+     * detect truncation) keeps the query within budget, so it is cut short rather than refused.
+     */
+    public int truncatingRowCap(int requested) {
+        int budget = sqlMaxRows();
+        return enforcing() && budget > 0 ? Math.min(requested, budget) : requested;
     }
 
     /** The budget error inside {@code ex} when there is one, otherwise {@code ex}. */
@@ -267,16 +288,16 @@ public class ApplicationExecutionBudgets {
         }
     }
 
-    private AtomicInteger acquireSlot(String scope) {
+    /** Returns true when a slot was taken and must be released with {@link #releaseSlot}. */
+    private boolean acquireSlot(String scope) {
         int cap = properties.getMaxConcurrentPerApp();
         if (cap <= 0) {
-            return null;
+            return false;
         }
-        AtomicInteger running = runningByScope.computeIfAbsent(scope, ignored -> new AtomicInteger());
-        int now = running.incrementAndGet();
+        int now = runningByScope.merge(scope, 1, Integer::sum);
         if (now > cap) {
             if (enforcing()) {
-                running.decrementAndGet();
+                releaseSlot(scope);
                 recorder.exceeded(ExecutionBudget.CONCURRENCY, scope, "function",
                         ExecutionBudgetRecorder.Action.ENFORCED, cap, now, null);
                 throw new ExecutionBudgetExceededException(ExecutionBudget.CONCURRENCY, scope, cap, now, null);
@@ -284,7 +305,16 @@ public class ApplicationExecutionBudgets {
             recorder.exceeded(ExecutionBudget.CONCURRENCY, scope, "function",
                     ExecutionBudgetRecorder.Action.WARNED, cap, now, null);
         }
-        return running;
+        return true;
+    }
+
+    private void releaseSlot(String scope) {
+        runningByScope.computeIfPresent(scope, (ignored, running) -> running <= 1 ? null : running - 1);
+    }
+
+    /** Scopes with at least one call running on this node. */
+    int scopesRunning() {
+        return runningByScope.size();
     }
 
     private void checkDeadline(FunctionRun run) {
@@ -304,13 +334,12 @@ public class ApplicationExecutionBudgets {
         if (elapsed <= run.limitNanos) {
             return;
         }
-        if (enforcing()) {
-            // The last step overran without reaching a checkpoint; the result is refused like any other overrun.
-            throw functionOverrun(run, null);
-        }
+        // Enforce mode stops a function only before a step or through a query timeout; a call that already
+        // completed keeps its result and committed work, and the overrun is only reported.
         if (run.reported.compareAndSet(false, true)) {
             recorder.exceeded(ExecutionBudget.FUNCTION_TIME, run.scope, "function",
-                    ExecutionBudgetRecorder.Action.WARNED, millis(run.limitNanos), millis(elapsed), null);
+                    ExecutionBudgetRecorder.Action.WARNED, millis(run.limitNanos), millis(elapsed),
+                    enforcing() ? "completed before the next step; result kept" : null);
         }
     }
 

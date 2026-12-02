@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.deploy;
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.invoke;
 import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.migrate;
+import static com.ispf.server.application.budget.ExecutionBudgetApiSupport.runReport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,6 +79,30 @@ class ExecutionBudgetWarnApiTest {
     }
 
     @Test
+    void reportWithinItsOwnCapIsNotCountedAgainstRowBudget() throws Exception {
+        double before = count("sql-rows", "sql");
+
+        runReport(mockMvc, APP_ID, APP_ID + "-capped")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowCount").value(3))
+                .andExpect(jsonPath("$.truncated").value(true));
+
+        assertThat(count("sql-rows", "sql")).isEqualTo(before);
+    }
+
+    @Test
+    void reportAboveRowBudgetKeepsItsRowsAndWarns() throws Exception {
+        double before = count("sql-rows", "sql");
+
+        runReport(mockMvc, APP_ID, APP_ID + "-wide")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowCount").value(10))
+                .andExpect(jsonPath("$.truncated").value(false));
+
+        assertThat(count("sql-rows", "sql")).isGreaterThan(before);
+    }
+
+    @Test
     void migrationsAreNotMeasured() throws Exception {
         long before = recorder.totalExceeded();
 
@@ -89,10 +114,14 @@ class ExecutionBudgetWarnApiTest {
     }
 
     private double count(String budget) {
+        return count(budget, "function");
+    }
+
+    private double count(String budget, String source) {
         return meterRegistry.find(ExecutionBudgetRecorder.METRIC)
                 .tag("budget", budget)
                 .tag("action", "warned")
-                .tag("source", "function")
+                .tag("source", source)
                 .counters()
                 .stream()
                 .mapToDouble(Counter::count)

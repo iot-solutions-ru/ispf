@@ -7,7 +7,10 @@ import org.springframework.test.web.servlet.ResultActions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Deploys a small application whose script functions read ten rows, three rows, or run an endless query. */
+/**
+ * Deploys a small application whose script functions read ten rows, three rows, or run an endless query, and whose
+ * reports read the ten rows with {@code maxRows} 3 ({@code <appId>-capped}) and 1000 ({@code <appId>-wide}).
+ */
 final class ExecutionBudgetApiSupport {
 
     static final String DEMO_DEVICE = "root.platform.devices.demo-sensor-01";
@@ -42,12 +45,18 @@ final class ExecutionBudgetApiSupport {
                                     %s,
                                     %s,
                                     %s
+                                  ],
+                                  "reports": [
+                                    %s,
+                                    %s
                                   ]
                                 }
                                 """.formatted(
                                 listFunction(appId + "_all", "SELECT id AS id FROM budget_item ORDER BY id"),
                                 listFunction(appId + "_few", "SELECT id AS id FROM budget_item WHERE id <= 3 ORDER BY id"),
-                                listFunction(appId + "_endless", ENDLESS_SQL.replace("COUNT(*) AS c", "COUNT(*) AS id"))
+                                listFunction(appId + "_endless", ENDLESS_SQL.replace("COUNT(*) AS c", "COUNT(*) AS id")),
+                                report(appId + "-capped", 3),
+                                report(appId + "-wide", 1000)
                         )))
                 .andExpect(status().isOk());
     }
@@ -64,12 +73,31 @@ final class ExecutionBudgetApiSupport {
                         """.formatted(DEMO_DEVICE, functionName)));
     }
 
+    static ResultActions runReport(MockMvc mockMvc, String appId, String reportId) throws Exception {
+        return mockMvc.perform(post("/api/v1/applications/%s/reports/%s/run".formatted(appId, reportId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parameters\": {}}"));
+    }
+
     static ResultActions migrate(MockMvc mockMvc, String appId, String scriptId, String sql) throws Exception {
         return mockMvc.perform(post("/api/v1/applications/%s/data/migrate".formatted(appId))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"version": "1.0.1", "scripts": [{"id": "%s", "sql": "%s"}]}
                         """.formatted(scriptId, sql)));
+    }
+
+    private static String report(String reportId, int maxRows) {
+        return """
+                {
+                  "reportId": "%s",
+                  "title": "Budget items",
+                  "query": "SELECT id FROM budget_item ORDER BY id",
+                  "parameters": [],
+                  "columns": [{ "field": "id", "label": "Id" }],
+                  "maxRows": %d
+                }
+                """.formatted(reportId, maxRows);
     }
 
     private static String listFunction(String name, String sql) {

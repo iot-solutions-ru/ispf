@@ -18,7 +18,10 @@ import java.util.concurrent.TimeUnit;
  * <p>Every statement is timed and every result set counts its rows. In enforce mode each execution also gets a
  * JDBC query timeout (the statement budget, or the rest of the running function's budget when that is shorter)
  * and a row cap one above the row budget, so the driver stops early and the extra row raises a budget error.
- * Limits the caller sets itself still apply when they are tighter.
+ * Limits the caller sets itself still apply when they are tighter, and a statement whose own row cap stays within
+ * the row budget plus one look-ahead row is never refused for its rows.
+ * <p>{@code unwrap} to a JDBC interface returns the proxy itself. Unwrapping to a vendor class (for example
+ * {@code org.postgresql.PGConnection}) returns the driver object, which is not budgeted.
  */
 final class BudgetedJdbc {
 
@@ -47,6 +50,14 @@ final class BudgetedJdbc {
         } catch (InvocationTargetException ex) {
             throw ex.getCause();
         }
+    }
+
+    /** {@code unwrap} to an interface the proxy implements keeps the budget; vendor classes reach the driver. */
+    private static Object unwrap(Object proxy, Object target, Method method, Object[] args) throws Throwable {
+        if (args != null && args.length == 1 && args[0] instanceof Class<?> iface && iface.isInstance(proxy)) {
+            return proxy;
+        }
+        return invoke(target, method, args);
     }
 
     /** A proxy equals only itself, as the pooled connection it wraps does. */
@@ -86,6 +97,9 @@ final class BudgetedJdbc {
             if ("close".equals(name) && method.getParameterCount() == 0) {
                 closer.close();
                 return null;
+            }
+            if ("unwrap".equals(name)) {
+                return unwrap(proxy, target, method, args);
             }
             Object result = BudgetedJdbc.invoke(target, method, args);
             if (result instanceof Statement statement
@@ -149,19 +163,22 @@ final class BudgetedJdbc {
                 case "getConnection" -> {
                     return connection;
                 }
-                case "getResultSet" -> {
-                    return wrap((ResultSet) BudgetedJdbc.invoke(target, method, args));
+                case "getResultSet", "getGeneratedKeys" -> {
+                    return wrap((ResultSet) BudgetedJdbc.invoke(target, method, args), (Statement) proxy);
+                }
+                case "unwrap" -> {
+                    return unwrap(proxy, target, method, args);
                 }
                 default -> {
                     if (name.startsWith("execute")) {
-                        return execute(method, args);
+                        return execute((Statement) proxy, method, args);
                     }
                     return BudgetedJdbc.invoke(target, method, args);
                 }
             }
         }
 
-        private Object execute(Method method, Object[] args) throws Throwable {
+        private Object execute(Statement statementProxy, Method method, Object[] args) throws Throwable {
             String scope = ApplicationExecutionBudgets.sqlScope(schemaName);
             long statementLimit = budgets.sqlStatementTimeoutNanos();
             boolean budgetTimeout = false;
@@ -210,7 +227,7 @@ final class BudgetedJdbc {
                         ApplicationExecutionBudgets.millis(statementLimit),
                         ApplicationExecutionBudgets.millis(elapsedNanos), null);
             }
-            return result instanceof ResultSet resultSet ? wrap(resultSet) : result;
+            return result instanceof ResultSet resultSet ? wrap(resultSet, statementProxy) : result;
         }
 
         /** Returns true when the query timeout in effect is the budget's rather than the caller's own. */
@@ -250,29 +267,44 @@ final class BudgetedJdbc {
             }
         }
 
-        private Object wrap(ResultSet resultSet) {
+        private Object wrap(ResultSet resultSet, Statement statementProxy) {
+            if (resultSet == null) {
+                return null;
+            }
             int maxRows = budgets.sqlMaxRows();
-            if (resultSet == null || maxRows <= 0) {
-                return resultSet;
+            // A caller cap of at most the budget plus one look-ahead row already bounds the result: the caller
+            // truncates it itself, as reports do.
+            if (callerMaxRows > 0 && callerMaxRows <= maxRows + 1L) {
+                maxRows = 0;
             }
             return Proxy.newProxyInstance(
                     BudgetedJdbc.class.getClassLoader(),
                     new Class<?>[]{ResultSet.class},
-                    new ResultSetHandler(resultSet, budgets, ApplicationExecutionBudgets.sqlScope(schemaName), maxRows)
+                    new ResultSetHandler(resultSet, statementProxy, budgets, ApplicationExecutionBudgets.sqlScope(schemaName),
+                            maxRows)
             );
         }
     }
 
     private static final class ResultSetHandler implements InvocationHandler {
         private final ResultSet target;
+        private final Statement statement;
         private final ApplicationExecutionBudgets budgets;
         private final String scope;
+        /** Row budget for this result set; zero counts nothing. */
         private final int maxRows;
         private long rows;
         private boolean reported;
 
-        private ResultSetHandler(ResultSet target, ApplicationExecutionBudgets budgets, String scope, int maxRows) {
+        private ResultSetHandler(
+                ResultSet target,
+                Statement statement,
+                ApplicationExecutionBudgets budgets,
+                String scope,
+                int maxRows
+        ) {
             this.target = target;
+            this.statement = statement;
             this.budgets = budgets;
             this.scope = scope;
             this.maxRows = maxRows;
@@ -283,8 +315,19 @@ final class BudgetedJdbc {
             if (method.getDeclaringClass() == Object.class) {
                 return objectMethod(proxy, target, method, args);
             }
+            switch (method.getName()) {
+                case "getStatement" -> {
+                    return statement;
+                }
+                case "unwrap" -> {
+                    return unwrap(proxy, target, method, args);
+                }
+                default -> {
+                }
+            }
             Object result = BudgetedJdbc.invoke(target, method, args);
-            if ("next".equals(method.getName()) && Boolean.TRUE.equals(result) && ++rows > maxRows && !reported) {
+            if (maxRows > 0 && "next".equals(method.getName()) && Boolean.TRUE.equals(result) && ++rows > maxRows
+                    && !reported) {
                 reported = true;
                 if (budgets.enforcing()) {
                     budgets.recordSql(ExecutionBudget.SQL_ROWS, scope, ExecutionBudgetRecorder.Action.ENFORCED,
