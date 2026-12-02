@@ -1,5 +1,8 @@
 package com.ispf.server.application.data;
 
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
+import com.ispf.server.application.budget.ExecutionBudgetRecorder;
+import com.ispf.server.config.ApplicationExecutionBudgetProperties;
 import com.ispf.server.config.ApplicationSqlIsolationProperties;
 import com.ispf.server.config.TenantIsolationProperties;
 import com.ispf.server.relational.PostgreSqlDialect;
@@ -8,10 +11,12 @@ import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantStore;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -156,7 +161,7 @@ class ApplicationSqlLoginsPostgresContainerTest {
             PostgreSqlDialect dialect = new PostgreSqlDialect();
             ApplicationSqlSandbox sandbox = new ApplicationSqlSandbox(dataSource, new JdbcTemplate(dataSource),
                     dialect, new ApplicationSchemaSession(dataSource, dialect), dataStore, mock(TenantStore.class),
-                    new ApplicationSqlIsolationProperties(), new TenantIsolationProperties(), keys, scope);
+                    new ApplicationSqlIsolationProperties(), new TenantIsolationProperties(), keys, scope, budgetsOff());
             try {
                 sandbox.prepareSchema(schema);
                 assertThat(sandbox.isConfined(schema)).isTrue();
@@ -227,5 +232,12 @@ class ApplicationSqlLoginsPostgresContainerTest {
             }
         }
         return values;
+    }
+
+    private static ApplicationExecutionBudgets budgetsOff() {
+        ApplicationExecutionBudgetProperties properties = new ApplicationExecutionBudgetProperties();
+        properties.setMode(ApplicationExecutionBudgetProperties.Mode.OFF);
+        return new ApplicationExecutionBudgets(properties, new ExecutionBudgetRecorder(
+                new StaticListableBeanFactory().getBeanProvider(MeterRegistry.class)));
     }
 }
