@@ -792,8 +792,12 @@ public class EventCorrelatorService {
                 || !"windowSeconds".equals(name)) {
             return;
         }
-        Long window = readLongValue(value.firstRow().get("value"));
+        Object raw = value.firstRow().get("value");
+        Long window = readLongValue(raw);
         if (window == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException("windowSeconds must be an integer");
+            }
             return;
         }
         if (window < 0) {
