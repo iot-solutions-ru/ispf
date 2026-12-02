@@ -930,6 +930,44 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already check an SMS or email target
+     * and then store the action themselves. A blank target stays allowed. When notification
+     * checks are not wired, the write is left to the caller instead of failing the request.
+     */
+    public void validateExternalActionTarget(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"actionType".equals(name) && !"actionTarget".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        String type = "actionType".equals(name) ? text : storedText(node, "actionType");
+        String target = "actionTarget".equals(name) ? text : storedText(node, "actionTarget");
+        if (notificationDispatchService == null) {
+            return;
+        }
+        if (CorrelatorActionType.SEND_SMS.name().equals(type)) {
+            notificationDispatchService.validateSmsTarget(target);
+        } else if (CorrelatorActionType.SEND_EMAIL.name().equals(type)) {
+            notificationDispatchService.validateEmailTarget(target);
+        }
+    }
+
+    private static String storedText(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .filter(String.class::isInstance)
+                .map(Object::toString)
+                .orElse("");
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {

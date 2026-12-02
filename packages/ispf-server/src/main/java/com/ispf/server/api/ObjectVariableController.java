@@ -243,6 +243,7 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
             eventCorrelatorService.validateExternalCooldown(node, name, value);
             eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
+            eventCorrelatorService.validateExternalActionTarget(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
             WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
