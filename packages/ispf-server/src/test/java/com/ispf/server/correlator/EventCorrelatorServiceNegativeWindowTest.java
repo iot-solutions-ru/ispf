@@ -185,6 +185,79 @@ class EventCorrelatorServiceNegativeWindowTest {
         assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLarge.getMessage());
     }
 
+    @Test
+    void nonIntegralWindowVariableIsRejected() {
+        PlatformObject node = correlatorNode("COUNT");
+        EventCorrelatorService service = service();
+
+        for (DataRecord value : List.of(
+                doubleWindow(-2.5d),
+                doubleWindow(30.5d),
+                textWindow("30.5"),
+                textWindow("-2.5")
+        )) {
+            IllegalArgumentException exception = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> service.validateExternalWindow(node, "windowSeconds", value)
+            );
+            assertEquals("windowSeconds must be an integer", exception.getMessage());
+        }
+    }
+
+    @Test
+    void integralFractionWindowVariableUsesTheIntegerRules() {
+        EventCorrelatorService service = service();
+
+        IllegalArgumentException negative = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(-1.0d))
+        );
+        assertEquals("windowSeconds must be >= 0", negative.getMessage());
+
+        IllegalArgumentException zeroOnSequence = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("SEQUENCE"), "windowSeconds", textWindow("0.0"))
+        );
+        assertEquals("windowSeconds must be > 0 for SEQUENCE pattern", zeroOnSequence.getMessage());
+
+        IllegalArgumentException tooLarge = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", textWindow("1e10"))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLarge.getMessage());
+
+        service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(30.0d));
+    }
+
+    @Test
+    void hugeWindowVariableNamesTheBound() {
+        EventCorrelatorService service = service();
+
+        IllegalArgumentException tooLarge = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(1e20d))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLarge.getMessage());
+
+        IllegalArgumentException tooLargeText = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", textWindow("1e20"))
+        );
+        assertEquals("windowSeconds must be <= " + Integer.MAX_VALUE, tooLargeText.getMessage());
+
+        IllegalArgumentException tooSmall = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", doubleWindow(-1e20d))
+        );
+        assertEquals("windowSeconds must be >= 0", tooSmall.getMessage());
+
+        IllegalArgumentException notANumber = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.validateExternalWindow(correlatorNode("COUNT"), "windowSeconds", textWindow("NaN"))
+        );
+        assertEquals("windowSeconds must be an integer", notANumber.getMessage());
+    }
+
     private void assertZeroWindowRejected(String pattern, String message) {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
         when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(pattern));
@@ -281,6 +354,16 @@ class EventCorrelatorServiceNegativeWindowTest {
 
     private static DataRecord longWindow(long value) {
         DataSchema schema = DataSchema.builder("windowSeconds").field("value", FieldType.LONG).build();
+        return DataRecord.single(schema, Map.of("value", value));
+    }
+
+    private static DataRecord doubleWindow(double value) {
+        DataSchema schema = DataSchema.builder("windowSeconds").field("value", FieldType.DOUBLE).build();
+        return DataRecord.single(schema, Map.of("value", value));
+    }
+
+    private static DataRecord textWindow(String value) {
+        DataSchema schema = DataSchema.builder("windowSeconds").field("value", FieldType.STRING).build();
         return DataRecord.single(schema, Map.of("value", value));
     }
 
