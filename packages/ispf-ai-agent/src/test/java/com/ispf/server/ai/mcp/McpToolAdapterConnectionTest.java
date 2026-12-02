@@ -8,6 +8,7 @@ import com.ispf.server.ai.agent.AgentSessionStore;
 import com.ispf.server.ai.agent.PlatformAgentToolRegistry;
 import com.ispf.server.ai.audit.AiToolAuditService;
 import com.ispf.server.ai.context.ContextPackService;
+import com.ispf.server.audit.AuditActorScope;
 import com.ispf.server.config.AiProperties;
 import com.ispf.server.config.McpProperties;
 import com.ispf.server.security.acl.ObjectAccessService;
@@ -20,11 +21,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -85,6 +89,24 @@ class McpToolAdapterConnectionTest {
         lenient().when(workflowService.listPublishedWorkflowTools()).thenReturn(List.of());
         lenient().when(workflowService.findPublishedWorkflowTool(any())).thenReturn(Optional.empty());
         lenient().when(aiProperties.isAgentRequireApprovalForMutate()).thenReturn(false);
+    }
+
+    @Test
+    void toolRunsInsideMcpAgentAuditScope() throws Exception {
+        Authentication auth = new UsernamePasswordAuthenticationToken("admin", null, List.of());
+        AtomicReference<AuditActorScope.AgentInvocation> seen = new AtomicReference<>();
+        when(toolRegistry.execute(eq("import_package"), any(), any())).thenAnswer(invocation -> {
+            seen.set(AuditActorScope.current().orElse(null));
+            return Map.of("status", "OK");
+        });
+
+        adapter.callTool("import_package", Map.of("appId", "demo-app"), auth, "admin", CONNECTION);
+
+        assertThat(seen.get()).isNotNull();
+        assertThat(seen.get().channel()).isEqualTo(AuditActorScope.CHANNEL_MCP);
+        assertThat(seen.get().toolName()).isEqualTo("import_package");
+        assertThat(seen.get().authentication()).isSameAs(auth);
+        assertThat(AuditActorScope.current()).isEmpty();
     }
 
     @Test

@@ -16,6 +16,13 @@ public final class IspfAuthorizationRules {
     public static void apply(
             AuthorizeHttpRequestsConfigurer<?>.AuthorizationManagerRequestMatcherRegistry auth
     ) {
+        apply(auth, new OpenApiProperties());
+    }
+
+    public static void apply(
+            AuthorizeHttpRequestsConfigurer<?>.AuthorizationManagerRequestMatcherRegistry auth,
+            OpenApiProperties openApiProperties
+    ) {
         auth.requestMatchers(
                 "/api/v1/info",
                 "/api/v1/auth/login",
@@ -28,6 +35,8 @@ public final class IspfAuthorizationRules {
 
         // All-in-one JAR: login page + static assets + SPA deep links on the same origin.
         auth.requestMatchers(EMBEDDED_WEB_CONSOLE).permitAll();
+
+        applyOpenApiRules(auth, openApiProperties != null ? openApiProperties : new OpenApiProperties());
 
         auth.requestMatchers("/actuator/prometheus")
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
@@ -91,6 +100,14 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.PUT, "/api/v1/operator-apps/**")
                 .hasAnyRole(IspfRoles.ROLES_CONFIG);
 
+        // First match wins: a narrower rule must come before a broader rule that covers it
+        // (IspfAuthorizationRulesOrderTest).
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/approve")
+                .hasAnyRole(IspfRoles.ROLES_ADMIN);
+
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/reject")
+                .hasAnyRole(IspfRoles.ROLES_ADMIN);
+
         auth.requestMatchers("/api/v1/alarm-shelves/**")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
@@ -129,12 +146,6 @@ public final class IspfAuthorizationRules {
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 
         auth.requestMatchers("/api/v1/audit/**")
-                .hasAnyRole(IspfRoles.ROLES_ADMIN);
-
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/approve")
-                .hasAnyRole(IspfRoles.ROLES_ADMIN);
-
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/alarm-shelves/requests/*/reject")
                 .hasAnyRole(IspfRoles.ROLES_ADMIN);
 
         auth.requestMatchers(HttpMethod.POST, "/api/v1/events/journal/purge")
@@ -211,6 +222,34 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers("/api/v1/**").hasAnyRole(IspfRoles.ROLES_CONFIG);
     }
 
+    private static void applyOpenApiRules(
+            AuthorizeHttpRequestsConfigurer<?>.AuthorizationManagerRequestMatcherRegistry auth,
+            OpenApiProperties openApiProperties
+    ) {
+        // Admin OpenAPI group always requires global admin even when platform OpenAPI is relaxed.
+        auth.requestMatchers(
+                        "/v3/api-docs/admin",
+                        "/v3/api-docs/admin/**",
+                        "/v3/api-docs.yaml/admin",
+                        "/v3/api-docs.yaml/admin/**"
+                )
+                .hasAnyRole(IspfRoles.ROLES_ADMIN);
+
+        OpenApiProperties.AccessLevel effectiveLevel = openApiProperties.isIncludeAdminEndpoints()
+                ? OpenApiProperties.AccessLevel.ADMIN
+                : (openApiProperties.getAccessLevel() != null
+                        ? openApiProperties.getAccessLevel()
+                        : OpenApiProperties.AccessLevel.CONFIG);
+
+        String[] apiDocsPaths = {"/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**", "/v3/api-docs.yaml/**"};
+        switch (effectiveLevel) {
+            case PUBLIC -> auth.requestMatchers(apiDocsPaths).permitAll();
+            case READ -> auth.requestMatchers(apiDocsPaths).hasAnyRole(IspfRoles.ROLES_READ);
+            case CONFIG -> auth.requestMatchers(apiDocsPaths).hasAnyRole(IspfRoles.ROLES_CONFIG);
+            case ADMIN -> auth.requestMatchers(apiDocsPaths).hasAnyRole(IspfRoles.ROLES_ADMIN);
+        }
+    }
+
     /**
      * ADR-0073 allowlist for a principal that carries {@code uiPackAppId} / {@code ROLE_UI_PACK}.
      * Enforced by {@code UiPackScopedAccessFilter} because a request matcher cannot abstain
@@ -237,7 +276,9 @@ public final class IspfAuthorizationRules {
      */
     public static boolean deniesPackScopedApi(HttpServletRequest request, String uiPackAppId) {
         String path = requestPath(request);
-        if (!path.startsWith("/api/") && !path.startsWith("/actuator/")) {
+        if (!path.startsWith("/api/")
+                && !path.startsWith("/actuator/")
+                && !WebConsoleSecurity.isOpenApiOrSwaggerPath(path)) {
             return false;
         }
         if (!isPackScopedPathAllowed(path)) {

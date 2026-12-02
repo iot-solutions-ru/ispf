@@ -7,6 +7,7 @@ import com.ispf.server.application.binding.ApplicationSqlBindingService;
 import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService.PullFromTreeOptions;
+import com.ispf.server.application.bundle.BundleChangeAudit;
 import com.ispf.server.application.data.ApplicationDataService;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.git.ApplicationGitService;
@@ -68,6 +69,7 @@ public class ApplicationController {
     private final ObjectAccessService objectAccessService;
     private final ApplicationGitService applicationGitService;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
+    private final BundleChangeAudit changeAudit;
 
     public ApplicationController(
             ApplicationDataService dataService,
@@ -83,7 +85,8 @@ public class ApplicationController {
             CommercialBundleLicenseVerifier licenseVerifier,
             ObjectAccessService objectAccessService,
             ApplicationGitService applicationGitService,
-            TenantLocalDataAccessGuard tenantLocalDataAccessGuard
+            TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
+            BundleChangeAudit changeAudit
     ) {
         this.dataService = dataService;
         this.functionStore = functionStore;
@@ -99,6 +102,7 @@ public class ApplicationController {
         this.objectAccessService = objectAccessService;
         this.applicationGitService = applicationGitService;
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
+        this.changeAudit = changeAudit;
     }
 
     /**
@@ -175,34 +179,61 @@ public class ApplicationController {
             @RequestParam(defaultValue = "false") boolean withSeeds
     ) {
         try {
-            // Verify license on the raw JSON map (same shape as tools/license-builder/sign-bundle.py).
-            // Hashing the typed BundleManifest DTO drops unknown nested fields and breaks contentSha256.
-            @SuppressWarnings("unchecked")
-            Map<String, Object> raw = objectMapper.convertValue(body, Map.class);
-            licenseVerifier.verifyOrWarn(appId, raw, false);
-            ApplicationBundleDeployService.BundleManifest manifest =
-                    objectMapper.convertValue(body, ApplicationBundleDeployService.BundleManifest.class);
-            // Structural validation always runs. Blank displayName/schemaName use the same
-            // defaults as register(), so an incremental deploy of an existing app still applies.
-            // License stays on the raw map above: the typed DTO must not be hashed again.
-            // ADR-0060: default stays authoring (LOGIC_HOST_DEVICE is WARNING).
-            // ?strict=true promotes ship-canon codes to ERROR.
-            BundleValidationResult validation = bundleManifestValidator.validate(
-                    appId, withRegistrationDefaults(appId, manifest), strict, false);
-            if (BundleValidationResult.ERROR.equals(validation.status())) {
-                Map<String, Object> blocked = new LinkedHashMap<>(validation.toMap());
-                blocked.put("shipCanon", strict);
-                blocked.put("deployed", false);
-                return ResponseEntity.badRequest().body(blocked);
-            }
-            return ResponseEntity.ok(bundleDeployService.deploy(
-                    appId, manifest, false, false, runTests, withSeeds, readSeeds(body)));
+            return changeAudit.record(
+                    auditedDeployChange(appId, body).withSource("api.applications.deploy"),
+                    () -> validateAndDeploy(appId, body, strict, runTests, withSeeds)
+            );
         } catch (CommercialLicenseException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (BundleDependencyException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    private ResponseEntity<Map<String, Object>> validateAndDeploy(
+            String appId,
+            JsonNode body,
+            boolean strict,
+            boolean runTests,
+            boolean withSeeds
+    ) {
+        // Verify license on the raw JSON map (same shape as tools/license-builder/sign-bundle.py).
+        // Hashing the typed BundleManifest DTO drops unknown nested fields and breaks contentSha256.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> raw = objectMapper.convertValue(body, Map.class);
+        licenseVerifier.verifyOrWarn(appId, raw, false);
+        ApplicationBundleDeployService.BundleManifest manifest =
+                objectMapper.convertValue(body, ApplicationBundleDeployService.BundleManifest.class);
+        // Structural validation always runs. Blank displayName/schemaName use the same
+        // defaults as register(), so an incremental deploy of an existing app still applies.
+        // License stays on the raw map above: the typed DTO must not be hashed again.
+        // ADR-0060: default stays authoring (LOGIC_HOST_DEVICE is WARNING).
+        // ?strict=true promotes ship-canon codes to ERROR.
+        BundleValidationResult validation = bundleManifestValidator.validate(
+                appId, withRegistrationDefaults(appId, manifest), strict, false);
+        if (BundleValidationResult.ERROR.equals(validation.status())) {
+            Map<String, Object> blocked = new LinkedHashMap<>(validation.toMap());
+            blocked.put("shipCanon", strict);
+            blocked.put("deployed", false);
+            return ResponseEntity.badRequest().body(blocked);
+        }
+        return ResponseEntity.ok(bundleDeployService.deploy(
+                appId, manifest, false, false, runTests, withSeeds, readSeeds(body)));
+    }
+
+    /** Manifest for the audit diff; a body that does not parse is still audited by version. */
+    private BundleChangeAudit.Change auditedDeployChange(String appId, JsonNode body) {
+        try {
+            return BundleChangeAudit.Change.of(
+                    BundleChangeAudit.ACTION_DEPLOY,
+                    appId,
+                    objectMapper.convertValue(body, ApplicationBundleDeployService.BundleManifest.class)
+            );
+        } catch (RuntimeException ex) {
+            String version = body != null && body.hasNonNull("version") ? body.get("version").asText() : null;
+            return BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, version);
         }
     }
 

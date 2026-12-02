@@ -58,6 +58,74 @@ From this release, SQL of a registered application runs as a database login that
 
 Helm: `ispf.applications.sqlIsolationMode` in [`values.yaml`](../../deploy/helm/ispf/values.yaml); the chart does not create the PostgreSQL user, so grant `CREATEROLE` and adjust `pg_hba.conf` on the database you point it at.
 
+## Platform upgrade: AI model defaults
+
+From this release no AI setting points at a public service by default. Installs that already set provider, base URL and model are not affected.
+
+| Item | What to do |
+|------|------------|
+| `ispf.ai.model` default | Was `gpt-4o-mini`, now empty. If provider and base URL are set but the model is not, set `ISPF_AI_MODEL` (or `ai.model` in System → Settings) to the model id your model server serves. BPMN AI tasks (`LLM_COMPLETE`, `INVOKE_AGENT`) now fail with `LLM model is not configured` when no model is set (neither `ispf.ai.model`, nor `model` in the `modelRef` credential metadata, nor a model id as `modelRef`). The AI Studio agent has no such check: with an empty model its request goes out with `"model": ""` and the model server rejects it. |
+| BPMN AI tasks | `LLM_COMPLETE` and prompt-only `INVOKE_AGENT` used `https://api.openai.com/v1` when `ispf.ai.base-url` was empty. They now fail with `LLM base URL is not configured` (and, when the model is empty too, `LLM model is not configured`). Set `ISPF_AI_BASE_URL`, or put `baseUrl` in the metadata of the credential named by `modelRef`. With provider `noop` the tasks return the same `AI disabled (noop)` stub as before. |
+| `.env.example` | No AI provider is enabled and every AI line is commented. An existing `.env` keeps its own values. |
+| Unchanged | `ispf.ai.provider` default `noop`, `ispf.ai.base-url` default empty, `api-key-env` default `OPENAI_API_KEY` (read when `ispf.ai.api-key` is empty). |
+
+## Platform upgrade: application execution budgets
+
+From this release, ISPF measures how long application code runs and how many rows it reads (`ispf.applications.execution-budgets.mode`, default `warn`). In `warn` mode nothing is stopped: an exceeded budget only writes a log line and increments a metric. Upgrading changes no behaviour.
+
+| Budget | Property (default) | Measured on |
+|--------|--------------------|-------------|
+| Statement time | `sql-statement-timeout` (`60s`) | Each SQL statement an application runs at run time: script-function SQL steps, SQL bindings, application reports, queries on the application's internal data source. |
+| Rows | `sql-max-rows` (`100000`) | Rows one of those queries returns. |
+| Function time | `function-timeout` (`120s`) | One top-level script function (application or object script), nested calls included. |
+| Concurrency | `max-concurrent-per-app` (`32`) | Top-level script functions of one application (or one object, for object scripts) running at once on a node. |
+
+Migrations, seeds and test fixtures are never measured or limited. ISPF sets no `statement_timeout` on the database, its roles or the `ispf_app_*` logins. Set a budget to `0` to disable it.
+
+**Measure before you enforce.**
+
+1. Run the upgraded platform in `warn` mode through a normal production cycle, including shift ends, reports and month-end jobs.
+2. Look for log lines from `ExecutionBudgetRecorder`: `Application execution budget <budget> exceeded by <application> (<source>): observed …, limit …; allowed to continue`. Each application and budget logs at most once per `log-interval` (`60s`); the line counts the reports it skipped. A line ending in `still running` names a call that is past its budget and has not returned yet; calls in flight are checked every `sweep-interval-ms` (`5000`).
+3. Watch the counter `ispf.applications.execution.budget.exceeded` (Prometheus: `ispf_applications_execution_budget_exceeded_total`), tagged `budget` (`sql-statement-time`, `sql-rows`, `function-time`, `concurrency`), `action` (`warned`, `enforced`) and `source` (`function`, `sql`).
+4. For each report, fix the application (an index, a `LIMIT`, paging, a smaller batch) or raise that budget above the largest value you observed.
+5. Set `mode=enforce` once the warn logs stay quiet.
+
+In `enforce` mode:
+
+- An application statement gets a JDBC query timeout and is cancelled when it runs too long. Inside a function, the timeout is the shorter of the statement budget and the time left to the function. A shorter `@Transactional(timeout)` of the platform transaction still applies.
+- A query that returns more than `sql-max-rows` rows fails. Rows are not silently dropped.
+- Reports are the exception: they read at most their own `maxRows` (lowered to `sql-max-rows` when it is larger) and return the first rows with `truncated: true`, as before.
+- A function is stopped before its next script step once its time is spent; work done in its transaction is rolled back. When the function runs inside the caller's transaction, that transaction is rolled back too.
+- A function that has already finished when its time runs out keeps its result. The overrun is only logged and counted (`action=warned`).
+- A call over the concurrency cap is refused immediately.
+
+The API answers HTTP 503 for time budgets, 422 for the row budget and 429 for the concurrency cap, with `budget`, `limit` and `observed` in the problem body. `off` turns measurement off as well.
+
+Limits of the current implementation:
+
+- A script function is stopped only between steps or by the timeout of its SQL. A single non-SQL step (an advisory-lock wait, a call to the platform) runs to its end.
+- External JDBC data sources, Java functions (`ispf.function.java.enabled`) and CEL expressions are not covered.
+- Workflow-engine loops are covered only through the script functions they call. Object scripts share one concurrency cap per object path.
+- Code that unwraps a budgeted connection to a driver class (for example `org.postgresql.PGConnection`), or reaches the connection through `DatabaseMetaData`, works on the driver object without budgets. Run-time application SQL does neither.
+- Exceedances go to the server log and the metric only, not to the event journal.
+
+Helm: `ispf.applications.executionBudgetsMode` and `ispf.applications.executionBudgets.*` (including `logInterval`) in [`values.yaml`](../../deploy/helm/ispf/values.yaml).
+
+## Platform upgrade: tenant-owned records and isolation checks
+
+Migration `V103` adds a nullable `tenant_id` to `platform_schedules` and `platform_change_sets`. Existing rows keep `NULL`, which means platform-owned. On installations without tenants only the last four rows of the table (workflow, alarm-shelf, operator-app UI and federation tunnel) change behaviour.
+
+| Item | Change | What to do |
+|------|--------|------------|
+| Legacy schedules (`/api/v1/schedules`) | Tenant-owned. A tenant account lists and upserts only its own schedules; the global admin sees all. A `scheduleId` already used by another owner answers `409`. A tenant schedule runs its action in the tenant's scope with normal checks instead of as trusted system code. Rows created before the upgrade are platform-only. | Before or right after the upgrade, review `platform_schedules` on installations with tenants: rows a tenant created earlier become platform rows and keep running in the global scope as before, but the tenant no longer sees them. Disable rows that should not act globally (`UPDATE platform_schedules SET enabled = FALSE WHERE schedule_id = ...`, or upsert with `enabled: false` as the global admin), then let the tenant recreate them with its own account (a new `scheduleId` if the old row stays). Prefer tree schedules for new work. |
+| Change sets (`/api/v1/platform/change-sets`) | Tenant-owned; list, read, apply and force-apply only within the owner (the global admin sees all). A tenant change set computes conflicts and applies its operations in the tenant's scope, whoever applies it. Older change sets are platform-only. | Re-create pending tenant change sets after the upgrade if a tenant account must apply them. |
+| Package import and bundle deploy | `POST /api/v1/platform/packages/import` and the agent tools `import_package` / `deploy_step_import` answer `403` to tenant accounts, before any snapshot is stored. | Import packages with a platform account. |
+| Operator-app documents and operator agent | Keyed by the tenant-qualified application id; a tenant account no longer falls back to bundles, manifests or reports outside its scope. Documents a tenant stored before the upgrade under the unqualified id are not shown. | Re-upload such documents, or move the rows to the tenant-qualified id (`<tenantId>__<appId>`). |
+| Workflow instance control | Claim, user-task completion, signal, message and timer delivery answer `404` for an instance that is missing or outside the caller's scope (a missing instance used to answer `400`). | Clients that branch on `400` for an unknown instance handle `404`. |
+| Alarm-shelf approval | `POST /api/v1/alarm-shelves/approvals/{id}/approve` and `/reject` require `admin`, as documented. | Grant `admin` to approvers. |
+| `GET /api/v1/operator-apps/{appId}/ui` | An unknown or invisible app answers `404` instead of `500`. | — |
+| `/ws/federation/tunnel` | A handshake without peer credentials answers `401` (`400` for a registration without a site name) instead of `200` without upgrade. | — |
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)

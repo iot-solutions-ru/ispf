@@ -75,6 +75,8 @@ All users and roles are mirrored into the object tree under `root.platform.secur
 | `GET / POST /api/v1/work-queue/**`, cancel workflow instance | ✓ | ✓ | ✓ | — |
 | `POST /api/v1/events/fire` | ✓ | ✓ | ✓ | — |
 | Solution authoring (`/objects`, `/applications`, `/blueprints`, `/alert-rules`, `/correlators`, `/schedules`, `/ai/**`) | ✓ | ✓ | — | — |
+| Filtered OpenAPI 3 spec (`/v3/api-docs`, `/v3/api-docs.yaml`, `/v3/api-docs/platform`; configurable via `ispf.openapi.*`) | ✓ | ✓ | — | — |
+| Admin OpenAPI 3 group (`/v3/api-docs/admin`, `/v3/api-docs.yaml/admin`) | ✓ | — | — | — |
 | Platform administration (`/security/**`, `/objects/by-path/acl`, `/platform/backup/**`, `/platform/metrics`, `/runtime-settings`, `/federation/**`, `/tenants/**`) | ✓ | — | — | — |
 
 ### Scoped Tokens for Hosted UI Packs ([ADR-0073](decisions/0073-hosted-ui-pack-trust.md))
@@ -126,6 +128,8 @@ Canonical detail: [multi-tenant](multi-tenant.md). Tender view: [compliance-tend
 | Logical SaaS A≠B (path + API + `tenant-admin`) | **Done** |
 | OIDC `tenant_id` claim + hard mode schema provision/drop | **Done** |
 | PostgreSQL RLS on shared platform object tables (`ispf.tenant.db-row-isolation`) | **Done** (no-op on H2) |
+| Tree isolation at resolution boundary; tenant-less non-admin `403`; platform-only applications, package import and blueprint catalog; tenant-owned schedules and change sets; per-application SQL login | **Done** for the surfaces the matrix probes, bounded by its allowlist ([ADR-0066](decisions/0066-security-model.md) rule 10) — [multi-tenant § Scope enforcement](multi-tenant.md#scope-enforcement) |
+| Automated cross-tenant matrix over REST, WebSocket and MCP | **Done** in backend CI; allowlist entries are exact keys with reasons — [multi-tenant § Automated isolation matrix](multi-tenant.md#automated-isolation-matrix) |
 | Physical per-tenant table routing | **Optional / not claimed** |
 
 Do **not** claim H2 row isolation or physical schema isolation for shared tables.

@@ -534,6 +534,25 @@ tasks.register<Exec>("buildContextPack") {
     commandLine(python, contextPackScript.asFile.absolutePath)
     environment("ISPF_VERSION", version.toString())
     inputs.file(contextPackScript)
+    inputs.file(layout.projectDirectory.file("tools/driver-readiness-audit.py"))
+    inputs.file(layout.projectDirectory.file("gradle/driver-packs.json"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/java/com/ispf/server/application/script/FunctionScriptValidator.java"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/java/com/ispf/server/application/script/FunctionScriptEngine.java"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/java/com/ispf/server/application/bundle/BundleManifestValidator.java"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/java/com/ispf/server/application/bundle/ApplicationBundleDeployService.java"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/resources/schema/bundle.schema.json"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server/src/main/resources/driver-pack/protocol-stub-ids.json"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server-driver/src/main/java/com/ispf/server/driver/DriverProductionMatrix.java"))
+    inputs.file(layout.projectDirectory.file("packages/ispf-server-driver/src/main/java/com/ispf/server/driver/DriverEvidenceRegistry.java"))
+    inputs.file(layout.projectDirectory.file("apps/web-console/src/types/dashboard.ts"))
+    inputs.file(layout.projectDirectory.file(".github/workflows/driver-interop.yml"))
+    // driver-readiness-audit.py derives assurance labels from driver sources and loopback tests.
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("packages")) {
+            include("ispf-driver-*/src/main/java/**/*.java")
+            include("ispf-driver-*/src/test/java/**/*Test.java")
+        },
+    )
     inputs.dir(layout.projectDirectory.dir("docs/en"))
     inputs.dir(layout.projectDirectory.dir("examples"))
     outputs.file(contextPackResource)

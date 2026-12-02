@@ -29,6 +29,7 @@ public class AuditEventService {
     public static final String CATEGORY_MFA = "mfa";
     public static final String CATEGORY_ACL = "acl";
     public static final String CATEGORY_OBJECT = "object";
+    public static final String CATEGORY_BUNDLE = "bundle";
 
     private final AuditEventRepository repository;
     private final ObjectMapper objectMapper;

@@ -10,7 +10,7 @@ public class AiProperties {
     private boolean enabled = true;
     private String provider = "noop";
     private String baseUrl = "";
-    private String model = "gpt-4o-mini";
+    private String model = "";
     private String apiKey = "";
     private String apiKeyEnv = "OPENAI_API_KEY";
     private int timeoutSeconds = 600;

@@ -13,6 +13,7 @@ import com.ispf.server.ai.agent.AgentToolSchemas;
 import com.ispf.server.ai.agent.PlatformAgentToolRegistry;
 import com.ispf.server.ai.audit.AiToolAuditService;
 import com.ispf.server.ai.context.ContextPackService;
+import com.ispf.server.audit.AuditActorScope;
 import com.ispf.server.config.AiProperties;
 import com.ispf.server.config.McpProperties;
 import com.ispf.server.security.acl.ObjectAccessService;
@@ -187,10 +188,19 @@ public class McpToolAdapter {
         } else try {
             Optional<WorkflowService.PublishedWorkflowTool> published =
                     workflowService.findPublishedWorkflowTool(toolName);
+            AuditActorScope.AgentInvocation invocation = new AuditActorScope.AgentInvocation(
+                    AuditActorScope.CHANNEL_MCP,
+                    session.map(AgentSession::sessionId)
+                            .orElseGet(() -> connectionStateStore.agentSessionId(connectionKey).orElse(sessionId)),
+                    toolName,
+                    authentication
+            );
             if (published.isPresent()) {
-                result = invokePublishedWorkflow(published.get(), args, authentication);
+                result = AuditActorScope.callAsAgent(
+                        invocation, () -> invokePublishedWorkflow(published.get(), args, authentication));
             } else {
-                result = toolRegistry.execute(toolName, args, context);
+                result = AuditActorScope.callAsAgent(
+                        invocation, () -> toolRegistry.execute(toolName, args, context));
             }
             status = String.valueOf(result.getOrDefault("status", "OK"));
             if ("import_package".equals(toolName) && "OK".equals(status)) {

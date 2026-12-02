@@ -2,9 +2,11 @@ package com.ispf.server.platform;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectRevisionConflictException;
+import com.ispf.server.tenant.TenantOwnedRows;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,8 +20,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import java.util.Locale;
+
+/**
+ * Change-sets belong to the tenant of the scope that created them ({@code tenant_id}, {@code NULL} = platform);
+ * see {@link TenantOwnedRows}. A change-set the caller cannot see does not exist for that caller.
+ */
 @Service
 public class PlatformChangeSetService {
 
@@ -43,15 +51,16 @@ public class PlatformChangeSetService {
             Instant now = Instant.now();
             jdbcTemplate.update("""
                     INSERT INTO platform_change_sets (
-                        id, title, author, status, base_snapshot, ops_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, 'DRAFT', NULL, ?, ?, ?)
+                        id, title, author, status, base_snapshot, ops_json, created_at, updated_at, tenant_id
+                    ) VALUES (?, ?, ?, 'DRAFT', NULL, ?, ?, ?, ?)
                     """,
                     id,
                     title,
                     author,
                     objectMapper.writeValueAsString(ops),
                     Timestamp.from(now),
-                    Timestamp.from(now)
+                    Timestamp.from(now),
+                    TenantOwnedRows.ownerTenantId()
             );
             return require(id);
         } catch (Exception ex) {
@@ -60,34 +69,38 @@ public class PlatformChangeSetService {
     }
 
     public List<ChangeSetSummary> list(String status) {
+        TenantOwnedRows.Filter owner = TenantOwnedRows.filter("tenant_id");
         if (status == null || status.isBlank()) {
             return jdbcTemplate.query("""
                     SELECT id, title, author, status, created_at, updated_at
                     FROM platform_change_sets
+                    WHERE %s
                     ORDER BY updated_at DESC
-                    """,
-                    (rs, rowNum) -> summaryFromRow(rs)
+                    """.formatted(owner.sql()),
+                    (rs, rowNum) -> summaryFromRow(rs),
+                    owner.args()
             );
         }
         return jdbcTemplate.query("""
                 SELECT id, title, author, status, created_at, updated_at
                 FROM platform_change_sets
-                WHERE status = ?
+                WHERE status = ? AND %s
                 ORDER BY updated_at DESC
-                """,
+                """.formatted(owner.sql()),
                 (rs, rowNum) -> summaryFromRow(rs),
-                status.toUpperCase(Locale.ROOT)
+                owner.args(status.toUpperCase(Locale.ROOT))
         );
     }
 
     public ChangeSet require(String id) {
+        TenantOwnedRows.Filter owner = TenantOwnedRows.filter("tenant_id");
         List<ChangeSet> rows = jdbcTemplate.query("""
                 SELECT id, title, author, status, base_snapshot, ops_json, created_at, updated_at
                 FROM platform_change_sets
-                WHERE id = ?
-                """,
+                WHERE id = ? AND %s
+                """.formatted(owner.sql()),
                 (rs, rowNum) -> mapRow(rs),
-                id
+                owner.args(id)
         );
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Change-set not found: " + id);
@@ -97,6 +110,10 @@ public class PlatformChangeSetService {
 
     public Map<String, Object> preview(String id) {
         ChangeSet changeSet = require(id);
+        return inOwnerScope(id, () -> preview(id, changeSet));
+    }
+
+    private Map<String, Object> preview(String id, ChangeSet changeSet) {
         List<Map<String, Object>> conflicts = new ArrayList<>();
         List<Map<String, Object>> applicable = new ArrayList<>();
         for (ChangeOp op : changeSet.ops()) {
@@ -134,23 +151,49 @@ public class PlatformChangeSetService {
     @Transactional
     public Map<String, Object> apply(String id, boolean force) {
         ChangeSet changeSet = require(id);
-        Map<String, Object> preview = preview(id);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> conflicts = (List<Map<String, Object>>) preview.get("conflicts");
-        if (!conflicts.isEmpty() && !force) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Change-set has " + conflicts.size() + " conflicts");
-        }
-        List<String> applied = new ArrayList<>();
-        for (ChangeOp op : changeSet.ops()) {
-            applyOp(op, force);
-            applied.add(op.path());
-        }
+        List<String> applied = inOwnerScope(id, () -> {
+            Map<String, Object> preview = preview(id, changeSet);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> conflicts = (List<Map<String, Object>>) preview.get("conflicts");
+            if (!conflicts.isEmpty() && !force) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT, "Change-set has " + conflicts.size() + " conflicts");
+            }
+            List<String> paths = new ArrayList<>();
+            applyOps(changeSet, force, paths);
+            return paths;
+        });
         jdbcTemplate.update(
                 "UPDATE platform_change_sets SET status = 'APPLIED', updated_at = ? WHERE id = ?",
                 Timestamp.from(Instant.now()),
                 id
         );
         return Map.of("status", "APPLIED", "applied", applied, "count", applied.size());
+    }
+
+    private void applyOps(ChangeSet changeSet, boolean force, List<String> applied) {
+        for (ChangeOp op : changeSet.ops()) {
+            applyOp(op, force);
+            applied.add(op.path());
+        }
+    }
+
+    /**
+     * Runs a tenant's change-set work (conflict check and operations) in that tenant's scope, whoever applies it,
+     * so virtual paths resolve to the same objects for the preview and the apply.
+     */
+    private <T> T inOwnerScope(String id, Supplier<T> action) {
+        String owner = ownerTenantId(id);
+        return owner == null ? action.get() : ObjectTreeTenantContext.callWithTenant(owner, action);
+    }
+
+    private String ownerTenantId(String id) {
+        List<String> owners = jdbcTemplate.queryForList(
+                "SELECT tenant_id FROM platform_change_sets WHERE id = ?",
+                String.class,
+                id
+        );
+        return owners.isEmpty() ? null : owners.get(0);
     }
 
     private void applyOp(ChangeOp op, boolean force) {

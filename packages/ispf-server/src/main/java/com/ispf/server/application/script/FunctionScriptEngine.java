@@ -6,6 +6,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.FieldDefinition;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.model.DataSchema;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationMessageRelay;
 import com.ispf.server.application.function.ApplicationFunctionRuntime;
 import com.ispf.server.audit.AuditEventService;
@@ -154,6 +155,7 @@ public class FunctionScriptEngine {
             DataSchema outputSchema,
             ScriptExecutionContext context
     ) {
+        ApplicationExecutionBudgets.checkpoint();
         String type = step.path("type").asText();
         return switch (type) {
             case "selectOne" -> {

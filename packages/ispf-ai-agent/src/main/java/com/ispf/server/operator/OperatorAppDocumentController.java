@@ -33,8 +33,8 @@ public class OperatorAppDocumentController {
     }
 
     @GetMapping
-    public Map<String, Object> list(@PathVariable String appId) {
-        ensureAppExists(appId);
+    public Map<String, Object> list(@PathVariable("appId") String requestedAppId) {
+        String appId = canonicalAppId(requestedAppId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("appId", appId);
         result.put("count", documentService.count(appId));
@@ -43,8 +43,8 @@ public class OperatorAppDocumentController {
     }
 
     @GetMapping("/{docId}")
-    public Map<String, Object> get(@PathVariable String appId, @PathVariable String docId) {
-        ensureAppExists(appId);
+    public Map<String, Object> get(@PathVariable("appId") String requestedAppId, @PathVariable String docId) {
+        String appId = canonicalAppId(requestedAppId);
         OperatorAppDocumentRecord doc = documentService.get(appId, docId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
         Map<String, Object> result = new LinkedHashMap<>();
@@ -60,11 +60,11 @@ public class OperatorAppDocumentController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> upload(
-            @PathVariable String appId,
+            @PathVariable("appId") String requestedAppId,
             @RequestPart("file") MultipartFile file,
             @RequestParam(value = "description", required = false) String description
     ) throws Exception {
-        ensureAppExists(appId);
+        String appId = canonicalAppId(requestedAppId);
         try {
             OperatorAppDocumentRecord saved = documentService.upload(appId, file, description);
             Map<String, Object> result = new LinkedHashMap<>();
@@ -81,8 +81,8 @@ public class OperatorAppDocumentController {
     }
 
     @DeleteMapping("/{docId}")
-    public Map<String, Object> delete(@PathVariable String appId, @PathVariable String docId) {
-        ensureAppExists(appId);
+    public Map<String, Object> delete(@PathVariable("appId") String requestedAppId, @PathVariable String docId) {
+        String appId = canonicalAppId(requestedAppId);
         if (documentService.get(appId, docId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found");
         }
@@ -90,9 +90,12 @@ public class OperatorAppDocumentController {
         return Map.of("status", "OK", "docId", docId);
     }
 
-    private void ensureAppExists(String appId) {
+    /** Documents are keyed by the canonical (tenant-scoped) app id of a resolvable operator app. */
+    private String canonicalAppId(String appId) {
         try {
-            scopeService.resolve(appId);
+            return scopeService.resolve(appId).appId();
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
         } catch (Exception ex) {

@@ -12,6 +12,8 @@ This guide explains how to run automated tests and code quality checks when deve
 
 > **Tip for fast local verification:** run `testPrFast` (or `./tools/ci/pr-fast.sh` / `.\tools\ci\pr-fast.ps1`) before opening a PR rather than running `./gradlew test` across all 160+ driver modules at once.
 
+> **Backend tests need Python 3 on `PATH`** (override with `PYTHON`): `ContextPackContractParityTest` runs `tools/ai-pack/build.py` and `tools/driver-stubs/generate-driver-catalog-docs.py --check`; a failure prints the script's combined stdout/stderr.
+
 ```bash
 # Fast pre-PR backend suite (same as CI pr-fast)
 ./gradlew testPrFast \

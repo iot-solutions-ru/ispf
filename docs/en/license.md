@@ -62,7 +62,7 @@ Declarative bundle JSON is **not** platform source code; AGPL platform **does no
 
 ## AI agent output
 
-Output the AI agent produces in a customer's installation belongs to the customer; no warranty of originality; model provider terms may apply. Separate notice, not part of the license grant: [ai-output-rights](ai-output-rights.md) (draft, pending legal review).
+Output the AI agent produces in a customer's installation belongs to the customer; no warranty of originality; model provider terms may apply. Informational notice, separate from the license and not part of the license grant: [ai-output-rights](ai-output-rights.md).
 
 ## Distribution obligations
 

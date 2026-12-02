@@ -88,7 +88,8 @@ export function clearStoredSession(): void {
 export function getAuthHeaders(): Record<string, string> {
   const session = getStoredSession();
   if (session?.token) {
-    return { Authorization: `Bearer ${session.token}` };
+    // X-ISPF-Client only labels audit events as console-originated; it grants nothing.
+    return { Authorization: `Bearer ${session.token}`, "X-ISPF-Client": "web-console" };
   }
   return {};
 }

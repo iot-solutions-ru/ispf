@@ -83,6 +83,9 @@ dependencies {
     // Bundle manifest JSON Schema (ADR-0060). 3.x is Jackson 3 / JDK 17+ (same lane as ispf-server).
     implementation("com.networknt:json-schema-validator:3.0.9")
 
+    // OpenAPI 3 specification generated from Spring MVC controllers (API-only; no Swagger UI webjar).
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
+
     // Parquet export (parquet-mr + Avro + hadoop-common, ~57 MB of the bootJar) is an optional
     // runtime module discovered via ServiceLoader (HistoryParquetExporter in ispf-core).
     // Build a slimmer server without it: ./gradlew bootJar -Pispf.exportParquet=false
@@ -95,6 +98,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.mockito:mockito-core")
+    testImplementation("org.awaitility:awaitility")
     // Application outbox Kafka transport + BL-142 KafkaDriverRuntimeIntegrationTest.
     // Keep in lockstep with extra["kafka.version"] and ispf-driver-kafka clients.
     implementation("org.apache.kafka:kafka-clients:4.4.0")
@@ -114,6 +118,8 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-mssqlserver:2.0.5")
     // ADR-0079: MySQL 8.4 Flyway baseline gate (skips when Docker unavailable).
     testImplementation("org.testcontainers:testcontainers-mysql:2.0.5")
+    // Application SQL logins: server-side identifier / literal quoting on a real PostgreSQL (skips without Docker).
+    testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
     // ADR-0080: Oracle Database Free gate (opt-in; needs oracleLabJdbc on the test classpath).
     testImplementation("org.testcontainers:testcontainers-oracle-free:2.0.5")
 }

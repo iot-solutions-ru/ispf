@@ -4,7 +4,8 @@ info:
   version: "0.1.0"
   description: >
     Calls used on the local profile. Not the full API.
-    The server does not serve this file. /v3/api-docs and /swagger-ui.html return 404.
+    Full controller-generated OpenAPI 3 specs are served at /v3/api-docs and /v3/api-docs/platform
+    (developer+ by default) and /v3/api-docs/admin (admin); /swagger-ui.html remains disabled.
 servers:
   - url: http://localhost:8080
 paths:

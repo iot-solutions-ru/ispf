@@ -79,6 +79,8 @@ curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/objects
 | `GET/POST /api/v1/work-queue/**`, отмена экземпляра BPMN | ✓ | ✓ | ✓ | — |
 | `POST /api/v1/events/fire` | ✓ | ✓ | ✓ | — |
 | Конфигурация объектов, шаблонов, тревог, расписаний, деплой приложений, ИИ-студия | ✓ | ✓ | — | — |
+| Отфильтрованная спецификация OpenAPI 3 (`/v3/api-docs`, `/v3/api-docs/platform`; настраивается через `ispf.openapi.*`) | ✓ | ✓ | — | — |
+| Административная спецификация OpenAPI 3 (`/v3/api-docs/admin`, `/v3/api-docs.yaml/admin`) | ✓ | — | — | — |
 | Настройка прав (`.../acl`), пользователей (`/security/**`), бэкапов, метрик, федерации и тенантов | ✓ | — | — | — |
 
 ---

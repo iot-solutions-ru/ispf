@@ -50,6 +50,10 @@ public class BundleManifestValidator {
             "scada-mimic"
     );
 
+    public static Set<String> knownWidgetTypes() {
+        return KNOWN_WIDGET_TYPES;
+    }
+
     private final FunctionScriptValidator scriptValidator;
     private final BundleDependencyVerifier dependencyVerifier;
     private final CommercialBundleLicenseVerifier licenseVerifier;
@@ -124,6 +128,9 @@ public class BundleManifestValidator {
 
         if (appId == null || appId.isBlank()) {
             builder.addError("appId is required");
+        } else if (!ApplicationSchemaSupport.isValidAppId(appId)) {
+            builder.addError("appId must match [A-Za-z0-9._:-]{1,"
+                    + ApplicationSchemaSupport.MAX_APP_ID_LENGTH + "}");
         }
         int formatVersion = BundleFormatVersions.resolve(manifest.formatVersion());
         if (!BundleFormatVersions.isSupported(formatVersion)) {

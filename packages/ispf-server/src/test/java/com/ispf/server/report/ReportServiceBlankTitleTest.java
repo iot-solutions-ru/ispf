@@ -65,7 +65,7 @@ class ReportServiceBlankTitleTest {
 
     private ReportService service() {
         return new ReportService(
-                objectManager, null, null, null, null, null, null, null, null, null, null, null, null, null, null
+                objectManager, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null
         );
     }
 }

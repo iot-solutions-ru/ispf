@@ -3,6 +3,7 @@ package com.ispf.server.function;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.application.script.FunctionScriptEngine;
@@ -37,6 +38,7 @@ public class ScriptFunctionHandler implements FunctionHandler {
     private final BindingRefreshAfterCommit bindingRefreshAfterCommit;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final FunctionSignatureVerifier signatureVerifier;
+    private final ApplicationExecutionBudgets executionBudgets;
 
     public ScriptFunctionHandler(
             ObjectManager objectManager,
@@ -48,8 +50,10 @@ public class ScriptFunctionHandler implements FunctionHandler {
             @Lazy FunctionService functionService,
             BindingRefreshAfterCommit bindingRefreshAfterCommit,
             TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
-            FunctionSignatureVerifier signatureVerifier
+            FunctionSignatureVerifier signatureVerifier,
+            ApplicationExecutionBudgets executionBudgets
     ) {
+        this.executionBudgets = executionBudgets;
         this.objectManager = objectManager;
         this.applicationFunctionStore = applicationFunctionStore;
         this.scriptEngine = scriptEngine;
@@ -105,18 +109,21 @@ public class ScriptFunctionHandler implements FunctionHandler {
                 descriptor.outputSchema(),
                 nestedContext(objectPath, functionName, 0)
         );
-        // A stored path stays on the descriptor, but it selects a connection only while the script has SQL.
-        if (dataSourcePath != null && !dataSourcePath.isBlank()
-                && scriptValidator.containsSqlStep(descriptor.sourceBody())) {
-            tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath);
-            dataSourceSqlSession.runWithDataSource(
-                    dataSourcePath,
-                    jdbc -> FunctionScriptJdbcScope.run(jdbc, execute)
-            );
-        } else {
-            tenantLocalDataAccessGuard.requireExternalDataAccess();
-            schemaSession.runWithPlatformCatalog(execute);
-        }
+        executionBudgets.callFunction(objectPath, () -> {
+            // A stored path stays on the descriptor, but it selects a connection only while the script has SQL.
+            if (dataSourcePath != null && !dataSourcePath.isBlank()
+                    && scriptValidator.containsSqlStep(descriptor.sourceBody())) {
+                tenantLocalDataAccessGuard.requireAllowedDataSourcePath(dataSourcePath);
+                dataSourceSqlSession.runWithDataSource(
+                        dataSourcePath,
+                        jdbc -> FunctionScriptJdbcScope.run(jdbc, execute)
+                );
+            } else {
+                tenantLocalDataAccessGuard.requireExternalDataAccess();
+                schemaSession.runWithPlatformCatalog(execute);
+            }
+            return null;
+        });
         bindingRefreshAfterCommit.scheduleRefreshAfterFunction(objectPath, functionName);
         return outputHolder[0];
     }

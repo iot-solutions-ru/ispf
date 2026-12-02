@@ -19,13 +19,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 @EnableWebSecurity
 @Profile({"local", "test"})
-@EnableConfigurationProperties(IspfSecurityProperties.class)
+@EnableConfigurationProperties({IspfSecurityProperties.class, OpenApiProperties.class})
 public class LocalSecurityConfig {
 
     @Bean
     SecurityFilterChain localSecurityFilterChain(
             HttpSecurity http,
             IspfSecurityProperties properties,
+            OpenApiProperties openApiProperties,
             PlatformUserService userService,
             FederationOnBehalfOfFilter onBehalfOfFilter,
             TenantRlsFilter tenantRlsFilter,
@@ -52,7 +53,7 @@ public class LocalSecurityConfig {
             http.addFilterAfter(onBehalfOfFilter, LocalRoleHeaderFilter.class);
             http.addFilterAfter(tenantRlsFilter, FederationOnBehalfOfFilter.class);
             http.addFilterAfter(tenantTreeScopeFilter, TenantRlsFilter.class);
-            http.authorizeHttpRequests(IspfAuthorizationRules::apply);
+            http.authorizeHttpRequests(auth -> IspfAuthorizationRules.apply(auth, openApiProperties));
         } else {
             http.addFilterBefore(tenantRlsFilter, UsernamePasswordAuthenticationFilter.class);
             http.addFilterAfter(tenantTreeScopeFilter, TenantRlsFilter.class);

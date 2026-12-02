@@ -182,11 +182,14 @@ public class OperatorAgentController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message is required");
         }
         session.runState().setUiLocale(request.uiLocale());
+        String boundAppId = session.runState().operatorAppId() != null
+                ? session.runState().operatorAppId()
+                : scopeService.canonicalAppId(appId);
         try {
             if (async) {
                 agentService.submitOperatorTurn(
                         session,
-                        appId,
+                        boundAppId,
                         request.message(),
                         authentication,
                         actor(authentication)
@@ -199,7 +202,7 @@ public class OperatorAgentController {
             }
             return ResponseEntity.ok(agentService.runOperatorTurn(
                     session,
-                    appId,
+                    boundAppId,
                     request.message(),
                     authentication,
                     actor(authentication)
@@ -209,6 +212,8 @@ public class OperatorAgentController {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage(), ex);
             }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), ex);
+        } catch (ResponseStatusException ex) {
+            throw ex;
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (Exception ex) {
@@ -233,7 +238,7 @@ public class OperatorAgentController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not an operator agent session");
         }
         String bound = session.runState().operatorAppId();
-        if (bound != null && !bound.equals(appId)) {
+        if (bound != null && !bound.equals(scopeService.canonicalAppId(appId))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Session belongs to another operator app");
         }
         return session;

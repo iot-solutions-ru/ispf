@@ -46,7 +46,7 @@ class ApplicationMissingListTest {
                 new ApplicationDataService(apps, null, null, null, null),
                 null,
                 snapshots,
-                null, null, null, null, null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null, null, null, null, null
         );
         assertUnknown(() -> deploy.deployHistory("no-such-app"));
         verify(snapshots, never()).listHistory(any());

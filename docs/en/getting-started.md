@@ -94,7 +94,7 @@ The portable zip, the container, and a release JAR carry the built console insid
 |------|------------------|-------|
 | JDK | **17–27 to launch, 25 to run** | The wrapper uses `JAVA_HOME` when set, otherwise `PATH`. Compilation and the server use 25; the Foojay plugin in `settings.gradle.kts` downloads 25 when it is not already installed. The portable zip still needs 25 on the machine that runs `start.bat` / `start.sh`. |
 | Gradle | Included (`./gradlew` / `gradlew.bat`) | No separate installation needed |
-| Python | **3** | On `PATH`. `bootRun` regenerates the AI context pack before the server starts. |
+| Python | **3** | On `PATH`. `bootRun` regenerates the AI context pack before the server starts; backend tests (`ContextPackContractParityTest`) also run Python scripts. |
 | Node.js | **20+** | For the Web Console (`apps/web-console`), Terminal 2 |
 | Docker | Optional | Needed only if you want PostgreSQL, Keycloak, Mosquitto, and NATS locally |
 

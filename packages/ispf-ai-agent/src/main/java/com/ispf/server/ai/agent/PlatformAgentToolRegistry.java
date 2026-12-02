@@ -1,5 +1,6 @@
 package com.ispf.server.ai.agent;
 
+import com.ispf.server.audit.AuditActorScope;
 import com.ispf.server.driver.DriverRuntimeService;
 import com.ispf.server.ai.context.ContextPackSearchService;
 import com.ispf.server.ai.tool.AiToolRegistry;
@@ -462,7 +463,15 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             }
             return error;
         }
-        return tool.execute(args, context);
+        return AuditActorScope.callAsAgent(
+                new AuditActorScope.AgentInvocation(
+                        AuditActorScope.CHANNEL_AGENT,
+                        context.sessionId(),
+                        canonicalName,
+                        context.authentication()
+                ),
+                () -> tool.execute(args, context)
+        );
     }
 
 }

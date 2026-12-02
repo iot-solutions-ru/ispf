@@ -25,15 +25,16 @@ ISPF включает встроенные средства автоматиза
 
 ## 2. Пакет знаний платформы (`ContextPack`)
 
-Пакет знаний собирается при сборке проекта из актуальной документации и эталонных примеров `examples/*/bundle.json`:
+Пакет знаний собирается из актуальных кодовых реестров, документации и эталонных примеров `examples/*/bundle.json` (флаг `--check` проверяет отсутствие расхождений с кодом без перезаписи файлов; `--output <путь>` пишет единичный артефакт):
 
 ```bash
 python tools/ai-pack/build.py
+python tools/ai-pack/build.py --check
 ```
 
 Скрипт формирует файл `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`, содержащий:
-- схемы манифеста `bundle.json`, шагов скриптовых функций и типов виджетов;
-- каталог драйверов (`driverCatalog`), список возможностей (`featureIndex`) и сводки примеров (`exampleSummaries`);
+- автоматически извлечённые из реестров сервера и консоли `bundle.json` (`bundle.schema.json` / `BundleManifest`), шаги скриптовых функций (`FunctionScriptValidator` / `FunctionScriptEngine`) и типы виджетов (`BundleManifestValidator` / `dashboard.ts`);
+- каталог драйверов (`driverCatalog`, включая `maturity`, `readiness`, `evidence`, `capabilities`), список возможностей (`featureIndex`) и сводки примеров (`exampleSummaries`);
 - разбитую на фрагменты документацию (`docChunks`) с векторными и лексическими индексами для гибридного поиска (`search_context`, [ADR-0077](../en/decisions/0077-contextpack-hybrid-retrieval.md)).
 
 ### Автоматическая сводка о сервере (`PlatformBriefingService`)
@@ -131,10 +132,10 @@ ispf:
 ispf:
   ai:
     enabled: true
-    provider: openai-compatible   # noop | openai-compatible | ollama | custom-url
-    base-url: https://api.openai.com/v1
-    model: gpt-4o-mini
-    api-key-env: OPENAI_API_KEY
+    provider: openai-compatible   # по умолчанию noop; noop | openai-compatible | ollama | custom-url
+    base-url: http://llm.local:8000/v1   # по умолчанию пусто; здесь — свой сервер vLLM в сети предприятия
+    model: Qwen/Qwen2.5-14B-Instruct     # по умолчанию пусто; имя модели на этом сервере
+    api-key-env: OPENAI_API_KEY   # имя переменной окружения с ключом, если api-key не задан
     timeout-seconds: 600
     agent-max-steps: 256
     agent-max-tokens: 16384
@@ -145,6 +146,7 @@ ispf:
 
 - При `agent-require-approval-for-mutate: true` (по умолчанию в промышленном профиле) любые изменяющие действия (`create_object`, `import_package` и др.) приостанавливаются до нажатия кнопки **«Утвердить план»** в интерфейсе, а факт одобрения фиксируется в журнале аудита.
 - Ключ API считывается из переменной окружения, указанной в `api-key-env`, и никогда не сохраняется в базе данных или логах.
+- Встроенной модели и адреса «по умолчанию» нет: пока `base-url` пуст, агент сообщает, что провайдер не настроен, а BPMN-задача `LLM_COMPLETE` завершается ошибкой `LLM base URL is not configured` (при пустой модели — `LLM model is not configured`). Для YandexGPT и GigaChat отдельного адаптера нет; подключайте их только через OpenAI-совместимую точку доступа или шлюз, который вы проверили сами.
 
 ---
 
