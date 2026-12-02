@@ -1081,9 +1081,12 @@ public class EventCorrelatorService {
                 if (!text.equals(text.trim())) {
                     throw new IllegalArgumentException("eventName must not have surrounding whitespace");
                 }
-                if ("SEQUENCE".equals(patternName(node)) && text.equals(storedText(node, "secondEventName"))) {
-                    throw new IllegalArgumentException("secondEventName must differ from eventName");
-                }
+                validatePatternRules(
+                        patternName(node),
+                        text,
+                        storedText(node, "secondEventName"),
+                        storedInt(node, "windowSeconds")
+                );
             }
             case "secondEventName" -> validatePatternRules(
                     patternName(node),
