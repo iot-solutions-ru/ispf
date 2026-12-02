@@ -202,6 +202,8 @@ Deploy, package import (`POST /api/v1/platform/packages/import`, agent `import_p
 
 `detailsJson` carries `outcome` (`success` / `partial` / `failure`), `bundleVersion`, `previousVersion`, `actorKind`, `authMethod`, `tenantScope` (and `tenantId` for tenant callers), `source` when the entry point is known (`api.applications.deploy`, `api.packages.import`, `agent.import_package`, `git`), a manifest `diff` summary (per-section added / removed / changed counts and changed top-level fields), applied / removed / skipped counts and up to three error samples. AI callers add `channel` (`mcp`, `agent`, `solution_generator`), `agentTool` and `agentSessionId`. An optional `X-ISPF-Change-Reason` request header (max 500 characters) is stored as `reason`.
 
+`manifestSha256` is a change fingerprint for comparing audit events with each other. It is the SHA-256 of the manifest as the server parsed it (typed `BundleManifest`, serialized again, `license` block included), not of the request body. It does **not** match the license signature's `contentSha256` ([commercial licensing](commercial-licensing.md): raw manifest without `license`, canonical JSON with sorted keys), and must not be used to verify a signature.
+
 `GET .../deploy/history` rows add `deployedBy` and `actorKind` for deploys recorded after migration V102; older rows omit both fields.
 
 | `actorKind` | Meaning |
@@ -212,7 +214,7 @@ Deploy, package import (`POST /api/v1/platform/packages/import`, agent `import_p
 | `system` | No principal and no HTTP request (startup, schedulers) |
 | `unknown` | Anything the server cannot attribute reliably (role header in dev, federation on-behalf calls, anonymous requests) |
 
-`X-ISPF-Client` is declared by the client: it labels the event and never grants access. Audit writes are fail-open — a failed audit insert is logged at `ERROR` and does not block the deploy.
+`authMethod` (`session_token`, `oidc_jwt`, `ui_pack_session`, `federation_on_behalf`, `role_header`, `other`, `none`) is taken from the authentication the server installed, never from request headers. `X-ISPF-Client` is declared by the client: it only chooses between `human_ui` and `api_token` for a caller that already authenticated with a session or OIDC token, cannot produce `ai_agent`, `system` or a federation method, and never grants access. Audit writes are fail-open — a failed audit insert is logged at `ERROR` and does not block the deploy.
 
 ---
 
