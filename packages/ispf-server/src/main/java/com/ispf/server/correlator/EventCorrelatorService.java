@@ -839,6 +839,34 @@ public class EventCorrelatorService {
     }
 
     /**
+     * Direct variable write. Correlator create and update already require a declared source event
+     * when a target object is set, and then store the name themselves. A blank target object skips the lookup.
+     */
+    public void validateExternalSourceEvent(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"eventName".equals(name)) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text)) {
+            return;
+        }
+        validateSourceEvent(storedText(node, "targetObjectPath"), text);
+    }
+
+    private static String storedText(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .filter(String.class::isInstance)
+                .map(Object::toString)
+                .orElse("");
+    }
+
+    /**
      * Direct variable write. Correlator create and update already check the filter and then store it themselves.
      */
     public void validateExternalPayloadFilter(PlatformObject node, String name, DataRecord value) {
