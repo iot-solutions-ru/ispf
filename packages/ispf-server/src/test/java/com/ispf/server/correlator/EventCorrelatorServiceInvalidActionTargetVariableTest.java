@@ -47,7 +47,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class EventCorrelatorServiceInvalidSmsVariableTest {
+class EventCorrelatorServiceInvalidActionTargetVariableTest {
 
     private static final String CORRELATOR_PATH = "root.platform.correlators.sms-proof";
     private static final String VALID_TARGET = "79001234567|alarm";
