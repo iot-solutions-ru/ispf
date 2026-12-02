@@ -19,6 +19,7 @@ Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
 ### Added
 
+- **AI output rights notice (draft, pending legal review)** — [ai-output-rights](docs/en/ai-output-rights.md) / [ru](docs/ru/ai-output-rights.md): agent output produced in the customer's installation belongs to the customer, no warranty of originality, model provider terms may apply. Separate notice; `LICENSE`, `LICENSE-COMMERCIAL.md` and `NOTICE` are unchanged. Not to be released before legal sign-off.
 - **modbus-tcp SCADA write/poll** — typed HOLDING writes encode FLOAT/INT/DOUBLE with byte order via `encodeValue`; `holdingWriteFc` chooses FC06 or FC16 (default 16). Dense maps can batch FC01–FC04 reads with `pollMaxGap` (default `0` for install compatibility). Optional non-positive `*FrameOffset` aligns PDU starts with Modbus Poll-style frames. Partial poll success keeps the device RUNNING when at least one point reads; write verify + short holdoff reduce poll overwrite of a lagging PLC image.
 
 ### Changed
