@@ -5,6 +5,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.Variable;
 import com.ispf.core.object.VariableStorageMode;
 import com.ispf.server.api.dto.VariableDto;
@@ -258,6 +259,8 @@ public class ObjectVariableController {
                 platformUserService.syncVariableFromObject(path, name, value);
             }
             return VariableDto.from(variable);
+        } catch (UnknownObjectReferenceException e) {
+            throw e;
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {

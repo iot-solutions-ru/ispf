@@ -8,6 +8,7 @@ import com.ispf.core.object.EventLevel;
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.Variable;
 import com.ispf.server.api.ObjectVariableController;
 import com.ispf.server.api.dto.VariableDto;
@@ -197,6 +198,39 @@ class EventCorrelatorServiceMissingSourceEventVariableTest {
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("Unknown event: alarm", exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("targetObjectPath"), any());
+    }
+
+    @Test
+    void missingTargetObjectIsReportedAsNotFound() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(DEVICE_PATH, "alarm"));
+        when(objectManager.tree()).thenReturn(deviceTree());
+        DataRecord path = text("targetObjectPath", "root.platform.devices.no-such-device");
+
+        UnknownObjectReferenceException exception = assertThrows(
+                UnknownObjectReferenceException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, "targetObjectPath", path, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals("Unknown object: root.platform.devices.no-such-device", exception.getMessage());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("targetObjectPath"), any());
+    }
+
+    @Test
+    void sourceEventOnDeletedTargetObjectIsReportedAsNotFound() {
+        String deletedPath = "root.platform.devices.deleted-device";
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(deletedPath, "alarm"));
+        when(objectManager.tree()).thenReturn(deviceTree());
+        DataRecord name = text("eventName", "alarm");
+
+        UnknownObjectReferenceException exception = assertThrows(
+                UnknownObjectReferenceException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, "eventName", name, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals("Unknown object: " + deletedPath, exception.getMessage());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("eventName"), any());
     }
 
     @Test
