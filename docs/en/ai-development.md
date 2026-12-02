@@ -33,10 +33,11 @@ See [0004-ai-artifact-generation-gates](decisions/0004-ai-artifact-generation-ga
 
 ## ContextPack (FW-41)
 
-Build from docs and `examples/*/bundle.json`:
+Build from code registries, docs, and `examples/*/bundle.json` (`--check` verifies registry parity without writing files; `--output <path>` writes a single artifact):
 
 ```bash
 python tools/ai-pack/build.py
+python tools/ai-pack/build.py --check
 ```
 
 Outputs:
@@ -44,7 +45,7 @@ Outputs:
 - `ai/context/generated/ispf-context-pack.json`
 - `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`
 
-Pack includes bundle schema fields, script steps, widget types, API doc slices, reference examples, **driverCatalog**, **featureIndex**, **exampleSummaries**, **docCatalog** (index of all `docs/*.md`), **docChunks** for scored search, and **competitiveGapIndex** (readiness gap index from [competitive-scorecard](competitive-scorecard.md) — BL-182).
+`scriptSteps`, `widgetTypes`, `bundleManifest` / `bundleSchema`, and `driverCatalog` (including `maturity`, `readiness`, `evidence`, `capabilities`) are derived directly from the server registries (`FunctionScriptValidator` / `FunctionScriptEngine`, `BundleManifestValidator` / `apps/web-console/src/types/dashboard.ts`, `schema/bundle.schema.json` / `ApplicationBundleDeployService.BundleManifest`, and `DriverProductionMatrix` / `DriverCapabilityRegistry` / `DriverEvidenceRegistry`). Pack also includes API doc slices, reference examples, **featureIndex**, **exampleSummaries**, **docCatalog** (index of all `docs/*.md`), **docChunks** for scored search, and **competitiveGapIndex** (readiness gap index from [competitive-scorecard](competitive-scorecard.md) — BL-182).
 
 ### Hybrid retrieval (ADR-0077)
 

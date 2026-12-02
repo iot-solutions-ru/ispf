@@ -1,7 +1,7 @@
 # Local profile, http://localhost:8080. REST Client (Cursor / VS Code).
 # Login response field is token. Later requests read {{login.response.body.token}}.
 # GET /api/v1/drivers is operator or above. POST start, validate, and deploy need developer or admin. operator is 403 on those.
-# /v3/api-docs and /swagger-ui.html are 404. This file is not served by the process.
+# Full generated OpenAPI 3 is at /v3/api-docs (developer+ by default); /swagger-ui.html remains disabled.
 
 @baseUrl = http://localhost:8080
 @devicePath = root.platform.devices.demo-sensor-01

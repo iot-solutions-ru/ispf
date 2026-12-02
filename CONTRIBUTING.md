@@ -53,6 +53,8 @@ python tools/driver-stubs/generate-driver-catalog-docs.py
 
 ## Tests
 
+**Python 3 must be on `PATH` for backend tests:** `ContextPackContractParityTest` runs `tools/ai-pack/build.py` and `tools/driver-stubs/generate-driver-catalog-docs.py` (override the interpreter with the `PYTHON` environment variable). On failure the test prints the script's combined stdout/stderr.
+
 **Recommended pre-push** (matches [CI pr-fast](.github/workflows/ci.yml)):
 
 ```powershell

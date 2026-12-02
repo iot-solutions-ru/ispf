@@ -83,6 +83,9 @@ dependencies {
     // Bundle manifest JSON Schema (ADR-0060). 3.x is Jackson 3 / JDK 17+ (same lane as ispf-server).
     implementation("com.networknt:json-schema-validator:3.0.9")
 
+    // OpenAPI 3 specification generated from Spring MVC controllers (API-only; no Swagger UI webjar).
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
+
     // Parquet export (parquet-mr + Avro + hadoop-common, ~57 MB of the bootJar) is an optional
     // runtime module discovered via ServiceLoader (HistoryParquetExporter in ispf-core).
     // Build a slimmer server without it: ./gradlew bootJar -Pispf.exportParquet=false

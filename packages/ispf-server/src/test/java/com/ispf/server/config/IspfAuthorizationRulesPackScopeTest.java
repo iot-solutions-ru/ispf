@@ -45,6 +45,15 @@ class IspfAuthorizationRulesPackScopeTest {
         assertTrue(IspfAuthorizationRules.deniesPackScopedApi(request, "partner-app"));
     }
 
+    @Test
+    void openApiAndSwaggerPathsStayDeniedForScopedTokens() {
+        for (String path : new String[]{"/v3/api-docs", "/v3/api-docs/platform", "/v3/api-docs/admin", "/v3/api-docs.yaml/admin"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            request.setRequestURI(path);
+            assertTrue(IspfAuthorizationRules.deniesPackScopedApi(request, "partner-app"), path);
+        }
+    }
+
     private static MockHttpServletRequest agentRequest(String appId, String referer) {
         String path = "/api/v1/operator-apps/" + appId + "/agent/status";
         MockHttpServletRequest request = new MockHttpServletRequest("GET", path);

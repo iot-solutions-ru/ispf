@@ -21,7 +21,7 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 @EnableWebSecurity
 @Profile("!local & !test")
-@EnableConfigurationProperties(IspfSecurityProperties.class)
+@EnableConfigurationProperties({IspfSecurityProperties.class, OpenApiProperties.class})
 public class SecurityConfig {
 
     @Bean
@@ -39,6 +39,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            OpenApiProperties openApiProperties,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             FederationOnBehalfOfFilter onBehalfOfFilter,
             TenantRlsFilter tenantRlsFilter,
@@ -49,7 +50,7 @@ public class SecurityConfig {
                 // codeql[java/spring-disabled-csrf-protection]
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(IspfAuthorizationRules::apply)
+                .authorizeHttpRequests(auth -> IspfAuthorizationRules.apply(auth, openApiProperties))
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))

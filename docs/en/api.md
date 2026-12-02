@@ -8,7 +8,7 @@ Default base URL: `http://localhost:8080`
 
 **Authentication:** pass `Authorization: Bearer <token>` obtained from `POST /api/v1/auth/login` (in the `local` profile, demo accounts `admin`/`admin`, `developer`/`developer`, and `operator`/`operator` are seeded on an empty database; in production profiles, OIDC JWT tokens from Keycloak are also supported). For the complete role authorization matrix, see **[Security and RBAC (`security.md`)](security.md)**.
 
-**Runnable local-profile calls:** [local-session.http](../http/local-session.http), [local-session.ps1](../http/local-session.ps1), [Postman](../http/local-session.postman_collection.json). [OpenAPI](../http/local-session.openapi.yaml) covers only those calls. `/v3/api-docs` and `/swagger-ui.html` return 404.
+**Runnable local-profile calls:** [local-session.http](../http/local-session.http), [local-session.ps1](../http/local-session.ps1), [Postman](../http/local-session.postman_collection.json), and the minimal [local-session.openapi.yaml](../http/local-session.openapi.yaml) subset. Full machine-readable OpenAPI 3 contracts generated from the server controllers are served under `/v3/api-docs` (`developer+` by default); `/swagger-ui.html` remains disabled.
 
 ---
 
@@ -137,7 +137,31 @@ Full specification: **[Application Solutions (`applications.md`)](applications.m
 
 ---
 
-## 7. WebSocket and HTTP Status Codes
+## 7. Generated OpenAPI 3 Contract (`/v3/api-docs`)
+
+`ispf-server` generates an OpenAPI 3 specification directly from Spring MVC controllers via `OpenApiConfiguration` (`springdoc`), without publishing Swagger UI (`/swagger-ui.html` stays disabled).
+
+| Endpoint | Default Gate | Contents & Filtering Policy |
+|----------|--------------|-----------------------------|
+| `GET /v3/api-docs` · `/v3/api-docs.yaml` | `developer+` (`CONFIG`) | Filtered platform API contract: omits admin-only and internal routes and prunes unreferenced schemas. Public endpoints (`/api/v1/info`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/config`, `/api/v1/auth/me`) override `security` to `[]` |
+| `GET /v3/api-docs/platform` · `/v3/api-docs.yaml/platform` | `developer+` (`CONFIG`); `admin` when `include-admin-endpoints=true` | Filtered non-admin contract (always without admin routes). The auth gate is shared with `/v3/api-docs`, so it is raised to `admin` together with it when `include-admin-endpoints=true` |
+| `GET /v3/api-docs/admin` · `/v3/api-docs.yaml/admin` | `admin` (`ADMIN`) | Complete server contract including security, audit, federation, tenant, backup, runtime-settings, and license routes. Spring Boot Actuator routes are not documented in any spec (`springdoc.show-actuator=false`) |
+
+Excluded from the default and `platform` specs (`OpenApiEndpointPolicy`): `/api/v1/security/**`, `/api/v1/federation/**`, `/api/v1/tenants/**`, `/api/v1/audit/**`, `/api/v1/objects/by-path/acl`, `/api/v1/events/journal/purge`, `/api/v1/platform/{backup,runtime-settings,update,diagnostics,cluster,redis,nats,storage,mcp,reports,automation-index,metrics,function-invocations,function-audit-status,binding-invocations,binding-audit-status,installation-id,license}/**`, `/api/v1/agent/store-forward/**`, `/api/v1/ai/mcp`, `/api/v1/ai/agent/metrics`, `/api/v1/ai/agent/*/audit`, `/api/v1/alarm-shelves/requests/*/approve|reject`, `/api/v1/certification/**`, and `/api/v1/partners/**`. Actuator endpoints (`/actuator/**`) appear in no spec.
+
+| Property | Env Variable | Default | Notes |
+|----------|--------------|---------|-------|
+| `ispf.openapi.enabled` | `ISPF_OPENAPI_ENABLED` | `true` | Set `false` to disable `/v3/api-docs*` completely (`404` for authorized callers, `403` otherwise) |
+| `ispf.openapi.access-level` | `ISPF_OPENAPI_ACCESS_LEVEL` | `CONFIG` | One of `PUBLIC`, `READ`, `CONFIG` (`developer`/`admin`), `ADMIN` |
+| `ispf.openapi.include-admin-endpoints` | `ISPF_OPENAPI_INCLUDE_ADMIN_ENDPOINTS` | `false` | Includes admin routes in default `/v3/api-docs`; automatically escalates `/v3/api-docs` auth gate to `ADMIN` regardless of `access-level` |
+| `ispf.openapi.admin-group-enabled` | `ISPF_OPENAPI_ADMIN_GROUP_ENABLED` | `true` | Registers `/v3/api-docs/admin`; `/v3/api-docs/admin` always requires `admin` and `uiPackAppId`-scoped tokens are always `403` on all OpenAPI endpoints |
+| `ispf.openapi.server-url` | `ISPF_OPENAPI_SERVER_URL` | empty | Optional base URL published in `servers` (absolute, or relative such as `/`). Empty publishes no `servers`, so clients resolve the base URL from the request that fetched the spec |
+
+`info.license` is `AGPL-3.0-only OR LicenseRef-ISPF-Commercial` (dual licensing; `url` points to the [license overview](license.md), the description links `LICENSE` (AGPL-3.0) and `LICENSE-COMMERCIAL.md`).
+
+---
+
+## 8. WebSocket and HTTP Status Codes
 
 - **Live object tree WebSocket:** `WS /ws/objects` with header `Sec-WebSocket-Protocol: ispf-bearer, <token>`. Full message protocol: **[Messaging (`messaging.md`)](messaging.md)**.
 - **Standard HTTP status codes:** `200 OK`, `400 Bad Request` (validation error), `401 Unauthorized` / `403 Forbidden` (RBAC/ACL denied), `404 Not Found`, `409 Conflict` (`revision` mismatch), `423 Locked` (active subtree edit lease).

@@ -50,6 +50,10 @@ public class BundleManifestValidator {
             "scada-mimic"
     );
 
+    public static Set<String> knownWidgetTypes() {
+        return KNOWN_WIDGET_TYPES;
+    }
+
     private final FunctionScriptValidator scriptValidator;
     private final BundleDependencyVerifier dependencyVerifier;
     private final CommercialBundleLicenseVerifier licenseVerifier;

@@ -355,6 +355,12 @@ rest:
   - key: POST /api/v1/partners/enroll
     kind: global
     reason: Platform-wide partner directory and enrolment requests (BL-184); no tenant resource.
+  - key: GET /v3/api-docs/{group}
+    kind: global
+    reason: Generated OpenAPI contract per group (platform / admin); built from controller metadata only, never from tenant data, identical for every tenant. The admin group is global-admin only (IspfAuthorizationRules).
+  - key: GET /v3/api-docs.yaml/{group}
+    kind: global
+    reason: YAML twin of GET /v3/api-docs/{group}; same static contract, same access rules.
   - key: GET /api/v1/platform/docs
     kind: global
     reason: Allowlisted product documentation (PlatformDocsService); identical for every tenant.
