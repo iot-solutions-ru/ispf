@@ -114,6 +114,12 @@ class EventCorrelatorServiceNonPositiveMinOccurrencesTest {
     }
 
     @Test
+    void fractionalZeroMinOccurrencesIsRejected() {
+        DataSchema schema = DataSchema.builder("minOccurrences").field("value", FieldType.DOUBLE).build();
+        reject(DataRecord.single(schema, Map.of("value", 0.0d)), "minOccurrences must be >= 1");
+    }
+
+    @Test
     void minOccurrencesAboveIntRangeIsRejected() {
         DataSchema schema = DataSchema.builder("minOccurrences").field("value", FieldType.LONG).build();
         reject(
