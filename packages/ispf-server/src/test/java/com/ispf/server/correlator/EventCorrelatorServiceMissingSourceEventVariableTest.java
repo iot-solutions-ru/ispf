@@ -51,6 +51,7 @@ import static org.mockito.Mockito.when;
 class EventCorrelatorServiceMissingSourceEventVariableTest {
 
     private static final String DEVICE_PATH = "root.platform.devices.evt-proof";
+    private static final String OTHER_DEVICE_PATH = "root.platform.devices.evt-other";
     private static final String CORRELATOR_PATH = "root.platform.correlators.evt-proof";
     private static final Authentication ADMIN = new UsernamePasswordAuthenticationToken(
             "admin",
@@ -155,6 +156,122 @@ class EventCorrelatorServiceMissingSourceEventVariableTest {
         verify(objectManager).setVariableValue(CORRELATOR_PATH, "eventName", missing);
     }
 
+    @Test
+    void untrimmedSourceEventIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(DEVICE_PATH, "alarm"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "eventName",
+                        text("eventName", " alarm "),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("eventName must not have surrounding whitespace", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("eventName"), any());
+    }
+
+    @Test
+    void targetPathWithoutStoredEventIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(DEVICE_PATH, "alarm"));
+        when(objectManager.tree()).thenReturn(deviceTree());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "targetObjectPath",
+                        text("targetObjectPath", OTHER_DEVICE_PATH),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Unknown event: alarm", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("targetObjectPath"), any());
+    }
+
+    @Test
+    void targetPathWithStoredEventReachesSetVariableValue() {
+        PlatformObject correlator = correlatorNode(OTHER_DEVICE_PATH, "alarm");
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        when(objectManager.tree()).thenReturn(deviceTree());
+        DataRecord path = text("targetObjectPath", DEVICE_PATH);
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "targetObjectPath", path))
+                .thenReturn(correlator.getVariable("targetObjectPath").orElseThrow());
+
+        controller().setVariable(CORRELATOR_PATH, "targetObjectPath", path, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "targetObjectPath", path);
+    }
+
+    @Test
+    void unknownSecondEventIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorWithSecondEvent(DEVICE_PATH, "alarm"));
+        when(objectManager.tree()).thenReturn(deviceTree());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "secondEventName",
+                        text("secondEventName", "noSuchEvent7552"),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Unknown event: noSuchEvent7552", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("secondEventName"), any());
+    }
+
+    @Test
+    void untrimmedSecondEventIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorWithSecondEvent(DEVICE_PATH, "alarm"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "secondEventName",
+                        text("secondEventName", " alarm "),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("secondEventName must not have surrounding whitespace", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("secondEventName"), any());
+    }
+
+    @Test
+    void declaredSecondEventReachesSetVariableValue() {
+        PlatformObject correlator = correlatorWithSecondEvent(DEVICE_PATH, "cleared");
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        when(objectManager.tree()).thenReturn(deviceTree());
+        DataRecord alarm = text("secondEventName", "alarm");
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "secondEventName", alarm))
+                .thenReturn(correlator.getVariable("secondEventName").orElseThrow());
+
+        controller().setVariable(CORRELATOR_PATH, "secondEventName", alarm, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "secondEventName", alarm);
+    }
+
     private ObjectVariableController controller() {
         return new ObjectVariableController(
                 objectManager,
@@ -204,7 +321,29 @@ class EventCorrelatorServiceMissingSourceEventVariableTest {
         );
         device.addEvent(new EventDescriptor("alarm", "", null, EventLevel.INFO));
         tree.register(device);
+        PlatformObject other = new PlatformObject(
+                "evt-other",
+                OTHER_DEVICE_PATH,
+                ObjectType.DEVICE,
+                "other",
+                "",
+                null
+        );
+        other.addEvent(new EventDescriptor("cleared", "", null, EventLevel.INFO));
+        tree.register(other);
         return tree;
+    }
+
+    private static PlatformObject correlatorWithSecondEvent(String objectPath, String secondEventName) {
+        PlatformObject node = correlatorNode(objectPath, "alarm");
+        node.addVariable(new Variable(
+                "secondEventName",
+                textSchema("secondEventName"),
+                true,
+                true,
+                text("secondEventName", secondEventName)
+        ));
+        return node;
     }
 
     private static PlatformObject correlatorNode(String objectPath, String eventName) {

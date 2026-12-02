@@ -840,21 +840,48 @@ public class EventCorrelatorService {
 
     /**
      * Direct variable write. Correlator create and update already require a declared source event
-     * when a target object is set, and then store the name themselves. A blank target object skips the lookup.
+     * when a target object is set, and then store the trimmed name themselves. A blank target object
+     * skips the lookup. Writing {@code targetObjectPath} checks the names already stored, and
+     * {@code secondEventName} is checked the same way as {@code eventName}. A value with surrounding
+     * whitespace is rejected so the stored name matches the trimmed name create and update keep.
      */
     public void validateExternalSourceEvent(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.CORRELATOR
                 || value == null
                 || value.rowCount() == 0
-                || !"eventName".equals(name)) {
+                || (!"eventName".equals(name)
+                        && !"secondEventName".equals(name)
+                        && !"targetObjectPath".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
             return;
         }
-        validateSourceEvent(storedText(node, "targetObjectPath"), text);
+        if (!text.equals(text.trim())) {
+            throw new IllegalArgumentException(name + " must not have surrounding whitespace");
+        }
+        if ("eventName".equals(name)) {
+            validateSourceEvent(storedText(node, "targetObjectPath"), text);
+            return;
+        }
+        if ("secondEventName".equals(name)) {
+            String normalized = normalizeSecondEventName(text);
+            if (!text.equals(normalized)) {
+                throw new IllegalArgumentException("secondEventName must not have surrounding whitespace");
+            }
+            validateSecondSourceEvents(storedText(node, "targetObjectPath"), text);
+            return;
+        }
+        String eventName = storedText(node, "eventName");
+        if (!eventName.isBlank()) {
+            validateSourceEvent(text, eventName);
+        }
+        String secondEventName = storedText(node, "secondEventName");
+        if (!secondEventName.isBlank()) {
+            validateSecondSourceEvents(text, secondEventName);
+        }
     }
 
     private static String storedText(PlatformObject node, String name) {
