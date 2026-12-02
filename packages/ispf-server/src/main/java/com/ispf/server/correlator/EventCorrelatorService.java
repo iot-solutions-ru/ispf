@@ -894,6 +894,12 @@ public class EventCorrelatorService {
                 );
             }
             case "eventName" -> {
+                if (text.isBlank()) {
+                    throw new IllegalArgumentException("eventName is required");
+                }
+                if (!text.equals(text.trim())) {
+                    throw new IllegalArgumentException("eventName must not have surrounding whitespace");
+                }
                 if ("SEQUENCE".equals(patternName(node)) && text.equals(storedText(node, "secondEventName"))) {
                     throw new IllegalArgumentException("secondEventName must differ from eventName");
                 }

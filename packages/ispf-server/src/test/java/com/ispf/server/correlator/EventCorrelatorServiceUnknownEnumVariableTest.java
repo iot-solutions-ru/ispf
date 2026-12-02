@@ -234,6 +234,34 @@ class EventCorrelatorServiceUnknownEnumVariableTest {
     }
 
     @Test
+    void blankEventNameIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "eventName",
+                textSchema("eventName"),
+                true,
+                true,
+                text("eventName", "alarm")
+        ));
+        assertRejected(correlator, "eventName", "", "eventName is required");
+        assertRejected(correlator, "eventName", "   ", "eventName is required");
+    }
+
+    @Test
+    void eventNameWithSurroundingWhitespaceIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "eventName",
+                textSchema("eventName"),
+                true,
+                true,
+                text("eventName", "alarm")
+        ));
+        assertRejected(correlator, "eventName", " alarm", "eventName must not have surrounding whitespace");
+        assertRejected(correlator, "eventName", "alarm ", "eventName must not have surrounding whitespace");
+    }
+
+    @Test
     void webhookActionWithUnsafeStoredTargetIsRejected() {
         assertActionTypeRejected("SEND_WEBHOOK", "ftp://example.test/hook", null, "URL scheme must be http or https");
     }
