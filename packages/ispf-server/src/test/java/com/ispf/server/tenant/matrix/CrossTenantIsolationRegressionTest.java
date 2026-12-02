@@ -1,5 +1,6 @@
 package com.ispf.server.tenant.matrix;
 
+import com.ispf.server.object.ObjectManager;
 import com.ispf.server.tenant.matrix.CrossTenantFixture.Role;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -15,9 +16,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -136,6 +139,46 @@ class CrossTenantIsolationRegressionTest {
         assertThat(fixture.fingerprint().get("change-set:" + fixture.bChangeSetId)).doesNotContain("APPLIED");
         assertThat(call(get(changeSet), fixture.usersB.get(Role.TENANT_ADMIN)).getResponse().getStatus())
                 .isEqualTo(200);
+    }
+
+    @Test
+    void tenantChangeSetAppliedByPlatformAdminResolvesInItsOwnerScope() throws Exception {
+        ObjectManager objects = context.getBean(ObjectManager.class);
+        String virtualDevice = fixture.virtualOf(fixture.bDevicePath);
+        long revision = objects.require(fixture.bDevicePath).revision();
+        String displayName = "xt-owner-scope-" + fixture.platformAppId;
+        String current = createTenantBChangeSet(virtualDevice, revision, displayName);
+        String stale = createTenantBChangeSet(virtualDevice, revision + 1_000, "xt-stale-" + fixture.platformAppId);
+        String base = "/api/v1/platform/change-sets/";
+
+        JsonNode preview = objectMapper.readTree(
+                call(post(base + current + "/preview"), "admin").getResponse().getContentAsString());
+        assertThat(preview.path("conflictCount").asInt()).isZero();
+        assertThat(preview.path("applicable").get(0).path("status").asString()).isEqualTo("UPDATE");
+        assertThat(preview.path("applicable").get(0).path("currentRevision").asLong()).isEqualTo(revision);
+
+        JsonNode stalePreview = objectMapper.readTree(
+                call(post(base + stale + "/preview"), "admin").getResponse().getContentAsString());
+        assertThat(stalePreview.path("conflictCount").asInt()).isEqualTo(1);
+        assertThat(call(post(base + stale + "/apply"), "admin").getResponse().getStatus()).isEqualTo(409);
+
+        assertThat(call(post(base + current + "/apply"), "admin").getResponse().getStatus()).isEqualTo(200);
+        assertThat(objects.require(fixture.bDevicePath).displayName()).isEqualTo(displayName);
+    }
+
+    private String createTenantBChangeSet(String path, long expectedRevision, String displayName) throws Exception {
+        MvcResult created = call(post("/api/v1/platform/change-sets")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                        "title", displayName,
+                        "ops", List.of(Map.of(
+                                "op", "UPDATE_INFO",
+                                "path", path,
+                                "expectedRevision", expectedRevision,
+                                "payload", Map.of("displayName", displayName)))))),
+                fixture.usersB.get(Role.TENANT_ADMIN));
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        return objectMapper.readTree(created.getResponse().getContentAsString()).path("id").asString();
     }
 
     @Test
