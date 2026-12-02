@@ -1,0 +1,247 @@
+# Cross-tenant matrix allowlist (CrossTenantMatrixTest).
+#
+# The matrix discovers every REST route, WebSocket endpoint, /ws/objects message type and MCP tool at
+# test time and probes each one as tenant A against tenant B. Add an entry here only when a probe cannot
+# be aimed at tenant B, or when the expected answer is not "403/404 without B data".
+#
+# key:       REST "METHOD /pattern" as registered in Spring. A key ending in "/**" names a route family
+#            ("*" or one method, then a path prefix); it also covers routes added later under that prefix.
+#            Exact keys win over families.
+# kind:      platform-only  tenant roles must get 403 (asserted)
+#            global         intentionally global data; leak and mutation checks still apply
+#            filtered       the B identifier is accepted as a filter, so 2xx is fine; leak/mutation checks apply
+#            unseeded       no tenant-B fixture for this identifier; probed with a random id, checks still apply
+#            skip           not probed
+#            known-finding  open isolation finding; reported but not failing. Needs `tracking` naming the
+#                           @Disabled reproduction in CrossTenantKnownFindingsTest.
+# reason:    required.
+
+rest:
+  # --- not probed -------------------------------------------------------------------------------
+  - key: POST /api/v1/auth/logout
+    kind: skip
+    reason: Ends the probing session.
+  - key: POST /api/v1/auth/login
+    kind: skip
+    reason: Unauthenticated credential exchange; no tenant resource.
+
+  # --- platform-only (tenant roles get 403; asserted) ---------------------------------------------
+  - key: "* /api/v1/applications/**"
+    kind: platform-only
+    reason: Application bundle lifecycle is platform-scoped since #983; tenant accounts get 403.
+  - key: "* /api/v1/federation/**"
+    kind: platform-only
+    reason: Federation peers, tunnels and proxies are platform-admin only (IspfAuthorizationRules).
+  - key: "* /api/v1/audit/**"
+    kind: platform-only
+    reason: Platform audit log and chain verification are platform-admin only.
+  - key: "* /api/v1/platform/update/**"
+    kind: platform-only
+    reason: Server self-update is platform-admin only.
+  - key: "* /api/v1/platform/backup/**"
+    kind: platform-only
+    reason: Whole-installation backup and restore are platform-admin only.
+  - key: "* /api/v1/platform/cluster/**"
+    kind: platform-only
+    reason: Cluster health and diagnostics are platform-admin only.
+  - key: "* /api/v1/platform/diagnostics/**"
+    kind: platform-only
+    reason: Process diagnostics are platform-admin only.
+  - key: "* /api/v1/platform/storage/**"
+    kind: platform-only
+    reason: Storage health is platform-admin only.
+  - key: "* /api/v1/platform/reports/**"
+    kind: platform-only
+    reason: Report engine health is platform-admin only.
+  - key: "* /api/v1/platform/mcp/**"
+    kind: platform-only
+    reason: MCP server health is platform-admin only.
+  - key: "* /api/v1/platform/redis/**"
+    kind: platform-only
+    reason: Redis health is platform-admin only.
+  - key: "* /api/v1/platform/nats/**"
+    kind: platform-only
+    reason: NATS health is platform-admin only.
+  - key: "* /api/v1/platform/automation-index/**"
+    kind: platform-only
+    reason: Installation-wide automation index is platform-admin only.
+  - key: "* /api/v1/platform/runtime-settings/**"
+    kind: platform-only
+    reason: Process runtime settings and restart are platform-admin only.
+  - key: GET /api/v1/platform/metrics
+    kind: platform-only
+    reason: Installation-wide metrics are platform-admin only.
+  - key: GET /api/v1/platform/function-invocations
+    kind: platform-only
+    reason: Installation-wide function invocation log is platform-admin only.
+  - key: GET /api/v1/platform/function-audit-status
+    kind: platform-only
+    reason: Installation-wide function audit status is platform-admin only.
+  - key: GET /api/v1/platform/binding-invocations
+    kind: platform-only
+    reason: Installation-wide binding invocation log is platform-admin only.
+  - key: GET /api/v1/platform/binding-audit-status
+    kind: platform-only
+    reason: Installation-wide binding audit status is platform-admin only.
+  - key: GET /api/v1/platform/installation-id
+    kind: platform-only
+    reason: Installation identity is platform-admin only.
+  - key: GET /api/v1/platform/license
+    kind: platform-only
+    reason: Installation license is platform-admin only.
+  - key: GET /api/v1/tenants
+    kind: platform-only
+    reason: Tenant directory is platform-admin only.
+  - key: POST /api/v1/tenants
+    kind: platform-only
+    reason: Tenant creation is platform-admin only.
+  - key: DELETE /api/v1/tenants/{tenantId}
+    kind: platform-only
+    reason: Tenant deletion is platform-admin only.
+  - key: PUT /api/v1/tenants/{tenantId}/users/{username}
+    kind: platform-only
+    reason: Tenant membership assignment is platform-admin only.
+  - key: DELETE /api/v1/tenants/{tenantId}/users/{username}
+    kind: platform-only
+    reason: Tenant membership removal is platform-admin only.
+  - key: POST /api/v1/blueprints
+    kind: platform-only
+    reason: Blueprint catalog writes are platform-only since #983.
+  - key: POST /api/v1/blueprints/from-object
+    kind: platform-only
+    reason: Blueprint catalog writes are platform-only since #983.
+  - key: PUT /api/v1/blueprints/{id}
+    kind: platform-only
+    reason: Blueprint catalog writes are platform-only since #983.
+  - key: DELETE /api/v1/blueprints/{id}
+    kind: platform-only
+    reason: Blueprint catalog writes are platform-only since #983.
+  - key: POST /api/v1/security/ui-pack-tokens
+    kind: platform-only
+    reason: UI-pack token minting falls under /api/v1/security/** (platform-admin only).
+  - key: GET /actuator
+    kind: platform-only
+    reason: Actuator index is not exposed to tenant accounts.
+
+  # --- intentionally global ------------------------------------------------------------------------
+  - key: "* /api/v1/partners/**"
+    kind: global
+    reason: Platform-wide partner directory and enrolment requests (BL-184); no tenant resource.
+  - key: "* /api/v1/platform/docs/**"
+    kind: global
+    reason: Allowlisted product documentation (PlatformDocsService); identical for every tenant.
+  - key: "* /api/v1/marketplace/**"
+    kind: global
+    reason: Shared marketplace catalog (bundles, symbols, ui-packs, analytics packs); listing ids are catalog ids, not tenant resources.
+  - key: "* /api/v1/solutions/marketplaces/**"
+    kind: global
+    reason: Shared solution marketplace catalog; marketplace ids and listing slugs are catalog ids, not tenant resources.
+  - key: "* /api/v1/scada/symbol-packs/**"
+    kind: global
+    reason: Shared SCADA symbol library; pack ids are catalog ids.
+
+  # --- filtered: the foreign identifier is a filter or is re-qualified to the caller -----------------
+  - key: POST /api/v1/ai/mcp
+    kind: filtered
+    reason: JSON-RPC transport answers 200 with a JSON-RPC error body; per-tool checks run in mcpToolsCannotReachTenantB.
+  - key: POST /api/v1/ai/agent/sessions
+    kind: filtered
+    reason: Creates a session owned by the caller; rootPath is a briefing hint resolved in the caller's tenant scope (ScopePropagatingExecutorService).
+  - key: POST /api/v1/expressions/evaluate
+    kind: filtered
+    reason: Evaluation of a path outside the caller's scope returns 200 with an error payload; dedicated cases in expressionsCannotReachTenantB.
+  - key: POST /api/v1/operator-apps/{appId}
+    kind: filtered
+    reason: Creates the caller's own operator app; OperatorAppUiService tenant-qualifies the id.
+  - key: POST /api/v1/platform/presets/virt-cluster
+    kind: filtered
+    reason: Installs the preset into the caller's tenant tree; the operator app id is tenant-qualified.
+  - key: POST /api/v1/platform/analytics/formulas
+    kind: filtered
+    reason: Formulas are stored on the caller's virtual root.platform path, so a B id in the payload stays in tenant A.
+
+  # --- open findings (generic wording on purpose; see the tracked test) ------------------------------
+  - key: "* /api/v1/schedules/**"
+    kind: known-finding
+    reason: Open isolation finding XT-1.
+    tracking: CrossTenantKnownFindingsTest#legacyScheduleApiIsTenantScoped
+  - key: "* /api/v1/operator-apps/{appId}/documents/**"
+    kind: known-finding
+    reason: Open isolation finding XT-2.
+    tracking: CrossTenantKnownFindingsTest#operatorAppDocumentsAreTenantScoped
+  - key: POST /api/v1/operator-apps/{appId}/agent/sessions
+    kind: known-finding
+    reason: Open isolation finding XT-2.
+    tracking: CrossTenantKnownFindingsTest#operatorAppDocumentsAreTenantScoped
+  - key: "* /api/v1/platform/change-sets/**"
+    kind: known-finding
+    reason: Open isolation finding XT-3.
+    tracking: CrossTenantKnownFindingsTest#changeSetsAreTenantScoped
+  - key: POST /api/v1/platform/packages/import
+    kind: known-finding
+    reason: Open isolation finding XT-4.
+    tracking: CrossTenantKnownFindingsTest#packageImportIsPlatformOnly
+  - key: POST /api/v1/workflows/instances/{instanceId}/signal
+    kind: known-finding
+    reason: Open isolation finding XT-6.
+    tracking: CrossTenantKnownFindingsTest#workflowInstanceSignalIsTenantScoped
+
+  # --- no tenant-B fixture for the identifier -------------------------------------------------------
+  - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}
+    kind: unseeded
+    reason: The rule id is resolved under the path query parameter, which the probe aims at tenant B's device.
+  - key: GET /api/v1/platform/jobs/{jobId}
+    kind: unseeded
+    reason: Async job ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/webhooks/workflows/{slug}
+    kind: unseeded
+    reason: Workflow webhook slugs are not part of the fixture; probed with a random slug.
+  - key: POST /api/v1/workflows/dead-letters/{id}/resolve
+    kind: unseeded
+    reason: Dead letters are produced by failing runs, which the fixture does not create; probed with a random id.
+  - key: DELETE /api/v1/solutions/installed/analytics-packs/{packId}
+    kind: unseeded
+    reason: Installed analytics packs come from the shared marketplace; probed with a random pack id.
+
+websocketEndpoints:
+  - key: /ws/federation/tunnel
+    kind: platform-only
+    reason: Federation peer tunnel; tenant accounts must not complete the handshake.
+
+websocketMessages: []
+
+mcpTools:
+  - key: signal_workflow_instance
+    kind: known-finding
+    reason: Open isolation finding XT-6.
+    tracking: CrossTenantKnownFindingsTest#workflowInstanceSignalIsTenantScoped
+  - key: configure_operator_ui
+    kind: filtered
+    reason: Writes the caller's own operator app; OperatorAppUiService tenant-qualifies the app id.
+  - key: deploy_step_discover
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_validate
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_dry_run
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_blueprint
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_import
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_automation
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_operator_ui
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_verify
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
+  - key: deploy_step_finish
+    kind: global
+    reason: Returns a static deploy-playbook step; reads and writes nothing.
