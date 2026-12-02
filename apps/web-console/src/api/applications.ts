@@ -11,6 +11,9 @@ export interface DeployHistoryEntry {
   version: string;
   deployedAt: string;
   active: boolean;
+  /** Absent for rows recorded before the server stored deploy authors. */
+  deployedBy?: string;
+  actorKind?: "human_ui" | "api_token" | "ai_agent" | "system" | "unknown" | string;
 }
 
 export interface DeployRollbackResult {

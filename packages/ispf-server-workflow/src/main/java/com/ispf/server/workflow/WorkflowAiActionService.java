@@ -109,15 +109,12 @@ public class WorkflowAiActionService {
         return result;
     }
 
-    private ResolvedLlmEndpoint resolveEndpoint(String modelRef, int timeoutMs) {
+    private ResolvedLlmEndpoint resolveEndpoint(String modelRef, int timeoutMs) throws WorkflowException {
         Duration timeout = timeoutMs > 0
                 ? Duration.ofMillis(timeoutMs)
                 : Duration.ofSeconds(Math.max(1, aiProperties.getTimeoutSeconds()));
 
         String baseUrl = aiProperties.getBaseUrl();
-        if (baseUrl == null || baseUrl.isBlank()) {
-            baseUrl = "https://api.openai.com/v1";
-        }
         String apiKey = platformApiKey();
         String model = aiProperties.getModel();
 
@@ -137,6 +134,16 @@ public class WorkflowAiActionService {
             } else {
                 model = modelRef;
             }
+        }
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new WorkflowException(
+                    "LLM base URL is not configured: set ISPF_AI_BASE_URL (ispf.ai.base-url) "
+                            + "or baseUrl in the metadata of the modelRef credential");
+        }
+        if (model == null || model.isBlank()) {
+            throw new WorkflowException(
+                    "LLM model is not configured: set ISPF_AI_MODEL (ispf.ai.model), "
+                            + "or model in the metadata of the modelRef credential, or use a model id as modelRef");
         }
         return new ResolvedLlmEndpoint(baseUrl, model, apiKey == null ? "" : apiKey, timeout);
     }

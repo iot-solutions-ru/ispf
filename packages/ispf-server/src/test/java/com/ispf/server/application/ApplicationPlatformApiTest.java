@@ -834,7 +834,7 @@ class ApplicationPlatformApiTest {
 
     @Test
     void warehouseReferenceAppUsesMapScriptOnly() throws Exception {
-        String whAppId = "warehouse";
+        String whAppId = "whmap";
         mockMvc.perform(post("/api/v1/applications")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -842,7 +842,7 @@ class ApplicationPlatformApiTest {
                                   "appId": "%s",
                                   "displayName": "Warehouse Reference App",
                                   "tablePrefix": "",
-                                  "schemaName": "app_warehouse"
+                                  "schemaName": "app_whmap"
                                 }
                                 """.formatted(whAppId)))
                 .andExpect(status().isOk());
@@ -853,7 +853,7 @@ class ApplicationPlatformApiTest {
                                 {
                                   "version": "1.0.0",
                                   "displayName": "Warehouse Reference App",
-                                  "schemaName": "app_warehouse",
+                                  "schemaName": "app_whmap",
                                   "migrations": [
                                     {
                                       "id": "wh_schema",
@@ -863,7 +863,7 @@ class ApplicationPlatformApiTest {
                                   "functions": [
                                     {
                                       "objectPath": "%s",
-                                      "functionName": "warehouse_listLocations",
+                                      "functionName": "whmap_listLocations",
                                       "version": "1",
                                       "descriptor": {
                                         "inputSchema": { "name": "in", "fields": [] },
@@ -901,7 +901,7 @@ class ApplicationPlatformApiTest {
                         .content("""
                                 {
                                   "objectPath": "%s",
-                                  "functionName": "warehouse_listLocations",
+                                  "functionName": "whmap_listLocations",
                                   "wireProfile": "ispf-operator-v1",
                                   "input": { "schema": { "name": "in", "fields": [] }, "rows": [{}] }
                                 }

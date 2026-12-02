@@ -996,11 +996,10 @@ final class AgentTreeTools {
                 }
                 try {
                     boolean runTests = !Boolean.FALSE.equals(arguments.get("runTests"));
-                    Map<String, Object> deployed = bundleDeployService.deploy(
+                    Map<String, Object> deployed = bundleDeployService.importPackage(
                             packageId,
                             parsed,
-                            false,
-                            true,
+                            "agent.import_package",
                             runTests
                     );
                     if ("OK".equals(String.valueOf(deployed.get("status")))) {

@@ -793,7 +793,7 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        Long window = readWindow(raw);
+        Long window = readLongValue(raw);
         if (window == null) {
             if (raw instanceof Number || isNumericText(raw)) {
                 throw new IllegalArgumentException("windowSeconds must be an integer");
@@ -831,7 +831,7 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        Long occurrences = readWindow(raw);
+        Long occurrences = readLongValue(raw);
         if (occurrences == null) {
             if (raw instanceof Number || isNumericText(raw)) {
                 throw new IllegalArgumentException("minOccurrences must be an integer");
@@ -846,18 +846,6 @@ public class EventCorrelatorService {
         }
     }
 
-    private static boolean isNumericText(Object raw) {
-        if (!(raw instanceof String text) || text.isBlank()) {
-            return false;
-        }
-        try {
-            Double.parseDouble(text.trim());
-            return true;
-        } catch (NumberFormatException ex) {
-            return false;
-        }
-    }
-
     private static String patternName(PlatformObject node) {
         return node.getVariable("patternType")
                 .flatMap(variable -> variable.value())
@@ -866,7 +854,7 @@ public class EventCorrelatorService {
                 .orElse("COUNT");
     }
 
-    private static Long readWindow(Object raw) {
+    private static Long readLongValue(Object raw) {
         if (raw instanceof Integer || raw instanceof Long || raw instanceof Short || raw instanceof Byte) {
             return ((Number) raw).longValue();
         }
@@ -897,6 +885,48 @@ public class EventCorrelatorService {
             return null;
         }
         return (long) value;
+    }
+
+    /**
+     * Direct variable write. Correlator create and update already reject a negative cooldown
+     * or sequence gap and then store the value themselves. Zero stays allowed. A value above
+     * {@link Integer#MAX_VALUE} is rejected so {@code intValue()} cannot wrap it to a negative delay.
+     * An integral fraction such as {@code -3.0} is read as that integer; a non-integral number is rejected.
+     */
+    public void validateExternalCooldown(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"cooldownSeconds".equals(name) && !"sequenceGapSeconds".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        Long seconds = readLongValue(raw);
+        if (seconds == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException(name + " must be an integer");
+            }
+            return;
+        }
+        if (seconds < 0) {
+            throw new IllegalArgumentException(name + " must not be negative");
+        }
+        if (seconds > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(name + " must be <= " + Integer.MAX_VALUE);
+        }
+    }
+
+    private static boolean isNumericText(Object raw) {
+        if (!(raw instanceof String text) || text.isBlank()) {
+            return false;
+        }
+        try {
+            Double.parseDouble(text.trim());
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
+        }
     }
 
     /**
