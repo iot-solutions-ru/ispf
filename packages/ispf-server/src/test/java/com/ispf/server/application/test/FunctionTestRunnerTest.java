@@ -4,7 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.server.application.data.ApplicationDataStore;
-import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.function.ApplicationFunctionHandler;
 import com.ispf.server.application.function.ApplicationFunctionRuntime;
 import com.ispf.server.application.function.ApplicationFunctionStore;
@@ -52,7 +52,7 @@ class FunctionTestRunnerTest {
     @Mock
     private ApplicationDataStore dataStore;
     @Mock
-    private ApplicationSchemaSession schemaSession;
+    private ApplicationSqlSandbox schemaSession;
     @Mock
     private PlatformScriptBridge platformScriptBridge;
     @Mock

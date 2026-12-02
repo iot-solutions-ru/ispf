@@ -28,6 +28,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public class BlueprintEngine {
 
+    /** Parameter holding the tenant that owns a blueprint; absent for platform blueprints. */
+    public static final String OWNER_TENANT_PARAM = "ownerTenantId";
+
     private final BlueprintRegistry registry;
     private final ObjectTree objectTree;
     private final ExpressionEngine expressionEngine;
@@ -642,8 +645,10 @@ public class BlueprintEngine {
                 throw new BlueprintException("Blueprint inheritance cycle detected involving: " + current.name());
             }
             String ref = parentRef;
+            BlueprintDefinition child = current;
             current = registry.findById(ref)
                     .or(() -> registry.findByName(ref))
+                    .filter(parent -> mayExtend(child, parent))
                     .orElseThrow(() -> new BlueprintException("Parent model not found: " + ref));
         }
         Collections.reverse(leafToRoot);
@@ -817,6 +822,7 @@ public class BlueprintEngine {
         }
         Set<String> visitedIds = new LinkedHashSet<>();
         visitedIds.add(model.id());
+        BlueprintDefinition child = model;
         String currentRef = parentRef;
         while (currentRef != null && !currentRef.isBlank()) {
             if (currentRef.equals(model.id()) || currentRef.equals(model.name())) {
@@ -829,11 +835,26 @@ public class BlueprintEngine {
                 return;
             }
             BlueprintDefinition next = nextOpt.get();
+            if (!mayExtend(child, next)) {
+                throw new BlueprintException("Parent model not found: " + ref);
+            }
             if (!visitedIds.add(next.id()) || next.name().equals(model.name())) {
                 throw new BlueprintException("Blueprint inheritance cycle detected involving: " + model.name());
             }
+            child = next;
             currentRef = next.parameters().get("extendsBlueprintId");
         }
+    }
+
+    /** A blueprint inherits only from platform blueprints or from blueprints of its own tenant. */
+    static boolean mayExtend(BlueprintDefinition child, BlueprintDefinition parent) {
+        String parentOwner = ownerTenantId(parent);
+        return parentOwner == null || parentOwner.equals(ownerTenantId(child));
+    }
+
+    public static String ownerTenantId(BlueprintDefinition model) {
+        String owner = model.parameters() == null ? null : model.parameters().get(OWNER_TENANT_PARAM);
+        return owner == null || owner.isBlank() ? null : owner.trim();
     }
 
     private void assertSuitable(BlueprintDefinition model, PlatformObject target) {

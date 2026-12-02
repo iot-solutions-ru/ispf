@@ -41,5 +41,9 @@ data:
         enabled: {{ .Values.ispf.clickhouse.enabled }}
       nats:
         enabled: {{ .Values.ispf.nats.enabled }}
+      applications:
+        sql-isolation:
+          mode: {{ .Values.ispf.applications.sqlIsolationMode | default "auto" | quote }}
+          max-pool-size: {{ .Values.ispf.applications.sqlIsolationMaxPoolSize | default 4 }}
 {{- end }}
 {{- end }}

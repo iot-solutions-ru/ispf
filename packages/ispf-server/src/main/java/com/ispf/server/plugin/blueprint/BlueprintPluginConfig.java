@@ -38,7 +38,8 @@ public class BlueprintPluginConfig {
             BlueprintPersistenceService blueprintPersistence,
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
-            WatchMixinIndex watchMixinIndex
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership blueprintTenantOwnership
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.MIXIN,
@@ -47,7 +48,8 @@ public class BlueprintPluginConfig {
                 blueprintPersistence,
                 blueprintApplicationService,
                 objectManager,
-                watchMixinIndex
+                watchMixinIndex,
+                blueprintTenantOwnership
         );
     }
 
@@ -58,7 +60,8 @@ public class BlueprintPluginConfig {
             BlueprintPersistenceService blueprintPersistence,
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
-            WatchMixinIndex watchMixinIndex
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership blueprintTenantOwnership
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.INSTANCE,
@@ -67,7 +70,8 @@ public class BlueprintPluginConfig {
                 blueprintPersistence,
                 blueprintApplicationService,
                 objectManager,
-                watchMixinIndex
+                watchMixinIndex,
+                blueprintTenantOwnership
         );
     }
 
@@ -78,7 +82,8 @@ public class BlueprintPluginConfig {
             BlueprintPersistenceService blueprintPersistence,
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
-            WatchMixinIndex watchMixinIndex
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership blueprintTenantOwnership
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.SINGLETON,
@@ -87,7 +92,8 @@ public class BlueprintPluginConfig {
                 blueprintPersistence,
                 blueprintApplicationService,
                 objectManager,
-                watchMixinIndex
+                watchMixinIndex,
+                blueprintTenantOwnership
         );
     }
 }

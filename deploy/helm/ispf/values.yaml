@@ -52,7 +52,16 @@ ispf:
     warmEnabled: false
     hotRetentionDays: 7
     warmRetentionDays: 90
+  applications:
+    # ispf.applications.sql-isolation.mode: auto | required | off.
+    # Application SQL runs as a per-schema login (ispf_app_<schema>). On PostgreSQL the database user
+    # below needs CREATEROLE, pg_hba.conf must accept those logins (PG16+: /^ispf_app_), and PgBouncer
+    # auth_file must list them. PG <= 14: revoke CREATE on schema public from PUBLIC.
+    # See docs/en/release-upgrade.md § Platform upgrade: application SQL logins.
+    sqlIsolationMode: auto
+    sqlIsolationMaxPoolSize: 4
 
+# The chart does not create the database user: grant it CREATEROLE (see ispf.applications above).
 postgresql:
   enabled: true
   auth:

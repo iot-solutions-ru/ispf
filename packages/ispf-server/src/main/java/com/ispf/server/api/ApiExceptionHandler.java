@@ -5,11 +5,13 @@ import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
+import com.ispf.server.application.data.ApplicationSqlIsolationUnavailableException;
 import com.ispf.server.tenant.TenantDirectoryUnavailableException;
 import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
 import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -28,6 +30,12 @@ public class ApiExceptionHandler {
 
     /** PostgreSQL {@code RAISE EXCEPTION} / plpgsql raise_exception. */
     private static final String PG_RAISE_EXCEPTION = "P0001";
+    /** PostgreSQL {@code insufficient_privilege}. */
+    private static final String PG_INSUFFICIENT_PRIVILEGE = "42501";
+    /** H2 {@code NOT_ENOUGH_RIGHTS_FOR_1}. */
+    private static final int H2_NOT_ENOUGH_RIGHTS = 90096;
+    /** H2 {@code ADMIN_RIGHTS_REQUIRED}. */
+    private static final int H2_ADMIN_RIGHTS_REQUIRED = 90040;
 
     @ExceptionHandler(ObjectNotFoundException.class)
     public ProblemDetail handleObjectNotFound(ObjectNotFoundException exception) {
@@ -141,6 +149,9 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(UncategorizedSQLException.class)
     public ProblemDetail handleUncategorizedSql(UncategorizedSQLException exception) {
+        if (isInsufficientPrivilege(exception)) {
+            return sqlPermissionDenied(exception);
+        }
         if (!isPostgresRaise(exception)) {
             throw exception;
         }
@@ -151,6 +162,9 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(BadSqlGrammarException.class)
     public ProblemDetail handleBadSqlGrammar(BadSqlGrammarException exception) {
+        if (isInsufficientPrivilege(exception)) {
+            return sqlPermissionDenied(exception);
+        }
         if (isPostgresRaise(exception)) {
             ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, sqlRaiseDetail(exception));
             detail.setTitle("Database raise");
@@ -158,6 +172,19 @@ public class ApiExceptionHandler {
         }
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, sqlCauseDetail(exception));
         detail.setTitle("Invalid request");
+        return detail;
+    }
+
+    /** Application SQL runs on a login limited to its own schema; anything else is refused by the database. */
+    @ExceptionHandler(PermissionDeniedDataAccessException.class)
+    public ProblemDetail handlePermissionDenied(PermissionDeniedDataAccessException exception) {
+        return sqlPermissionDenied(exception);
+    }
+
+    @ExceptionHandler(ApplicationSqlIsolationUnavailableException.class)
+    public ProblemDetail handleSqlIsolationUnavailable(ApplicationSqlIsolationUnavailableException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+        detail.setTitle("Application SQL unavailable");
         return detail;
     }
 
@@ -171,6 +198,32 @@ public class ApiExceptionHandler {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(status, message);
         detail.setTitle(status.getReasonPhrase());
         return detail;
+    }
+
+    private static ProblemDetail sqlPermissionDenied(NestedRuntimeException exception) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.FORBIDDEN,
+                "Application SQL can only use objects in the application's own schema: " + sqlCauseDetail(exception)
+        );
+        detail.setTitle("Database permission denied");
+        return detail;
+    }
+
+    static boolean isInsufficientPrivilege(Throwable exception) {
+        Throwable current = exception;
+        for (int depth = 0; current != null && depth < 16; depth++) {
+            if (current instanceof SQLException sql
+                    && (PG_INSUFFICIENT_PRIVILEGE.equals(sql.getSQLState())
+                    || sql.getErrorCode() == H2_NOT_ENOUGH_RIGHTS
+                    || sql.getErrorCode() == H2_ADMIN_RIGHTS_REQUIRED)) {
+                return true;
+            }
+            Throwable cause = current.getCause();
+            @SuppressWarnings("ReferenceEquality")
+            boolean selfCause = cause == current;
+            current = selfCause ? null : cause;
+        }
+        return false;
     }
 
     static String integrityDetail(DataIntegrityViolationException exception) {

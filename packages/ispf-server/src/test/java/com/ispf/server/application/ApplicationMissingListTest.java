@@ -60,7 +60,7 @@ class ApplicationMissingListTest {
 
         ApplicationSqlBindingStore bindings = mock(ApplicationSqlBindingStore.class);
         ApplicationSqlBindingService bindingService = new ApplicationSqlBindingService(
-                bindings, null, apps, null, null, null, null, null, null);
+                bindings, null, apps, null, null, null, null, null, null, null);
         assertUnknown(() -> bindingService.list("no-such-app"));
         verify(bindings, never()).listByApp(any());
 

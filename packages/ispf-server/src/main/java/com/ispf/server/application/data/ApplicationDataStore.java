@@ -82,6 +82,29 @@ public class ApplicationDataStore {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
+    public boolean isApplicationSchema(String schemaName) {
+        if (schemaName == null || schemaName.isBlank()) {
+            return false;
+        }
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM " + applicationsTable + " WHERE LOWER(schema_name) = LOWER(?)",
+                Integer.class,
+                schemaName.trim()
+        );
+        return count != null && count > 0;
+    }
+
+    public List<String> appIdsForSchema(String schemaName) {
+        if (schemaName == null || schemaName.isBlank()) {
+            return List.of();
+        }
+        return jdbcTemplate.queryForList(
+                "SELECT app_id FROM " + applicationsTable + " WHERE LOWER(schema_name) = LOWER(?) ORDER BY app_id",
+                String.class,
+                schemaName.trim()
+        );
+    }
+
     public boolean deleteApp(String appId) {
         if (appId == null || appId.isBlank()) {
             return false;

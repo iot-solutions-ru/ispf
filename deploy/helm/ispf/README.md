@@ -55,6 +55,11 @@ helm uninstall ispf -n ispf
 | `analytics.enabled` | BL-207 analytics replica Deployment |
 | `edge.enabled` / `edge.arm64` | Hints for ARM edge nodes (see [edge/arm64](../../edge/arm64/README.md)) |
 | `ingress.enabled` | Expose via Ingress |
+| `ispf.applications.sqlIsolationMode` | Application SQL logins: `auto` / `required` / `off` |
+
+### PostgreSQL requirements
+
+Application SQL runs as a per-schema database login `ispf_app_<schema>`. The database user from `postgresql.auth.username` needs `CREATEROLE`. `pg_hba.conf` must accept the `ispf_app_*` logins from the ISPF pods (PostgreSQL 16+: user `/^ispf_app_`), and a PgBouncer `auth_file` must list them (or use `auth_query`). Each pod opens up to `ispf.applications.sqlIsolationMaxPoolSize` connections per application login in use. On PostgreSQL 14 and older run `GRANT CREATE ON SCHEMA public TO <user>; REVOKE CREATE ON SCHEMA public FROM PUBLIC;`. Details: [release-upgrade.md](../../../docs/en/release-upgrade.md#platform-upgrade-application-sql-logins-postgresql).
 
 Full defaults: [`values.yaml`](values.yaml).
 

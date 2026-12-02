@@ -1,6 +1,7 @@
 package com.ispf.server.application.bundle;
 
 import com.ispf.server.application.data.ApplicationDataStore;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.git.ApplicationGitService;
 import com.ispf.server.platform.analytics.pack.DropInAnalyticsPackLoader;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class SolutionCatalogService {
     private final ApplicationGitService applicationGitService;
     private final DropInAnalyticsPackLoader analyticsPackLoader;
     private final ObjectMapper objectMapper;
+    private final ApplicationSqlSandbox sqlSandbox;
 
     public SolutionCatalogService(
             ApplicationDataStore dataStore,
@@ -31,7 +33,8 @@ public class SolutionCatalogService {
             ApplicationBundleDeployService deployService,
             ApplicationGitService applicationGitService,
             DropInAnalyticsPackLoader analyticsPackLoader,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ApplicationSqlSandbox sqlSandbox
     ) {
         this.dataStore = dataStore;
         this.snapshotStore = snapshotStore;
@@ -39,6 +42,7 @@ public class SolutionCatalogService {
         this.applicationGitService = applicationGitService;
         this.analyticsPackLoader = analyticsPackLoader;
         this.objectMapper = objectMapper;
+        this.sqlSandbox = sqlSandbox;
     }
 
     public Map<String, Object> catalog() {
@@ -69,9 +73,8 @@ public class SolutionCatalogService {
             throw new IllegalArgumentException("appId is required");
         }
         String normalized = appId.trim();
-        if (dataStore.findApp(normalized).isEmpty()) {
-            throw new IllegalArgumentException("Application is not installed: " + normalized);
-        }
+        Map<String, Object> app = dataStore.findApp(normalized)
+                .orElseThrow(() -> new IllegalArgumentException("Application is not installed: " + normalized));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("appId", normalized);
@@ -89,6 +92,9 @@ public class SolutionCatalogService {
         // Clear Git binding + vault PAT before the app row disappears (ADR-0063).
         applicationGitService.disconnect(normalized);
         dataStore.deleteApp(normalized);
+        if (app.get("schema_name") != null) {
+            sqlSandbox.releaseUnusedSchema(String.valueOf(app.get("schema_name")));
+        }
         return result;
     }
 

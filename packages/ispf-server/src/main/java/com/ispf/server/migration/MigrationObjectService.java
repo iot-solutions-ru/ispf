@@ -189,7 +189,7 @@ public class MigrationObjectService {
             }
         }
         String path = dataSourcePath;
-        dataSourceSqlSession.runInSchemaTransaction(path, (connection, schemaName) -> {
+        dataSourceSqlSession.runInSchemaTransaction(path, (connection, ledger, schemaName) -> {
             List<String> createdTables = new ArrayList<>();
             try {
                 // Operator-authored migration SQL, same contract as MigrationObjectService.applyOne.
@@ -208,7 +208,7 @@ public class MigrationObjectService {
                 }
                 for (MigrationDefinition script : pending) {
                     applicationDataStore.recordMigration(
-                            connection,
+                            ledger,
                             appId,
                             script.version(),
                             script.scriptId(),

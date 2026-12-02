@@ -659,10 +659,11 @@ public class FunctionScriptEngine {
      * selects the previous hour. Platform script SQL uses UTC for that comparison.
      */
     private TimestampZone alignPlatformTimestampZone() {
-        if (jdbc() != jdbcTemplate) {
+        JdbcTemplate target = jdbc();
+        if (target != jdbcTemplate && !FunctionScriptJdbcScope.isPlatformDatabase()) {
             return TimestampZone.UNCHANGED;
         }
-        return jdbcTemplate.execute((Connection connection) -> {
+        return target.execute((Connection connection) -> {
             String product = connection.getMetaData().getDatabaseProductName();
             String sql = timestampZoneSql(product);
             if (sql == null) {
@@ -679,7 +680,7 @@ public class FunctionScriptEngine {
         if (timestampZone != TimestampZone.H2) {
             return;
         }
-        jdbcTemplate.execute("SET TIME ZONE LOCAL");
+        jdbc().execute("SET TIME ZONE LOCAL");
     }
 
     static String timestampZoneSql(String productName) {
@@ -720,7 +721,9 @@ public class FunctionScriptEngine {
     }
 
     private void acquireAdvisoryLock(String key) {
-        jdbc().execute((Connection connection) -> {
+        // The lock table is a platform table; an application-schema login cannot reach it.
+        JdbcTemplate lockJdbc = FunctionScriptJdbcScope.isPlatformDatabase() ? jdbcTemplate : jdbc();
+        lockJdbc.execute((Connection connection) -> {
             try {
                 if (relationalDialect != null) {
                     relationalDialect.acquireTransactionLock(

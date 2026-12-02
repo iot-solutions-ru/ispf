@@ -38,6 +38,7 @@ public class TypedBlueprintFacade {
     private final BlueprintApplicationService blueprintApplicationService;
     private final ObjectManager objectManager;
     private final WatchMixinIndex watchMixinIndex;
+    private final BlueprintTenantOwnership ownership;
 
     public TypedBlueprintFacade(
             BlueprintType blueprintType,
@@ -60,6 +61,20 @@ public class TypedBlueprintFacade {
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex
     ) {
+        this(blueprintType, blueprintRegistry, blueprintEngine, blueprintPersistence,
+                blueprintApplicationService, objectManager, watchMixinIndex, BlueprintTenantOwnership.NONE);
+    }
+
+    public TypedBlueprintFacade(
+            BlueprintType blueprintType,
+            BlueprintRegistry blueprintRegistry,
+            BlueprintEngine blueprintEngine,
+            BlueprintPersistenceService blueprintPersistence,
+            BlueprintApplicationService blueprintApplicationService,
+            ObjectManager objectManager,
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership ownership
+    ) {
         this.blueprintType = blueprintType;
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
@@ -67,19 +82,24 @@ public class TypedBlueprintFacade {
         this.blueprintApplicationService = blueprintApplicationService;
         this.objectManager = objectManager;
         this.watchMixinIndex = watchMixinIndex;
+        this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
     }
 
     public List<BlueprintDto> list() {
+        String tenantId = ownership.callerTenantId();
         return blueprintRegistry.all().stream()
                 .filter(model -> model.type() == blueprintType)
+                .filter(model -> BlueprintTenantOwnership.isVisibleTo(model, tenantId))
                 .filter(model -> ! com.ispf.plugin.blueprint.SystemIntrinsicBlueprints.isIntrinsic(model))
                 .map(BlueprintDto::from)
                 .toList();
     }
 
     public List<BlueprintDto> listForCreate(ObjectType platformType, String parentPath) {
+        String tenantId = ownership.callerTenantId();
         return blueprintRegistry.all().stream()
                 .filter(model -> model.type() == blueprintType)
+                .filter(model -> BlueprintTenantOwnership.isVisibleTo(model, tenantId))
                 .filter(model -> ! com.ispf.plugin.blueprint.SystemIntrinsicBlueprints.isIntrinsic(model))
                 .filter(model -> platformType == null || model.targetObjectType() == platformType)
                 .map(BlueprintDto::from)
@@ -97,6 +117,7 @@ public class TypedBlueprintFacade {
         } catch (BlueprintException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         }
+        ownership.requireVisible(model, name);
         assertType(model);
         return BlueprintDto.from(model);
     }
@@ -104,7 +125,10 @@ public class TypedBlueprintFacade {
     public BlueprintDto create(CreatePayload request) {
         validateCreate(request);
         Instant now = Instant.now();
-        Map<String, String> parameters = mergeReevaluation(request.parameters(), request.reevaluation());
+        Map<String, String> parameters = ownership.withOwner(
+                mergeReevaluation(request.parameters(), request.reevaluation()),
+                null
+        );
         BlueprintDefinition model = new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 request.name(),
@@ -138,13 +162,14 @@ public class TypedBlueprintFacade {
     }
 
     public BlueprintDto update(String id, UpdatePayload request) {
-        BlueprintDefinition existing = requireTyped(id);
+        BlueprintDefinition existing = ownership.requireModifiable(requireTyped(id), id);
         Map<String, String> parameters = request.parameters() != null
                 ? request.parameters()
                 : existing.parameters();
         if (request.reevaluation() != null) {
             parameters = mergeReevaluation(parameters, request.reevaluation());
         }
+        parameters = ownership.withOwner(parameters, BlueprintTenantOwnership.ownerTenantId(existing));
         BlueprintDefinition updated = new BlueprintDefinition(
                 existing.id(),
                 request.name() != null ? request.name() : existing.name(),
@@ -180,7 +205,7 @@ public class TypedBlueprintFacade {
     }
 
     public void delete(String id) {
-        requireTyped(id);
+        ownership.requireModifiable(requireTyped(id), id);
         blueprintEngine.deleteBlueprint(id);
         blueprintPersistence.delete(id);
         rebuildWatchIndex();
@@ -272,6 +297,7 @@ public class TypedBlueprintFacade {
         } catch (BlueprintException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage(), e);
         }
+        ownership.requireVisible(model, id);
         assertType(model);
         return model;
     }

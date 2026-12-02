@@ -11,6 +11,7 @@ import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.expression.BindingExpressionEvaluator;
 import com.ispf.server.binding.BindingInvokeAuditService;
 import com.ispf.server.binding.SqlBindingValues;
@@ -54,6 +55,7 @@ public class ApplicationSqlBindingService {
     private final ObjectEntityMapper entityMapper;
     private final ApplicationSqlBindingEventIndex sqlBindingEventIndex;
     private final AutomationMetricsRecorder metricsRecorder;
+    private final ApplicationSqlSandbox sqlSandbox;
 
     public ApplicationSqlBindingService(
             ApplicationSqlBindingStore store,
@@ -64,7 +66,8 @@ public class ApplicationSqlBindingService {
             BindingInvokeAuditService bindingAuditService,
             ObjectEntityMapper entityMapper,
             ApplicationSqlBindingEventIndex sqlBindingEventIndex,
-            AutomationMetricsRecorder metricsRecorder
+            AutomationMetricsRecorder metricsRecorder,
+            ApplicationSqlSandbox sqlSandbox
     ) {
         this.store = store;
         this.schemaSession = schemaSession;
@@ -75,6 +78,7 @@ public class ApplicationSqlBindingService {
         this.entityMapper = entityMapper;
         this.sqlBindingEventIndex = sqlBindingEventIndex;
         this.metricsRecorder = metricsRecorder;
+        this.sqlSandbox = sqlSandbox;
     }
 
     public void deploy(String appId, DeploySqlBindingRequest request) {
@@ -340,9 +344,9 @@ public class ApplicationSqlBindingService {
         String field = binding.valueField() != null ? binding.valueField() : "value";
         SqlBindingValues.Extracted[] extracted = new SqlBindingValues.Extracted[1];
         try {
-            schemaSession.runInSchema(schemaName, () -> {
+            sqlSandbox.run(schemaName, jdbc -> {
                 ApplicationSchemaSupport.validateSelectQuery(binding.querySql(), "Binding query");
-                List<Map<String, Object>> rows = dataStore.queryForList(binding.querySql());
+                List<Map<String, Object>> rows = jdbc.queryForList(binding.querySql());
                 if (rows.isEmpty()) {
                     extracted[0] = SqlBindingValues.Extracted.noData("query returned no rows");
                     return;

@@ -3,7 +3,7 @@ package com.ispf.server.application.test;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.server.application.data.ApplicationDataStore;
-import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.function.ApplicationFunctionRuntime;
 import com.ispf.server.application.function.ApplicationFunctionStore;
@@ -45,7 +45,7 @@ public class FunctionTestRunner {
     private final ApplicationFunctionRuntime functionRuntime;
     private final ApplicationFunctionStore functionStore;
     private final ApplicationDataStore dataStore;
-    private final ApplicationSchemaSession schemaSession;
+    private final ApplicationSqlSandbox sqlSandbox;
     private final PlatformScriptBridge platformScriptBridge;
     private final ObjectManager objectManager;
     private final ObjectMapper objectMapper;
@@ -56,7 +56,7 @@ public class FunctionTestRunner {
             ApplicationFunctionRuntime functionRuntime,
             ApplicationFunctionStore functionStore,
             ApplicationDataStore dataStore,
-            ApplicationSchemaSession schemaSession,
+            ApplicationSqlSandbox sqlSandbox,
             PlatformScriptBridge platformScriptBridge,
             ObjectManager objectManager,
             ObjectMapper objectMapper,
@@ -66,7 +66,7 @@ public class FunctionTestRunner {
         this.functionRuntime = functionRuntime;
         this.functionStore = functionStore;
         this.dataStore = dataStore;
-        this.schemaSession = schemaSession;
+        this.sqlSandbox = sqlSandbox;
         this.platformScriptBridge = platformScriptBridge;
         this.objectManager = objectManager;
         this.objectMapper = objectMapper;
@@ -202,10 +202,10 @@ public class FunctionTestRunner {
                 .map(app -> String.valueOf(app.get("schema_name")))
                 .filter(name -> name != null && !name.isBlank() && !"null".equals(name))
                 .orElse(ApplicationSchemaSupport.defaultSchemaName(appId));
-        schemaSession.runInSchema(schemaName, () -> {
+        sqlSandbox.run(schemaName, jdbc -> {
             for (String sql : fixtureSql) {
                 if (sql != null && !sql.isBlank()) {
-                    jdbcTemplate.execute(sql);
+                    jdbc.execute(sql);
                 }
             }
         });

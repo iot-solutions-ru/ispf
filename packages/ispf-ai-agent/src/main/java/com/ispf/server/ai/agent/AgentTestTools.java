@@ -9,6 +9,7 @@ import com.ispf.server.application.test.FunctionTestRunner;
 import com.ispf.server.event.EventJournalRecord;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.object.ObjectTreePort;
+import com.ispf.server.tenant.TenantScopeService;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,13 +35,18 @@ final class AgentTestTools {
             PlatformScriptBridge platformScriptBridge,
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore,
-            ObjectTreePort objectTreePort
+            ObjectTreePort objectTreePort,
+            TenantScopeService tenantScopeService
     ) {
-        return List.of(
+        List<PlatformAgentTool> applicationTests = AgentApplicationTools.platformCallersOnly(tenantScopeService, List.of(
                 testFunctionTool(functionTestRunner),
+                runBundleTestsTool(bundleDeployService)
+        ));
+        return List.of(
+                applicationTests.get(0),
                 simulateTelemetryTool(platformScriptBridge, alertRuleService, eventJournalStore),
                 assertVariableTool(objectTreePort),
-                runBundleTestsTool(bundleDeployService)
+                applicationTests.get(1)
         );
     }
 

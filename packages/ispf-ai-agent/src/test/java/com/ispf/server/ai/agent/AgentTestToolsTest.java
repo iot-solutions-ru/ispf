@@ -6,6 +6,7 @@ import com.ispf.server.application.script.PlatformScriptBridge;
 import com.ispf.server.application.test.FunctionTestRunner;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.object.ObjectTreePort;
+import com.ispf.server.tenant.TenantScopeService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -33,6 +34,8 @@ class AgentTestToolsTest {
     private EventJournalStore eventJournalStore;
     @Mock
     private ObjectTreePort objectTreePort;
+    @Mock
+    private TenantScopeService tenantScopeService;
 
     private PlatformAgentTool tool(String name) {
         return AgentTestTools.all(
@@ -41,7 +44,8 @@ class AgentTestToolsTest {
                 platformScriptBridge,
                 alertRuleService,
                 eventJournalStore,
-                objectTreePort
+                objectTreePort,
+                tenantScopeService
         ).stream().filter(t -> name.equals(t.name())).findFirst().orElseThrow();
     }
 
@@ -66,6 +70,23 @@ class AgentTestToolsTest {
         assertThat(AgentToolInputSchemas.hasCatalogEntry("test_function")).isTrue();
         assertThat(AgentToolPackCatalog.packFor("test_function")).isEqualTo(AgentToolPackCatalog.AUTOMATION);
         assertThat(AgentToolPackCatalog.packFor("run_bundle_tests")).isEqualTo(AgentToolPackCatalog.BUNDLES);
+    }
+
+    @Test
+    void tenantCallersCannotRunApplicationTests() throws Exception {
+        var auth = org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                .authenticated("alpha-admin", "n/a", List.of());
+        when(tenantScopeService.resolveTenantId(auth)).thenReturn(java.util.Optional.of("alpha"));
+        AgentContext tenant = new AgentContext("alpha-admin", auth, new AgentRunState(), AgentProfile.ADMIN, null);
+
+        assertThat(tool("run_bundle_tests").execute(Map.of("appId", "demo"), tenant).get("status"))
+                .isEqualTo("ERROR");
+        assertThat(tool("test_function").execute(Map.of(
+                "objectPath", "root.platform.singleton-blueprints.demo-app-hub-v1",
+                "functionName", "demo_ping",
+                "fixtures", List.of(Map.of("sql", "DELETE FROM demo"))
+        ), tenant).get("status")).isEqualTo("ERROR");
+        org.mockito.Mockito.verifyNoInteractions(bundleDeployService, functionTestRunner);
     }
 
     @Test

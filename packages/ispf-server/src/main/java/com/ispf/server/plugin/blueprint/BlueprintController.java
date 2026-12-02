@@ -59,6 +59,7 @@ public class BlueprintController {
     private final AnalyticsFormulaService analyticsFormulaService;
     private final BlueprintAnalyticsFormulaSupport blueprintAnalyticsFormulaSupport;
     private final BlueprintBindingRulesMerger blueprintBindingRulesMerger;
+    private final BlueprintTenantOwnership ownership;
 
     public BlueprintController(
             BlueprintRegistry blueprintRegistry,
@@ -69,7 +70,8 @@ public class BlueprintController {
             BlueprintApplicationService blueprintApplicationService,
             AnalyticsFormulaService analyticsFormulaService,
             BlueprintAnalyticsFormulaSupport blueprintAnalyticsFormulaSupport,
-            BlueprintBindingRulesMerger blueprintBindingRulesMerger
+            BlueprintBindingRulesMerger blueprintBindingRulesMerger,
+            BlueprintTenantOwnership ownership
     ) {
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
@@ -80,6 +82,7 @@ public class BlueprintController {
         this.analyticsFormulaService = analyticsFormulaService;
         this.blueprintAnalyticsFormulaSupport = blueprintAnalyticsFormulaSupport;
         this.blueprintBindingRulesMerger = blueprintBindingRulesMerger;
+        this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
     }
 
     /**
@@ -94,20 +97,28 @@ public class BlueprintController {
 
     @GetMapping
     public List<BlueprintDto> list() {
+        String tenantId = ownership.callerTenantId();
         return blueprintRegistry.all().stream()
+                .filter(model -> BlueprintTenantOwnership.isVisibleTo(model, tenantId))
                 .map(BlueprintDto::from)
                 .toList();
     }
 
     private BlueprintDefinition requireBlueprint(String id) {
+        BlueprintDefinition model;
         try {
-            return blueprintRegistry.requireById(id);
+            model = blueprintRegistry.requireById(id);
         } catch (BlueprintException ex) {
             if (ex.getMessage() != null && ex.getMessage().startsWith("Model not found")) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Blueprint not found: " + id, ex);
             }
             throw ex;
         }
+        return ownership.requireVisible(model, id);
+    }
+
+    private BlueprintDefinition requireModifiableBlueprint(String id) {
+        return ownership.requireModifiable(requireBlueprint(id), id);
     }
 
     @GetMapping("/{id}")
@@ -118,6 +129,7 @@ public class BlueprintController {
     @GetMapping("/by-name/{name}")
     public BlueprintDto getByName(@PathVariable String name) {
         return blueprintRegistry.findByName(name)
+                .filter(ownership::isVisible)
                 .map(BlueprintDto::from)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -129,10 +141,10 @@ public class BlueprintController {
     public BlueprintDto create(@Valid @RequestBody CreateModelRequest request) {
         requireGlobalCatalogScope();
         Instant now = Instant.now();
-        Map<String, String> parameters = enrichParametersWithFormulaRefs(
+        Map<String, String> parameters = ownership.withOwner(enrichParametersWithFormulaRefs(
                 request.bindings(),
                 request.parameters()
-        );
+        ), null);
         BlueprintDefinition model = new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 request.name(),
@@ -167,10 +179,13 @@ public class BlueprintController {
     @PutMapping("/{id}")
     public BlueprintDto update(@PathVariable String id, @Valid @RequestBody UpdateModelRequest request) {
         requireGlobalCatalogScope();
-        BlueprintDefinition existing = blueprintRegistry.requireById(id);
+        BlueprintDefinition existing = requireModifiableBlueprint(id);
         List<BlueprintBindingRule> bindings = request.bindings() != null ? request.bindings() : existing.bindings();
         Map<String, String> baseParameters = request.parameters() != null ? request.parameters() : existing.parameters();
-        Map<String, String> parameters = enrichParametersWithFormulaRefs(bindings, baseParameters);
+        Map<String, String> parameters = ownership.withOwner(
+                enrichParametersWithFormulaRefs(bindings, baseParameters),
+                BlueprintTenantOwnership.ownerTenantId(existing)
+        );
         BlueprintDefinition updated = new BlueprintDefinition(
                 existing.id(),
                 request.name() != null ? request.name() : existing.name(),
@@ -205,6 +220,7 @@ public class BlueprintController {
     @DeleteMapping("/{id}")
     public void delete(@PathVariable String id) {
         requireGlobalCatalogScope();
+        requireModifiableBlueprint(id);
         blueprintEngine.deleteBlueprint(id);
         blueprintPersistence.delete(id);
     }
@@ -215,7 +231,7 @@ public class BlueprintController {
             @RequestParam @NotBlank String objectPath
     ) {
         try {
-            BlueprintDefinition model = blueprintRegistry.requireById(id);
+            BlueprintDefinition model = requireBlueprint(id);
             assertManualMixinAllowed(model);
             BlueprintAttachmentDto attachment = BlueprintAttachmentDto.from(
                     blueprintApplicationService.applyBlueprintWithRules(id, objectPath)
@@ -231,6 +247,7 @@ public class BlueprintController {
             @PathVariable String id,
             @Valid @RequestBody InstantiateModelRequest request
     ) {
+        requireBlueprint(id);
         try {
             blueprintApplicationService.instantiateWithRules(
                     id,
@@ -263,6 +280,7 @@ public class BlueprintController {
                     request.type() != null ? request.type() : BlueprintType.INSTANCE
             );
             model = blueprintBindingRulesMerger.captureFromObject(request.sourcePath(), model);
+            model = withParameters(model, ownership.withOwner(model.parameters(), null));
             model = blueprintEngine.updateBlueprint(model);
             blueprintPersistence.persist(model, false);
             objectManager.persistNodeTree(model.catalogObjectPath());
@@ -294,7 +312,7 @@ public class BlueprintController {
             @RequestParam(required = false) String targetVersion
     ) {
         try {
-            BlueprintDefinition model = blueprintRegistry.requireById(id);
+            BlueprintDefinition model = requireBlueprint(id);
             assertManualMixinAllowed(model, targetPath);
             if (targetVersion != null && !targetVersion.isBlank()
                     && !targetVersion.equals(model.blueprintVersion())) {
@@ -319,6 +337,8 @@ public class BlueprintController {
 
     @PostMapping("/merge-preview")
     public Map<String, Object> mergePreview(@Valid @RequestBody MergePreviewRequest request) {
+        requireBlueprint(request.baseModelId());
+        requireBlueprint(request.theirsModelId());
         return blueprintMergeService.mergePreview(
                 request.baseModelId(),
                 request.theirsModelId(),
@@ -328,6 +348,8 @@ public class BlueprintController {
 
     @PostMapping("/merge-apply")
     public Map<String, Object> mergeApply(@Valid @RequestBody MergeApplyRequest request) {
+        requireBlueprint(request.baseModelId());
+        requireBlueprint(request.theirsModelId());
         return blueprintMergeService.applyMerge(
                 request.baseModelId(),
                 request.theirsModelId(),
@@ -342,7 +364,7 @@ public class BlueprintController {
             @RequestParam(defaultValue = "false") boolean dryRun
     ) {
         try {
-            BlueprintDefinition model = blueprintRegistry.requireById(id);
+            BlueprintDefinition model = requireModifiableBlueprint(id);
             LinkedHashSet<String> targets = new LinkedHashSet<>();
             for (BlueprintAttachment attachment : blueprintEngine.attachments()) {
                 if (id.equals(attachment.blueprintId())
@@ -484,8 +506,29 @@ public class BlueprintController {
             });
         }
         return paths.stream()
+                .filter(ownership::isPathVisible)
                 .map(path -> Map.of("objectPath", path))
                 .toList();
+    }
+
+    private static BlueprintDefinition withParameters(BlueprintDefinition model, Map<String, String> parameters) {
+        return new BlueprintDefinition(
+                model.id(),
+                model.name(),
+                model.description(),
+                model.type(),
+                model.targetObjectType(),
+                model.suitabilityExpression(),
+                model.variables(),
+                model.events(),
+                model.functions(),
+                model.bindingRules(),
+                model.sqlBindings(),
+                model.alertRules(),
+                parameters,
+                model.createdAt(),
+                model.updatedAt()
+        );
     }
 
     private Map<String, String> enrichParametersWithFormulaRefs(

@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -188,10 +189,18 @@ public class BundleArtifactDeployers {
         objectManager.upsertFunction(function.objectPath(), treeFunction);
     }
 
-    /** Creates or updates a blueprint; unspecified fields of an update keep the existing values. */
+    /**
+     * Creates or updates a platform blueprint; unspecified fields of an update keep the existing values.
+     * A tenant's blueprint with the same name is never taken over.
+     */
     public void deployBlueprint(BundleBlueprint blueprint) throws BlueprintException {
         Instant now = Instant.now();
         var existingReg = blueprintRegistry.findByName(blueprint.name());
+        if ((existingReg.isPresent() && BlueprintEngine.ownerTenantId(existingReg.get()) != null)
+                || blueprintPersistence.findOwnerTenantByName(blueprint.name()).isPresent()) {
+            throw new BlueprintException("Blueprint name " + blueprint.name() + " is already used by a tenant blueprint");
+        }
+        Map<String, String> bundleParameters = platformParameters(blueprint.parameters());
         // Reuse DB id when a stale builtin row remains after mes-catalog was disabled
         // (UNIQUE name would otherwise fail INSERT with a fresh UUID).
         String id = existingReg.map(BlueprintDefinition::id)
@@ -214,7 +223,7 @@ public class BundleArtifactDeployers {
                         blueprint.bindings() != null ? blueprint.bindings() : existing.bindings(),
                         blueprint.sqlBindings() != null ? blueprint.sqlBindings() : existing.sqlBindings(),
                         blueprint.alertRules() != null ? blueprint.alertRules() : existing.alertRules(),
-                        blueprint.parameters() != null ? blueprint.parameters() : existing.parameters(),
+                        bundleParameters != null ? bundleParameters : existing.parameters(),
                         createdAt,
                         now
                 ))
@@ -231,7 +240,7 @@ public class BundleArtifactDeployers {
                         blueprint.bindings() != null ? blueprint.bindings() : List.of(),
                         blueprint.sqlBindings() != null ? blueprint.sqlBindings() : List.of(),
                         blueprint.alertRules() != null ? blueprint.alertRules() : List.of(),
-                        blueprint.parameters() != null ? blueprint.parameters() : Map.of(),
+                        bundleParameters != null ? bundleParameters : Map.of(),
                         createdAt,
                         now
                 ));
@@ -246,6 +255,15 @@ public class BundleArtifactDeployers {
                 objectManager.persistNodeTree(instancePath);
             }
         }
+    }
+
+    private static Map<String, String> platformParameters(Map<String, String> parameters) {
+        if (parameters == null || !parameters.containsKey(BlueprintEngine.OWNER_TENANT_PARAM)) {
+            return parameters;
+        }
+        Map<String, String> copy = new LinkedHashMap<>(parameters);
+        copy.remove(BlueprintEngine.OWNER_TENANT_PARAM);
+        return copy;
     }
 
     static AnalyticsFormula toAnalyticsFormula(String appId, BundleAnalyticsFormula formula) {

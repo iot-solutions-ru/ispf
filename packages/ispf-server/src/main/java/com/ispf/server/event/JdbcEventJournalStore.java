@@ -216,11 +216,11 @@ public class JdbcEventJournalStore implements EventJournalStore {
                             """
                                     DELETE FROM event_history
                                     WHERE occurred_at < ?
-                                      AND (object_path = ? OR object_path LIKE ?)
+                                      AND (object_path = ? OR object_path LIKE ? ESCAPE '!')
                                     """);
                     JdbcUtcTimestamps.bind(statement, 1, cutoff);
                     statement.setString(2, path);
-                    statement.setString(3, path + ".%");
+                    statement.setString(3, likeEscaped(path) + ".%");
                     return statement;
                 });
             }
@@ -247,7 +247,7 @@ public class JdbcEventJournalStore implements EventJournalStore {
                 JdbcUtcTimestamps.bind(statement, 1, cutoff);
                 if (!global) {
                     statement.setString(2, objectPath);
-                    statement.setString(3, objectPath + ".%");
+                    statement.setString(3, likeEscaped(objectPath) + ".%");
                 }
                 return statement;
             })));
@@ -258,10 +258,16 @@ public class JdbcEventJournalStore implements EventJournalStore {
         return total;
     }
 
+    /** Escapes LIKE wildcards of a path with {@code !}; MSSQL also treats {@code [} as a wildcard. */
+    private String likeEscaped(String path) {
+        String escaped = path.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return relationalDialect.kind() == RelationalDbKind.MSSQL ? escaped.replace("[", "![") : escaped;
+    }
+
     private String batchDeleteSql(boolean global) {
         String where = global
                 ? "WHERE occurred_at < ?"
-                : "WHERE occurred_at < ? AND (object_path = ? OR object_path LIKE ?)";
+                : "WHERE occurred_at < ? AND (object_path = ? OR object_path LIKE ? ESCAPE '!')";
         if (relationalDialect.kind() == RelationalDbKind.MSSQL) {
             return "DELETE TOP (" + PURGE_BATCH_ROWS + ") FROM event_history " + where;
         }

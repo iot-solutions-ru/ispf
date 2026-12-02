@@ -6,6 +6,7 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.bootstrap.LabBlueprintBootstrap;
 import com.ispf.server.plugin.blueprint.BlueprintApplicationService;
+import com.ispf.server.plugin.blueprint.BlueprintTenantOwnership;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Applies model templates ({@code templateId}) to objects after creation.
@@ -30,13 +32,30 @@ public class ObjectTemplateService {
 
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintApplicationService blueprintApplicationService;
+    private final BlueprintTenantOwnership ownership;
 
     public ObjectTemplateService(
             BlueprintRegistry blueprintRegistry,
-            BlueprintApplicationService blueprintApplicationService
+            BlueprintApplicationService blueprintApplicationService,
+            BlueprintTenantOwnership ownership
     ) {
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintApplicationService = blueprintApplicationService;
+        this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
+    }
+
+    /** Rejects a {@code templateId} the caller cannot use before anything is created. */
+    public void requireUsableTemplate(String templateId) {
+        if (templateId != null && !templateId.isBlank() && resolveTemplate(templateId, ownership::isVisible).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown templateId: " + templateId);
+        }
+    }
+
+    /** False when {@code templateId} names no blueprint that the given tenant (null: platform) may use. */
+    public boolean isTemplateVisibleTo(String templateId, String tenantId) {
+        return templateId == null || templateId.isBlank()
+                || resolveTemplate(templateId, model -> BlueprintTenantOwnership.isVisibleTo(model, tenantId))
+                .isPresent();
     }
 
     @Transactional
@@ -49,7 +68,7 @@ public class ObjectTemplateService {
         if (templateId == null || templateId.isBlank()) {
             return;
         }
-        BlueprintDefinition model = resolveTemplate(templateId)
+        BlueprintDefinition model = resolveTemplate(templateId, ownership::isVisible)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "Unknown templateId: " + templateId
@@ -84,11 +103,11 @@ public class ObjectTemplateService {
         }
     }
 
-    private Optional<BlueprintDefinition> resolveTemplate(String templateId) {
-        Optional<BlueprintDefinition> byId = blueprintRegistry.findById(templateId);
+    private Optional<BlueprintDefinition> resolveTemplate(String templateId, Predicate<BlueprintDefinition> visible) {
+        Optional<BlueprintDefinition> byId = blueprintRegistry.findById(templateId).filter(visible);
         if (byId.isPresent()) {
             return byId;
         }
-        return blueprintRegistry.findByName(templateId);
+        return blueprintRegistry.findByName(templateId).filter(visible);
     }
 }

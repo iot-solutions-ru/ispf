@@ -53,7 +53,7 @@ final class AgentActionTools {
                 invokeTreeFunctionTool(functionService, invokeAccessService, objectMapper),
                 searchObjectsTool(objectTreePort, objectAccessService, tenantScopeService),
                 searchHaystackTagsTool(haystackExportService, objectAccessService, tenantScopeService),
-                listObjectBlueprintsTool(blueprintRegistry),
+                listObjectBlueprintsTool(blueprintRegistry, tenantScopeService),
                 fireEventTool(eventService, objectAccessService),
                 listEventsTool(eventService, objectAccessService)
         );
@@ -313,7 +313,10 @@ final class AgentActionTools {
         return HaystackExportService.normalizeTagQuery(List.of(raw.toString()));
     }
 
-    private static PlatformAgentTool listObjectBlueprintsTool(BlueprintRegistry blueprintRegistry) {
+    private static PlatformAgentTool listObjectBlueprintsTool(
+            BlueprintRegistry blueprintRegistry,
+            TenantScopeService tenantScopeService
+    ) {
         return new PlatformAgentTool() {
             @Override
             public String name() {
@@ -331,7 +334,11 @@ final class AgentActionTools {
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 String query = stringArg(arguments, "query").toLowerCase(Locale.ROOT);
                 List<Map<String, Object>> rows = new ArrayList<>();
+                var visible = AgentBlueprintTools.visibleTo(tenantScopeService, context);
                 for (BlueprintDefinition model : blueprintRegistry.all()) {
+                    if (!visible.test(model)) {
+                        continue;
+                    }
                     String targetType = model.targetObjectType() != null
                             ? model.targetObjectType().name()
                             : "";

@@ -10,6 +10,7 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSession;
+import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.binding.BindingInvokeAuditService;
 import com.ispf.server.binding.SqlBindingValues;
 import com.ispf.server.object.ObjectManager;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.BadSqlGrammarException;
 
@@ -29,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +62,10 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Mock
     ApplicationDataStore dataStore;
     @Mock
+    ApplicationSqlSandbox sqlSandbox;
+    @Mock
+    JdbcTemplate appJdbc;
+    @Mock
     ObjectManager objectManager;
     @Mock
     AlertRuleService alertRuleService;
@@ -86,13 +93,14 @@ class ApplicationSqlBindingServiceBadQualityTest {
                 bindingAuditService,
                 entityMapper,
                 sqlBindingEventIndex,
-                metricsRecorder
+                metricsRecorder,
+                sqlSandbox
         );
         lenient().when(dataStore.findApp("demo")).thenReturn(Optional.empty());
         lenient().doAnswer(invocation -> {
-            invocation.getArgument(1, Runnable.class).run();
+            invocation.<Consumer<JdbcTemplate>>getArgument(1).accept(appJdbc);
             return null;
-        }).when(schemaSession).runInSchema(anyString(), any(Runnable.class));
+        }).when(sqlSandbox).run(anyString(), any());
         lenient().doAnswer(invocation -> invocation.getArgument(0, Supplier.class).get())
                 .when(schemaSession).callWithPlatformCatalog(any());
         lenient().doAnswer(invocation -> {
@@ -106,7 +114,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void emptyResultKeepsTheLastValueMarkedBadAndAuditsTheFailure() {
         targetHolds(doubleValue(42.5));
-        when(dataStore.queryForList(anyString())).thenReturn(List.of());
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of());
 
         service.refreshBinding(binding("value"));
 
@@ -120,7 +128,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void unparseableValueIsMarkedBadInsteadOfZero() {
         targetHolds(doubleValue(42.5));
-        when(dataStore.queryForList(anyString())).thenReturn(List.of(Map.of("value", "n/a")));
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of(Map.of("value", "n/a")));
 
         service.refreshBinding(binding("value"));
 
@@ -132,7 +140,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     void emptyResultOfATextBindingIsNotWrittenAsZero() {
         DataSchema schema = DataSchema.builder("sqlBindingValue").field("value", FieldType.STRING).build();
         targetHolds(DataRecord.single(schema, Map.of("value", "RUNNING")));
-        when(dataStore.queryForList(anyString())).thenReturn(List.of());
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of());
 
         service.refreshBinding(binding("status"));
 
@@ -142,7 +150,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void repeatedFailureIsAuditedWithoutRewritingTheValue() {
         targetHolds(SqlBindingValues.badQuality(doubleValue(42.5), FieldType.DOUBLE));
-        when(dataStore.queryForList(anyString())).thenReturn(List.of());
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of());
 
         service.refreshBinding(binding("value"));
 
@@ -155,7 +163,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void numericTextIsWrittenAsANumber() {
         when(objectTree.findByPath(TARGET)).thenReturn(Optional.empty());
-        when(dataStore.queryForList(anyString())).thenReturn(List.of(Map.of("value", " 12.5 ")));
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of(Map.of("value", " 12.5 ")));
 
         service.refreshBinding(binding("value"));
 
@@ -167,7 +175,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void failingQueryOfAnEventRefreshKeepsTheLastValueMarkedBadAndAuditsTheFailure() {
         targetHolds(doubleValue(42.5));
-        when(dataStore.queryForList(anyString())).thenThrow(new BadSqlGrammarException(
+        when(appJdbc.queryForList(anyString())).thenThrow(new BadSqlGrammarException(
                 "StatementCallback", "SELECT oee AS value FROM kpi", new SQLException("relation \"kpi\" does not exist")));
 
         service.refreshBinding(binding("value"));
@@ -182,7 +190,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
     @Test
     void manualRefreshStillPropagatesAFailingQuery() {
         when(store.listByApp("demo")).thenReturn(List.of(binding("value")));
-        when(dataStore.queryForList(anyString())).thenThrow(new DataAccessResourceFailureException("db down"));
+        when(appJdbc.queryForList(anyString())).thenThrow(new DataAccessResourceFailureException("db down"));
 
         assertThatThrownBy(() -> service.refresh("demo", TARGET, VARIABLE))
                 .isInstanceOf(DataAccessResourceFailureException.class);
@@ -199,7 +207,7 @@ class ApplicationSqlBindingServiceBadQualityTest {
         ApplicationSqlBindingStore.SqlBinding failing = binding(failingId, "root.platform.devices.line0");
         when(store.listEnabledForSchedule()).thenReturn(List.of(failing, binding("value")));
         when(objectTree.findByPath(anyString())).thenReturn(Optional.empty());
-        when(dataStore.queryForList(anyString())).thenReturn(List.of(Map.of("value", 12.5)));
+        when(appJdbc.queryForList(anyString())).thenReturn(List.of(Map.of("value", 12.5)));
         doThrow(new IllegalStateException("storage unavailable")).when(store).markRefreshed(failingId);
 
         service.refreshScheduledBindings();

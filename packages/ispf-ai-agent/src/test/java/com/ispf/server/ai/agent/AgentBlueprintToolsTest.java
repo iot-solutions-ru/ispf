@@ -272,6 +272,62 @@ class AgentBlueprintToolsTest {
         );
     }
 
+    @Test
+    void tenantCallersOnlyReachTheirOwnAndPlatformBlueprints() throws Exception {
+        BlueprintDefinition own = ownedModel("alpha-sensor-v1", "alpha");
+        BlueprintDefinition foreign = ownedModel("beta-sensor-v1", "beta");
+        BlueprintDefinition platform = sampleModel("base-sensor-v1", BlueprintType.INSTANCE);
+        when(tenantScopeService.resolveTenantId(context.authentication())).thenReturn(Optional.of("alpha"));
+        when(blueprintRegistry.all()).thenReturn(List.of(own, foreign, platform));
+        when(blueprintRegistry.findByName("beta-sensor-v1")).thenReturn(Optional.of(foreign));
+        org.mockito.Mockito.lenient().when(blueprintRegistry.findById(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(Optional.empty());
+        when(blueprintRegistry.findById("id-beta-sensor-v1")).thenReturn(Optional.of(foreign));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) tool("list_instance_types")
+                .execute(Map.of(), context).get("blueprints");
+        assertEquals(List.of("alpha-sensor-v1", "base-sensor-v1"),
+                rows.stream().map(row -> row.get("blueprintName")).toList());
+
+        assertEquals("ERROR", tool("get_object_blueprint")
+                .execute(Map.of("blueprintName", "beta-sensor-v1"), context).get("status"));
+        assertEquals("ERROR", tool("get_object_blueprint")
+                .execute(Map.of("blueprintId", "id-beta-sensor-v1"), context).get("status"));
+        assertEquals("ERROR", tool("instantiate_instance_type").execute(
+                Map.of("parentPath", "root.platform.devices", "instanceName", "x", "blueprintName", "beta-sensor-v1"),
+                context
+        ).get("status"));
+        verify(blueprintApplicationService, org.mockito.Mockito.never()).instantiateWithRules(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyMap()
+        );
+    }
+
+    private PlatformAgentTool tool(String name) {
+        return tools.stream().filter(t -> name.equals(t.name())).findFirst().orElseThrow();
+    }
+
+    private static BlueprintDefinition ownedModel(String name, String tenantId) {
+        return new BlueprintDefinition(
+                "id-" + name,
+                name,
+                "test model",
+                BlueprintType.INSTANCE,
+                ObjectType.DEVICE,
+                "",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of("ownerTenantId", tenantId),
+                Instant.now(),
+                Instant.now()
+        );
+    }
+
     private static BlueprintDefinition sampleModel(String name, BlueprintType type) {
         return new BlueprintDefinition(
                 "id-" + name,

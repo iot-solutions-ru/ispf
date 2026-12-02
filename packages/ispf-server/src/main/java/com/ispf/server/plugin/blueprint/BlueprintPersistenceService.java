@@ -46,6 +46,27 @@ public class BlueprintPersistenceService {
         return ids.stream().findFirst();
     }
 
+    /** Tenant a stored blueprint is restricted to, read from the database even when it is not in the registry. */
+    public Optional<String> findOwnerTenantByName(String name) {
+        if (name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+        List<String> rows = jdbcTemplate.queryForList(
+                "SELECT definition_json FROM blueprint_definitions WHERE name = ?", String.class, name);
+        for (String json : rows) {
+            try {
+                BlueprintDto dto = objectMapper.readValue(json, BlueprintDto.class);
+                String owner = dto.parameters() == null ? null : dto.parameters().get(BlueprintEngine.OWNER_TENANT_PARAM);
+                if (owner != null && !owner.isBlank()) {
+                    return Optional.of(owner.trim());
+                }
+            } catch (Exception ex) {
+                throw new IllegalStateException("Failed to read stored blueprint " + name, ex);
+            }
+        }
+        return Optional.empty();
+    }
+
     public void persist(BlueprintDefinition model, boolean builtin) {
         try {
             String json = objectMapper.writeValueAsString(BlueprintDto.from(model));
