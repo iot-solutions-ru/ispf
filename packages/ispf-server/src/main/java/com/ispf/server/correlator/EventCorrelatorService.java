@@ -857,29 +857,119 @@ public class EventCorrelatorService {
     }
 
     /**
-     * Direct variable write. Correlator create and update accept only the declared pattern and action names.
+     * Direct variable write. Correlator create and update accept only the declared pattern and action names,
+     * then check that the pattern still has its window and second event and that {@code SET_VARIABLE}
+     * still has a {@code variableName=value} target.
      */
     public void validateExternalEnum(PlatformObject node, String name, DataRecord value) {
         if (node == null
                 || node.type() != ObjectType.CORRELATOR
                 || value == null
                 || value.rowCount() == 0
-                || (!"patternType".equals(name) && !"actionType".equals(name))) {
+                || (!"patternType".equals(name) && !"actionType".equals(name)
+                        && !"actionTarget".equals(name) && !"secondEventName".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
             return;
         }
-        try {
-            if ("patternType".equals(name)) {
+        if ("patternType".equals(name)) {
+            try {
                 CorrelatorPatternType.valueOf(text);
-            } else {
-                CorrelatorActionType.valueOf(text);
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
             }
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Unknown " + name + ": " + text);
+            validateStoredPattern(
+                    text,
+                    storedText(node, "eventName"),
+                    storedText(node, "secondEventName"),
+                    storedInt(node, "windowSeconds")
+            );
+            return;
         }
+        if ("secondEventName".equals(name)) {
+            validateStoredPattern(
+                    patternName(node),
+                    storedText(node, "eventName"),
+                    text,
+                    storedInt(node, "windowSeconds")
+            );
+            return;
+        }
+        if ("actionTarget".equals(name)) {
+            if (CorrelatorActionType.SET_VARIABLE.name().equals(storedText(node, "actionType"))
+                    && !text.contains("=")) {
+                throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
+            }
+            return;
+        }
+        try {
+            CorrelatorActionType.valueOf(text);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
+        }
+        if (CorrelatorActionType.SET_VARIABLE.name().equals(text)
+                && !storedText(node, "actionTarget").contains("=")) {
+            throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
+        }
+    }
+
+    private static void validateStoredPattern(
+            String pattern,
+            String eventName,
+            String secondEventName,
+            int windowSeconds
+    ) {
+        if ("SEQUENCE".equals(pattern)) {
+            if (secondEventName == null || secondEventName.isBlank()) {
+                throw new IllegalArgumentException("secondEventName is required for SEQUENCE pattern");
+            }
+            if (eventName != null && eventName.equals(secondEventName)) {
+                throw new IllegalArgumentException("secondEventName must differ from eventName");
+            }
+            if (windowSeconds <= 0) {
+                throw new IllegalArgumentException("windowSeconds must be > 0 for SEQUENCE pattern");
+            }
+            return;
+        }
+        if ("EVENT_CHAIN".equals(pattern)) {
+            if (secondEventName == null || secondEventName.isBlank()) {
+                throw new IllegalArgumentException(
+                        "secondEventName chain (comma-separated) is required for EVENT_CHAIN"
+                );
+            }
+            return;
+        }
+        if ("WINDOW".equals(pattern) && (secondEventName == null || secondEventName.isBlank())) {
+            throw new IllegalArgumentException(
+                    "secondEventName (comma-separated event set) is required for WINDOW"
+            );
+        }
+        if ("WINDOW".equals(pattern) && windowSeconds <= 0) {
+            throw new IllegalArgumentException("windowSeconds must be > 0 for WINDOW pattern");
+        }
+    }
+
+    private static String storedText(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .filter(String.class::isInstance)
+                .map(Object::toString)
+                .orElse("");
+    }
+
+    private static int storedInt(PlatformObject node, String name) {
+        Long value = node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(EventCorrelatorService::readWindow)
+                .orElse(null);
+        if (value == null) {
+            return 0;
+        }
+        return value > Integer.MAX_VALUE ? Integer.MAX_VALUE : value.intValue();
     }
 
     private void validatePayloadFilter(String payloadFilterExpr) {

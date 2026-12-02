@@ -124,9 +124,114 @@ class EventCorrelatorServiceUnknownEnumVariableTest {
         verify(objectManager).setVariableValue(CORRELATOR_PATH, "patternType", count);
     }
 
+    @Test
+    void sequenceWithZeroWindowIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "secondEventName",
+                textSchema("secondEventName"),
+                true,
+                true,
+                text("secondEventName", "cleared")
+        ));
+        correlator.addVariable(new Variable(
+                "windowSeconds",
+                DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                true,
+                true,
+                DataRecord.single(
+                        DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                        Map.of("value", 0)
+                )
+        ));
+        assertRejected(correlator, "patternType", "SEQUENCE", "windowSeconds must be > 0 for SEQUENCE pattern");
+    }
+
+    @Test
+    void sequenceWithEmptySecondEventIsRejected() {
+        assertRejected(correlatorNode(), "patternType", "SEQUENCE", "secondEventName is required for SEQUENCE pattern");
+    }
+
+    @Test
+    void windowPatternWithEmptySecondEventIsRejected() {
+        assertRejected(
+                correlatorNode(),
+                "patternType",
+                "WINDOW",
+                "secondEventName (comma-separated event set) is required for WINDOW"
+        );
+    }
+
+    @Test
+    void setVariableWithoutAssignmentIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "actionTarget",
+                textSchema("actionTarget"),
+                true,
+                true,
+                text("actionTarget", "https://example.test/hook")
+        ));
+        assertRejected(
+                correlator,
+                "actionType",
+                "SET_VARIABLE",
+                "actionTarget must be variableName=value for SET_VARIABLE"
+        );
+    }
+
+    @Test
+    void setVariableTargetWithoutAssignmentIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "actionType",
+                textSchema("actionType"),
+                true,
+                true,
+                text("actionType", "SET_VARIABLE")
+        ));
+        correlator.addVariable(new Variable(
+                "actionTarget",
+                textSchema("actionTarget"),
+                true,
+                true,
+                text("actionTarget", "temp=1")
+        ));
+        assertRejected(
+                correlator,
+                "actionTarget",
+                "temp",
+                "actionTarget must be variableName=value for SET_VARIABLE"
+        );
+    }
+
+    @Test
+    void clearingSecondEventOnSequenceIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        correlator.addVariable(new Variable(
+                "patternType",
+                textSchema("patternType"),
+                true,
+                true,
+                text("patternType", "SEQUENCE")
+        ));
+        correlator.addVariable(new Variable(
+                "secondEventName",
+                textSchema("secondEventName"),
+                true,
+                true,
+                text("secondEventName", "cleared")
+        ));
+        assertRejected(correlator, "secondEventName", "", "secondEventName is required for SEQUENCE pattern");
+    }
+
     private void assertRejected(String name, String value, String message) {
+        assertRejected(correlatorNode(), name, value, message);
+    }
+
+    private void assertRejected(PlatformObject correlator, String name, String value, String message) {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
-        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode());
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
