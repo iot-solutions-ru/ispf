@@ -60,6 +60,19 @@ ispf:
     # See docs/en/release-upgrade.md § Platform upgrade: application SQL logins.
     sqlIsolationMode: auto
     sqlIsolationMaxPoolSize: 4
+    # ispf.applications.execution-budgets.mode: off | warn | enforce. warn logs and counts
+    # (ispf_applications_execution_budget_exceeded_total) without stopping anything; switch to enforce
+    # after the warn logs are quiet. See docs/en/release-upgrade.md § Application execution budgets.
+    executionBudgetsMode: warn
+    executionBudgets:
+      sqlStatementTimeout: 60s
+      sqlMaxRows: 100000
+      functionTimeout: 120s
+      # 0 disables a single budget (sqlStatementTimeout, sqlMaxRows, functionTimeout, maxConcurrentPerApp).
+      maxConcurrentPerApp: 32
+      # At most one WARN line per application and budget per interval; the metric counts every exceedance.
+      # 0 turns the throttle off: every overrun is logged.
+      logInterval: 60s
 
 # The chart does not create the database user: grant it CREATEROLE (see ispf.applications above).
 postgresql:

@@ -49,7 +49,7 @@ final class WorkflowInstanceControl {
     }
 
     void claimInstance(String instanceId, String operatorId) throws WorkflowException {
-        WorkflowInstanceStore.StoredWorkflowInstance stored = instanceStore.load(instanceId);
+        WorkflowInstanceStore.StoredWorkflowInstance stored = loadVisible(instanceId);
         String workflowPath = stored.instance().workflowPath();
         callInWorkflowScope(workflowPath, () -> {
             String bpmnXml = WorkflowService.readString(objects.require(workflowPath), "bpmnXml")
@@ -66,7 +66,7 @@ final class WorkflowInstanceControl {
 
     WorkflowService.WorkflowView completeUserTask(String instanceId, String taskNodeId, String operatorId)
             throws WorkflowException {
-        WorkflowInstanceStore.StoredWorkflowInstance stored = instanceStore.load(instanceId);
+        WorkflowInstanceStore.StoredWorkflowInstance stored = loadVisible(instanceId);
         WorkflowInstance instance = stored.instance();
         if (instance.status() != InstanceStatus.WAITING) {
             throw new WorkflowException("Instance is not waiting: " + instanceId);
@@ -293,7 +293,7 @@ final class WorkflowInstanceControl {
             WaitingInstanceGuard guard,
             EngineStep step
     ) throws WorkflowException {
-        WorkflowInstanceStore.StoredWorkflowInstance stored = instanceStore.load(instanceId);
+        WorkflowInstanceStore.StoredWorkflowInstance stored = loadVisible(instanceId);
         WorkflowInstance instance = stored.instance();
         if (instance.status() != InstanceStatus.WAITING) {
             throw new WorkflowException("Instance is not waiting: " + instanceId);
@@ -308,6 +308,20 @@ final class WorkflowInstanceControl {
             workflows.finishStep(stored.triggerObjectPath(), instance, process, instance.variables());
             return instance;
         });
+    }
+
+    /**
+     * Loads an instance the caller addresses by id. An instance of a workflow outside the caller's tenant scope
+     * is reported exactly like a missing one, before anything is deserialized or run.
+     */
+    private WorkflowInstanceStore.StoredWorkflowInstance loadVisible(String instanceId) throws WorkflowException {
+        String workflowPath = instanceRepository.findById(instanceId)
+                .map(WorkflowInstanceEntity::getWorkflowPath)
+                .orElse(null);
+        if (workflowPath == null || !ObjectTreeTenantContext.isCanonicalVisible(workflowPath)) {
+            throw new WorkflowInstanceNotFoundException(instanceId);
+        }
+        return instanceStore.load(instanceId);
     }
 
     private <T> T callInWorkflowScope(String workflowPath, WorkflowScopedCallable<T> action)

@@ -4,6 +4,7 @@ import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService;
 import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService.PullFromTreeOptions;
 import com.ispf.server.application.bundle.ApplicationBundleSnapshotStore;
+import com.ispf.server.application.bundle.BundleChangeAudit;
 import com.ispf.server.application.bundle.BundleManifestValidator;
 import com.ispf.server.application.bundle.BundleValidationResult;
 import com.ispf.server.application.data.ApplicationDataStore;
@@ -49,6 +50,7 @@ public class ApplicationGitService {
     private final BundleManifestValidator bundleManifestValidator;
     private final CommercialBundleLicenseVerifier licenseVerifier;
     private final ObjectMapper objectMapper;
+    private final BundleChangeAudit changeAudit;
 
     public ApplicationGitService(
             ApplicationGitBindingStore bindingStore,
@@ -60,7 +62,8 @@ public class ApplicationGitService {
             ApplicationBundlePullFromTreeService pullFromTreeService,
             BundleManifestValidator bundleManifestValidator,
             CommercialBundleLicenseVerifier licenseVerifier,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            BundleChangeAudit changeAudit
     ) {
         this.bindingStore = bindingStore;
         this.dataStore = dataStore;
@@ -72,6 +75,7 @@ public class ApplicationGitService {
         this.bundleManifestValidator = bundleManifestValidator;
         this.licenseVerifier = licenseVerifier;
         this.objectMapper = objectMapper;
+        this.changeAudit = changeAudit;
     }
 
     @Transactional(readOnly = true)
@@ -168,6 +172,48 @@ public class ApplicationGitService {
      */
     public Map<String, Object> pullRelease(String appId, PullRequest request) {
         requireApp(appId);
+        RemoteRelease remote;
+        try {
+            remote = fetchRelease(appId, request);
+        } catch (RuntimeException ex) {
+            changeAudit.recordFailure(
+                    BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, (String) null)
+                            .withSource("git")
+                            .withExtra("stage", "fetch"),
+                    ex
+            );
+            throw ex;
+        }
+        String provider = remote.provider();
+        String remoteUrl = remote.remoteUrl();
+        String bundlePath = remote.bundlePath();
+        ApplicationGitRemoteClient.FetchedBundle fetched = remote.fetched();
+
+        ApplicationBundleDeployService.BundleManifest auditManifest = parseManifestOrNull(fetched.contentJson());
+        BundleChangeAudit.Change change = (auditManifest != null
+                ? BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, auditManifest)
+                : BundleChangeAudit.Change.of(BundleChangeAudit.ACTION_DEPLOY, appId, (String) null))
+                .withSource("git")
+                .withExtra("gitRef", fetched.ref())
+                .withExtra("gitSha", fetched.commitSha());
+        Map<String, Object> gitMeta = gitMeta(provider, remoteUrl, bundlePath, fetched);
+        Map<String, Object> deployResult = changeAudit.record(change, () -> verifyAndDeploy(appId, fetched, gitMeta));
+        if (BundleValidationResult.ERROR.equals(deployResult.get("status"))) {
+            return deployResult;
+        }
+        Map<String, Object> response = new LinkedHashMap<>(deployResult);
+        response.put("git", gitMeta);
+
+        boolean activated = Boolean.TRUE.equals(deployResult.get("snapshotActive"));
+        String version = String.valueOf(deployResult.getOrDefault("version", change.bundleVersion()));
+        snapshotStore.updateGitProvenance(appId, version, fetched.ref(), fetched.commitSha());
+        if (activated) {
+            bindingStore.updateLastSynced(appId, fetched.commitSha(), version, Instant.now());
+        }
+        return response;
+    }
+
+    private RemoteRelease fetchRelease(String appId, PullRequest request) {
         Map<String, Object> binding = bindingStore.find(appId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
@@ -191,9 +237,32 @@ public class ApplicationGitService {
                         "git credential is missing; reconnect with a token"
                 ));
 
-        ApplicationGitRemoteClient.FetchedBundle fetched =
-                remoteClient.fetchBundle(provider, remoteUrl, bundlePath, ref, token);
+        return new RemoteRelease(
+                provider,
+                remoteUrl,
+                bundlePath,
+                remoteClient.fetchBundle(provider, remoteUrl, bundlePath, ref, token)
+        );
+    }
 
+    private record RemoteRelease(
+            String provider,
+            String remoteUrl,
+            String bundlePath,
+            ApplicationGitRemoteClient.FetchedBundle fetched
+    ) {
+    }
+
+    /**
+     * Parse, license check, validation and deploy of a fetched bundle. Runs inside the audited
+     * operation so rejections are recorded as failures, as on {@code POST /deploy}. A validation
+     * refusal returns status {@code ERROR}, which deploy itself never returns.
+     */
+    private Map<String, Object> verifyAndDeploy(
+            String appId,
+            ApplicationGitRemoteClient.FetchedBundle fetched,
+            Map<String, Object> gitMeta
+    ) {
         @SuppressWarnings("unchecked")
         Map<String, Object> raw;
         ApplicationBundleDeployService.BundleManifest manifest;
@@ -228,22 +297,19 @@ public class ApplicationGitService {
                 Map<String, Object> validationMap = validation.toMap();
                 validationMap.put("errors", errors);
                 failed.put("validation", validationMap);
-                failed.put("git", gitMeta(provider, remoteUrl, bundlePath, fetched));
+                failed.put("git", gitMeta);
                 return failed;
             }
         }
+        return bundleDeployService.deploy(appId, manifest, false, false);
+    }
 
-        Map<String, Object> deployResult = bundleDeployService.deploy(appId, manifest, false, false);
-        Map<String, Object> response = new LinkedHashMap<>(deployResult);
-        response.put("git", gitMeta(provider, remoteUrl, bundlePath, fetched));
-
-        boolean activated = Boolean.TRUE.equals(deployResult.get("snapshotActive"));
-        String version = String.valueOf(deployResult.getOrDefault("version", manifest.version()));
-        snapshotStore.updateGitProvenance(appId, version, fetched.ref(), fetched.commitSha());
-        if (activated) {
-            bindingStore.updateLastSynced(appId, fetched.commitSha(), version, Instant.now());
+    private ApplicationBundleDeployService.BundleManifest parseManifestOrNull(String json) {
+        try {
+            return objectMapper.readValue(json, ApplicationBundleDeployService.BundleManifest.class);
+        } catch (Exception ex) {
+            return null;
         }
-        return response;
     }
 
     /**

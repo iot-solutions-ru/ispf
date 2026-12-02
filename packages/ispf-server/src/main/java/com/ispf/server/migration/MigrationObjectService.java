@@ -7,6 +7,7 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.datasource.DataSourceSqlSession;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.bootstrap.SystemObjectCatalogSupport;
@@ -224,9 +225,9 @@ public class MigrationObjectService {
                     ex.addSuppressed(rollbackEx);
                 }
                 try {
-                    String safeSchema = ApplicationSchemaSupport.quoteIdentifier(schemaName);
+                    String safeSchema = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
                     for (int index = createdTables.size() - 1; index >= 0; index--) {
-                        String safeTable = ApplicationSchemaSupport.quoteIdentifier(createdTables.get(index));
+                        String safeTable = ApplicationSchemaSupport.requireExistingSimpleIdentifier(createdTables.get(index));
                         try (java.sql.Statement jdbc = connection.createStatement()) {
                             // codeql[java/sql-injection]
                             jdbc.execute("DROP TABLE IF EXISTS " + safeSchema + "." + safeTable);
@@ -377,13 +378,14 @@ public class MigrationObjectService {
         String checksum = checksum(migration.sql());
         ApplicationSchemaSupport.validateMigrationSql(migration.sql(), "");
         dataSourceSqlSession.ensureWritable(migration.dataSourcePath());
-        dataSourceSqlSession.runWithDataSource(migration.dataSourcePath(), jdbc -> {
-            for (String statement : splitStatements(migration.sql())) {
-                if (!statement.isBlank()) {
-                    jdbc.execute(statement);
-                }
-            }
-        });
+        ApplicationExecutionBudgets.exempt(() -> dataSourceSqlSession.runWithDataSource(
+                migration.dataSourcePath(), jdbc -> {
+                    for (String statement : splitStatements(migration.sql())) {
+                        if (!statement.isBlank()) {
+                            jdbc.execute(statement);
+                        }
+                    }
+                }));
         setString(migration.path(), "checksum", checksum);
         setString(migration.path(), "appliedAt", Instant.now().toString());
         recordAppliedMigration(migration);

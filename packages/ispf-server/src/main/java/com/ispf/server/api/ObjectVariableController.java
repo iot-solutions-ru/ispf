@@ -241,6 +241,8 @@ public class ObjectVariableController {
             objectVariableService.validateExternalAlertVariable(node, name, value);
             eventCorrelatorService.validateExternalWindow(node, name, value);
             eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
+            eventCorrelatorService.validateExternalCooldown(node, name, value);
+            eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);

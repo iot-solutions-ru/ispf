@@ -792,8 +792,12 @@ public class EventCorrelatorService {
                 || !"windowSeconds".equals(name)) {
             return;
         }
-        Long window = readWindow(value.firstRow().get("value"));
+        Object raw = value.firstRow().get("value");
+        Long window = readLongValue(raw);
         if (window == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException("windowSeconds must be an integer");
+            }
             return;
         }
         if (window < 0) {
@@ -813,6 +817,35 @@ public class EventCorrelatorService {
         }
     }
 
+    /**
+     * Direct variable write. Correlator create and update already require {@code minOccurrences} of at least 1
+     * and then store it themselves. A value above {@link Integer#MAX_VALUE} is rejected so {@code intValue()}
+     * cannot wrap it to zero. An integral fraction such as {@code 0.0} is read as that integer.
+     */
+    public void validateExternalMinOccurrences(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || !"minOccurrences".equals(name)) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        Long occurrences = readLongValue(raw);
+        if (occurrences == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException("minOccurrences must be an integer");
+            }
+            return;
+        }
+        if (occurrences < 1) {
+            throw new IllegalArgumentException("minOccurrences must be >= 1");
+        }
+        if (occurrences > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("minOccurrences must be <= " + Integer.MAX_VALUE);
+        }
+    }
+
     private static String patternName(PlatformObject node) {
         return node.getVariable("patternType")
                 .flatMap(variable -> variable.value())
@@ -821,21 +854,79 @@ public class EventCorrelatorService {
                 .orElse("COUNT");
     }
 
-    private static Long readWindow(Object raw) {
-        if (raw instanceof Integer number) {
-            return number.longValue();
+    private static Long readLongValue(Object raw) {
+        if (raw instanceof Integer || raw instanceof Long || raw instanceof Short || raw instanceof Byte) {
+            return ((Number) raw).longValue();
         }
-        if (raw instanceof Long number) {
-            return number;
+        if (raw instanceof Number number) {
+            return integralToLong(number.doubleValue());
         }
         if (raw instanceof String text && !text.isBlank()) {
+            String trimmed = text.trim();
             try {
-                return Long.valueOf(text.trim());
+                return Long.valueOf(trimmed);
             } catch (NumberFormatException ex) {
-                return null;
+                try {
+                    return integralToLong(Double.parseDouble(trimmed));
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
             }
         }
         return null;
+    }
+
+    /**
+     * An integral value outside the {@code long} range is clamped, so the caller's range check names the bound
+     * instead of reporting a non-integer. NaN and a fraction have no integer reading and return {@code null}.
+     */
+    private static Long integralToLong(double value) {
+        if (Double.isNaN(value) || (Double.isFinite(value) && value != Math.rint(value))) {
+            return null;
+        }
+        return (long) value;
+    }
+
+    /**
+     * Direct variable write. Correlator create and update already reject a negative cooldown
+     * or sequence gap and then store the value themselves. Zero stays allowed. A value above
+     * {@link Integer#MAX_VALUE} is rejected so {@code intValue()} cannot wrap it to a negative delay.
+     * An integral fraction such as {@code -3.0} is read as that integer; a non-integral number is rejected.
+     */
+    public void validateExternalCooldown(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.CORRELATOR
+                || value == null
+                || value.rowCount() == 0
+                || (!"cooldownSeconds".equals(name) && !"sequenceGapSeconds".equals(name))) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        Long seconds = readLongValue(raw);
+        if (seconds == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException(name + " must be an integer");
+            }
+            return;
+        }
+        if (seconds < 0) {
+            throw new IllegalArgumentException(name + " must not be negative");
+        }
+        if (seconds > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(name + " must be <= " + Integer.MAX_VALUE);
+        }
+    }
+
+    private static boolean isNumericText(Object raw) {
+        if (!(raw instanceof String text) || text.isBlank()) {
+            return false;
+        }
+        try {
+            Double.parseDouble(text.trim());
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
+        }
     }
 
     /**

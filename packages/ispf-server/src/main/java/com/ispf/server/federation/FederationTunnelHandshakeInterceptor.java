@@ -3,6 +3,7 @@ package com.ispf.server.federation;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -67,6 +68,7 @@ public class FederationTunnelHandshakeInterceptor implements HandshakeIntercepto
 
         if (registrationCode != null) {
             if (siteName == null) {
+                response.setStatusCode(HttpStatus.BAD_REQUEST);
                 return false;
             }
             attributes.put("tunnelMode", "registration");
@@ -85,6 +87,8 @@ public class FederationTunnelHandshakeInterceptor implements HandshakeIntercepto
             return true;
         }
 
+        // Peer credentials only; a user token (of any account) is not a tunnel credential.
+        response.setStatusCode(HttpStatus.UNAUTHORIZED);
         return false;
     }
 

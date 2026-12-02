@@ -4,6 +4,8 @@
 
 **Accepted** (2026-10-12) — consolidates the shipped security contract; does not change runtime behaviour.
 
+**Amended** (2026-12-02) — tenancy layer and hard rules 7–10 reflect the core tree isolation (#982), the platform-scoped applications API, blueprint catalog and per-application SQL logins (#983), and the automated cross-tenant matrix with the tenant-owned schedules, change sets and operator-app records it covers.
+
 ## Context
 
 Security behaviour is documented across [security](../security.md), [multi-tenant](../multi-tenant.md), federation on-behalf-of notes, and ADRs [0056](0056-webauthn-idp-mfa.md) / [0065](0065-secrets-key-rotation.md). Tenders and agents need **one decision record** that states what ISPF claims today, what is optional, and what remains Parked — without inventing a new stack.
@@ -18,7 +20,7 @@ Related field evidence: BL-153 (TOTP), BL-154 (per-variable ACL + trusted channe
 |-------|----------|---------------------|
 | **1. Authentication** | Caller identity via local Bearer session **or** OIDC JWT. Dev-only `X-ISPF-Role` is **off by default** (`ispf.security.local-role-header-enabled=false`). | `LocalBearerTokenFilter`, resource-server JWT, [security](../security.md) |
 | **2. HTTP RBAC** | Built-in roles `admin`, `developer`, `operator`, `tenant-admin` (+ custom roles). Endpoint matrix in `IspfAuthorizationRules`. | [security § Access matrix](../security.md) |
-| **3. Tenancy scope** | Path namespace `root.tenant.{id}.*`; sole-tenant virtual root; global `admin` always `tenant_id` NULL. | [multi-tenant](../multi-tenant.md), `TenantScopeService` |
+| **3. Tenancy scope** | Canonical namespace `root.tenant.{id}.platform.*`, shown to tenant accounts as the virtual root `root.platform.*`; enforced in the object tree at resolution time, for HTTP, WebSocket, agent/MCP and background work alike; global `admin` always `tenant_id` NULL. | [multi-tenant](../multi-tenant.md), `TenantScopeService`, `ObjectTreeTenantContext`, `TenantTreeScopeFilter` |
 | **4. Object ACL** | `object_acl_entries` (OWNER / EDITOR / …) on the tree. | Web Console Access tab, `ObjectAccessService` |
 | **5. Member ACL** | Interactive paths run `VariableAclRequestContext.MEMBER`: variable `readRoles` / `writeRoles`, event/function `invokeRoles`. Background jobs stay `SYSTEM`. | BL-154, `VariableMemberAccessService` |
 | **6. Federation ceiling** | HTTP peer: channel Bearer ∩ `X-ISPF-On-Behalf-Of-*` roles; channel is a **ceiling**, not an escalation path. Tunnel uses trusted-channel principal. | `FederationOnBehalfOfFilter`, [security § Per-variable ACL](../security.md) |
@@ -34,6 +36,10 @@ Denial order: unauthenticated → RBAC → tenant path visibility → object ACL
 4. **Federation on-behalf-of roles = intersection** with the authenticated channel roles (no privilege escalation via headers).
 5. **Secrets-key** may be YAML/env or DATABASE UI; rotation follows [0065](0065-secrets-key-rotation.md). Do not store master keys or plaintext credentials in the object tree.
 6. **Production defaults:** `local-role-header-enabled=false`; prefer OIDC/`prod` profile; MFA optional until enabled (`ispf.security.mfa.*`).
+7. **Tenant callers resolve only `root` and `root.tenant.{own}.platform.*`.** Other tenants' canonical paths, the global platform subtree, the `root.tenant` stubs, malformed paths and cross-tenant id lookups are refused with `403` / `404` and no data of the target. Background work on a tenant object runs in that tenant's scope. The WebSocket handshake resolves the tenant like HTTP, including the OIDC tenant claim.
+8. **An account that is neither global `admin` nor assigned to a tenant gets `403` once any tenant exists** (except `/api/v1/auth/**`, `/api/v1/info`, `/actuator/**`); an unreadable tenant directory answers `503`. Tenant scope fails closed.
+9. **Applications and the blueprint catalog are platform-scoped.** Tenant accounts get `403` on `/api/v1/applications/**`, the agent's application tools, package import, solution install and blueprint create/update/delete; the check runs before anything is stored. Records kept in shared platform tables (legacy schedules, change sets) carry their owning tenant, are visible and applied only within it, and run tenant work in the tenant's scope rather than as trusted system code. A blueprint restricted with `ownerTenantId` is invisible to other tenants. Application SQL runs as a per-application login `ispf_app_<schema>` that owns only its schema (`ispf.applications.sql-isolation.mode`).
+10. **Every REST route, WebSocket endpoint and message type, and MCP tool is probed by the cross-tenant matrix or listed with a reason** in `security/cross-tenant-allowlist.yml` (`CrossTenantMatrixTest`); entries name exact keys (no wildcards), and a new surface that is neither covered nor listed fails the build. The "Done" claims below hold for the probed surfaces; every allowlist entry bounds them and states why the surface is not probed as tenant data.
 
 ### 3. Tenancy honesty
 
@@ -41,6 +47,11 @@ Denial order: unauthenticated → RBAC → tenant path visibility → object ACL
 |----------------|--------|
 | Logical SaaS A≠B (path + API + `tenant-admin`) | **Done** (default `ispf.tenant.isolation-mode=logical`) |
 | Sole-tenant virtual root | **Done** |
+| Tree isolation at resolution boundary (HTTP, WebSocket, agent/MCP, background engines) | **Done** (#982) |
+| Tenant-less non-admin refused once a tenant exists | **Done** |
+| Applications API and blueprint catalog writes platform-only; `ownerTenantId` visibility | **Done** (#983) |
+| Per-application SQL login confined to its schema | **Done** on PostgreSQL and H2 (`sql-isolation.mode=auto` falls back to the platform connection only while no tenant exists) |
+| Automated cross-tenant matrix (REST, WebSocket, MCP) | **Done** in backend CI; the claims above hold for the probed surfaces, bounded by the allowlist entries (exact keys, each with a reason) |
 | OIDC `tenant_id` claim (`ispf.tenant.oidc-tenant-claim`) | **Done** |
 | PostgreSQL RLS (`ispf.tenant.db-row-isolation`, default true) | **Done** on PostgreSQL; **no-op on H2** |
 | Hard mode schema provision/drop (`isolation-mode=hard`) | **Done** (hooks); platform tables still shared + RLS |
