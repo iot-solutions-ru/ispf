@@ -12,6 +12,7 @@ import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.server.alert.AlarmShelf;
 import com.ispf.server.alert.AlarmShelfApprovalService;
 import com.ispf.server.alert.AlarmShelfService;
+import com.ispf.server.application.bundle.ApplicationBundleSnapshotStore;
 import com.ispf.server.application.schedule.PlatformSchedulerService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.operator.OperatorAppDocumentService;
@@ -36,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -71,6 +73,7 @@ final class CrossTenantFixture {
             .field("value", FieldType.DOUBLE)
             .build();
     static final String WORKFLOW_SIGNAL = "xtSignal";
+    static final String PLATFORM_APP_VERSION = "1.0.0";
 
     private final MockMvc mockMvc;
     private final ObjectMapper objectMapper;
@@ -87,6 +90,7 @@ final class CrossTenantFixture {
     private final OperatorAppDocumentService operatorAppDocumentService;
     private final AnalyticsFormulaService formulaService;
     private final WorkflowService workflowService;
+    private final ApplicationBundleSnapshotStore bundleSnapshotStore;
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
 
     final String suffix = Long.toHexString(System.nanoTime() ^ UUID.randomUUID().getMostSignificantBits())
@@ -113,6 +117,8 @@ final class CrossTenantFixture {
     final String documentSecret = "xt-b-document-" + suffix;
     final String formulaSecret = "XT B formula " + suffix;
     final String roleSecret = "xt-b-role-" + suffix;
+    /** Application deployed by the platform admin; tenant accounts must not change its deploy snapshots. */
+    final String platformAppId = "xtplat" + suffix;
 
     String bDevicePath;
     String bDeviceId;
@@ -159,6 +165,7 @@ final class CrossTenantFixture {
         this.operatorAppDocumentService = context.getBean(OperatorAppDocumentService.class);
         this.formulaService = context.getBean(AnalyticsFormulaService.class);
         this.workflowService = context.getBean(WorkflowService.class);
+        this.bundleSnapshotStore = context.getBean(ApplicationBundleSnapshotStore.class);
     }
 
     CrossTenantFixture seed() throws Exception {
@@ -393,7 +400,7 @@ final class CrossTenantFixture {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of(
                         "title", changeSetSecret,
-                        "ops", java.util.List.of(Map.of(
+                        "ops", List.of(Map.of(
                                 "op", "UPDATE_INFO",
                                 "path", virtualDevice,
                                 "payload", Map.of("displayName", changeSetSecret)))))))
@@ -431,12 +438,31 @@ final class CrossTenantFixture {
                 "B blueprint " + type)).path("id").asString();
     }
 
-    private void seedGlobal() {
+    private void seedGlobal() throws Exception {
+        MvcResult deployed = mockMvc.perform(post("/api/v1/platform/packages/import")
+                .header("Authorization", "Bearer " + token("admin"))
+                .param("packageId", platformAppId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(bundle(platformAppId, "XT platform application"))))
+                .andReturn();
+        expectOk(deployed, "platform application deploy");
+        if (!"OK".equals(objectMapper.readTree(deployed.getResponse().getContentAsString()).path("status").asString())) {
+            throw new IllegalStateException("platform application deploy: " + deployed.getResponse().getContentAsString());
+        }
         PlatformObject global = objectManager.create(
                 "root.platform.devices", globalDeviceName, ObjectType.DEVICE, "XT global " + suffix, globalSecret, null);
         globalDevicePath = global.path();
         objectManager.createVariable(globalDevicePath, SECRET_VARIABLE, STRING_VALUE, true, true,
                 DataRecord.single(STRING_VALUE, Map.of("value", globalSecret)), false, null);
+    }
+
+    /** Smallest bundle that passes ship-canon validation; {@code displayName} makes each write observable. */
+    static Map<String, Object> bundle(String appId, String displayName) {
+        return Map.of(
+                "version", PLATFORM_APP_VERSION,
+                "displayName", displayName,
+                "schemaName", "app_" + appId,
+                "migrations", List.of(Map.of("id", "V1__xt", "sql", "CREATE TABLE xt_probe (id INT)")));
     }
 
     private void createTyped(ObjectType folderType, ObjectType type, String name) {
@@ -505,10 +531,10 @@ final class CrossTenantFixture {
 
     /** Values only tenant A's probes write; tenant B must never read them back. */
     Set<String> callerMarkers() {
-        return new LinkedHashSet<>(java.util.List.of(tenantA, probeToken, "xtprobe" + suffix, aDeviceName));
+        return new LinkedHashSet<>(List.of(tenantA, probeToken, "xtprobe" + suffix, aDeviceName));
     }
 
-    /** Snapshot of B (and of the probed global objects) used to detect cross-tenant writes and deletes. */
+    /** Snapshot of B (and of the probed global objects and platform application) used to detect cross-tenant writes and deletes. */
     Map<String, String> fingerprint() throws Exception {
         Map<String, String> fp = new TreeMap<>();
         for (PlatformObject node : objectManager.tree().all()) {
@@ -570,6 +596,9 @@ final class CrossTenantFixture {
                         .map(formula -> formula.displayName() + "|" + formula.expression() + "|" + formula.version())
                         .orElse("MISSING")));
         fp.put("roles:" + tenantB, roleLine());
+        fp.put("platform-app:" + platformAppId, bundleSnapshotStore.listHistory(platformAppId).size() + "|"
+                + bundleSnapshotStore.findByVersion(platformAppId, PLATFORM_APP_VERSION)
+                        .map(snapshot -> snapshot.active() + "|" + snapshot.manifestJson()).orElse("MISSING"));
         return fp;
     }
 

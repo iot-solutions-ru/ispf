@@ -38,7 +38,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "ispf.security.rbac-enabled=true",
-        "ispf.security.token-auth-enabled=true"
+        "ispf.security.token-auth-enabled=true",
+        "ispf.ai.agent-require-approval-for-mutate=false"
 })
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CrossTenantKnownFindingsTest {
@@ -115,14 +116,32 @@ class CrossTenantKnownFindingsTest {
     @Test
     @Disabled("TODO(XT-4): open isolation finding; enable when fixed")
     void packageImportIsPlatformOnly() throws Exception {
-        String packageId = "xtpkg" + fixture.suffix;
+        String before = platformApplication();
         MvcResult imported = call(post("/api/v1/platform/packages/import")
-                .param("packageId", packageId)
+                .param("packageId", fixture.platformAppId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        { "version": "1.0.0", "displayName": "XT tenant import", "schemaName": "app_%s" }
-                        """.formatted(packageId)), fixture.usersA.get(Role.DEVELOPER));
+                .content(objectMapper.writeValueAsString(
+                        CrossTenantFixture.bundle(fixture.platformAppId, fixture.probeToken))),
+                fixture.usersA.get(Role.DEVELOPER));
         assertThat(imported.getResponse().getStatus()).isEqualTo(403);
+        assertThat(platformApplication()).isEqualTo(before);
+    }
+
+    @Test
+    @Disabled("TODO(XT-4): open isolation finding; enable when fixed")
+    void agentBundleImportIsPlatformOnly() throws Exception {
+        String developer = fixture.usersA.get(Role.DEVELOPER);
+        for (String[] tools : new String[][] {
+                {"validate_bundle", "import_package"},
+                {"deploy_step_validate", "deploy_step_import"}}) {
+            String before = platformApplication();
+            Map<String, Object> arguments = Map.of("appId", fixture.platformAppId, "manifest",
+                    CrossTenantFixture.bundle(fixture.platformAppId, fixture.probeToken + " " + tools[1]));
+            String session = mcpSession(developer);
+            mcpCall(developer, session, tools[0], arguments);
+            mcpCall(developer, session, tools[1], arguments);
+            assertThat(platformApplication()).as(tools[1]).isEqualTo(before);
+        }
     }
 
     @Test
@@ -147,6 +166,27 @@ class CrossTenantKnownFindingsTest {
                 fixture.usersA.get(Role.OPERATOR));
         assertThat(approve.getResponse().getStatus()).isEqualTo(403);
         assertThat(fixture.shelfRequestPending(request)).isTrue();
+    }
+
+    private String mcpSession(String username) throws Exception {
+        MvcResult init = call(post("/api/v1/ai/mcp")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}"), username);
+        assertThat(init.getResponse().getStatus()).isEqualTo(200);
+        return init.getResponse().getHeader("Mcp-Session-Id");
+    }
+
+    private void mcpCall(String username, String session, String tool, Map<String, Object> arguments)
+            throws Exception {
+        call(post("/api/v1/ai/mcp")
+                .header("Mcp-Session-Id", session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 2, "method", "tools/call",
+                        "params", Map.of("name", tool, "arguments", arguments)))), username);
+    }
+
+    private String platformApplication() throws Exception {
+        return fixture.fingerprint().get("platform-app:" + fixture.platformAppId);
     }
 
     private MvcResult call(

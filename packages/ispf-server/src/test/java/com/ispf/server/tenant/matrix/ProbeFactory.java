@@ -162,7 +162,7 @@ final class ProbeFactory {
                 }
                 boolean required = requestParam.required() && ValueConstants.DEFAULT_NONE.equals(requestParam.defaultValue())
                         && !parameter.isOptional();
-                Optional<Object> identity = identity(name, route.pattern());
+                Optional<Object> identity = queryOverride(route.key(), name).or(() -> identity(name, route.pattern()));
                 if (identity.isPresent()) {
                     targeted[0] = true;
                     query.put(name, List.of(scalar(identity.get())));
@@ -214,13 +214,21 @@ final class ProbeFactory {
     /** Hand-written bodies for routes whose synthesized body would stop at validation before any tenant check. */
     private Optional<Object> bodyOverride(String routeKey) {
         return Optional.ofNullable(switch (routeKey) {
-            case "POST /api/v1/platform/packages/import" -> Map.of("version", "1.0.0", "displayName", fixture.probeToken);
+            case "POST /api/v1/platform/packages/import" -> CrossTenantFixture.bundle(fixture.platformAppId, fixture.probeToken);
             case "POST /api/v1/workflows/instances/{instanceId}/signal" ->
                     Map.of("signal", CrossTenantFixture.WORKFLOW_SIGNAL, "operatorId", fixture.probeToken);
             case "POST /api/v1/workflows/signal" -> Map.of("workflowPath", fixture.bWorkflowPath,
                     "signal", CrossTenantFixture.WORKFLOW_SIGNAL, "operatorId", fixture.probeToken);
             default -> null;
         });
+    }
+
+    /** Query parameters that must name a platform resource rather than a tenant B one. */
+    private Optional<Object> queryOverride(String routeKey, String name) {
+        if ("POST /api/v1/platform/packages/import".equals(routeKey) && "packageId".equals(name)) {
+            return Optional.of(fixture.platformAppId);
+        }
+        return Optional.empty();
     }
 
     Optional<String> pathVariable(String name, String pattern) {

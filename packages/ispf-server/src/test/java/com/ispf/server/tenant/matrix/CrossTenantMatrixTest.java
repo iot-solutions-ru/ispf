@@ -110,6 +110,14 @@ class CrossTenantMatrixTest {
     private static final Set<String> PROBED_WS_MESSAGES = Set.of("subscribe", "subscribe_events", "presence");
     /** Object-socket endpoints the matrix opens sessions on. */
     private static final Set<String> PROBED_WS_ENDPOINTS = Set.of("/ws/objects");
+    /** MCP tools that take a bundle manifest, mapped to the validate step that must run before them ("" = none). */
+    private static final Map<String, String> BUNDLE_TOOLS = Map.of(
+            "validate_bundle", "",
+            "dry_run_deploy", "",
+            "deploy_step_validate", "",
+            "deploy_step_dry_run", "",
+            "import_package", "validate_bundle",
+            "deploy_step_import", "deploy_step_validate");
 
     @Autowired
     private MockMvc mockMvc;
@@ -488,7 +496,13 @@ class CrossTenantMatrixTest {
                     continue;
                 }
                 boolean[] targeted = {false};
-                Map<String, Object> arguments = toolArguments(tool.getValue().path("inputSchema"), targeted);
+                Map<String, Object> arguments = BUNDLE_TOOLS.containsKey(name)
+                        ? bundleToolArguments(name, role, targeted)
+                        : toolArguments(tool.getValue().path("inputSchema"), targeted);
+                String validateFirst = BUNDLE_TOOLS.get(name);
+                if (validateFirst != null && !validateFirst.isEmpty()) {
+                    callTool(token, session, validateFirst, arguments);
+                }
                 boolean workflowTool = name.equals(fixture.bWorkflowToolName);
                 Coverage cov = targeted[0] || workflowTool ? Coverage.TARGETED : Coverage.NO_INPUT;
                 coverage.merge(cov.name(), role == Role.DEVELOPER ? 1 : 0, Integer::sum);
@@ -644,6 +658,16 @@ class CrossTenantMatrixTest {
         }
         assertThat(silent).as("known findings that no longer reproduce; drop the allowlist entry and enable "
                 + "the tracked reproduction test").isEmpty();
+    }
+
+    /**
+     * Bundle tools aimed at the platform admin's application, so a write to its deploy snapshots shows up in the
+     * fingerprint. Import tools refuse to run before a validate step in the same session; that step runs first.
+     */
+    private Map<String, Object> bundleToolArguments(String tool, Role role, boolean[] targeted) {
+        targeted[0] = true;
+        return Map.of("appId", fixture.platformAppId, "manifest",
+                CrossTenantFixture.bundle(fixture.platformAppId, fixture.probeToken + " " + role + " " + tool));
     }
 
     private Map<String, Object> toolArguments(JsonNode schema, boolean[] targeted) {

@@ -215,33 +215,38 @@ mcpTools:
     kind: known-finding
     reason: Open isolation finding XT-6.
     tracking: CrossTenantKnownFindingsTest#workflowInstanceSignalIsTenantScoped
+  - key: import_package
+    kind: known-finding
+    reason: Open isolation finding XT-4.
+    tracking: CrossTenantKnownFindingsTest#agentBundleImportIsPlatformOnly
   - key: configure_operator_ui
     kind: filtered
     reason: Writes the caller's own operator app; OperatorAppUiService tenant-qualifies the app id.
   - key: deploy_step_discover
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Returns playbook guidance only; reads and writes nothing.
   - key: deploy_step_validate
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Validates the manifest in the request; stores nothing. The matrix aims it at the platform application.
   - key: deploy_step_dry_run
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Validates the manifest in the request; stores nothing. The matrix aims it at the platform application.
   - key: deploy_step_blueprint
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Returns playbook guidance only; reads and writes nothing.
   - key: deploy_step_import
-    kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    kind: known-finding
+    reason: Open isolation finding XT-4.
+    tracking: CrossTenantKnownFindingsTest#agentBundleImportIsPlatformOnly
   - key: deploy_step_automation
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Returns playbook guidance only; reads and writes nothing.
   - key: deploy_step_operator_ui
-    kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    kind: filtered
+    reason: Writes the caller's own operator app; OperatorAppUiService tenant-qualifies the app id (as configure_operator_ui).
   - key: deploy_step_verify
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Returns playbook guidance only; reads and writes nothing.
   - key: deploy_step_finish
     kind: global
-    reason: Returns a static deploy-playbook step; reads and writes nothing.
+    reason: Returns playbook guidance only; reads and writes nothing.
