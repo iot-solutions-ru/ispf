@@ -121,6 +121,21 @@ class ApplicationExecutionBudgetsTest {
     }
 
     @Test
+    void enforcedTimeoutDoesNotStayOnThePooledSession() throws SQLException {
+        properties.setMode(Mode.ENFORCE);
+        properties.setSqlStatementTimeout(Duration.ofSeconds(7));
+        budgets().budgetTemplate(connection, "app_demo").queryForObject("SELECT 1", Integer.class);
+
+        try (var statement = connection.createStatement()) {
+            assertThat(statement.getQueryTimeout()).isZero();
+        }
+        assertThat(new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true))
+                .queryForObject("SELECT SETTING_VALUE FROM INFORMATION_SCHEMA.SETTINGS"
+                        + " WHERE SETTING_NAME = 'QUERY_TIMEOUT'", String.class))
+                .isEqualTo("0");
+    }
+
+    @Test
     void enforceModeRefusesResultAboveRowBudget() {
         properties.setMode(Mode.ENFORCE);
         properties.setSqlMaxRows(3);

@@ -113,6 +113,7 @@ final class BudgetedJdbc {
         /** Limits the caller set itself; zero means none. */
         private long callerMaxRows;
         private int callerTimeoutSeconds;
+        private boolean timeoutSet;
 
         private StatementHandler(
                 Statement target,
@@ -200,6 +201,7 @@ final class BudgetedJdbc {
                 throw ex;
             } finally {
                 budgets.untrack(running);
+                restoreTimeout();
             }
             long elapsedNanos = System.nanoTime() - start;
             if (statementLimit > 0 && elapsedNanos > statementLimit
@@ -219,6 +221,7 @@ final class BudgetedJdbc {
                         TimeUnit.NANOSECONDS.toSeconds(timeoutNanos + TimeUnit.SECONDS.toNanos(1) - 1)));
                 budgetTimeout = callerTimeoutSeconds <= 0 || seconds <= callerTimeoutSeconds;
                 target.setQueryTimeout(budgetTimeout ? seconds : callerTimeoutSeconds);
+                timeoutSet = true;
             }
             int maxRows = budgets.sqlMaxRows();
             if (maxRows > 0) {
@@ -229,6 +232,22 @@ final class BudgetedJdbc {
                 target.setMaxRows((int) Math.min(Integer.MAX_VALUE, cap));
             }
             return budgetTimeout;
+        }
+
+        /**
+         * H2 keeps a statement's query timeout on the session, so it would outlive this statement on a pooled
+         * connection and cut short later SQL, including exempt migrations.
+         */
+        private void restoreTimeout() {
+            if (!timeoutSet) {
+                return;
+            }
+            timeoutSet = false;
+            try {
+                target.setQueryTimeout(Math.max(0, callerTimeoutSeconds));
+            } catch (SQLException ignored) {
+                // A closed or broken statement has no timeout left to leak.
+            }
         }
 
         private Object wrap(ResultSet resultSet) {
