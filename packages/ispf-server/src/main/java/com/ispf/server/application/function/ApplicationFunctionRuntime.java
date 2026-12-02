@@ -4,6 +4,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.FunctionDescriptor;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
@@ -37,6 +38,7 @@ public class ApplicationFunctionRuntime {
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final FunctionSignatureVerifier signatureVerifier;
     private final ApplicationSqlSandbox sqlSandbox;
+    private final ApplicationExecutionBudgets executionBudgets;
 
     public ApplicationFunctionRuntime(
             ApplicationFunctionStore store,
@@ -48,8 +50,10 @@ public class ApplicationFunctionRuntime {
             BindingRefreshAfterCommit bindingRefreshAfterCommit,
             TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
             FunctionSignatureVerifier signatureVerifier,
-            ApplicationSqlSandbox sqlSandbox
+            ApplicationSqlSandbox sqlSandbox,
+            ApplicationExecutionBudgets executionBudgets
     ) {
+        this.executionBudgets = executionBudgets;
         this.store = store;
         this.scriptEngine = scriptEngine;
         this.dataStore = dataStore;
@@ -113,7 +117,7 @@ public class ApplicationFunctionRuntime {
             }
         };
 
-        try {
+        DataRecord output = executionBudgets.callFunction(callerAppId.isEmpty() ? objectPath : callerAppId, () -> {
             DataRecord[] outputHolder = new DataRecord[1];
             sqlSandbox.run(schemaName, jdbc -> FunctionScriptJdbcScope.runOnPlatformDatabase(
                     jdbc,
@@ -128,11 +132,10 @@ public class ApplicationFunctionRuntime {
                                 "Unsupported source type: " + deployed.sourceType());
                     }
             ));
-            bindingRefreshAfterCommit.scheduleRefreshAfterFunction(objectPath, functionName);
             return outputHolder[0];
-        } catch (RuntimeException ex) {
-            throw ex;
-        }
+        });
+        bindingRefreshAfterCommit.scheduleRefreshAfterFunction(objectPath, functionName);
+        return output;
     }
 
     private String resolveSchemaName(String appId) {

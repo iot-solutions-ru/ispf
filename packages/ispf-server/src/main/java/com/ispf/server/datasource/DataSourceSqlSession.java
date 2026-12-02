@@ -1,5 +1,6 @@
 package com.ispf.server.datasource;
 
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
@@ -19,14 +20,17 @@ public class DataSourceSqlSession {
     private final ExternalDataSourceRegistry externalRegistry;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final ApplicationSqlSandbox sqlSandbox;
+    private final ApplicationExecutionBudgets executionBudgets;
 
     public DataSourceSqlSession(
             DataSourceConnectionResolver connectionResolver,
             ApplicationSchemaSession schemaSession,
             ExternalDataSourceRegistry externalRegistry,
             TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
-            ApplicationSqlSandbox sqlSandbox
+            ApplicationSqlSandbox sqlSandbox,
+            ApplicationExecutionBudgets executionBudgets
     ) {
+        this.executionBudgets = executionBudgets;
         this.connectionResolver = connectionResolver;
         this.schemaSession = schemaSession;
         this.externalRegistry = externalRegistry;
@@ -78,10 +82,12 @@ public class DataSourceSqlSession {
         if (sqlSandbox.isConfined(schemaName)) {
             return sqlSandbox.call(schemaName, action);
         }
-        return schemaSession.callInSchema(schemaName, connection -> {
-            JdbcTemplate schemaTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-            return action.apply(schemaTemplate);
-        });
+        try {
+            return schemaSession.callInSchema(schemaName, connection ->
+                    action.apply(executionBudgets.budgetTemplate(connection, schemaName)));
+        } catch (RuntimeException ex) {
+            throw ApplicationExecutionBudgets.translate(ex);
+        }
     }
 
     /**

@@ -63,6 +63,7 @@ class ReportServiceMissingDataSourceTest {
                 new ObjectMapper(),
                 null,
                 tenantLocalDataAccessGuard,
+                null,
                 null
         );
     }
