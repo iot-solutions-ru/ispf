@@ -1,6 +1,8 @@
 package com.ispf.server.audit;
 
+import com.ispf.server.security.SourceTaggedAuthenticationToken;
 import com.ispf.server.security.UiPackScope;
+import com.ispf.server.tenant.DelegatedTenantAuthenticationDetails;
 import com.ispf.server.tenant.TenantScopeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +55,7 @@ class AuditActorResolverTest {
     void bearerTokenFromWebConsoleIsHumanUi() {
         MockHttpServletRequest request = bearerRequest();
         request.addHeader(AuditActorResolver.CLIENT_HEADER, "web-console");
-        bind(request, user("alice"));
+        bind(request, session("alice"));
 
         AuditActor actor = resolver.resolve();
 
@@ -64,7 +66,7 @@ class AuditActorResolverTest {
 
     @Test
     void bearerTokenWithoutConsoleHeaderIsApiToken() {
-        bind(bearerRequest(), user("ci-bot"));
+        bind(bearerRequest(), session("ci-bot"));
 
         AuditActor actor = resolver.resolve();
 
@@ -74,7 +76,7 @@ class AuditActorResolverTest {
 
     @Test
     void uiPackSessionIsHumanUi() {
-        UsernamePasswordAuthenticationToken auth = user("operator");
+        UsernamePasswordAuthenticationToken auth = session("operator");
         auth.setDetails(new UiPackScope("plant-hmi"));
         bind(bearerRequest(), auth);
 
@@ -86,7 +88,7 @@ class AuditActorResolverTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-ISPF-Role", "admin");
         request.addHeader(AuditActorResolver.CLIENT_HEADER, "web-console");
-        bind(request, user("admin"));
+        bind(request, tagged(SourceTaggedAuthenticationToken.Source.ROLE_HEADER, "admin"));
 
         AuditActor actor = resolver.resolve();
 
@@ -95,16 +97,73 @@ class AuditActorResolverTest {
     }
 
     @Test
-    void federationDelegatedCallIsUnknown() {
+    void federationDelegatedPrincipalIsUnknown() {
         MockHttpServletRequest request = bearerRequest();
-        request.addHeader("X-ISPF-On-Behalf-Of-User", "bob");
         request.addHeader(AuditActorResolver.CLIENT_HEADER, "web-console");
-        bind(request, user("bob"));
+        bind(request, tagged(SourceTaggedAuthenticationToken.Source.FEDERATION_ON_BEHALF, "bob"));
 
         AuditActor actor = resolver.resolve();
 
         assertThat(actor.kind()).isEqualTo(AuditActorKind.UNKNOWN);
         assertThat(actor.authMethod()).isEqualTo("federation_on_behalf");
+    }
+
+    @Test
+    void tenantDelegationDetailsMarkFederationEvenWithoutTag() {
+        UsernamePasswordAuthenticationToken auth = user("bob");
+        auth.setDetails(new DelegatedTenantAuthenticationDetails("acme"));
+        bind(bearerRequest(), auth);
+
+        assertThat(resolver.resolve().authMethod()).isEqualTo("federation_on_behalf");
+    }
+
+    @Test
+    void spoofedOnBehalfHeaderDoesNotChangeSessionPrincipal() {
+        MockHttpServletRequest request = bearerRequest();
+        request.addHeader("X-ISPF-On-Behalf-Of-User", "bob");
+        request.addHeader("X-ISPF-On-Behalf-Of-Roles", "admin");
+        bind(request, session("alice"));
+
+        AuditActor actor = resolver.resolve();
+
+        assertThat(actor.authMethod()).isEqualTo("session_token");
+        assertThat(actor.kind()).isEqualTo(AuditActorKind.API_TOKEN);
+        assertThat(actor.username()).isEqualTo("alice");
+    }
+
+    @Test
+    void spoofedBearerAndConsoleHeadersDoNotUpgradeUntaggedPrincipal() {
+        MockHttpServletRequest request = bearerRequest();
+        request.addHeader(AuditActorResolver.CLIENT_HEADER, "web-console");
+        bind(request, user("admin"));
+
+        AuditActor actor = resolver.resolve();
+
+        assertThat(actor.authMethod()).isEqualTo("other");
+        assertThat(actor.kind()).isEqualTo(AuditActorKind.UNKNOWN);
+    }
+
+    @Test
+    void clientHeaderCannotClaimAgentOrSystem() {
+        for (String claimed : List.of("ai_agent", "ai-agent", "mcp", "system", "federation")) {
+            MockHttpServletRequest request = bearerRequest();
+            request.addHeader(AuditActorResolver.CLIENT_HEADER, claimed);
+            bind(request, session("alice"));
+
+            assertThat(resolver.resolve().kind()).as(claimed).isEqualTo(AuditActorKind.API_TOKEN);
+        }
+    }
+
+    @Test
+    void consoleHeaderWithoutAuthenticationStaysUnknown() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(AuditActorResolver.CLIENT_HEADER, "web-console");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        AuditActor actor = resolver.resolve();
+
+        assertThat(actor.kind()).isEqualTo(AuditActorKind.UNKNOWN);
+        assertThat(actor.authMethod()).isEqualTo("none");
     }
 
     @Test
@@ -162,7 +221,7 @@ class AuditActorResolverTest {
     @Test
     void tenantIsRecordedForTenantPrincipal() {
         when(tenantScopeService.resolveTenantId(any())).thenReturn(Optional.of("acme"));
-        bind(bearerRequest(), user("acme-admin"));
+        bind(bearerRequest(), session("acme-admin"));
 
         Map<String, Object> details = resolver.resolve().toDetails();
 
@@ -172,7 +231,7 @@ class AuditActorResolverTest {
     @Test
     void tenantDirectoryFailureIsFlaggedNotGuessed() {
         when(tenantScopeService.resolveTenantId(any())).thenThrow(new IllegalStateException("down"));
-        bind(bearerRequest(), user("someone"));
+        bind(bearerRequest(), session("someone"));
 
         Map<String, Object> details = resolver.resolve().toDetails();
 
@@ -194,6 +253,14 @@ class AuditActorResolverTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer abc");
         return request;
+    }
+
+    private static UsernamePasswordAuthenticationToken session(String name) {
+        return tagged(SourceTaggedAuthenticationToken.Source.SESSION_TOKEN, name);
+    }
+
+    private static UsernamePasswordAuthenticationToken tagged(SourceTaggedAuthenticationToken.Source source, String name) {
+        return new SourceTaggedAuthenticationToken(source, name, null, List.of(new SimpleGrantedAuthority("ROLE_admin")));
     }
 
     private static UsernamePasswordAuthenticationToken user(String name) {

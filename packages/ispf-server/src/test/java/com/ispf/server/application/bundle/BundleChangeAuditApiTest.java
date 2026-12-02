@@ -59,6 +59,7 @@ class BundleChangeAuditApiTest {
 
         mockMvc.perform(post("/api/v1/platform/packages/import")
                         .header("Authorization", "Bearer " + token)
+                        .header("X-ISPF-Client", "ai_agent")
                         .param("packageId", APP_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(manifest("1.1.0", "Bundle Audit v2")))
@@ -126,6 +127,8 @@ class BundleChangeAuditApiTest {
         Map<String, Object> imported = details(single(events, "bundle.import", d -> true));
         assertThat(imported)
                 .containsEntry("actorKind", "api_token")
+                .containsEntry("authMethod", "session_token")
+                .doesNotContainKeys("channel", "agentTool")
                 .containsEntry("source", "api.packages.import")
                 .containsEntry("bundleVersion", "1.1.0")
                 .containsEntry("previousVersion", "1.0.0")

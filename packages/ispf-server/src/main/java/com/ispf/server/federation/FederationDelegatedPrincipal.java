@@ -1,11 +1,11 @@
 package com.ispf.server.federation;
 
 import com.ispf.server.config.IspfRoles;
+import com.ispf.server.security.SourceTaggedAuthenticationToken;
 import com.ispf.server.tenant.DelegatedTenantAuthenticationDetails;
 import com.ispf.server.tenant.TenantScopeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.server.ResponseStatusException;
@@ -223,7 +223,8 @@ public final class FederationDelegatedPrincipal {
         var authorities = roles.stream()
                 .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
                 .toList();
-        var authentication = new UsernamePasswordAuthenticationToken(username, "N/A", authorities);
+        var authentication = new SourceTaggedAuthenticationToken(
+                SourceTaggedAuthenticationToken.Source.FEDERATION_ON_BEHALF, username, "N/A", authorities);
         if (tenantDetails != null) {
             authentication.setDetails(tenantDetails);
         }

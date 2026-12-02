@@ -1,6 +1,6 @@
 package com.ispf.server.audit;
 
-import com.ispf.server.federation.FederationDelegatedPrincipal;
+import com.ispf.server.security.SourceTaggedAuthenticationToken;
 import com.ispf.server.security.UiPackScope;
 import com.ispf.server.tenant.DelegatedTenantAuthenticationDetails;
 import com.ispf.server.tenant.TenantScopeService;
@@ -21,17 +21,27 @@ import java.util.Optional;
 /**
  * Classifies the caller of a change from server-side facts.
  *
+ * <p>The auth method comes only from the {@link Authentication} object the server installed: its
+ * {@link SourceTaggedAuthenticationToken} source, its {@link UiPackScope} /
+ * {@link DelegatedTenantAuthenticationDetails} details, or the OIDC token type. Request headers such
+ * as {@code Authorization}, {@code X-ISPF-Role} or the federation on-behalf headers are never read
+ * for it, so a client cannot claim a method it did not authenticate with.
+ *
  * <ul>
- *   <li>{@code ai_agent}: inside {@link AuditActorScope} (opened only by the agent tool path).</li>
+ *   <li>{@code ai_agent}: inside {@link AuditActorScope}, which only server code opens (MCP and agent
+ *       tool dispatch, AI solution generator).</li>
  *   <li>{@code system}: no principal and no HTTP request (startup, schedulers).</li>
- *   <li>{@code human_ui}: a ui-pack session, or a bearer token sent with {@code X-ISPF-Client: web-console}.</li>
- *   <li>{@code api_token}: a bearer token (session or OIDC) sent without that header.</li>
- *   <li>{@code unknown}: everything else, e.g. the local {@code X-ISPF-Role} simulation, a federation
- *       delegated call, or a principal outside an HTTP request.</li>
+ *   <li>{@code human_ui}: a ui-pack session, or a session / OIDC token sent with
+ *       {@code X-ISPF-Client: web-console}.</li>
+ *   <li>{@code api_token}: a session / OIDC token sent without that header.</li>
+ *   <li>{@code unknown}: everything else, e.g. the local role simulation, a federation delegated
+ *       call, an anonymous request, or a principal outside an HTTP request.</li>
  * </ul>
  *
- * The console header separates two clients holding the same kind of token; it is declared by the
- * client and is not an authorization input. The principal itself always comes from authentication.
+ * {@code X-ISPF-Client} is declared by the client. It only chooses between {@code human_ui} and
+ * {@code api_token} for a principal that already authenticated with a session or OIDC token; it
+ * cannot produce {@code ai_agent}, {@code system} or a federation method, and it is not an
+ * authorization input.
  */
 @Service
 public class AuditActorResolver {
@@ -40,8 +50,6 @@ public class AuditActorResolver {
     public static final String CLIENT_WEB_CONSOLE = "web-console";
     public static final String REASON_HEADER = "X-ISPF-Change-Reason";
     static final int MAX_REASON_LENGTH = 500;
-
-    private static final String ROLE_HEADER = "X-ISPF-Role";
 
     private final TenantScopeService tenantScopeService;
 
@@ -57,7 +65,7 @@ public class AuditActorResolver {
         }
         HttpServletRequest request = currentRequest();
         boolean authenticated = isAuthenticated(authentication);
-        String authMethod = authMethod(authentication, authenticated, request);
+        String authMethod = authMethod(authentication, authenticated);
         AuditActorKind kind = classify(
                 agent.isPresent(),
                 authenticated,
@@ -107,12 +115,15 @@ public class AuditActorResolver {
         };
     }
 
-    static String authMethod(Authentication authentication, boolean authenticated, HttpServletRequest request) {
+    static String authMethod(Authentication authentication, boolean authenticated) {
         if (!authenticated) {
             return "none";
         }
-        if (authentication.getDetails() instanceof DelegatedTenantAuthenticationDetails
-                || (request != null && hasText(request.getHeader(FederationDelegatedPrincipal.HEADER_ON_BEHALF_USER)))) {
+        SourceTaggedAuthenticationToken.Source source = authentication instanceof SourceTaggedAuthenticationToken tagged
+                ? tagged.source()
+                : null;
+        if (source == SourceTaggedAuthenticationToken.Source.FEDERATION_ON_BEHALF
+                || authentication.getDetails() instanceof DelegatedTenantAuthenticationDetails) {
             return "federation_on_behalf";
         }
         if (authentication.getDetails() instanceof UiPackScope) {
@@ -121,14 +132,10 @@ public class AuditActorResolver {
         if (authentication instanceof JwtAuthenticationToken || authentication.getPrincipal() instanceof Jwt) {
             return "oidc_jwt";
         }
-        if (request == null) {
-            return "other";
-        }
-        String authorization = request.getHeader("Authorization");
-        if (authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+        if (source == SourceTaggedAuthenticationToken.Source.SESSION_TOKEN) {
             return "session_token";
         }
-        if (hasText(request.getHeader(ROLE_HEADER))) {
+        if (source == SourceTaggedAuthenticationToken.Source.ROLE_HEADER) {
             return "role_header";
         }
         return "other";
@@ -173,9 +180,5 @@ public class AuditActorResolver {
             return servletAttributes.getRequest();
         }
         return null;
-    }
-
-    private static boolean hasText(String value) {
-        return value != null && !value.isBlank();
     }
 }
