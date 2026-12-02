@@ -89,7 +89,7 @@ PURPOSE_RU = {
     "mqtt": "MQTT 3.1.1 клиент (Paho mqttv3): подписка на топики и опциональная запись/publish",
     "modbus-tcp": "Modbus TCP master (чтение/запись holding/input/coils)",
     "modbus-rtu": "Modbus RTU master по последовательному порту",
-    "modbus-udp": "Modbus UDP master",
+    "modbus-udp": "Мастер Modbus UDP",
     "snmp": "SNMP v1/v2c/v3 клиент GET/SET",
     "http": "HTTP/HTTPS клиент (GET/POST JSON/text)",
     "email": "Исходящая почта через HTTP relay",
@@ -112,7 +112,7 @@ PURPOSE_RU = {
     "ethernet-ip": "EtherNet/IP CIP UCMM Read/Write Tag (класс Allen-Bradley)",
     "dlms": "DLMS/COSEM master счётчиков (TCP WRAPPER)",
     "jmx": "JMX poll атрибутов MBean (local/remote)",
-    "jdbc": "SQL JDBC SELECT poll",
+    "jdbc": "Опрос SQL-запросом SELECT через JDBC",
     "odbc": "ODBC через внешний JDBC bridge JAR (SQL read)",
     "file": "Опрос локального файла (метаданные/содержимое)",
     "folder": "Опрос содержимого локальной директории",
@@ -122,26 +122,26 @@ PURPOSE_RU = {
     "telnet": "Telnet-сессия удалённых команд",
     "soap": "SOAP HTTP клиент",
     "ip-host": "Мультипроверка хоста (PING/HTTP/TCP/DNS/SMTP/FTP)",
-    "ldap": "LDAP search probe",
-    "dhcp": "DHCP discover probe",
+    "ldap": "Проба поиска LDAP",
+    "dhcp": "Проба DHCP discover",
     "imap": "Опрос IMAP почтового ящика",
     "pop3": "Опрос POP3 почтового ящика",
     "radius": "Проверка RADIUS authentication",
-    "ipmi": "IPMI LAN BMC probe",
+    "ipmi": "Проба IPMI LAN для BMC",
     "wmi": "Windows WMI через PowerShell (только Windows)",
-    "kafka": "Apache Kafka consumer/poll",
+    "kafka": "Потребитель/опрос Apache Kafka",
     "jms": "JMS клиент (класс ActiveMQ)",
-    "cwmp": "TR-069/CWMP Inform + Get/SetParameterValues",
+    "cwmp": "TR-069/CWMP: Inform и Get/SetParameterValues",
     "web-transaction": "Многошаговый HTTP transaction script",
     "graph-db": "Запросы к графовой БД (Neo4j / Gremlin)",
-    "vmware": "VMware vSphere SOAP (Login + RetrieveProperties)",
-    "smi-s": "SMI-S storage CIM-XML poll",
+    "vmware": "VMware vSphere SOAP (Login и RetrieveProperties)",
+    "smi-s": "Опрос хранилищ по SMI-S (CIM-XML)",
     "gps-tracker": "TCP listener GPS/M2M трекеров",
     "flexible": "Гибкий TCP/UDP poller с настраиваемым framing",
     "mbus": "M-Bus протокол счётчиков (read-only v0.1)",
     "modem-at": "GSM/cellular AT-команды (TCP/serial)",
     "omron-fins": "Omron FINS ПЛК (read-only v0.1)",
-    "asterisk": "Asterisk Manager Interface (AMI)",
+    "asterisk": "Менеджерный интерфейс Asterisk (AMI)",
     "sip": "SIP OPTIONS/REGISTER probe доступности",
     "xmpp": "XMPP клиент (Smack)",
     "smpp": "SMPP SMSC клиент",
@@ -358,9 +358,10 @@ def ru_purpose(driver_id: str, en: str, java_name: str, mat: str, assurance: str
         name = stub_meta[driver_id].get("name", driver_id)
         desc = stub_meta[driver_id].get("description", "")
         return f"{name}: {desc} (stub TCP-доступности; кодек пока не реализован)"
-    if java_name and en:
-        return f"{java_name}: {en}{RU_ASSURANCE_NOTE.get(assurance, '')}"
-    return en
+    raise SystemExit(
+        f"driver '{driver_id}' has no Russian description: add it to PURPOSE_RU / PURPOSE_RU_EXTRA in "
+        "tools/driver-stubs/generate-driver-catalog-docs.py (English: " + (en or "n/a") + ")"
+    )
 
 
 def build_rows():

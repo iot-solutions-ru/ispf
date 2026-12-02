@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
@@ -240,6 +241,21 @@ class ContextPackContractParityTest {
                 assertEquals(expectedAssurance(driverId, interopModules), label, relPath + " assurance label drifted for " + driverId);
             }
             verifyAssuranceMarker(root, assuranceCounts);
+            if (relPath.contains("/ru/")) {
+                Matcher rowLine = Pattern.compile("^\\|\\s*`([^`]+)`\\s*\\|.*\\|\\s*([^|]*)\\|\\s*$", Pattern.MULTILINE)
+                        .matcher(sectionMatcher.group(1));
+                int checked = 0;
+                while (rowLine.find()) {
+                    if (!docAssuranceByDriver.containsKey(rowLine.group(1))) {
+                        continue;
+                    }
+                    checked++;
+                    assertTrue(Pattern.compile("\\p{IsCyrillic}").matcher(rowLine.group(2)).find(),
+                            relPath + " has no Russian description for driver " + rowLine.group(1)
+                                    + " (add it to PURPOSE_RU in tools/driver-stubs/generate-driver-catalog-docs.py)");
+                }
+                assertEquals(docAssuranceByDriver.size(), checked, relPath + " description rows not all inspected");
+            }
         }
     }
 
@@ -335,13 +351,15 @@ class ContextPackContractParityTest {
                 .directory(workdir.toFile())
                 .redirectErrorStream(true)
                 .start();
-        StringBuffer captured = new StringBuffer();
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Thread reader = new Thread(() -> {
             try (var in = process.getInputStream()) {
                 byte[] buf = new byte[4096];
                 int n;
                 while ((n = in.read(buf)) >= 0) {
-                    captured.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                    synchronized (captured) {
+                        captured.write(buf, 0, n);
+                    }
                 }
             } catch (IOException ignored) {
                 // stream closed when the process is destroyed on timeout
@@ -358,12 +376,19 @@ class ContextPackContractParityTest {
             throw new AssertionError("Command timed out after " + COMMAND_TIMEOUT_MINUTES + " min (limit "
                     + TimeUnit.MINUTES.toSeconds(COMMAND_TIMEOUT_MINUTES) + "s, pid " + pid + ", workdir "
                     + workdir + ", killed): " + rendered + "\nOutput captured before the kill:\n"
-                    + (captured.length() == 0 ? "<none: no output was produced>" : captured));
+                    + (capturedText(captured).isEmpty() ? "<none: no output was produced>" : capturedText(captured)));
         }
         reader.join(5_000);
         int exit = process.exitValue();
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
         assertEquals(0, exit, "Command failed with exit code " + exit + " after " + elapsedMs + " ms (" + rendered
-                + ", workdir " + workdir + "); combined stdout/stderr:\n" + captured);
+                + ", workdir " + workdir + "); combined stdout/stderr:\n" + capturedText(captured));
+    }
+
+    /** Decodes the whole captured byte stream once, so multi-byte UTF-8 sequences are never split. */
+    private static String capturedText(ByteArrayOutputStream captured) {
+        synchronized (captured) {
+            return captured.toString(StandardCharsets.UTF_8);
+        }
     }
 }

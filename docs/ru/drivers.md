@@ -529,7 +529,7 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `ansi-c12` | `ispf-driver-ansi-c12` | BETA | BETA | Apache-2.0 | Лабораторный обмен со счётчиком ANSI C12 по TCP (logon + стандартные таблицы); не сертифицированный зонд или реле ANSI C12.18/C12.22 |
 | `application` | `ispf-driver-application` | PRODUCTION | PRODUCTION | Apache-2.0 | Локальные shell/скрипты → переменные ISPF |
 | `as-interface` | `ispf-driver-as-interface` | BETA | BETA | Apache-2.0 | Вызов мастера AS-Interface через TCP-шлюз; не физический уровень AS-i |
-| `asterisk` | `ispf-driver-asterisk` | LAB-TESTED | PRODUCTION | Apache-2.0 | Asterisk Manager Interface (AMI) |
+| `asterisk` | `ispf-driver-asterisk` | LAB-TESTED | PRODUCTION | Apache-2.0 | Менеджерный интерфейс Asterisk (AMI) |
 | `aws-iot-core` | `ispf-driver-aws-iot-core` | BETA | BETA | Apache-2.0 | Клиент MQTT 3.1.1 с топиками в стиле AWS IoT (без полного SDK IoT Core и без SigV4) |
 | `azure-iot-hub` | `ispf-driver-azure-iot-hub` | BETA | BETA | Apache-2.0 | Клиент MQTT 3.1.1 с соглашениями о топиках Azure IoT Hub (без полного SDK IoT Hub) |
 | `bacnet` | `ispf-driver-bacnet` | PRODUCTION | PRODUCTION | Apache-2.0 | BACnet/IP клиент (clean-room codec) |
@@ -546,11 +546,11 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `codesys` | `ispf-driver-codesys` | BETA | BETA | Apache-2.0 | Лабораторный текстовый шлюз GET/SET CODESYS на TCP 1217 — не сетевой протокол CODESYS и не PLCHandler |
 | `controlnet` | `ispf-driver-controlnet` | BETA | BETA | Apache-2.0 | ControlNet CIP Get_Attribute_Single через TCP-шлюз; не нативная коаксиальная сеть ControlNet |
 | `corba` | `ispf-driver-corba` | BETA | BETA | Apache-2.0 | CORBA IIOP TCP shell (без ORB в современном JDK) |
-| `cwmp` | `ispf-driver-cwmp` | LAB-TESTED | PRODUCTION | Apache-2.0 | TR-069/CWMP Inform + Get/SetParameterValues |
+| `cwmp` | `ispf-driver-cwmp` | LAB-TESTED | PRODUCTION | Apache-2.0 | TR-069/CWMP: Inform и Get/SetParameterValues |
 | `dali` | `ispf-driver-dali` | BETA | BETA | Apache-2.0 | Прямые кадры IEC 62386 DALI (два байта) по TCP; не физический уровень Manchester и не SDK USB-адаптера производителя |
 | `delta-dvp` | `ispf-driver-delta-dvp` | LAB-TESTED | PRODUCTION | Apache-2.0 | Modbus TCP FC3/FC6 для holding-регистров Delta DVP/AS |
 | `device-net` | `ispf-driver-device-net` | BETA | BETA | Apache-2.0 | DeviceNet CIP Get_Attribute_Single через TCP-шлюз; не физический уровень DeviceNet CAN |
-| `dhcp` | `ispf-driver-dhcp` | LAB-TESTED | PRODUCTION | Apache-2.0 | DHCP discover probe |
+| `dhcp` | `ispf-driver-dhcp` | LAB-TESTED | PRODUCTION | Apache-2.0 | Проба DHCP discover |
 | `dlms` | `ispf-driver-dlms` | PRODUCTION | PRODUCTION | Apache-2.0 | DLMS/COSEM master счётчиков (TCP WRAPPER) |
 | `dnp3` | `ispf-driver-dnp3` | PRODUCTION | PRODUCTION | Apache-2.0 | DNP3 TCP master — class poll, CROB latch и g41v3 analog direct operate |
 | `eebus` | `ispf-driver-eebus` | BETA | BETA | Apache-2.0 | Лабораторный TCP-обмен EEBus SPINE-lite (ASCII GET/SET); не SHIP TLS/стек SPINE и не официальный SDK EEBus |
@@ -596,17 +596,17 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `interbus` | `ispf-driver-interbus` | BETA | BETA | Apache-2.0 | Образ процесса INTERBUS по TCP; не ASIC Phoenix |
 | `io-link` | `ispf-driver-io-link` | BETA | BETA | Apache-2.0 | IO-Link ISDU через TCP-шлюз мастера; не физический уровень |
 | `ip-host` | `ispf-driver-ip-host` | LAB-TESTED | PRODUCTION | Apache-2.0 | Мультипроверка хоста (PING/HTTP/TCP/DNS/SMTP/FTP) |
-| `ipmi` | `ispf-driver-ipmi` | LAB-TESTED | PRODUCTION | Apache-2.0 | IPMI LAN BMC probe |
+| `ipmi` | `ispf-driver-ipmi` | LAB-TESTED | PRODUCTION | Apache-2.0 | Проба IPMI LAN для BMC |
 | `isa100` | `ispf-driver-isa100` | BETA | BETA | Apache-2.0 | Лабораторный ASCII/JSON-шлюз ISA100 по TCP 4840; не радиоуровень ISA100.11a и не стек Wireless Compliance Institute |
 | `j1939` | `ispf-driver-j1939` | BETA | BETA | Apache-2.0 | SAE J1939 через LAWICEL SLCAN поверх TCP (расширенные кадры T); не SocketCAN, не ISO-TP и не SDK Vector/Peak |
-| `jdbc` | `ispf-driver-jdbc` | PRODUCTION | PRODUCTION | Apache-2.0 | SQL JDBC SELECT poll |
+| `jdbc` | `ispf-driver-jdbc` | PRODUCTION | PRODUCTION | Apache-2.0 | Опрос SQL-запросом SELECT через JDBC |
 | `jms` | `ispf-driver-jms` | LAB-TESTED | PRODUCTION | Apache-2.0 | JMS клиент (класс ActiveMQ) |
 | `jmx` | `ispf-driver-jmx` | LAB-TESTED | PRODUCTION | Apache-2.0 | JMX poll атрибутов MBean (local/remote) |
-| `kafka` | `ispf-driver-kafka` | LAB-TESTED | PRODUCTION | Apache-2.0 | Apache Kafka consumer/poll |
+| `kafka` | `ispf-driver-kafka` | LAB-TESTED | PRODUCTION | Apache-2.0 | Потребитель/опрос Apache Kafka |
 | `keyence-hostlink` | `ispf-driver-keyence-hostlink` | LAB-TESTED | PRODUCTION | Apache-2.0 | Чтение/запись регистров Keyence Host Link ASCII (RDS/WR) по TCP |
 | `knx` | `ispf-driver-knx` | LAB-TESTED | PRODUCTION | Apache-2.0 | Подмножество KNXnet/IP Tunneling: search/connect и GroupValue Read/Write (cEMI) по UDP |
 | `knx-tp` | `ispf-driver-knx-tp` | LAB-TESTED | PRODUCTION | Apache-2.0 | KNXnet/IP SEARCH и Tunneling GroupValue Read/Write по UDP |
-| `ldap` | `ispf-driver-ldap` | LAB-TESTED | PRODUCTION | Apache-2.0 | LDAP search probe |
+| `ldap` | `ispf-driver-ldap` | LAB-TESTED | PRODUCTION | Apache-2.0 | Проба поиска LDAP |
 | `lonworks` | `ispf-driver-lonworks` | BETA | BETA | Apache-2.0 | Лабораторный шлюз LonWorks LonTalk-IP (ASCII GET/SET); не нативный мастер LonTalk по витой паре и не стек Echelon/Adesto |
 | `lorawan` | `ispf-driver-lorawan` | LAB-TESTED | PRODUCTION | Apache-2.0 | Сетевой сервер Semtech UDP packet-forwarder: PUSH_DATA/PUSH_ACK и PULL_DATA/PULL_ACK/PULL_RESP на UDP 1700; сопоставление точек по DevEUI |
 | `ls-xgt` | `ispf-driver-ls-xgt` | LAB-TESTED | PRODUCTION | Apache-2.0 | Выделенное чтение XGT по TCP (не сертифицированный стек FEnet) |
@@ -618,7 +618,7 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `mitsubishi-slmp` | `ispf-driver-mitsubishi-slmp` | LAB-TESTED | PRODUCTION | Apache-2.0 | Чтение/запись регистров D ПЛК Mitsubishi по SLMP 3E binary через TCP |
 | `modbus-rtu` | `ispf-driver-modbus-rtu` | PRODUCTION | PRODUCTION | Apache-2.0 | Modbus RTU master по последовательному порту |
 | `modbus-tcp` | `ispf-driver-modbus` | PRODUCTION | PRODUCTION | Apache-2.0 | Modbus TCP master (чтение/запись holding/input/coils) |
-| `modbus-udp` | `ispf-driver-modbus-udp` | PRODUCTION | PRODUCTION | Apache-2.0 | Modbus UDP master |
+| `modbus-udp` | `ispf-driver-modbus-udp` | PRODUCTION | PRODUCTION | Apache-2.0 | Мастер Modbus UDP |
 | `modem-at` | `ispf-driver-modem-at` | LAB-TESTED | PRODUCTION | Apache-2.0 | GSM/cellular AT-команды (TCP/serial) |
 | `mqtt` | `ispf-driver-mqtt` | PRODUCTION | PRODUCTION | Apache-2.0 | MQTT 3.1.1 клиент (Paho mqttv3): подписка на топики и опциональная запись/publish |
 | `mqtt-sn` | `ispf-driver-mqtt-sn` | LAB-TESTED | PRODUCTION | Apache-2.0 | Клиент MQTT-SN 1.2 по UDP: CONNECT, REGISTER/SUBSCRIBE, PUBLISH QoS1 |
@@ -657,7 +657,7 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `sigfox` | `ispf-driver-sigfox` | LAB-TESTED | PRODUCTION | Apache-2.0 | Обратный вызов бэкенда Sigfox по обычному HTTP/1.1 GET /uplink (без TLS; не SDK Backend) |
 | `sip` | `ispf-driver-sip` | LAB-TESTED | PRODUCTION | LicenseRef-NIST-PublicDomain | SIP OPTIONS/REGISTER probe доступности |
 | `smb` | `ispf-driver-smb` | BETA | BETA | Apache-2.0 | Доступ к SMB/CIFS шарам |
-| `smi-s` | `ispf-driver-smis` | LAB-TESTED | PRODUCTION | Apache-2.0 | SMI-S storage CIM-XML poll |
+| `smi-s` | `ispf-driver-smis` | LAB-TESTED | PRODUCTION | Apache-2.0 | Опрос хранилищ по SMI-S (CIM-XML) |
 | `smpp` | `ispf-driver-smpp` | LAB-TESTED | PRODUCTION | Apache-2.0 | SMPP SMSC клиент |
 | `sms` | `ispf-driver-sms` | LAB-TESTED | PRODUCTION | Apache-2.0 | Исходящие SMS через HTTP relay |
 | `snmp` | `ispf-driver-snmp` | PRODUCTION | PRODUCTION | Apache-2.0 | SNMP v1/v2c/v3 клиент GET/SET |
@@ -673,7 +673,7 @@ Loopback-тест: `CoapDeviceDriverTest` (in-process Californium CoAP server).
 | `unitronics` | `ispf-driver-unitronics` | LAB-TESTED | PRODUCTION | Apache-2.0 | ASCII PCOM Unitronics (чтение/запись MI/MB) по TCP |
 | `virtual` | `ispf-driver-virtual` | PRODUCTION | PRODUCTION | Apache-2.0 | Симулятор / виртуальные профили устройств для демо и тестов |
 | `visa` | `ispf-driver-visa` | LAB-TESTED | PRODUCTION | Apache-2.0 | Строки ресурсов в стиле VISA только для SOCKET (TCPIP::host::port::SOCKET) для SCPI по TCP — не NI-VISA |
-| `vmware` | `ispf-driver-vmware` | LAB-TESTED | PRODUCTION | Apache-2.0 | VMware vSphere SOAP (Login + RetrieveProperties) |
+| `vmware` | `ispf-driver-vmware` | LAB-TESTED | PRODUCTION | Apache-2.0 | VMware vSphere SOAP (Login и RetrieveProperties) |
 | `wago` | `ispf-driver-wago` | LAB-TESTED | PRODUCTION | Apache-2.0 | Modbus TCP FC3/FC6 для holding-регистров WAGO PFC (не проприетарный CODESYS) |
 | `weather-station` | `ispf-driver-weather-station` | LAB-TESTED | PRODUCTION | Apache-2.0 | Команда Davis Vantage LOOP по TCP (LOOP\n + ACK); не полный 99-байтный пакет Vantage; не датчик Vaisala |
 | `web-transaction` | `ispf-driver-web-transaction` | LAB-TESTED | PRODUCTION | Apache-2.0 | Многошаговый HTTP transaction script |
