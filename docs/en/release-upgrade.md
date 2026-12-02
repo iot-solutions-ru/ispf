@@ -85,16 +85,18 @@ Migrations, seeds and test fixtures are never measured or limited. ISPF sets no 
 **Measure before you enforce.**
 
 1. Run the upgraded platform in `warn` mode through a normal production cycle, including shift ends, reports and month-end jobs.
-2. Look for log lines from `ExecutionBudgetRecorder`: `Application execution budget <budget> exceeded by <application> (<source>): observed …, limit …; allowed to continue (warn mode)`. Each application and budget logs at most once per `log-interval` (`60s`); the line counts the reports it skipped. A line ending in `still running` names a call that is past its budget and has not returned yet.
+2. Look for log lines from `ExecutionBudgetRecorder`: `Application execution budget <budget> exceeded by <application> (<source>): observed …, limit …; allowed to continue`. Each application and budget logs at most once per `log-interval` (`60s`); the line counts the reports it skipped. A line ending in `still running` names a call that is past its budget and has not returned yet; calls in flight are checked every `sweep-interval-ms` (`5000`).
 3. Watch the counter `ispf.applications.execution.budget.exceeded` (Prometheus: `ispf_applications_execution_budget_exceeded_total`), tagged `budget` (`sql-statement-time`, `sql-rows`, `function-time`, `concurrency`), `action` (`warned`, `enforced`) and `source` (`function`, `sql`).
 4. For each report, fix the application (an index, a `LIMIT`, paging, a smaller batch) or raise that budget above the largest value you observed.
 5. Set `mode=enforce` once the warn logs stay quiet.
 
 In `enforce` mode:
 
-- An application statement gets a JDBC query timeout and is cancelled when it runs too long. Inside a function, the timeout is the shorter of the statement budget and the time left to the function.
+- An application statement gets a JDBC query timeout and is cancelled when it runs too long. Inside a function, the timeout is the shorter of the statement budget and the time left to the function. A shorter `@Transactional(timeout)` of the platform transaction still applies.
 - A query that returns more than `sql-max-rows` rows fails. Rows are not silently dropped.
-- A function is stopped at its next script step once its time is spent. A function that returns late has its result refused and its transaction rolled back.
+- Reports are the exception: they read at most their own `maxRows` (lowered to `sql-max-rows` when it is larger) and return the first rows with `truncated: true`, as before.
+- A function is stopped before its next script step once its time is spent; work done in its transaction is rolled back. When the function runs inside the caller's transaction, that transaction is rolled back too.
+- A function that has already finished when its time runs out keeps its result. The overrun is only logged and counted (`action=warned`).
 - A call over the concurrency cap is refused immediately.
 
 The API answers HTTP 503 for time budgets, 422 for the row budget and 429 for the concurrency cap, with `budget`, `limit` and `observed` in the problem body. `off` turns measurement off as well.
@@ -103,8 +105,11 @@ Limits of the current implementation:
 
 - A script function is stopped only between steps or by the timeout of its SQL. A single non-SQL step (an advisory-lock wait, a call to the platform) runs to its end.
 - External JDBC data sources, Java functions (`ispf.function.java.enabled`) and CEL expressions are not covered.
+- Workflow-engine loops are covered only through the script functions they call. Object scripts share one concurrency cap per object path.
+- Code that unwraps a budgeted connection to a driver class (for example `org.postgresql.PGConnection`), or reaches the connection through `DatabaseMetaData`, works on the driver object without budgets. Run-time application SQL does neither.
+- Exceedances go to the server log and the metric only, not to the event journal.
 
-Helm: `ispf.applications.executionBudgetsMode` and `ispf.applications.executionBudgets.*` in [`values.yaml`](../../deploy/helm/ispf/values.yaml).
+Helm: `ispf.applications.executionBudgetsMode` and `ispf.applications.executionBudgets.*` (including `logInterval`) in [`values.yaml`](../../deploy/helm/ispf/values.yaml).
 
 ## Related
 

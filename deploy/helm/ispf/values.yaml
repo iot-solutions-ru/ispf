@@ -70,6 +70,8 @@ ispf:
       functionTimeout: 120s
       # 0 disables the per-application concurrency cap.
       maxConcurrentPerApp: 32
+      # At most one WARN line per application and budget per interval; the metric counts every exceedance.
+      logInterval: 60s
 
 # The chart does not create the database user: grant it CREATEROLE (see ispf.applications above).
 postgresql:

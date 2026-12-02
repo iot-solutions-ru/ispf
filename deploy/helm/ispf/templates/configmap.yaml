@@ -60,6 +60,9 @@ data:
 {{- if hasKey . "maxConcurrentPerApp" }}
           max-concurrent-per-app: {{ .maxConcurrentPerApp | int }}
 {{- end }}
+{{- if .logInterval }}
+          log-interval: {{ .logInterval | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
