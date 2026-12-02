@@ -379,7 +379,7 @@ public class ApplicationSqlSandbox {
 
     /**
      * Quoted once per login, not per pooled connection. PostgreSQL folds the schema to lower case where the login
-     * is provisioned, so the name is quoted in lower case; the server does the quoting. H2 keeps the allowlisted
+     * is provisioned (and cuts it to 63 characters), so that name is quoted; the server does the quoting. H2 keeps the allowlisted
      * name unquoted, as before.
      */
     private String activateSchemaSql(Connection platform, RelationalDbKind kind, String schemaName)
@@ -387,7 +387,8 @@ public class ApplicationSqlSandbox {
         String schema = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
         if (kind == RelationalDbKind.POSTGRESQL) {
             schema = ApplicationSqlLogins.SqlQuoter.postgres(platform)
-                    .identifier(ApplicationSchemaSupport.requireSimpleIdentifier(schema.toLowerCase(Locale.ROOT)));
+                    .identifier(ApplicationSchemaSupport.requireSimpleIdentifier(
+                            ApplicationSqlLogins.postgresSchemaKey(schema)));
         }
         return dialect.activateSchemaSql(schema);
     }

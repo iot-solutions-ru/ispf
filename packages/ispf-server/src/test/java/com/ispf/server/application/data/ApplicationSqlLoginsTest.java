@@ -161,6 +161,27 @@ class ApplicationSqlLoginsTest {
     }
 
     @Test
+    void postgresSchemaKeyFoldsAndCutsLikeTheServer() {
+        assertThat(ApplicationSqlLogins.postgresSchemaKey("MyApp_Demo")).isEqualTo("myapp_demo");
+        String stored = "app_" + "a".repeat(59) + "B";
+        assertThat(stored).hasSize(64);
+        assertThat(ApplicationSqlLogins.postgresSchemaKey(stored)).isEqualTo("app_" + "a".repeat(59));
+    }
+
+    @Test
+    void postgresProvisioningUsesTheServerCutNameOfAStoredSixtyFourCharacterSchema() throws Exception {
+        FakePostgres server = new FakePostgres();
+        String stored = "app_" + "a".repeat(60);
+        String login = ApplicationSqlLogins.loginName(stored);
+
+        ApplicationSqlLogins.provisionPostgres(server.connection, stored, login,
+                ApplicationSqlLogins.derivePassword("k", login), "public");
+
+        assertThat(server.executed).contains(
+                "CREATE SCHEMA <I:app_" + "a".repeat(59) + "> AUTHORIZATION <I:" + login + ">");
+    }
+
+    @Test
     void outboxViewIsNotCreatedWhenNoIdIsValid() throws Exception {
         Connection platform = mock(Connection.class);
         PreparedStatement none = mock(PreparedStatement.class);
@@ -216,7 +237,7 @@ class ApplicationSqlLoginsTest {
 
     @Test
     void postgresProvisioningRefusesNamesThatAreNotSimpleIdentifiersBeforeAnyStatement() throws Exception {
-        for (String schema : List.of("app\"x", "app'x", "app x", "a".repeat(64), "1app", "")) {
+        for (String schema : List.of("app\"x", "app'x", "app x", "1app", "")) {
             FakePostgres server = new FakePostgres();
             assertThatThrownBy(() -> ApplicationSqlLogins.provisionPostgres(
                     server.connection, schema, "ispf_app_x", "ab", "public"))

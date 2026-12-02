@@ -58,6 +58,16 @@ final class ApplicationSqlLogins {
     private ApplicationSqlLogins() {
     }
 
+    /**
+     * The name PostgreSQL gives a schema created from {@code schemaName}: folded to lower case like an unquoted
+     * identifier and cut to 63 characters, as the server always did (a 64-character name stored before names
+     * were checked refers to that cut schema).
+     */
+    static String postgresSchemaKey(String schemaName) {
+        String key = schemaName.toLowerCase(Locale.ROOT);
+        return key.length() <= MAX_IDENTIFIER_LENGTH ? key : key.substring(0, MAX_IDENTIFIER_LENGTH);
+    }
+
     static String loginName(String schemaName) {
         String schema = schemaName.toLowerCase(Locale.ROOT);
         String login = LOGIN_PREFIX + schema;
@@ -103,7 +113,7 @@ final class ApplicationSqlLogins {
             String password,
             String platformSchema
     ) throws SQLException {
-        String schemaKey = ApplicationSchemaSupport.requireSimpleIdentifier(schemaName.toLowerCase(Locale.ROOT));
+        String schemaKey = ApplicationSchemaSupport.requireSimpleIdentifier(postgresSchemaKey(schemaName));
         ApplicationSchemaSupport.requireSimpleIdentifier(login);
         SqlQuoter quoter = SqlQuoter.postgres(platform);
         String schema = quoter.identifier(schemaKey);
@@ -325,7 +335,7 @@ final class ApplicationSqlLogins {
         if (appIds.isEmpty()) {
             return true;
         }
-        String schemaKey = postgres ? schemaName.toLowerCase(Locale.ROOT) : schemaName;
+        String schemaKey = postgres ? postgresSchemaKey(schemaName) : schemaName;
         boolean replaceable = postgres
                 ? !exists(platform, """
                         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
