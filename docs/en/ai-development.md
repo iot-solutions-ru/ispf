@@ -366,7 +366,7 @@ ispf:
     base-url: ""              # default empty; e.g. http://llm.local:8000/v1 (vLLM) or http://localhost:11434 (Ollama)
     model: ""                 # default empty; the model id served at base-url
     api-key-env: OPENAI_API_KEY   # env var name read when api-key is empty
-    timeout-seconds: 60
+    timeout-seconds: 600
     max-tokens: 16384
     temperature: 0.2
     agent-max-concurrent-turns-per-user: 2
@@ -390,7 +390,7 @@ Prometheus (when micrometer enabled): `ispf.agent.turns.started.total`, `ispf.ag
 | `custom-url` | Any OpenAI-compatible endpoint |
 | `noop` | Default — validate/dry-run work; generate returns 503 |
 
-ISPF has no built-in model and no fallback endpoint: with an empty `base-url` the agent reports the provider as not configured, and BPMN `LLM_COMPLETE` fails with `LLM base URL is not configured`. YandexGPT and GigaChat have no built-in adapter; use them only through an OpenAI-compatible endpoint or gateway you have checked.
+ISPF has no built-in model and no fallback endpoint: with an empty `base-url` the agent reports the provider as not configured, and BPMN `LLM_COMPLETE` fails with `LLM base URL is not configured` (or `LLM model is not configured` when the model is empty). YandexGPT and GigaChat have no built-in adapter; use them only through an OpenAI-compatible endpoint or gateway you have checked.
 
 API keys are read from env var name in `api-key-env`; never stored in audit log.
 

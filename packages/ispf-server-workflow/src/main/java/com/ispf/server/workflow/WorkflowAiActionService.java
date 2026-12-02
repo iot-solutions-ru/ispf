@@ -140,6 +140,11 @@ public class WorkflowAiActionService {
                     "LLM base URL is not configured: set ISPF_AI_BASE_URL (ispf.ai.base-url) "
                             + "or baseUrl in the metadata of the modelRef credential");
         }
+        if (model == null || model.isBlank()) {
+            throw new WorkflowException(
+                    "LLM model is not configured: set ISPF_AI_MODEL (ispf.ai.model), "
+                            + "or model in the metadata of the modelRef credential, or use a model id as modelRef");
+        }
         return new ResolvedLlmEndpoint(baseUrl, model, apiKey == null ? "" : apiKey, timeout);
     }
 
