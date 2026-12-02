@@ -815,7 +815,8 @@ public class EventCorrelatorService {
 
     /**
      * Direct variable write. Correlator create and update already require {@code minOccurrences} of at least 1
-     * and then store it themselves.
+     * and then store it themselves. A value above {@link Integer#MAX_VALUE} is rejected so {@code intValue()}
+     * cannot wrap it to zero. An integral fraction such as {@code 0.0} is read as that integer.
      */
     public void validateExternalMinOccurrences(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -825,9 +826,31 @@ public class EventCorrelatorService {
                 || !"minOccurrences".equals(name)) {
             return;
         }
-        Long occurrences = readWindow(value.firstRow().get("value"));
-        if (occurrences != null && occurrences < 1) {
+        Object raw = value.firstRow().get("value");
+        Long occurrences = readWindow(raw);
+        if (occurrences == null) {
+            if (raw instanceof Number || isNumericText(raw)) {
+                throw new IllegalArgumentException("minOccurrences must be an integer");
+            }
+            return;
+        }
+        if (occurrences < 1) {
             throw new IllegalArgumentException("minOccurrences must be >= 1");
+        }
+        if (occurrences > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("minOccurrences must be <= " + Integer.MAX_VALUE);
+        }
+    }
+
+    private static boolean isNumericText(Object raw) {
+        if (!(raw instanceof String text) || text.isBlank()) {
+            return false;
+        }
+        try {
+            Double.parseDouble(text.trim());
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 
@@ -840,16 +863,31 @@ public class EventCorrelatorService {
     }
 
     private static Long readWindow(Object raw) {
-        if (raw instanceof Integer number) {
-            return number.longValue();
+        if (raw instanceof Integer || raw instanceof Long || raw instanceof Short || raw instanceof Byte) {
+            return ((Number) raw).longValue();
         }
-        if (raw instanceof Long number) {
-            return number;
+        if (raw instanceof Number number) {
+            double asDouble = number.doubleValue();
+            if (!Double.isFinite(asDouble) || asDouble != Math.rint(asDouble)
+                    || asDouble > Long.MAX_VALUE || asDouble < Long.MIN_VALUE) {
+                return null;
+            }
+            return (long) asDouble;
         }
         if (raw instanceof String text && !text.isBlank()) {
+            String trimmed = text.trim();
             try {
-                return Long.valueOf(text.trim());
+                return Long.valueOf(trimmed);
             } catch (NumberFormatException ex) {
+                try {
+                    double asDouble = Double.parseDouble(trimmed);
+                    if (Double.isFinite(asDouble) && asDouble == Math.rint(asDouble)
+                            && asDouble <= Long.MAX_VALUE && asDouble >= Long.MIN_VALUE) {
+                        return (long) asDouble;
+                    }
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
                 return null;
             }
         }

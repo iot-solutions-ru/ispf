@@ -104,6 +104,40 @@ class EventCorrelatorServiceNonPositiveMinOccurrencesTest {
     }
 
     @Test
+    void negativeMinOccurrencesIsRejected() {
+        reject(occurrences(-1), "minOccurrences must be >= 1");
+    }
+
+    @Test
+    void zeroTextMinOccurrencesIsRejected() {
+        reject(DataRecord.single(schema(), Map.of("value", "0")), "minOccurrences must be >= 1");
+    }
+
+    @Test
+    void minOccurrencesAboveIntRangeIsRejected() {
+        DataSchema schema = DataSchema.builder("minOccurrences").field("value", FieldType.LONG).build();
+        reject(
+                DataRecord.single(schema, Map.of("value", Integer.MAX_VALUE + 1L)),
+                "minOccurrences must be <= " + Integer.MAX_VALUE
+        );
+    }
+
+    @Test
+    void zeroMinOccurrencesOnAnotherObjectTypeIsStored() {
+        PlatformObject device = new PlatformObject("occ-proof", PATH, ObjectType.DEVICE, "Device", "", null);
+        DataRecord zero = occurrences(0);
+        device.addVariable(new Variable("minOccurrences", schema(), true, true, occurrences(1)));
+        stub(device);
+        when(objectManager.setVariableValue(PATH, "minOccurrences", zero))
+                .thenReturn(device.getVariable("minOccurrences").orElseThrow());
+
+        VariableDto result = controller().setVariable(PATH, "minOccurrences", zero, ADMIN, HttpHeaders.EMPTY);
+
+        assertEquals("minOccurrences", result.name());
+        verify(objectManager).setVariableValue(PATH, "minOccurrences", zero);
+    }
+
+    @Test
     void oneMinOccurrencesReachesSetVariableValue() {
         PlatformObject node = correlator();
         stub(node);
@@ -115,6 +149,17 @@ class EventCorrelatorServiceNonPositiveMinOccurrencesTest {
 
         assertEquals("minOccurrences", result.name());
         verify(objectManager).setVariableValue(PATH, "minOccurrences", one);
+    }
+
+    private void reject(DataRecord value, String message) {
+        stub(correlator());
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(PATH, "minOccurrences", value, ADMIN, HttpHeaders.EMPTY)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(message, exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(PATH), eq("minOccurrences"), any());
     }
 
     private void stub(PlatformObject node) {
