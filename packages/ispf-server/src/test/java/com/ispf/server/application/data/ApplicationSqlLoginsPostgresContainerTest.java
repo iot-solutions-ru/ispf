@@ -1,7 +1,11 @@
 package com.ispf.server.application.data;
 
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
+import com.ispf.server.application.budget.ExecutionBudgetRecorder;
+import com.ispf.server.config.ApplicationExecutionBudgetProperties;
 import com.ispf.server.config.ApplicationSqlIsolationProperties;
 import com.ispf.server.config.TenantIsolationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import com.ispf.server.relational.PostgreSqlDialect;
 import com.ispf.server.security.SecretKeySource;
 import com.ispf.server.tenant.TenantScopeService;
@@ -152,11 +156,17 @@ class ApplicationSqlLoginsPostgresContainerTest {
         ObjectProvider<SecretKeySource> keys = mock(ObjectProvider.class);
         @SuppressWarnings("unchecked")
         ObjectProvider<TenantScopeService> scope = mock(ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<MeterRegistry> meters = mock(ObjectProvider.class);
+        ApplicationExecutionBudgets budgets = new ApplicationExecutionBudgets(
+                new ApplicationExecutionBudgetProperties(),
+                new ExecutionBudgetRecorder(meters)
+        );
         try (HikariDataSource dataSource = new HikariDataSource(config)) {
             PostgreSqlDialect dialect = new PostgreSqlDialect();
             ApplicationSqlSandbox sandbox = new ApplicationSqlSandbox(dataSource, new JdbcTemplate(dataSource),
                     dialect, new ApplicationSchemaSession(dataSource, dialect), dataStore, mock(TenantStore.class),
-                    new ApplicationSqlIsolationProperties(), new TenantIsolationProperties(), keys, scope);
+                    new ApplicationSqlIsolationProperties(), new TenantIsolationProperties(), keys, scope, budgets);
             try {
                 sandbox.prepareSchema(schema);
                 assertThat(sandbox.isConfined(schema)).isTrue();
