@@ -170,6 +170,7 @@ Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are ex
 | Document | Status | Contents |
 |----------|--------|----------|
 | [License](license.md) | Stable | GNU AGPL v3 and commercial dual-licensing overview |
+| [AI output rights](ai-output-rights.md) | Draft | Who owns AI agent output, no originality warranty, model provider terms (pending legal review) |
 | [Commercial licensing](commercial-licensing.md) | Stable | Enterprise license terms and signed artifacts |
 | [License compliance](license-compliance.md) | Stable | Third-party dependencies and compliance checks |
 | [Plugins & extension boundaries](plugins.md) | Stable | How core, driver packs, and application bundles relate |
