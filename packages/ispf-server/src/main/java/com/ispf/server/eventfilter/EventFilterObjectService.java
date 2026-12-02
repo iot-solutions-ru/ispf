@@ -140,6 +140,7 @@ public class EventFilterObjectService {
 
     /**
      * Direct variable write. Upsert validates the same fields and then stores them itself.
+     * A blank {@code eventNamePattern} or {@code sourceObjectPathPattern} is rejected, including a string of spaces.
      */
     public void validateExternalVariable(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -159,6 +160,11 @@ public class EventFilterObjectService {
                 Long window = readWindow(raw);
                 if (window != null) {
                     requireValidTimeWindow(window);
+                }
+            }
+            case "eventNamePattern", "sourceObjectPathPattern" -> {
+                if (raw instanceof String text && text.isBlank()) {
+                    throw new IllegalArgumentException(name + " must not be blank");
                 }
             }
             default -> {
