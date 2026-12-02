@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
         com.ispf.server.config.MlAnomalyProperties.class,
         com.ispf.server.config.TenantIsolationProperties.class,
         com.ispf.server.config.ApplicationSqlIsolationProperties.class,
+        com.ispf.server.config.ApplicationExecutionBudgetProperties.class,
         com.ispf.server.config.AuditProperties.class,
         com.ispf.server.config.AlarmShelfProperties.class,
         com.ispf.server.config.PlatformUpdateProperties.class,

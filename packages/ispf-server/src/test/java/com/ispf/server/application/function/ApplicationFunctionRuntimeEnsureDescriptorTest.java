@@ -71,7 +71,8 @@ class ApplicationFunctionRuntimeEnsureDescriptorTest {
                 bindingRefreshAfterCommit,
                 tenantLocalDataAccessGuard,
                 com.ispf.server.application.script.FunctionSignatureVerifier.UNSIGNED,
-                sqlSandbox
+                sqlSandbox,
+                budgetsOff()
         );
         node = new PlatformObject("n1", PATH, ObjectType.BLUEPRINT, "hub", "", null);
         doAnswer(inv -> {
@@ -136,5 +137,16 @@ class ApplicationFunctionRuntimeEnsureDescriptorTest {
         assertThat(after.dataSourcePath()).isEqualTo("root.platform.data-sources.demo");
         assertThat(after.inputSchema().fields()).hasSize(1);
         verify(objectManager).persistNodeTree(eq(PATH));
+    }
+
+    private static com.ispf.server.application.budget.ApplicationExecutionBudgets budgetsOff() {
+        var properties = new com.ispf.server.config.ApplicationExecutionBudgetProperties();
+        properties.setMode(com.ispf.server.config.ApplicationExecutionBudgetProperties.Mode.OFF);
+        return new com.ispf.server.application.budget.ApplicationExecutionBudgets(
+                properties,
+                new com.ispf.server.application.budget.ExecutionBudgetRecorder(
+                        new org.springframework.beans.factory.support.StaticListableBeanFactory()
+                                .getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class))
+        );
     }
 }

@@ -1,5 +1,6 @@
 package com.ispf.server.application.data;
 
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.tree.ApplicationObjectTreeService;
 import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.migration.MigrationLedger;
@@ -159,13 +160,13 @@ public class ApplicationDataService {
     }
 
     private void executeStatements(String schemaName, String sql) {
-        sqlSandbox.run(schemaName, jdbc -> {
+        ApplicationExecutionBudgets.exempt(() -> sqlSandbox.run(schemaName, jdbc -> {
             for (String statement : splitStatements(sql)) {
                 if (!statement.isBlank()) {
                     jdbc.execute(statement);
                 }
             }
-        });
+        }));
     }
 
     private void requirePlatformCaller() {

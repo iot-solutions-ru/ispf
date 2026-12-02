@@ -5,6 +5,7 @@ import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.ref.PlatformRefParseException;
 import com.ispf.expression.ExpressionException;
 import com.ispf.plugin.workflow.WorkflowException;
+import com.ispf.server.application.budget.ExecutionBudgetExceededException;
 import com.ispf.server.application.data.ApplicationSqlIsolationUnavailableException;
 import com.ispf.server.tenant.TenantDirectoryUnavailableException;
 import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
@@ -185,6 +186,21 @@ public class ApiExceptionHandler {
     public ProblemDetail handleSqlIsolationUnavailable(ApplicationSqlIsolationUnavailableException exception) {
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
         detail.setTitle("Application SQL unavailable");
+        return detail;
+    }
+
+    @ExceptionHandler(ExecutionBudgetExceededException.class)
+    public ProblemDetail handleExecutionBudgetExceeded(ExecutionBudgetExceededException exception) {
+        HttpStatus status = switch (exception.budget()) {
+            case CONCURRENCY -> HttpStatus.TOO_MANY_REQUESTS;
+            case SQL_ROWS -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case SQL_STATEMENT_TIME, FUNCTION_TIME -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
+        detail.setTitle("Execution budget exceeded");
+        detail.setProperty("budget", exception.budget().tag());
+        detail.setProperty("limit", exception.limit());
+        detail.setProperty("observed", exception.observed());
         return detail;
     }
 
