@@ -159,7 +159,81 @@ class EventCorrelatorServiceInvalidSmsVariableTest {
         verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", valid);
     }
 
+    @Test
+    void blankSmsTargetIsStored() {
+        PlatformObject correlator = correlatorNode("SEND_SMS", VALID_TARGET);
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        DataRecord blank = text("actionTarget", "");
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "actionTarget", blank))
+                .thenReturn(correlator.getVariable("actionTarget").orElseThrow());
+
+        controller().setVariable(CORRELATOR_PATH, "actionTarget", blank, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", blank);
+    }
+
+    @Test
+    void invalidEmailTargetVariableIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("SEND_EMAIL", "ops@example.com|alarm|body"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "actionTarget",
+                        text("actionTarget", "not-an-email"),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Email target format: to@host|subject|body", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionTarget"), any());
+    }
+
+    @Test
+    void emailActionTypeWithInvalidStoredTargetIsRejected() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("SEND_WEBHOOK", "not-an-email"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "actionType",
+                        text("actionType", "SEND_EMAIL"),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Email target format: to@host|subject|body", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionType"), any());
+    }
+
+    @Test
+    void invalidSmsTargetIsStoredWhenNotificationChecksAreAbsent() {
+        PlatformObject correlator = correlatorNode("SEND_SMS", VALID_TARGET);
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        DataRecord invalid = text("actionTarget", "not-a-phone");
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "actionTarget", invalid))
+                .thenReturn(correlator.getVariable("actionTarget").orElseThrow());
+
+        controller(service(null)).setVariable(CORRELATOR_PATH, "actionTarget", invalid, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", invalid);
+    }
+
     private ObjectVariableController controller() {
+        return controller(service(new NotificationDispatchService(new NotificationProperties(), null)));
+    }
+
+    private ObjectVariableController controller(EventCorrelatorService correlatorService) {
         return new ObjectVariableController(
                 objectManager,
                 platformUserService,
@@ -173,11 +247,11 @@ class EventCorrelatorServiceInvalidSmsVariableTest {
                 auditEventService,
                 eventFilterObjectService,
                 objectVariableService,
-                service()
+                correlatorService
         );
     }
 
-    private EventCorrelatorService service() {
+    private EventCorrelatorService service(NotificationDispatchService notifications) {
         return new EventCorrelatorService(
                 automationTreeService,
                 null,
@@ -189,7 +263,7 @@ class EventCorrelatorServiceInvalidSmsVariableTest {
                 null,
                 null,
                 null,
-                new NotificationDispatchService(new NotificationProperties(), null),
+                notifications,
                 null,
                 null,
                 transactionManager

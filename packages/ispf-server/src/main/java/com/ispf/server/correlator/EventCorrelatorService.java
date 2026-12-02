@@ -839,8 +839,9 @@ public class EventCorrelatorService {
     }
 
     /**
-     * Direct variable write. Correlator create and update already check an SMS target
-     * and then store the action themselves. A blank target stays allowed.
+     * Direct variable write. Correlator create and update already check an SMS or email target
+     * and then store the action themselves. A blank target stays allowed. When notification
+     * checks are not wired, the write is left to the caller instead of failing the request.
      */
     public void validateExternalSms(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -856,13 +857,14 @@ public class EventCorrelatorService {
         }
         String type = "actionType".equals(name) ? text : storedText(node, "actionType");
         String target = "actionTarget".equals(name) ? text : storedText(node, "actionTarget");
-        if (!CorrelatorActionType.SEND_SMS.name().equals(type)) {
+        if (notificationDispatchService == null) {
             return;
         }
-        if (notificationDispatchService == null) {
-            throw new IllegalStateException("SMS checks are not configured");
+        if (CorrelatorActionType.SEND_SMS.name().equals(type)) {
+            notificationDispatchService.validateSmsTarget(target);
+        } else if (CorrelatorActionType.SEND_EMAIL.name().equals(type)) {
+            notificationDispatchService.validateEmailTarget(target);
         }
-        notificationDispatchService.validateSmsTarget(target);
     }
 
     private static String storedText(PlatformObject node, String name) {
