@@ -497,6 +497,14 @@ class CrossTenantMatrixTest {
                         violations);
             }
         }
+        for (String endpoint : webSocketEndpoints()) {
+            int status = handshakeStatus(fixture.token(fixture.globalNonAdmin), endpoint);
+            List<String> violations = status == 401 || status == 403 ? List.of()
+                    : List.of(status == 101 ? "TENANTLESS_HANDSHAKE_ACCEPTED" : "HANDSHAKE_NOT_DENIED " + status);
+            record("websocket", "GLOBAL_NON_ADMIN", endpoint, "TENANTLESS",
+                    allowlist.find("websocketEndpoints", endpoint).orElse(null), new Outcome(status, "", false),
+                    violations);
+        }
         assertNoOpenFindings("websocket");
     }
 

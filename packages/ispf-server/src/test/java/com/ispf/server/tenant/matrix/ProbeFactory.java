@@ -87,6 +87,8 @@ final class ProbeFactory {
     );
 
     private final CrossTenantFixture fixture;
+    static final List<String> ANY_METHOD = List.of("GET", "POST", "PUT", "PATCH", "DELETE");
+
     private final ObjectMapper objectMapper;
     private final DefaultParameterNameDiscoverer names = new DefaultParameterNameDiscoverer();
 
@@ -95,7 +97,10 @@ final class ProbeFactory {
         this.objectMapper = objectMapper;
     }
 
-    /** Every MVC route registered in the context (controllers and actuator), one entry per HTTP method. */
+    /**
+     * Every MVC route registered in the context (controllers and actuator), one entry per HTTP method. A mapping
+     * without a method condition answers every method, so it is probed as each of {@link #ANY_METHOD}.
+     */
     static List<Route> discover(ApplicationContext context) {
         Map<String, Route> routes = new LinkedHashMap<>();
         for (RequestMappingInfoHandlerMapping mapping
@@ -105,7 +110,7 @@ final class ProbeFactory {
                 Set<String> methods = new TreeSet<>();
                 info.getMethodsCondition().getMethods().forEach(m -> methods.add(m.name()));
                 if (methods.isEmpty()) {
-                    methods.add("GET");
+                    methods.addAll(ANY_METHOD);
                 }
                 for (String pattern : info.getPatternValues()) {
                     for (String method : methods) {
