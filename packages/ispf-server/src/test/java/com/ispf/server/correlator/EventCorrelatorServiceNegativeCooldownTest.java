@@ -101,27 +101,82 @@ class EventCorrelatorServiceNegativeCooldownTest {
 
     @Test
     void zeroCooldownReachesSetVariableValue() {
-        PlatformObject node = correlator();
-        stub(node);
-        DataRecord zero = seconds("cooldownSeconds", 0);
-        when(objectManager.setVariableValue(PATH, "cooldownSeconds", zero))
-                .thenReturn(node.getVariable("cooldownSeconds").orElseThrow());
+        accept("cooldownSeconds", seconds("cooldownSeconds", 0));
+    }
 
-        VariableDto result = controller().setVariable(PATH, "cooldownSeconds", zero, ADMIN, HttpHeaders.EMPTY);
+    @Test
+    void zeroSequenceGapReachesSetVariableValue() {
+        accept("sequenceGapSeconds", seconds("sequenceGapSeconds", 0));
+    }
+
+    @Test
+    void cooldownAboveIntRangeIsRejected() {
+        DataSchema schema = DataSchema.builder("cooldownSeconds").field("value", FieldType.LONG).build();
+        DataRecord tooLarge = DataRecord.single(schema, Map.of("value", Integer.MAX_VALUE + 1L));
+        rejectRecord("cooldownSeconds", tooLarge, "cooldownSeconds must be <= " + Integer.MAX_VALUE);
+    }
+
+    @Test
+    void negativeFractionalCooldownIsRejected() {
+        DataSchema schema = DataSchema.builder("cooldownSeconds").field("value", FieldType.DOUBLE).build();
+        DataRecord fraction = DataRecord.single(schema, Map.of("value", -3.0));
+        rejectRecord("cooldownSeconds", fraction, "cooldownSeconds must not be negative");
+    }
+
+    @Test
+    void nonIntegralCooldownIsRejected() {
+        DataSchema schema = DataSchema.builder("cooldownSeconds").field("value", FieldType.DOUBLE).build();
+        DataRecord fraction = DataRecord.single(schema, Map.of("value", 2.5));
+        rejectRecord("cooldownSeconds", fraction, "cooldownSeconds must be an integer");
+    }
+
+    @Test
+    void negativeCooldownOnAnotherObjectTypeIsStored() {
+        PlatformObject device = new PlatformObject(
+                "cooldown-proof",
+                PATH,
+                ObjectType.DEVICE,
+                "Device",
+                "",
+                null
+        );
+        DataRecord negative = seconds("cooldownSeconds", -3);
+        device.addVariable(new Variable("cooldownSeconds", schema("cooldownSeconds"), true, true, seconds("cooldownSeconds", 0)));
+        stub(device);
+        when(objectManager.setVariableValue(PATH, "cooldownSeconds", negative))
+                .thenReturn(device.getVariable("cooldownSeconds").orElseThrow());
+
+        VariableDto result = controller().setVariable(PATH, "cooldownSeconds", negative, ADMIN, HttpHeaders.EMPTY);
 
         assertEquals("cooldownSeconds", result.name());
-        verify(objectManager).setVariableValue(PATH, "cooldownSeconds", zero);
+        verify(objectManager).setVariableValue(PATH, "cooldownSeconds", negative);
     }
 
     private void reject(String name, int value, String message) {
+        rejectRecord(name, seconds(name, value), message);
+    }
+
+    private void rejectRecord(String name, DataRecord value, String message) {
         stub(correlator());
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> controller().setVariable(PATH, name, seconds(name, value), ADMIN, HttpHeaders.EMPTY)
+                () -> controller().setVariable(PATH, name, value, ADMIN, HttpHeaders.EMPTY)
         );
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals(message, exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(PATH), eq(name), any());
+    }
+
+    private void accept(String name, DataRecord value) {
+        PlatformObject node = correlator();
+        stub(node);
+        when(objectManager.setVariableValue(PATH, name, value))
+                .thenReturn(node.getVariable(name).orElseThrow());
+
+        VariableDto result = controller().setVariable(PATH, name, value, ADMIN, HttpHeaders.EMPTY);
+
+        assertEquals(name, result.name());
+        verify(objectManager).setVariableValue(PATH, name, value);
     }
 
     private void stub(PlatformObject node) {
