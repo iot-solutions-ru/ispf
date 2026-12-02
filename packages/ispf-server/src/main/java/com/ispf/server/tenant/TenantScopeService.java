@@ -1,5 +1,6 @@
 package com.ispf.server.tenant;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.config.TenantIsolationProperties;
 import org.springframework.http.HttpStatus;
@@ -70,6 +71,14 @@ public class TenantScopeService {
         return Optional.ofNullable(normalized);
     }
 
+    /**
+     * Multi-tenant deployments (at least one registered tenant) fail closed: an authenticated non-global-admin
+     * principal without a resolvable tenant must not get the whole tree.
+     */
+    public boolean isTenantIsolationEnforced() {
+        return tenantStore.hasAnyTenant();
+    }
+
     public Optional<String> tenantRootPrefix(Authentication authentication) {
         return resolveTenantId(authentication).map(TenantPaths::tenantRoot);
     }
@@ -100,8 +109,12 @@ public class TenantScopeService {
         if (tenantId.isEmpty()) {
             return true;
         }
+        String trimmed = path.trim();
+        if (!ObjectTreeTenantContext.isValidPath(trimmed)) {
+            return false;
+        }
         // Sole-tenant / white-label: clients speak root.platform.*; expand before scope check.
-        String canonical = TenantVirtualRoot.toCanonical(path.trim(), tenantId.get());
+        String canonical = TenantVirtualRoot.toCanonical(trimmed, tenantId.get());
         String platform = TenantPaths.tenantPlatform(tenantId.get());
         // Navigation stubs (root.tenant / root.tenant.{id}) are hidden — only root + platform subtree.
         return "root".equals(canonical)

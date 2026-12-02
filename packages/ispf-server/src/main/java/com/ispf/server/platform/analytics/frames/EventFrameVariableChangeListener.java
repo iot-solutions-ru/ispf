@@ -1,5 +1,6 @@
 package com.ispf.server.platform.analytics.frames;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectChangeEvent;
 import com.ispf.server.object.ObjectChangeType;
@@ -33,12 +34,14 @@ public class EventFrameVariableChangeListener {
         if (event.type() != ObjectChangeType.VARIABLE_UPDATED || !"phase".equals(event.variableName())) {
             return;
         }
-        PlatformObject node = objectManager.tree().findByPath(event.path()).orElse(null);
-        if (node == null || !isBatchLot(node)) {
-            return;
-        }
-        String phase = readString(node, "phase");
-        eventFrameService.onBatchPhaseChanged(event.path(), phase, event.observedAt());
+        ObjectTreeTenantContext.runForOwnerPath(event.path(), () -> {
+            PlatformObject node = objectManager.tree().findByPath(event.path()).orElse(null);
+            if (node == null || !isBatchLot(node)) {
+                return;
+            }
+            String phase = readString(node, "phase");
+            eventFrameService.onBatchPhaseChanged(event.path(), phase, event.observedAt());
+        });
     }
 
     private static boolean isBatchLot(PlatformObject node) {

@@ -1,5 +1,6 @@
 package com.ispf.server.workflow;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.plugin.workflow.BpmnProcess;
 import com.ispf.plugin.workflow.InstanceStatus;
 import com.ispf.plugin.workflow.UserTaskDefinition;
@@ -49,14 +50,18 @@ final class WorkflowInstanceControl {
 
     void claimInstance(String instanceId, String operatorId) throws WorkflowException {
         WorkflowInstanceStore.StoredWorkflowInstance stored = instanceStore.load(instanceId);
-        stored.instance().claim(operatorId);
-        String bpmnXml = WorkflowService.readString(objects.require(stored.instance().workflowPath()), "bpmnXml")
-                .orElseThrow(() -> new WorkflowException("BPMN missing"));
-        BpmnProcess process = workflowEngine.parse(bpmnXml);
-        UserTaskDefinition pendingTask = stored.instance().pendingUserTaskId()
-                .map(id -> process.userTasks().get(id))
-                .orElse(null);
-        instanceStore.save(stored.instance(), process, stored.triggerObjectPath(), pendingTask);
+        String workflowPath = stored.instance().workflowPath();
+        callInWorkflowScope(workflowPath, () -> {
+            String bpmnXml = WorkflowService.readString(objects.require(workflowPath), "bpmnXml")
+                    .orElseThrow(() -> new WorkflowException("BPMN missing"));
+            stored.instance().claim(operatorId);
+            BpmnProcess process = workflowEngine.parse(bpmnXml);
+            UserTaskDefinition pendingTask = stored.instance().pendingUserTaskId()
+                    .map(id -> process.userTasks().get(id))
+                    .orElse(null);
+            instanceStore.save(stored.instance(), process, stored.triggerObjectPath(), pendingTask);
+            return null;
+        });
     }
 
     WorkflowService.WorkflowView completeUserTask(String instanceId, String taskNodeId, String operatorId)
@@ -68,37 +73,39 @@ final class WorkflowInstanceControl {
         }
 
         String workflowPath = instance.workflowPath();
-        BpmnProcess process = workflows.parseProcess(workflowPath);
+        return callInWorkflowScope(workflowPath, () -> {
+            BpmnProcess process = workflows.parseProcess(workflowPath);
 
-        String userTaskId = taskNodeId != null && !taskNodeId.isBlank()
-                ? taskNodeId
-                : instance.pendingUserTaskId()
-                        .orElseThrow(() -> new WorkflowException("No pending user task"));
-        UserTaskDefinition userTask = process.userTasks().get(userTaskId);
-        if (userTask != null) {
-            taskExecutor.executeUserTaskAction(userTask, stored.triggerObjectPath());
-        }
+            String userTaskId = taskNodeId != null && !taskNodeId.isBlank()
+                    ? taskNodeId
+                    : instance.pendingUserTaskId()
+                            .orElseThrow(() -> new WorkflowException("No pending user task"));
+            UserTaskDefinition userTask = process.userTasks().get(userTaskId);
+            if (userTask != null) {
+                taskExecutor.executeUserTaskAction(userTask, stored.triggerObjectPath());
+            }
 
-        instance.claim(operatorId);
-        WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(stored.triggerObjectPath());
-        workflowEngine.completeUserTask(
-                instance,
-                process,
-                userTaskId,
-                taskExecutor::executeServiceTask,
-                taskExecutor::executeMessageTask,
-                evaluator
-        );
-        workflows.finishStep(stored.triggerObjectPath(), instance, process, instance.variables());
-        if (instance.status() == InstanceStatus.FAILED) {
-            String message = instance.errorMessage();
-            throw new WorkflowException(
-                    message == null || message.isBlank()
-                            ? "Workflow instance failed: " + instanceId
-                            : message
+            instance.claim(operatorId);
+            WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(stored.triggerObjectPath());
+            workflowEngine.completeUserTask(
+                    instance,
+                    process,
+                    userTaskId,
+                    taskExecutor::executeServiceTask,
+                    taskExecutor::executeMessageTask,
+                    evaluator
             );
-        }
-        return workflows.getWorkflow(workflowPath);
+            workflows.finishStep(stored.triggerObjectPath(), instance, process, instance.variables());
+            if (instance.status() == InstanceStatus.FAILED) {
+                String message = instance.errorMessage();
+                throw new WorkflowException(
+                        message == null || message.isBlank()
+                                ? "Workflow instance failed: " + instanceId
+                                : message
+                );
+            }
+            return workflows.getWorkflow(workflowPath);
+        });
     }
 
     Map<String, Object> deliverSignal(String instanceId, String signalName, String operatorId)
@@ -190,9 +197,9 @@ final class WorkflowInstanceControl {
         if (signalName == null || signalName.isBlank()) {
             throw new WorkflowException("Signal name is required");
         }
-        workflows.getWorkflow(workflowPath);
+        String canonicalPath = workflows.getWorkflow(workflowPath).path();
         List<WorkflowInstanceEntity> waiting = instanceRepository.findByWorkflowPathAndStatus(
-                workflowPath,
+                canonicalPath,
                 InstanceStatus.WAITING.name()
         );
         List<String> signaled = new ArrayList<>();
@@ -205,7 +212,7 @@ final class WorkflowInstanceControl {
             signaled.add(entity.getId());
         }
         return Map.of(
-                "workflowPath", workflowPath,
+                "workflowPath", canonicalPath,
                 "signal", signalName,
                 "signaledCount", signaled.size(),
                 "instanceIds", signaled
@@ -217,8 +224,15 @@ final class WorkflowInstanceControl {
         if (messageName == null || messageName.isBlank()) {
             throw new WorkflowException("Message name is required");
         }
+        String canonicalPath = workflowPath;
+        if (workflowPath != null && !workflowPath.isBlank()) {
+            canonicalPath = ObjectTreeTenantContext.canonicalizeInputPath(workflowPath);
+            if (!ObjectTreeTenantContext.current().isUnscoped()) {
+                canonicalPath = workflows.getWorkflow(workflowPath).path();
+            }
+        }
         List<WorkflowInstanceEntity> waiting = instanceRepository.findByWorkflowPathAndStatus(
-                workflowPath,
+                canonicalPath,
                 InstanceStatus.WAITING.name()
         );
         List<String> delivered = new ArrayList<>();
@@ -231,7 +245,7 @@ final class WorkflowInstanceControl {
             delivered.add(entity.getId());
         }
         return Map.of(
-                "workflowPath", workflowPath,
+                "workflowPath", canonicalPath,
                 "message", messageName,
                 "deliveredCount", delivered.size(),
                 "instanceIds", delivered
@@ -255,19 +269,22 @@ final class WorkflowInstanceControl {
             return;
         }
 
-        BpmnProcess process = workflows.parseProcess(parent.workflowPath());
-        WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(stored.triggerObjectPath());
-        workflowEngine.resumeAfterCallActivityChild(
-                parent,
-                process,
-                childInstanceId,
-                childVariables,
-                childFailedMessage,
-                taskExecutor::executeServiceTask,
-                taskExecutor::executeMessageTask,
-                evaluator
-        );
-        workflows.finishStep(stored.triggerObjectPath(), parent, process, parent.variables());
+        callInWorkflowScope(parent.workflowPath(), () -> {
+            BpmnProcess process = workflows.parseProcess(parent.workflowPath());
+            WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(stored.triggerObjectPath());
+            workflowEngine.resumeAfterCallActivityChild(
+                    parent,
+                    process,
+                    childInstanceId,
+                    childVariables,
+                    childFailedMessage,
+                    taskExecutor::executeServiceTask,
+                    taskExecutor::executeMessageTask,
+                    evaluator
+            );
+            workflows.finishStep(stored.triggerObjectPath(), parent, process, parent.variables());
+            return null;
+        });
     }
 
     private WorkflowInstance resumeWaitingInstance(
@@ -281,15 +298,47 @@ final class WorkflowInstanceControl {
         if (instance.status() != InstanceStatus.WAITING) {
             throw new WorkflowException("Instance is not waiting: " + instanceId);
         }
-        guard.check(instance);
+        return callInWorkflowScope(instance.workflowPath(), () -> {
+            BpmnProcess process = workflows.parseProcess(instance.workflowPath());
+            guard.check(instance);
+            if (operatorId != null && !operatorId.isBlank()) {
+                instance.claim(operatorId);
+            }
+            step.run(instance, process, conditionFactory.forTriggerObjectPath(stored.triggerObjectPath()));
+            workflows.finishStep(stored.triggerObjectPath(), instance, process, instance.variables());
+            return instance;
+        });
+    }
 
-        BpmnProcess process = workflows.parseProcess(instance.workflowPath());
-        if (operatorId != null && !operatorId.isBlank()) {
-            instance.claim(operatorId);
+    private <T> T callInWorkflowScope(String workflowPath, WorkflowScopedCallable<T> action)
+            throws WorkflowException {
+        try {
+            return ObjectTreeTenantContext.callForOwnerPath(workflowPath, () -> {
+                try {
+                    return action.call();
+                } catch (WorkflowException ex) {
+                    throw new UncheckedWorkflowException(ex);
+                }
+            });
+        } catch (UncheckedWorkflowException ex) {
+            throw ex.getCause();
         }
-        step.run(instance, process, conditionFactory.forTriggerObjectPath(stored.triggerObjectPath()));
-        workflows.finishStep(stored.triggerObjectPath(), instance, process, instance.variables());
-        return instance;
+    }
+
+    @FunctionalInterface
+    private interface WorkflowScopedCallable<T> {
+        T call() throws WorkflowException;
+    }
+
+    private static final class UncheckedWorkflowException extends RuntimeException {
+        private UncheckedWorkflowException(WorkflowException cause) {
+            super(cause);
+        }
+
+        @Override
+        public synchronized WorkflowException getCause() {
+            return (WorkflowException) super.getCause();
+        }
     }
 
     @FunctionalInterface

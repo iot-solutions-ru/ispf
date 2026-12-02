@@ -3,6 +3,7 @@ package com.ispf.plugin.blueprint;
 import com.ispf.core.object.BlueprintContribution;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.FunctionDescriptor;
@@ -43,6 +44,7 @@ public class BlueprintEngine {
     }
 
     public BlueprintDefinition createBlueprint(BlueprintDefinition model) {
+        requireGlobalCatalogScope();
         validateBlueprintType(model);
         ensureCatalogContainers();
         releaseOrphanedName(model.name());
@@ -55,6 +57,7 @@ public class BlueprintEngine {
     }
 
     public BlueprintDefinition updateBlueprint(BlueprintDefinition model) {
+        requireGlobalCatalogScope();
         validateBlueprintType(model);
         ensureCatalogContainers();
         BlueprintDefinition stored = registry.update(model);
@@ -63,6 +66,16 @@ public class BlueprintEngine {
             syncSingletonInstance(stored);
         }
         return stored;
+    }
+
+    /**
+     * The catalog ({@code root.platform.*-blueprints} and the registry) is shared by every tenant; a tenant-scoped
+     * caller (request, bundle install, agent tool) must not change it. Checked before the registry is touched.
+     */
+    private static void requireGlobalCatalogScope() {
+        if (ObjectTreeTenantContext.current().isTenant()) {
+            throw new BlueprintException("The blueprint catalog is global; tenant users cannot change it");
+        }
     }
 
     /**
@@ -90,6 +103,7 @@ public class BlueprintEngine {
     }
 
     public void deleteBlueprint(String blueprintId) {
+        requireGlobalCatalogScope();
         registry.delete(blueprintId);
         attachments.removeIf(a -> a.blueprintId().equals(blueprintId));
     }
@@ -514,7 +528,8 @@ public class BlueprintEngine {
 
     /**
      * A deleted catalog node leaves the definition in memory. The same name may be created again.
-     * A definition whose node is still in the tree keeps the name.
+     * A definition whose node is still in the tree keeps the name. The catalog is global, so the node is looked up
+     * outside any tenant scope: a tenant caller must not see a live global node as missing.
      * The caller deletes the persisted row for the returned definition.
      */
     public Optional<BlueprintDefinition> releaseOrphanedName(String name) {
@@ -523,7 +538,9 @@ public class BlueprintEngine {
             return Optional.empty();
         }
         BlueprintDefinition model = existing.get();
-        if (model.systemIntrinsic() || objectTree.findByPath(model.catalogObjectPath()).isPresent()) {
+        boolean catalogNodePresent = ObjectTreeTenantContext.callUnscoped(
+                () -> objectTree.findByPath(model.catalogObjectPath()).isPresent());
+        if (model.systemIntrinsic() || catalogNodePresent) {
             throw new BlueprintException("Model already exists: " + name);
         }
         deleteBlueprint(model.id());

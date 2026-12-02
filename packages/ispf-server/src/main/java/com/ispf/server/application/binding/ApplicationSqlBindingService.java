@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.alert.AlertRuleService;
@@ -78,6 +79,18 @@ public class ApplicationSqlBindingService {
 
     public void deploy(String appId, DeploySqlBindingRequest request) {
         ApplicationSchemaSupport.validateSelectQuery(request.query(), "Binding query");
+        PlatformObject targetNode = schemaSession.callWithPlatformCatalog(() -> objectManager.require(request.objectPath()));
+        String canonicalObjectPath = targetNode != null && targetNode.path() != null
+                ? targetNode.path()
+                : request.objectPath();
+        String canonicalTriggerObjectPath = request.triggerObjectPath();
+        if (canonicalTriggerObjectPath != null && !canonicalTriggerObjectPath.isBlank()) {
+            String requestedTriggerPath = canonicalTriggerObjectPath;
+            PlatformObject triggerNode = schemaSession.callWithPlatformCatalog(() -> objectManager.require(requestedTriggerPath));
+            if (triggerNode != null && triggerNode.path() != null) {
+                canonicalTriggerObjectPath = triggerNode.path();
+            }
+        }
         String valueField = request.valueField() != null && !request.valueField().isBlank()
                 ? request.valueField()
                 : "value";
@@ -89,21 +102,21 @@ public class ApplicationSqlBindingService {
         store.upsert(new ApplicationSqlBindingStore.SqlBinding(
                 UUID.randomUUID(),
                 appId,
-                request.objectPath(),
+                canonicalObjectPath,
                 request.variable(),
                 request.query(),
                 refreshMode,
                 intervalMs,
                 valueField,
-                request.triggerObjectPath(),
+                canonicalTriggerObjectPath,
                 request.triggerFunctionName(),
                 request.enabled() == null || request.enabled(),
                 null
         ));
         sqlBindingEventIndex.onBindingChanged();
-        ensureVariable(request.objectPath(), request.variable());
+        ensureVariable(canonicalObjectPath, request.variable());
         store.listByApp(appId).stream()
-                .filter(binding -> binding.objectPath().equals(request.objectPath())
+                .filter(binding -> binding.objectPath().equals(canonicalObjectPath)
                         && binding.variableName().equals(request.variable()))
                 .findFirst()
                 .ifPresent(binding -> executeRefresh(binding, "MANUAL"));
@@ -115,14 +128,16 @@ public class ApplicationSqlBindingService {
     }
 
     public Map<String, Object> refresh(String appId, String objectPath, String variableName) {
+        String canonicalObjectPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         store.listByApp(appId).stream()
-                .filter(binding -> binding.objectPath().equals(objectPath)
+                .filter(binding -> (binding.objectPath().equals(canonicalObjectPath)
+                                || binding.objectPath().equals(objectPath))
                         && binding.variableName().equals(variableName))
                 .findFirst()
                 .ifPresent(binding -> executeRefresh(binding, "MANUAL"));
         return Map.of(
                 "appId", appId,
-                "objectPath", objectPath,
+                "objectPath", canonicalObjectPath,
                 "variable", variableName,
                 "status", "refreshed"
         );
@@ -168,8 +183,10 @@ public class ApplicationSqlBindingService {
     }
 
     public void refreshBinding(String appId, String objectPath, String variableName) {
+        String canonicalObjectPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
         store.listByApp(appId).stream()
-                .filter(binding -> binding.objectPath().equals(objectPath)
+                .filter(binding -> (binding.objectPath().equals(canonicalObjectPath)
+                                || binding.objectPath().equals(objectPath))
                         && binding.variableName().equals(variableName))
                 .findFirst()
                 .ifPresent(binding -> executeRefresh(binding, "MANUAL"));
@@ -193,92 +210,94 @@ public class ApplicationSqlBindingService {
             String triggerKind,
             SqlBindingValues.OnQueryFailure onQueryFailure
     ) {
-        if (disabledOrphanBindingIds.contains(binding.id().toString())) {
-            return;
-        }
-        long start = System.nanoTime();
-        boolean success = true;
-        boolean changed = false;
-        String error = null;
-        DataRecord previous = null;
-        DataRecord next = null;
-        try {
-            FieldType fieldType = resolveValueFieldType(binding);
-            SqlBindingValues.Extracted extracted = queryValue(binding, fieldType, onQueryFailure);
-            previous = schemaSession.callWithPlatformCatalog(() ->
-                    objectManager.tree().findByPath(binding.objectPath())
-                            .flatMap(node -> node.getVariable(binding.variableName()))
-                            .flatMap(Variable::value)
-                            .orElse(null));
-            DataRecord record = extracted.ok()
-                    ? toValueRecord(extracted.value(), fieldType)
-                    : SqlBindingValues.badQuality(previous, fieldType);
-            next = record;
-            changed = !BindingExpressionEvaluator.recordsEqual(previous, record);
-            if (!extracted.ok()) {
-                success = false;
-                error = extracted.detail();
-                metricsRecorder.recordSqlBindingFailure(extracted.failure());
-                if (changed) {
-                    log.warn(
-                            "Application SQL binding {} returned no usable value ({}); {} / {} keeps its last value"
-                                    + " with quality=BAD",
-                            binding.id(),
-                            extracted.detail(),
-                            binding.objectPath(),
-                            binding.variableName()
+        ObjectTreeTenantContext.runForOwnerPath(binding.objectPath(), () -> {
+            if (disabledOrphanBindingIds.contains(binding.id().toString())) {
+                return;
+            }
+            long start = System.nanoTime();
+            boolean success = true;
+            boolean changed = false;
+            String error = null;
+            DataRecord previous = null;
+            DataRecord next = null;
+            try {
+                FieldType fieldType = resolveValueFieldType(binding);
+                SqlBindingValues.Extracted extracted = queryValue(binding, fieldType, onQueryFailure);
+                previous = schemaSession.callWithPlatformCatalog(() ->
+                        objectManager.tree().findByPath(binding.objectPath())
+                                .flatMap(node -> node.getVariable(binding.variableName()))
+                                .flatMap(Variable::value)
+                                .orElse(null));
+                DataRecord record = extracted.ok()
+                        ? toValueRecord(extracted.value(), fieldType)
+                        : SqlBindingValues.badQuality(previous, fieldType);
+                next = record;
+                changed = !BindingExpressionEvaluator.recordsEqual(previous, record);
+                if (!extracted.ok()) {
+                    success = false;
+                    error = extracted.detail();
+                    metricsRecorder.recordSqlBindingFailure(extracted.failure());
+                    if (changed) {
+                        log.warn(
+                                "Application SQL binding {} returned no usable value ({}); {} / {} keeps its last value"
+                                        + " with quality=BAD",
+                                binding.id(),
+                                extracted.detail(),
+                                binding.objectPath(),
+                                binding.variableName()
+                        );
+                    }
+                }
+                boolean write = extracted.ok() || changed;
+                if (write) {
+                    schemaSession.runWithPlatformCatalog(() ->
+                            objectManager.setSystemVariableValue(binding.objectPath(), binding.variableName(), record)
                     );
                 }
-            }
-            boolean write = extracted.ok() || changed;
-            if (write) {
-                schemaSession.runWithPlatformCatalog(() ->
-                        objectManager.setSystemVariableValue(binding.objectPath(), binding.variableName(), record)
-                );
-            }
-            store.markRefreshed(binding.id());
-            if (write) {
-                schemaSession.runWithPlatformCatalog(() ->
-                        alertRuleService.processVariableChange(binding.objectPath(), binding.variableName())
-                );
-            }
-        } catch (ObjectNotFoundException ex) {
-            success = false;
-            changed = false;
-            error = ex.getMessage();
-            // Orphan target must not abort the refresh fan-out for remaining bindings (H4 parity).
-            if (disabledOrphanBindingIds.add(binding.id().toString())) {
-                log.warn(
-                        "Disabling application SQL binding {} (missing target {} / {}): {}",
-                        binding.id(),
-                        binding.objectPath(),
-                        binding.variableName(),
-                        ex.getMessage()
-                );
-                try {
-                    store.setEnabled(binding.id(), false);
-                } catch (RuntimeException disableEx) {
-                    log.warn("Could not disable application SQL binding {}: {}", binding.id(), disableEx.getMessage());
+                store.markRefreshed(binding.id());
+                if (write) {
+                    schemaSession.runWithPlatformCatalog(() ->
+                            alertRuleService.processVariableChange(binding.objectPath(), binding.variableName())
+                    );
                 }
+            } catch (ObjectNotFoundException ex) {
+                success = false;
+                changed = false;
+                error = ex.getMessage();
+                // Orphan target must not abort the refresh fan-out for remaining bindings (H4 parity).
+                if (disabledOrphanBindingIds.add(binding.id().toString())) {
+                    log.warn(
+                            "Disabling application SQL binding {} (missing target {} / {}): {}",
+                            binding.id(),
+                            binding.objectPath(),
+                            binding.variableName(),
+                            ex.getMessage()
+                    );
+                    try {
+                        store.setEnabled(binding.id(), false);
+                    } catch (RuntimeException disableEx) {
+                        log.warn("Could not disable application SQL binding {}: {}", binding.id(), disableEx.getMessage());
+                    }
+                }
+            } catch (RuntimeException ex) {
+                success = false;
+                changed = false;
+                error = ex.getMessage();
+                throw ex;
+            } finally {
+                bindingAuditService.recordSql(
+                        binding.objectPath(),
+                        binding.id().toString(),
+                        binding.variableName(),
+                        triggerKind,
+                        success,
+                        changed,
+                        error,
+                        System.nanoTime() - start,
+                        entityMapper.auditDiff(previous, next)
+                );
             }
-        } catch (RuntimeException ex) {
-            success = false;
-            changed = false;
-            error = ex.getMessage();
-            throw ex;
-        } finally {
-            bindingAuditService.recordSql(
-                    binding.objectPath(),
-                    binding.id().toString(),
-                    binding.variableName(),
-                    triggerKind,
-                    success,
-                    changed,
-                    error,
-                    System.nanoTime() - start,
-                    entityMapper.auditDiff(previous, next)
-            );
-        }
+        });
     }
 
     private static String triggerForRefreshMode(String refreshMode) {

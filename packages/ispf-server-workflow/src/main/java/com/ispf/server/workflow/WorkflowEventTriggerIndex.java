@@ -2,6 +2,7 @@ package com.ispf.server.workflow;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,25 +39,39 @@ public class WorkflowEventTriggerIndex implements WorkflowTriggerLookup {
     }
 
     public synchronized void rebuild() {
-        Map<String, List<String>> eventWorkflowPathsByTarget = new HashMap<>();
-        Map<String, List<String>> variableWorkflowPathsByTarget = new HashMap<>();
-        for (PlatformObject node : objects.childrenOf(WORKFLOWS_ROOT)) {
-            if (node.type() != ObjectType.WORKFLOW) {
-                continue;
-            }
-            if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
-                continue;
-            }
-            parseTrigger(node.path(), readTriggerJson(node)).ifPresent(binding -> {
-                if (binding.triggerType() == TriggerType.EVENT) {
-                    addPath(eventWorkflowPathsByTarget, eventKey(binding.objectPath(), binding.eventName()), node.path());
-                } else if (binding.triggerType() == TriggerType.VARIABLE) {
-                    addPath(variableWorkflowPathsByTarget, variableKey(binding.objectPath(), binding.variableName()), node.path());
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            Map<String, List<String>> eventWorkflowPathsByTarget = new HashMap<>();
+            Map<String, List<String>> variableWorkflowPathsByTarget = new HashMap<>();
+            List<PlatformObject> candidates = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (PlatformObject node : objects.childrenOf(WORKFLOWS_ROOT)) {
+                if (seen.add(node.path())) {
+                    candidates.add(node);
                 }
-            });
-        }
-        snapshot = new Snapshot(freeze(eventWorkflowPathsByTarget), freeze(variableWorkflowPathsByTarget));
-        touchIndexed();
+            }
+            for (PlatformObject node : objects.all()) {
+                if (node.type() == ObjectType.WORKFLOW && seen.add(node.path())) {
+                    candidates.add(node);
+                }
+            }
+            for (PlatformObject node : candidates) {
+                if (node.type() != ObjectType.WORKFLOW) {
+                    continue;
+                }
+                if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
+                    continue;
+                }
+                parseTrigger(node.path(), readTriggerJson(node)).ifPresent(binding -> {
+                    if (binding.triggerType() == TriggerType.EVENT) {
+                        addPath(eventWorkflowPathsByTarget, eventKey(binding.objectPath(), binding.eventName()), node.path());
+                    } else if (binding.triggerType() == TriggerType.VARIABLE) {
+                        addPath(variableWorkflowPathsByTarget, variableKey(binding.objectPath(), binding.variableName()), node.path());
+                    }
+                });
+            }
+            snapshot = new Snapshot(freeze(eventWorkflowPathsByTarget), freeze(variableWorkflowPathsByTarget));
+            touchIndexed();
+        });
     }
 
     public int variableTriggersIndexed() {
@@ -112,11 +128,27 @@ public class WorkflowEventTriggerIndex implements WorkflowTriggerLookup {
     }
 
     public List<String> findEventWorkflows(String objectPath, String eventName) {
-        return snapshot.eventWorkflowPathsByTarget().getOrDefault(eventKey(objectPath, eventName), List.of());
+        String canonicalPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        List<String> matches = snapshot.eventWorkflowPathsByTarget().getOrDefault(
+                eventKey(canonicalPath, eventName), List.of());
+        return filterVisibleWorkflowPaths(matches);
     }
 
     public List<String> findVariableWorkflows(String objectPath, String variableName) {
-        return snapshot.variableWorkflowPathsByTarget().getOrDefault(variableKey(objectPath, variableName), List.of());
+        String canonicalPath = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        List<String> matches = snapshot.variableWorkflowPathsByTarget().getOrDefault(
+                variableKey(canonicalPath, variableName), List.of());
+        return filterVisibleWorkflowPaths(matches);
+    }
+
+    private static List<String> filterVisibleWorkflowPaths(List<String> paths) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped() || paths.isEmpty()) {
+            return paths;
+        }
+        return paths.stream()
+                .filter(path -> ObjectTreeTenantContext.isCanonicalVisible(path, scope))
+                .toList();
     }
 
     private static Map<String, List<String>> withoutPath(Map<String, List<String>> source, String workflowPath) {
@@ -154,6 +186,13 @@ public class WorkflowEventTriggerIndex implements WorkflowTriggerLookup {
             String objectPath = textOrNull(trigger, "objectPath");
             if (objectPath == null) {
                 return Optional.empty();
+            }
+            if (workflowPath != null) {
+                final String rawObjectPath = objectPath;
+                objectPath = ObjectTreeTenantContext.extractTenantId(workflowPath)
+                        .map(ObjectTreeTenantContext.Scope::tenant)
+                        .map(scope -> ObjectTreeTenantContext.canonicalizeInputPath(rawObjectPath, scope))
+                        .orElse(rawObjectPath);
             }
             String triggerType = trigger.path("triggerType").asText("");
             String eventName = textOrNull(trigger, "eventName");

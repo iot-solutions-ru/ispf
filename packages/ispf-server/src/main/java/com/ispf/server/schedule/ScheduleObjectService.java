@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -16,10 +17,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class ScheduleObjectService {
@@ -65,14 +69,21 @@ public class ScheduleObjectService {
     @Transactional(readOnly = true)
     public List<ScheduleDefinition> listEnabled() {
         List<ScheduleDefinition> schedules = new ArrayList<>();
-        if (objectManager.tree().findByPath(SCHEDULES_ROOT).isEmpty()) {
-            return schedules;
-        }
-        for (PlatformObject child : objectManager.tree().childrenOf(SCHEDULES_ROOT)) {
-            if (child.type() != ObjectType.SCHEDULE) {
-                continue;
+        Set<String> seen = new HashSet<>();
+        if (objectManager.tree().findByPath(SCHEDULES_ROOT).isPresent()) {
+            for (PlatformObject child : objectManager.tree().childrenOf(SCHEDULES_ROOT)) {
+                if (child.type() == ObjectType.SCHEDULE && seen.add(child.path())) {
+                    toDefinition(child.path(), child).filter(ScheduleDefinition::enabled).ifPresent(schedules::add);
+                }
             }
-            toDefinition(child.path(), child).filter(ScheduleDefinition::enabled).ifPresent(schedules::add);
+        }
+        List<PlatformObject> typed = new ArrayList<>(
+                objectManager.tree().findByTypes(Set.of(ObjectType.SCHEDULE)));
+        typed.sort(Comparator.comparing(PlatformObject::path));
+        for (PlatformObject node : typed) {
+            if (seen.add(node.path())) {
+                toDefinition(node.path(), node).filter(ScheduleDefinition::enabled).ifPresent(schedules::add);
+            }
         }
         return schedules;
     }
@@ -82,8 +93,9 @@ public class ScheduleObjectService {
         ensureCatalogInternal();
         String nodeName = sanitizeNodeName(definition.scheduleId());
         String path = SCHEDULES_ROOT + "." + nodeName;
-        if (objectManager.tree().findByPath(path).isEmpty()) {
-            objectManager.create(
+        PlatformObject node = objectManager.tree().findByPath(path).orElse(null);
+        if (node == null) {
+            node = objectManager.create(
                     SCHEDULES_ROOT,
                     nodeName,
                     ObjectType.SCHEDULE,
@@ -92,17 +104,19 @@ public class ScheduleObjectService {
                     null
             );
         } else {
-            objectManager.reconcileType(path, ObjectType.SCHEDULE);
+            objectManager.reconcileType(node.path() != null ? node.path() : path, ObjectType.SCHEDULE);
         }
-        ensureStructure(path);
-        setString(path, "scheduleId", definition.scheduleId());
-        setBoolean(path, "enabled", definition.enabled());
-        setInteger(path, "intervalMs", definition.intervalMs());
-        setString(path, "cronExpression", definition.cronExpression() != null ? definition.cronExpression() : "");
-        setString(path, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
+        String canonicalPath = node != null && node.path() != null ? node.path() : path;
+        ensureStructure(canonicalPath);
+        setString(canonicalPath, "scheduleId", definition.scheduleId());
+        setBoolean(canonicalPath, "enabled", definition.enabled());
+        setInteger(canonicalPath, "intervalMs", definition.intervalMs());
+        setString(canonicalPath, "cronExpression",
+                definition.cronExpression() != null ? definition.cronExpression() : "");
+        setString(canonicalPath, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
                 ? definition.timeZone() : "UTC");
-        setString(path, "actionType", definition.actionType());
-        setString(path, "actionJson", definition.actionJson());
+        setString(canonicalPath, "actionType", definition.actionType());
+        setString(canonicalPath, "actionJson", definition.actionJson());
     }
 
     @Transactional(readOnly = true)
@@ -111,11 +125,12 @@ public class ScheduleObjectService {
         if (node.type() != ObjectType.SCHEDULE) {
             throw new IllegalArgumentException("Not a schedule object: " + path);
         }
-        ensureStructure(path);
-        ScheduleDefinition definition = toDefinition(path, node).orElseThrow();
+        String canonicalPath = node.path() != null ? node.path() : path;
+        ensureStructure(canonicalPath);
+        ScheduleDefinition definition = toDefinition(canonicalPath, node).orElseThrow();
         ActionTarget target = parseActionTarget(definition.actionType(), definition.actionJson());
         return new ScheduleView(
-                path,
+                canonicalPath,
                 definition.scheduleId(),
                 node.displayName(),
                 node.description(),
@@ -167,7 +182,7 @@ public class ScheduleObjectService {
         requireValidScheduleInputs(cronExpression, timeZone);
         requirePositiveInterval(intervalMs);
         String nodeName = sanitizeNodeName(scheduleId);
-        objectManager.create(
+        PlatformObject created = objectManager.create(
                 SCHEDULES_ROOT,
                 nodeName,
                 ObjectType.SCHEDULE,
@@ -175,11 +190,13 @@ public class ScheduleObjectService {
                 description != null ? description : "",
                 null
         );
-        applyScheduleFields(path, scheduleId, enabled, intervalMs, cronExpression, timeZone, objectPath, functionName);
+        String canonicalPath = created != null && created.path() != null ? created.path() : path;
+        applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
+                objectPath, functionName);
         if (displayName != null && !displayName.isBlank()) {
-            objectManager.updateInfo(path, displayName, description != null ? description : "");
+            objectManager.updateInfo(canonicalPath, displayName, description != null ? description : "");
         }
-        return getByPath(path);
+        return getByPath(canonicalPath);
     }
 
     @Transactional
@@ -212,13 +229,15 @@ public class ScheduleObjectService {
         if (node.type() != ObjectType.SCHEDULE) {
             throw new IllegalArgumentException("Not a schedule object: " + path);
         }
-        String scheduleId = readString(node, "scheduleId").orElse(path.substring(path.lastIndexOf('.') + 1));
+        String canonicalPath = node.path() != null ? node.path() : path;
+        String scheduleId = readString(node, "scheduleId").orElse(canonicalPath.substring(canonicalPath.lastIndexOf('.') + 1));
         requireValidScheduleInputs(cronExpression, timeZone);
         String nextDisplayName = displayName != null && !displayName.isBlank() ? displayName : node.displayName();
         String nextDescription = description != null ? description : node.description();
-        objectManager.updateInfo(path, nextDisplayName, nextDescription);
-        applyScheduleFields(path, scheduleId, enabled, intervalMs, cronExpression, timeZone, objectPath, functionName);
-        return getByPath(path);
+        objectManager.updateInfo(canonicalPath, nextDisplayName, nextDescription);
+        applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
+                objectPath, functionName);
+        return getByPath(canonicalPath);
     }
 
     public String pathForScheduleId(String scheduleId) {
@@ -273,6 +292,14 @@ public class ScheduleObjectService {
             ScheduleDefinition current = toDefinition(path, objectManager.require(path)).orElseThrow();
             ActionTarget target = parseActionTarget(current.actionType(), current.actionJson());
             String nextObjectPath = objectPath != null ? objectPath : target.objectPath();
+            if (objectPath != null && !objectPath.isBlank()) {
+                PlatformObject targetNode = !ObjectTreeTenantContext.current().isUnscoped()
+                        ? objectManager.require(objectPath)
+                        : (objectManager.tree() != null ? objectManager.tree().findByPath(objectPath).orElse(null) : null);
+                if (targetNode != null && targetNode.path() != null) {
+                    nextObjectPath = targetNode.path();
+                }
+            }
             String nextFunctionName = functionName != null ? functionName : target.functionName();
             setString(path, "actionType", "invoke_function");
             setString(path, "actionJson", buildActionJson(nextObjectPath, nextFunctionName));

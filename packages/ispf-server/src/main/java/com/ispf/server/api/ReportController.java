@@ -159,7 +159,8 @@ public class ReportController {
                 ? request.parameters()
                 : Map.of();
         reportService.validateRunParameters(resolved, parameters);
-        var jobId = platformJobService.submitReportRun(resolved, parameters, currentUserName());
+        String canonicalPath = reportService.getReport(resolved).path();
+        var jobId = platformJobService.submitReportRun(canonicalPath, parameters, currentUserName());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
                 "jobId", jobId.toString(),
                 "status", PlatformJobService.JobStatus.QUEUED.name()

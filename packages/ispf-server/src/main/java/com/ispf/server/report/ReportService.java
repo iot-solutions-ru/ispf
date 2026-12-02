@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -176,7 +177,8 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + path);
         }
-        structureService.ensureReportStructure(path);
+        String canonical = node.path() != null ? node.path() : path;
+        structureService.ensureReportStructure(canonical);
     }
 
     @Transactional
@@ -188,9 +190,10 @@ public class ReportService {
         if (node.getVariable("reportType").isPresent()) {
             return;
         }
+        String canonical = node.path() != null ? node.path() : path;
         blueprintRegistry.findByName(LabBlueprintBootstrap.TREE_VARIABLES_REPORT_MODEL).ifPresent(model -> {
-            blueprintEngine.applyBlueprint(model.id(), path);
-            objectManager.persistNodeTree(path);
+            blueprintEngine.applyBlueprint(model.id(), canonical);
+            objectManager.persistNodeTree(canonical);
         });
     }
 
@@ -213,11 +216,10 @@ public class ReportService {
         String resolvedDataSource = requireExistingDataSourceForSave(dataSourcePath);
         String normalizedQuery = ReportSqlQuery.validateSelectQuery(query);
         ensureReportsCatalogInternal();
-        String path = reportPath(reportId);
-        ensureReportNode(path, resolvedTitle, description, "report-v1");
-        ensureReportStructure(path);
+        String canonical = ensureReportNode(reportPath(reportId), resolvedTitle, description, "report-v1");
+        ensureReportStructure(canonical);
         saveDefinitionInternal(
-                path,
+                canonical,
                 new ReportDefinition(
                         resolvedTitle,
                         resolvedDataSource,
@@ -245,11 +247,11 @@ public class ReportService {
         String resolvedTitle = requireReportTitle(title != null ? title : "");
         requireColumnFields(columns);
         ensureReportsCatalogInternal();
-        String path = reportPath(reportId);
-        ensureReportNode(path, resolvedTitle, description, LabBlueprintBootstrap.TREE_VARIABLES_REPORT_MODEL);
-        ensureTreeVariablesReportStructure(path);
+        String canonical = ensureReportNode(
+                reportPath(reportId), resolvedTitle, description, LabBlueprintBootstrap.TREE_VARIABLES_REPORT_MODEL);
+        ensureTreeVariablesReportStructure(canonical);
         saveTreeVariablesDefinitionInternal(
-                path,
+                canonical,
                 resolvedTitle,
                 devicePathPattern,
                 variableName,
@@ -283,7 +285,8 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
-        return toView(resolved, node);
+        String canonical = node.path() != null ? node.path() : resolved;
+        return toView(canonical, node);
     }
 
     @Transactional
@@ -298,8 +301,9 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
+        String canonical = node.path() != null ? node.path() : resolved;
         String normalizedQuery = ReportSqlQuery.validateSelectQuery(request.query());
-        ReportView current = toView(resolved, node);
+        ReportView current = toView(canonical, node);
         String dataSourcePath = requireExistingDataSourceForSave(resolveDataSourcePathForSave(request, current));
         int maxRows = request.maxRows() != null ? request.maxRows() : current.maxRows();
         requirePositiveMaxRows(maxRows);
@@ -314,8 +318,8 @@ public class ReportService {
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
                 request.layout() != null ? request.layout() : current.layout()
         );
-        saveDefinitionInternal(resolved, definition);
-        return getReport(resolved);
+        saveDefinitionInternal(canonical, definition);
+        return getReport(canonical);
     }
 
     @Transactional
@@ -331,8 +335,9 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
-        ensureTreeVariablesReportStructure(resolved);
-        ReportView current = getReport(resolved);
+        String canonical = node.path() != null ? node.path() : resolved;
+        ensureTreeVariablesReportStructure(canonical);
+        ReportView current = getReport(canonical);
         String devicePathPattern = request.devicePathPattern() != null
                 ? request.devicePathPattern().trim()
                 : "";
@@ -349,7 +354,7 @@ public class ReportService {
         int maxRows = request.maxRows() != null ? request.maxRows() : current.maxRows();
         requirePositiveMaxRows(maxRows);
         saveTreeVariablesDefinitionInternal(
-                resolved,
+                canonical,
                 title != null ? title : current.title(),
                 devicePathPattern,
                 variableName,
@@ -358,7 +363,7 @@ public class ReportService {
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
                 current.layout()
         );
-        return getReport(resolved);
+        return getReport(canonical);
     }
 
     @Transactional
@@ -372,9 +377,9 @@ public class ReportService {
             }
         }
         String resolved = resolvePath(path);
-        getReport(resolved);
-        setString(resolved, "layout", stored);
-        return getReport(resolved);
+        String canonical = getReport(resolved).path();
+        setString(canonical, "layout", stored);
+        return getReport(canonical);
     }
 
     /** A display title is required when the caller sends one. A null title keeps the stored title. */
@@ -543,8 +548,8 @@ public class ReportService {
     @Transactional(readOnly = true)
     public boolean hasTemplate(String path) {
         String resolved = resolvePath(path);
-        getReport(resolved);
-        return templateStore.exists(resolved);
+        String canonical = getReport(resolved).path();
+        return templateStore.exists(canonical);
     }
 
     @Transactional(readOnly = true)
@@ -560,17 +565,18 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
+        String canonical = node.path() != null ? node.path() : resolved;
         ReportTemplateStore.validateFormat(format);
-        templateStore.save(resolved, format, content);
-        setString(resolved, "templateFormat", format.trim().toLowerCase(Locale.ROOT));
-        return getReport(resolved);
+        templateStore.save(canonical, format, content);
+        setString(canonical, "templateFormat", format.trim().toLowerCase(Locale.ROOT));
+        return getReport(canonical);
     }
 
     @Transactional(readOnly = true)
     public Optional<ReportTemplateStore.StoredTemplate> getTemplate(String path) {
         String resolved = resolvePath(path);
-        getReport(resolved);
-        return templateStore.find(resolved);
+        String canonical = getReport(resolved).path();
+        return templateStore.find(canonical);
     }
 
     @Transactional
@@ -580,9 +586,10 @@ public class ReportService {
         if (node.type() != ObjectType.REPORT) {
             throw new IllegalArgumentException("Not a report object: " + resolved);
         }
-        templateStore.delete(resolved);
-        setString(resolved, "templateFormat", "");
-        return getReport(resolved);
+        String canonical = node.path() != null ? node.path() : resolved;
+        templateStore.delete(canonical);
+        setString(canonical, "templateFormat", "");
+        return getReport(canonical);
     }
 
     @Transactional(readOnly = true)
@@ -716,11 +723,13 @@ public class ReportService {
         );
     }
 
-    private void ensureReportNode(String path, String title, String description, String templateId) {
-        if (objectManager.tree().findByPath(path).isPresent()) {
-            objectManager.updateInfo(path, title, description != null ? description : "");
-            objectManager.reconcileType(path, ObjectType.REPORT);
-            return;
+    private String ensureReportNode(String path, String title, String description, String templateId) {
+        Optional<PlatformObject> existing = objectManager.tree().findByPath(path);
+        if (existing.isPresent()) {
+            String canonical = existing.get().path() != null ? existing.get().path() : path;
+            objectManager.updateInfo(canonical, title, description != null ? description : "");
+            objectManager.reconcileType(canonical, ObjectType.REPORT);
+            return canonical;
         }
         int lastDot = path.lastIndexOf('.');
         String parentPath = path.substring(0, lastDot);
@@ -728,7 +737,7 @@ public class ReportService {
         if (objectManager.tree().findByPath(parentPath).isEmpty()) {
             ensureReportsCatalogInternal();
         }
-        objectManager.create(
+        PlatformObject created = objectManager.create(
                 parentPath,
                 name,
                 ObjectType.REPORT,
@@ -736,6 +745,7 @@ public class ReportService {
                 description != null ? description : "",
                 templateId
         );
+        return created != null && created.path() != null ? created.path() : path;
     }
 
     private void saveTreeVariablesDefinitionInternal(

@@ -2,6 +2,9 @@ package com.ispf.server.websocket;
 
 import com.ispf.server.config.IspfSecurityProperties;
 import com.ispf.server.security.PlatformUserService;
+import com.ispf.server.config.TenantIsolationProperties;
+import com.ispf.server.tenant.TenantIsolationValidator;
+import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +13,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -42,9 +46,13 @@ class WebSocketAuthHandshakeInterceptorTest {
         jwtDecoderProvider = mock(ObjectProvider.class);
         TenantStore tenantStore = mock(TenantStore.class);
         when(tenantStore.findTenantIdForUser(anyString())).thenReturn(Optional.empty());
+        TenantIsolationProperties isolation = new TenantIsolationProperties();
+        isolation.setOidcTenantClaim("tenant_id");
+        TenantScopeService tenantScopeService = new TenantScopeService(
+                tenantStore, isolation, new TenantIsolationValidator(isolation, mock(JdbcTemplate.class)));
         interceptor = new WebSocketAuthHandshakeInterceptor(
                 platformAuthenticatorProvider,
-                tenantStore,
+                tenantScopeService,
                 new IspfSecurityProperties(),
                 jwtDecoderProvider
         );
@@ -100,6 +108,28 @@ class WebSocketAuthHandshakeInterceptorTest {
         assertThat(attributes.get("roles")).isEqualTo(List.of("operator"));
         assertThat(attributes.get(WebSocketAuthHandshakeInterceptor.AUTHENTICATION_ATTRIBUTE))
                 .isInstanceOf(Authentication.class);
+    }
+
+    @Test
+    void jwtTenantClaimScopesTheSessionLikeHttp() {
+        when(platformAuthenticatorProvider.getIfAvailable()).thenReturn(null);
+        when(jwtDecoderProvider.getIfAvailable()).thenReturn(jwtDecoder);
+        String jwtToken = "header.claim.sig";
+        Jwt jwt = Jwt.withTokenValue(jwtToken)
+                .header("alg", "none")
+                .claim("preferred_username", "kc-tenant-user")
+                .claim("tenant_id", "acme")
+                .claim("realm_access", Map.of("roles", List.of("operator")))
+                .build();
+        when(jwtDecoder.decode(jwtToken)).thenReturn(jwt);
+
+        Map<String, Object> attributes = new HashMap<>();
+        boolean accepted = interceptor.beforeHandshake(request("Bearer " + jwtToken), response(), mock(WebSocketHandler.class), attributes);
+
+        assertThat(accepted).isTrue();
+        assertThat(attributes.get("tenantId")).isEqualTo("acme");
+        assertThat(((Authentication) attributes.get(WebSocketAuthHandshakeInterceptor.AUTHENTICATION_ATTRIBUTE)).getName())
+                .isEqualTo("kc-tenant-user");
     }
 
     @Test

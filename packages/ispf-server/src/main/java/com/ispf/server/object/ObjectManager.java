@@ -1,6 +1,7 @@
 package com.ispf.server.object;
 
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
@@ -120,22 +121,24 @@ public class ObjectManager {
         if (initialized) {
             return;
         }
-        treeSyncLock.writeLock().lock();
-        try {
-            if (initialized) {
-                return;
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            treeSyncLock.writeLock().lock();
+            try {
+                if (initialized) {
+                    return;
+                }
+                bootstrapFacade.prepareClusterFixtureRole();
+                if (nodeRepository.existsByPath("root.platform")) {
+                    loadSyncService.loadFromDatabase();
+                    ensureBootstrapNodes();
+                } else {
+                    seedPlatformStructure();
+                }
+                bootstrapFacade.runCatalogAndFixtures(this);
+            } finally {
+                treeSyncLock.writeLock().unlock();
             }
-            bootstrapFacade.prepareClusterFixtureRole();
-            if (nodeRepository.existsByPath("root.platform")) {
-                loadSyncService.loadFromDatabase();
-                ensureBootstrapNodes();
-            } else {
-                seedPlatformStructure();
-            }
-            bootstrapFacade.runCatalogAndFixtures(this);
-        } finally {
-            treeSyncLock.writeLock().unlock();
-        }
+        });
     }
 
     public boolean isInitialized() {
@@ -154,15 +157,17 @@ public class ObjectManager {
         Optional<PlatformObject> found = objectTree.findByPath(path);
         ClusterPlatformBootstrapService cluster = clusterBootstrapService.getIfAvailable();
         if (found.isPresent()) {
+            String canonical = found.get().path();
             if (isInitialized() && cluster != null && cluster.isClusterActive()
-                    && nodeRepository.findByPath(path).isEmpty()) {
-                removePathFromMemoryIfPresent(path);
+                    && nodeRepository.findByPath(canonical).isEmpty()) {
+                removePathFromMemoryIfPresent(canonical);
                 throw new ObjectNotFoundException(path);
             }
             return found.get();
         }
+        String canonicalVisible = objectTree.requireVisiblePath(path);
         if (cluster != null && cluster.isClusterActive()) {
-            reloadPathFromDatabase(path);
+            reloadPathFromDatabase(canonicalVisible);
         }
         return objectTree.require(path);
     }
@@ -288,9 +293,23 @@ public class ObjectManager {
                 .orElse(value);
     }
 
+    /** See {@link ObjectVariableService#guardWorkflowWrite}. */
+    public <T> T guardWorkflowWrite(PlatformObject node, String name, DataRecord value, java.util.function.Supplier<T> write) {
+        return variableService.guardWorkflowWrite(node, name, value, write);
+    }
+
     /** In-memory variable update for high-frequency driver/runtime data (no DB flush per tick). */
     public Variable setRuntimeVariableValue(String path, String name, DataRecord value, boolean publishEvent) {
         PlatformObject node = objectTree.require(path);
+        if (node.type() == ObjectType.WORKFLOW) {
+            return variableService.guardWorkflowWrite(
+                    node, name, value, () -> applyRuntimeVariableValue(node, name, value, publishEvent));
+        }
+        return applyRuntimeVariableValue(node, name, value, publishEvent);
+    }
+
+    private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
+        String canonicalPath = node.path();
         Variable variable = node.getVariable(name).orElseGet(() -> {
             Variable created = new Variable(name, value.schema(), true, false, null);
             node.addVariable(created);
@@ -299,7 +318,7 @@ public class ObjectManager {
         DataRecord stored = value.projectedOnto(variable.schema());
         variable.setComputedValue(stored);
         if (publishEvent) {
-            publish(ObjectChangeEvent.variableUpdated(path, name, false, true, null, stored, null));
+            publish(ObjectChangeEvent.variableUpdated(canonicalPath, name, false, true, null, stored, null));
         }
         return variable;
     }
@@ -554,18 +573,42 @@ public class ObjectManager {
     }
 
     public void reloadFromDatabase() {
-        treeSyncLock.writeLock().lock();
-        try {
-            loadSyncService.reloadFromDatabase(this::ensureBootstrapNodes);
-        } finally {
-            treeSyncLock.writeLock().unlock();
-        }
-        loadSyncService.afterFullReload();
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            treeSyncLock.writeLock().lock();
+            try {
+                loadSyncService.reloadFromDatabase(this::ensureBootstrapNodes);
+            } finally {
+                treeSyncLock.writeLock().unlock();
+            }
+            loadSyncService.afterFullReload();
+        });
     }
 
     public void syncPathFromDatabase(String path) {
-        withPathSyncLock(path, () -> loadSyncService.syncPathFromDatabase(path));
-        loadSyncService.afterPathReloaded(path);
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
+        }
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            withPathSyncLock(canonical, () -> loadSyncService.syncPathFromDatabase(canonical));
+            loadSyncService.afterPathReloaded(canonical);
+        });
+    }
+
+    /**
+     * Resolves a caller-supplied path to the canonical form in the caller's active scope before the
+     * sync runs unscoped; returns {@code null} when the path is not visible to that scope.
+     */
+    private static String canonicalSyncPath(String path) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped()) {
+            return path;
+        }
+        if (path == null || !ObjectTreeTenantContext.isValidPath(path)) {
+            return null;
+        }
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(path, scope);
+        return ObjectTreeTenantContext.isCanonicalVisible(canonical, scope) ? canonical : null;
     }
 
     /**
@@ -573,37 +616,53 @@ public class ObjectManager {
      * Removes RAM variables absent in PG; drops the path from RAM when the node no longer exists.
      */
     public void reloadPathFromDatabase(String path) {
-        withPathSyncLock(path, () -> loadSyncService.reloadPathFromDatabase(path));
-        loadSyncService.afterPathReloaded(path);
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
+        }
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            withPathSyncLock(canonical, () -> loadSyncService.reloadPathFromDatabase(canonical));
+            loadSyncService.afterPathReloaded(canonical);
+        });
     }
 
     /** Reloads a persisted config variable from PostgreSQL (cluster follower sync). */
     public void syncVariableFromDatabase(String path, String name) {
-        boolean[] loadedWholePath = {false};
-        withPathSyncLock(path, () -> loadedWholePath[0] = loadSyncService.syncVariableFromDatabase(path, name));
-        if (loadedWholePath[0]) {
-            loadSyncService.afterPathReloaded(path);
-        } else {
-            loadSyncService.afterVariableSynced(path, name);
+        String canonical = canonicalSyncPath(path);
+        if (canonical == null) {
+            return;
         }
+        ObjectTreeTenantContext.runUnscoped(() -> {
+            boolean[] loadedWholePath = {false};
+            withPathSyncLock(canonical, () -> loadedWholePath[0] = loadSyncService.syncVariableFromDatabase(canonical, name));
+            if (loadedWholePath[0]) {
+                loadSyncService.afterPathReloaded(canonical);
+            } else {
+                loadSyncService.afterVariableSynced(canonical, name);
+            }
+        });
     }
 
     public void removePathFromMemoryIfPresent(String path) {
         if (path == null || path.isBlank() || "root".equals(path)) {
             return;
         }
-        withPathSyncLock(path, () -> {
-            if (objectTree.findByPath(path).isPresent()
-                    || !objectTree.findByPathPrefix(path + ".").isEmpty()) {
-                objectTree.delete(path);
+        String canonical = objectTree.resolveVisiblePath(path).orElse(null);
+        if (canonical == null || "root".equals(canonical)) {
+            return;
+        }
+        withPathSyncLock(canonical, () -> {
+            if (objectTree.findByPath(canonical).isPresent()
+                    || !objectTree.findByPathPrefix(canonical + ".").isEmpty()) {
+                objectTree.delete(canonical);
             }
             VariableHistoryService history = variableHistoryService.getIfAvailable();
             if (history != null) {
-                history.forgetPath(path);
+                history.forgetPath(canonical);
             }
         });
         if (loadSyncService != null) {
-            loadSyncService.evictSubtreeCaches(path);
+            loadSyncService.evictSubtreeCaches(canonical);
         }
     }
 
@@ -734,9 +793,10 @@ public class ObjectManager {
     public void publishStructureChange(String path) {
         PlatformObject node = objectTree.findByPath(path).orElse(null);
         if (node != null) {
-            publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, path, node.revision(), node.lastChangedBy()));
+            publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, node.path(), node.revision(), node.lastChangedBy()));
         } else {
-            publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, path));
+            objectTree.resolveVisiblePath(path).ifPresent(canonical ->
+                    publish(ObjectChangeEvent.of(ObjectChangeType.UPDATED, canonical)));
         }
     }
 
@@ -752,7 +812,7 @@ public class ObjectManager {
         PlatformObject node = objectTree.require(path);
         if (node.revision() != expected) {
             throw new ObjectRevisionConflictException(
-                    path,
+                    node.path(),
                     expected,
                     node.revision(),
                     node.lastChangedBy(),
@@ -795,7 +855,7 @@ public class ObjectManager {
 
     void publishConfigChange(ObjectChangeType type, String path, long revisionBefore) {
         PlatformObject node = objectTree.require(path);
-        publish(ObjectChangeEvent.of(type, path, node.revision(), node.lastChangedBy()));
+        publish(ObjectChangeEvent.of(type, node.path(), node.revision(), node.lastChangedBy()));
     }
 
     void publishConfigChange(ObjectChangeEvent template, PlatformObject node) {
@@ -821,6 +881,7 @@ public class ObjectManager {
     }
 
     public List<ObjectConfigAuditService.AuditEntry> configAudit(String path, int limit) {
-        return configAuditService.list(path, limit);
+        String canonical = objectTree.requireVisiblePath(path);
+        return configAuditService.list(canonical, limit);
     }
 }

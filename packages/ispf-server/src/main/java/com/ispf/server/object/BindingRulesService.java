@@ -1,5 +1,6 @@
 package com.ispf.server.object;
 
+import com.ispf.core.object.UnknownObjectReferenceException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.analytics.engine.AnalyticsTagDefinition;
@@ -16,6 +17,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.BlueprintOwnedMember;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -95,13 +97,14 @@ public class BindingRulesService {
     }
 
     public List<BindingRule> listRules(String objectPath) {
-        List<BindingRule> cached = rulesCache.get(objectPath);
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        List<BindingRule> cached = rulesCache.get(canonicalPath);
         if (cached != null) {
             return cached;
         }
-        PlatformObject object = objectManager.require(objectPath);
+        PlatformObject object = objectManager.require(canonicalPath);
         List<BindingRule> rules = List.copyOf(readRules(object));
-        rulesCache.put(objectPath, rules);
+        rulesCache.put(canonicalPath, rules);
         return rules;
     }
 
@@ -112,6 +115,10 @@ public class BindingRulesService {
             return;
         }
         rulesCache.remove(objectPath);
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        if (!objectPath.equals(canonical)) {
+            rulesCache.remove(canonical);
+        }
     }
 
     /** Drops cached rules for {@code objectPath} and any descendant paths ({@code objectPath.*}). */
@@ -119,8 +126,9 @@ public class BindingRulesService {
         if (objectPath == null || objectPath.isBlank()) {
             return;
         }
-        String descendantPrefix = objectPath + ".";
-        rulesCache.keySet().removeIf(key -> key.equals(objectPath) || key.startsWith(descendantPrefix));
+        String canonical = ObjectTreeTenantContext.canonicalizeInputPath(objectPath);
+        String descendantPrefix = canonical + ".";
+        rulesCache.keySet().removeIf(key -> key.equals(canonical) || key.startsWith(descendantPrefix));
     }
 
     public List<BindingRule> saveRules(String objectPath, List<BindingRule> rules) {
@@ -137,8 +145,9 @@ public class BindingRulesService {
     }
 
     private List<BindingRule> saveRules(String objectPath, List<BindingRule> rules, boolean allowUnresolved) {
-        synchronized (rulesLocks.computeIfAbsent(objectPath, ignored -> new Object())) {
-            assertOwnedRulesRetained(objectPath, rules);
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
+            assertOwnedRulesRetained(canonicalPath, rules);
             List<BindingRule> normalized = normalizeRules(rules, allowUnresolved).stream()
                     .map(rule -> allowUnresolved && UnresolvedBindingPlaceholders.present(rule)
                             ? rule
@@ -148,20 +157,20 @@ public class BindingRulesService {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
                 }
-                validateRule(objectPath, rule, allowUnresolved);
+                validateRule(canonicalPath, rule, allowUnresolved);
             }
             List<BindingRule> forCascade = allowUnresolved
                     ? normalized.stream().filter(rule -> !UnresolvedBindingPlaceholders.present(rule)).toList()
                     : normalized;
             for (String warning : BindingCascadeAnalyzer.warnings(forCascade)) {
-                log.warn("[binding:{}] {}", objectPath, warning);
+                log.warn("[binding:{}] {}", canonicalPath, warning);
             }
             boolean historianChanged = normalized.stream().anyMatch(BindingRule::isHistorian);
-            writeRules(objectPath, normalized);
+            writeRules(canonicalPath, normalized);
             List<BindingRule> frozen = List.copyOf(normalized);
-            rulesCache.put(objectPath, frozen);
+            rulesCache.put(canonicalPath, frozen);
             periodicScheduleRegistry.syncObject(
-                    objectPath,
+                    canonicalPath,
                     frozen.stream()
                             .filter(BindingRule::isReactive)
                             .filter(rule -> !UnresolvedBindingPlaceholders.present(rule))
@@ -177,22 +186,45 @@ public class BindingRulesService {
     }
 
     public BindingRule upsertRule(String objectPath, BindingRule rule) {
-        validateRule(objectPath, rule, false);
-        List<BindingRule> rules = new ArrayList<>(listRules(objectPath));
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        validateRule(canonicalPath, rule, false);
+        List<BindingRule> rules = new ArrayList<>(listRules(canonicalPath));
         rules.removeIf(existing -> existing.id().equals(rule.id()));
         rules.add(rule);
-        return saveRules(objectPath, rules).stream()
+        return saveRules(canonicalPath, rules).stream()
                 .filter(r -> r.id().equals(rule.id()))
                 .findFirst()
                 .orElseThrow();
     }
 
     public void deleteRule(String objectPath, String ruleId) {
-        BlueprintOwnedMember.assertDeletableBindingRule(objectManager.require(objectPath), ruleId);
-        List<BindingRule> rules = listRules(objectPath).stream()
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        BlueprintOwnedMember.assertDeletableBindingRule(objectManager.require(canonicalPath), ruleId);
+        List<BindingRule> rules = listRules(canonicalPath).stream()
                 .filter(rule -> !rule.id().equals(ruleId))
                 .toList();
-        saveRules(objectPath, rules);
+        saveRules(canonicalPath, rules);
+    }
+
+    private String resolveCanonicalPath(String objectPath) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return objectPath;
+        }
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (!scope.isUnscoped()) {
+            PlatformObject object = objectManager.require(objectPath);
+            if (object != null && object.path() != null) {
+                return object.path();
+            }
+            return ObjectTreeTenantContext.canonicalizeInputPath(objectPath, scope);
+        }
+        if (objectManager.tree() != null) {
+            return objectManager.tree().findByPath(objectPath)
+                    .map(PlatformObject::path)
+                    .filter(Objects::nonNull)
+                    .orElse(objectPath);
+        }
+        return objectPath;
     }
 
     public static BindingActivators defaultActivators(String objectPath, String expression) {
@@ -333,16 +365,18 @@ public class BindingRulesService {
         } else if (BindingVariableRef.ANY.equals(activatorPath)) {
             return;
         }
+        PlatformObject targetNode = objectManager.tree().findByPath(activatorPath).orElse(null);
+        String resolvedActivator = targetNode != null && targetNode.path() != null
+                ? targetNode.path()
+                : ObjectTreeTenantContext.canonicalizeInputPath(activatorPath);
         // Remote activators may name a variable that first telemetry creates later.
-        if (!objectPath.equals(activatorPath)) {
-            if (objectManager.tree().findByPath(activatorPath).isEmpty()) {
-                throw new IllegalArgumentException("Unknown object: " + activatorPath);
+        if (!objectPath.equals(resolvedActivator)) {
+            if (targetNode == null) {
+                throw new UnknownObjectReferenceException(activatorPath);
             }
             return;
         }
-        boolean present = objectManager.tree().findByPath(activatorPath)
-                .flatMap(node -> node.getVariable(variableName))
-                .isPresent();
+        boolean present = targetNode != null && targetNode.getVariable(variableName).isPresent();
         if (!present) {
             throw new IllegalArgumentException("Unknown variable: " + variableName);
         }

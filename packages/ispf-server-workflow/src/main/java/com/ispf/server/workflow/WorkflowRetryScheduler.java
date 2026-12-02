@@ -1,5 +1,6 @@
 package com.ispf.server.workflow;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.spi.WorkflowObjectAccess;
 import com.ispf.server.persistence.entity.WorkflowRetryScheduleEntity;
@@ -64,21 +65,23 @@ public class WorkflowRetryScheduler {
             if (!retryService.claim(row.getId())) {
                 continue;
             }
-            try {
-                Map<String, String> input = new HashMap<>(retryService.readInput(row));
-                input.put("_retryAttempt", String.valueOf(row.getAttempt()));
-                input.put("_retryScheduleId", row.getId());
-                workflowService.runWorkflow(
-                        row.getWorkflowPath(),
-                        null,
-                        WorkflowStartTrigger.EVENT,
-                        input
-                );
-                retryService.markDone(row.getId());
-            } catch (Exception e) {
-                log.warn("Workflow retry {} for {} failed: {}", row.getId(), row.getWorkflowPath(), e.getMessage());
-                retryService.markFailed(row.getId(), e.getMessage());
-            }
+            ObjectTreeTenantContext.runForOwnerPath(row.getWorkflowPath(), () -> {
+                try {
+                    Map<String, String> input = new HashMap<>(retryService.readInput(row));
+                    input.put("_retryAttempt", String.valueOf(row.getAttempt()));
+                    input.put("_retryScheduleId", row.getId());
+                    workflowService.runWorkflow(
+                            row.getWorkflowPath(),
+                            null,
+                            WorkflowStartTrigger.EVENT,
+                            input
+                    );
+                    retryService.markDone(row.getId());
+                } catch (Exception e) {
+                    log.warn("Workflow retry {} for {} failed: {}", row.getId(), row.getWorkflowPath(), e.getMessage());
+                    retryService.markFailed(row.getId(), e.getMessage());
+                }
+            });
         }
     }
 }

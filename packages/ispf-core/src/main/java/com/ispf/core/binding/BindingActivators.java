@@ -1,6 +1,7 @@
 package com.ispf.core.binding;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.ref.PlatformRef;
 import com.ispf.core.ref.PlatformRefParser;
 
@@ -90,8 +91,9 @@ public record BindingActivators(
         if (onEventRef != null && !onEventRef.isBlank()) {
             try {
                 PlatformRef ref = PlatformRefParser.parse(onEventRef).resolveObject(ruleObjectPath);
+                String targetObject = ObjectTreeTenantContext.canonicalizeInputPath(ref.object());
                 return ref.isEvent()
-                        && ref.object().equals(firedObjectPath)
+                        && targetObject.equals(firedObjectPath)
                         && ref.name().equals(eventName);
             } catch (RuntimeException ignored) {
                 return false;

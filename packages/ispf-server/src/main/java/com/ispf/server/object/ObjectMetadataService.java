@@ -26,8 +26,9 @@ public class ObjectMetadataService {
 
     @Transactional
     public PlatformObject updateInfo(String path, String displayName, String description) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         Map<String, String> before = metadataSnapshot(node);
         node.updateInfo(displayName, description);
@@ -37,14 +38,15 @@ public class ObjectMetadataService {
                 "metadata",
                 mapper.auditDiff(before, metadataSnapshot(node))
         );
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return node;
     }
 
     @Transactional
     public PlatformObject updateBindingAuditEnabled(String path, boolean enabled) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         boolean before = node.bindingAuditEnabled();
         node.setBindingAuditEnabled(enabled);
@@ -54,7 +56,7 @@ public class ObjectMetadataService {
                 "bindingAuditEnabled",
                 mapper.auditDiff(before, enabled)
         );
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return node;
     }
 
@@ -64,8 +66,9 @@ public class ObjectMetadataService {
 
     @Transactional
     public PlatformObject updateFunctionAuditEnabled(String path, boolean enabled) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         boolean before = node.functionAuditEnabled();
         node.setFunctionAuditEnabled(enabled);
@@ -75,7 +78,7 @@ public class ObjectMetadataService {
                 "functionAuditEnabled",
                 mapper.auditDiff(before, enabled)
         );
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return node;
     }
 
@@ -85,8 +88,9 @@ public class ObjectMetadataService {
 
     @Transactional
     public PlatformObject updateEventJournalEnabled(String path, boolean enabled) {
-        objectManager.assertExpectedRevision(path);
         PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         boolean before = node.eventJournalEnabled();
         node.setEventJournalEnabled(enabled);
@@ -96,12 +100,16 @@ public class ObjectMetadataService {
                 "eventJournalEnabled",
                 mapper.auditDiff(before, enabled)
         );
-        objectManager.publishConfigChange(ObjectChangeType.UPDATED, path, revisionBefore);
+        objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
         return node;
     }
 
     public boolean isEventJournalEnabled(String path) {
         return objectManager.tree().findByPath(path).map(PlatformObject::eventJournalEnabled).orElse(false);
+    }
+
+    private static String canonicalPathOf(PlatformObject node, String fallback) {
+        return node != null && node.path() != null ? node.path() : fallback;
     }
 
     private static Map<String, String> metadataSnapshot(PlatformObject node) {

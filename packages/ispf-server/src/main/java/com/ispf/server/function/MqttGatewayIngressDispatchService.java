@@ -4,6 +4,7 @@ import com.ispf.core.binding.BindingRule;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.concurrent.ElasticWorkerLauncher;
 import com.ispf.server.config.MqttGatewayProperties;
@@ -232,18 +233,20 @@ public class MqttGatewayIngressDispatchService {
 
     // package-private for tests
     void dispatchIngress(String gatewayPath, String functionName, String topic, String raw) {
-        try {
-            if (MqttGatewayFunctionHandler.FUNCTION_NAME.equals(functionName)) {
-                gatewayFunctionHandler.dispatchIngress(gatewayPath, topic, raw, true);
-                return;
+        ObjectTreeTenantContext.runForOwnerPath(gatewayPath, () -> {
+            try {
+                if (MqttGatewayFunctionHandler.FUNCTION_NAME.equals(functionName)) {
+                    gatewayFunctionHandler.dispatchIngress(gatewayPath, topic, raw, true);
+                    return;
+                }
+                DataRecord ingress = DataRecord.single(INGRESS_SCHEMA, Map.of("topic", topic, "raw", raw));
+                functionService.invoke(gatewayPath, functionName, ingress);
+            } catch (Exception ex) {
+                dispatchFailureCount.incrementAndGet();
+                lastDispatchFailure = gatewayPath + " function " + functionName + " topic " + topic + ": " + ex.getMessage();
+                log.error("Parallel ingress dispatch failed for {} function {} topic {}", gatewayPath, functionName, topic, ex);
             }
-            DataRecord ingress = DataRecord.single(INGRESS_SCHEMA, Map.of("topic", topic, "raw", raw));
-            functionService.invoke(gatewayPath, functionName, ingress);
-        } catch (Exception ex) {
-            dispatchFailureCount.incrementAndGet();
-            lastDispatchFailure = gatewayPath + " function " + functionName + " topic " + topic + ": " + ex.getMessage();
-            log.error("Parallel ingress dispatch failed for {} function {} topic {}", gatewayPath, functionName, topic, ex);
-        }
+        });
     }
 
     private Optional<String> resolveIngressFunction(String path) {

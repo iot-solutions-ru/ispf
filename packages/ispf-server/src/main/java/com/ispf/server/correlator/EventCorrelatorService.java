@@ -1,5 +1,6 @@
 package com.ispf.server.correlator;
 
+import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
@@ -7,6 +8,7 @@ import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.core.object.ObjectEvent;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -143,13 +145,15 @@ public class EventCorrelatorService {
         validateEmailAction(request.actionType(), request.actionTarget());
         validateSmsAction(request.actionType(), request.actionTarget());
         validateFireEventAction(objectPath, request.actionType(), request.actionTarget());
-        validateOpenReportAction(request.actionType(), request.actionTarget());
+        String canonicalActionTarget = request.actionTarget();
+        canonicalActionTarget = validateAndResolveOpenReportAction(request.actionType(), canonicalActionTarget);
         validateSetVariableAction(objectPath, request.actionType(), request.actionTarget());
-        validateWorkflowAction(request.actionType(), request.actionTarget());
+        canonicalActionTarget = validateAndResolveWorkflowAction(request.actionType(), canonicalActionTarget);
         validatePayloadFilter(request.payloadFilterExpr());
+        String canonicalObjectPath = resolveOptionalObjectPath(objectPath);
         return automationTreeService.createCorrelator(
                 request.name(),
-                objectPath,
+                canonicalObjectPath,
                 patternType,
                 eventName,
                 secondEventName,
@@ -158,7 +162,7 @@ public class EventCorrelatorService {
                 request.cooldownSeconds(),
                 request.sequenceGapSeconds(),
                 request.actionType(),
-                request.actionTarget(),
+                canonicalActionTarget,
                 request.payloadFilterExpr(),
                 request.enabled()
         );
@@ -173,18 +177,30 @@ public class EventCorrelatorService {
         String objectPath = request.objectPath() != null
                 ? trimToEmpty(request.objectPath())
                 : current.objectPath();
+        if (request.objectPath() != null && !objectPath.isBlank()) {
+            objectPath = objectManager.tree().findByPath(objectPath)
+                    .map(PlatformObject::path)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(objectPath);
+        }
         String eventName = request.eventName() != null
                 ? trimToEmpty(request.eventName())
                 : current.eventName();
         String secondEventName = request.secondEventName() != null
                 ? normalizeSecondEventName(request.secondEventName())
                 : current.secondEventName();
+        CorrelatorActionType effectiveActionType = request.actionType() != null
+                ? request.actionType()
+                : current.actionType();
+        String effectiveActionTarget = request.actionTarget() != null
+                ? request.actionTarget()
+                : current.actionTarget();
         validateRequest(
                 patternType,
                 eventName,
                 secondEventName,
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget(),
+                effectiveActionType,
+                effectiveActionTarget,
                 request.minOccurrences() != null ? request.minOccurrences() : current.minOccurrences(),
                 request.windowSeconds() != null ? request.windowSeconds() : current.windowSeconds(),
                 request.cooldownSeconds() != null ? request.cooldownSeconds() : current.cooldownSeconds(),
@@ -199,38 +215,26 @@ public class EventCorrelatorService {
         if (pathOrEventsChanging) {
             validateSourceEvent(objectPath, eventName);
             validateSecondSourceEvents(objectPath, secondEventName);
+            objectPath = resolveOptionalObjectPath(objectPath);
         }
-        validateEmailAction(
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
-        validateSmsAction(
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
-        validateFireEventAction(
-                objectPath,
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
-        validateOpenReportAction(
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
-        validateSetVariableAction(
-                objectPath,
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
-        validateWorkflowAction(
-                request.actionType() != null ? request.actionType() : current.actionType(),
-                request.actionTarget() != null ? request.actionTarget() : current.actionTarget()
-        );
+        validateEmailAction(effectiveActionType, effectiveActionTarget);
+        validateSmsAction(effectiveActionType, effectiveActionTarget);
+        validateFireEventAction(objectPath, effectiveActionType, effectiveActionTarget);
+        String resolvedReportTarget = validateAndResolveOpenReportAction(effectiveActionType, effectiveActionTarget);
+        validateSetVariableAction(objectPath, effectiveActionType, effectiveActionTarget);
+        String resolvedWorkflowTarget = validateAndResolveWorkflowAction(effectiveActionType, resolvedReportTarget);
+        String updatedActionTarget = request.actionTarget() != null
+                ? resolvedWorkflowTarget
+                : (effectiveActionType != current.actionType()
+                        && (effectiveActionType == CorrelatorActionType.OPEN_OPERATOR_REPORT
+                                || effectiveActionType == CorrelatorActionType.RUN_WORKFLOW)
+                        ? resolvedWorkflowTarget
+                        : null);
         validatePayloadFilter(request.payloadFilterExpr() != null
                 ? request.payloadFilterExpr()
                 : current.payloadFilterExpr());
         return automationTreeService.updateCorrelator(
-                id,
+                current.id(),
                 request.name(),
                 request.objectPath() != null ? objectPath : null,
                 request.patternType(),
@@ -241,7 +245,7 @@ public class EventCorrelatorService {
                 request.cooldownSeconds(),
                 request.sequenceGapSeconds(),
                 request.actionType(),
-                request.actionTarget(),
+                updatedActionTarget,
                 request.payloadFilterExpr(),
                 request.enabled()
         );
@@ -277,27 +281,29 @@ public class EventCorrelatorService {
      */
     public void processOneCorrelator(String correlatorId, String objectPath, String eventName, Instant occurredAt) {
         Instant eventTime = occurredAt != null ? occurredAt : Instant.now();
-        try {
-            PendingAction pending = requiresNewTx.execute(status -> evaluateInNewTransaction(
-                    correlatorId,
-                    objectPath,
-                    eventName,
-                    eventTime
-            ));
-            if (pending != null) {
-                dispatchAction(pending);
+        ObjectTreeTenantContext.runForOwnerPath(correlatorId, () -> {
+            try {
+                PendingAction pending = requiresNewTx.execute(status -> evaluateInNewTransaction(
+                        correlatorId,
+                        objectPath,
+                        eventName,
+                        eventTime
+                ));
+                if (pending != null) {
+                    dispatchAction(pending);
+                }
+            } catch (RuntimeException e) {
+                automationMetricsRecorder.recordCorrelatorError();
+                log.error(
+                        "Correlator {} failed for event {} on {}: {}",
+                        correlatorId,
+                        eventName,
+                        objectPath,
+                        e.getMessage(),
+                        e
+                );
             }
-        } catch (RuntimeException e) {
-            automationMetricsRecorder.recordCorrelatorError();
-            log.error(
-                    "Correlator {} failed for event {} on {}: {}",
-                    correlatorId,
-                    eventName,
-                    objectPath,
-                    e.getMessage(),
-                    e
-            );
-        }
+        });
     }
 
     public void purgeWindows(Instant eventTime) {
@@ -346,7 +352,10 @@ public class EventCorrelatorService {
 
     private void dispatchAction(PendingAction pending) {
         if (isAsyncNotification(pending.correlator().actionType()) && correlatorProperties.isAsyncActions()) {
-            actionExecutor.execute(() -> executeAction(pending.correlator(), pending.actionPath()));
+            actionExecutor.execute(() -> ObjectTreeTenantContext.runForOwnerPath(
+                    pending.correlator().id(),
+                    () -> executeAction(pending.correlator(), pending.actionPath())
+            ));
             return;
         }
         executeAction(pending.correlator(), pending.actionPath());
@@ -370,11 +379,23 @@ public class EventCorrelatorService {
             String eventPath,
             String eventName
     ) {
+        if (!isPathVisibleInCorrelatorScope(eventPath)) {
+            return Optional.empty();
+        }
         if (matchesObject(correlator.objectPath(), eventPath)) {
             return Optional.of(eventPath);
         }
         return readTargetObjectPath(eventPath, eventName)
+                .filter(EventCorrelatorService::isPathVisibleInCorrelatorScope)
                 .filter(target -> matchesObject(correlator.objectPath(), target));
+    }
+
+    private static boolean isPathVisibleInCorrelatorScope(String path) {
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        if (scope.isUnscoped()) {
+            return true;
+        }
+        return ObjectTreeTenantContext.isCanonicalVisible(path, scope);
     }
 
     private Optional<String> readTargetObjectPath(String eventPath, String eventName) {
@@ -856,7 +877,7 @@ public class EventCorrelatorService {
         }
         String path = objectPath.trim();
         PlatformObject node = objectManager.tree().findByPath(path)
-                .orElseThrow(() -> new IllegalArgumentException("Unknown object: " + path));
+                .orElseThrow(() -> new UnknownObjectReferenceException(path));
         String name = eventName == null ? "" : eventName.trim();
         if (name.isEmpty()) {
             throw new IllegalArgumentException("Unknown event: " + name);
@@ -927,23 +948,31 @@ public class EventCorrelatorService {
         }
         PlatformObject node = objectManager.tree().findByPath(objectPath).orElse(null);
         if (node == null) {
-            throw new IllegalArgumentException("Unknown object: " + objectPath);
+            throw new UnknownObjectReferenceException(objectPath);
         }
         if (!node.events().containsKey(actionTarget)) {
             throw new IllegalArgumentException("Unknown event: " + actionTarget);
         }
     }
 
-    private void validateOpenReportAction(CorrelatorActionType actionType, String actionTarget) {
+    private String resolveOptionalObjectPath(String objectPath) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return "";
+        }
+        return objectManager.tree().findByPath(objectPath)
+                .map(PlatformObject::path)
+                .filter(java.util.Objects::nonNull)
+                .orElse(objectPath);
+    }
+
+    private String validateAndResolveOpenReportAction(CorrelatorActionType actionType, String actionTarget) {
         if (actionType != CorrelatorActionType.OPEN_OPERATOR_REPORT) {
-            return;
+            return actionTarget;
         }
-        boolean report = objectManager.tree().findByPath(actionTarget)
+        PlatformObject report = objectManager.tree().findByPath(actionTarget)
                 .filter(node -> node.type() == ObjectType.REPORT)
-                .isPresent();
-        if (!report) {
-            throw new IllegalArgumentException("Unknown report: " + actionTarget);
-        }
+                .orElseThrow(() -> new IllegalArgumentException("Unknown report: " + actionTarget));
+        return report.path() != null ? report.path() : actionTarget;
     }
 
     private void validateSetVariableAction(String objectPath, CorrelatorActionType actionType, String actionTarget) {
@@ -964,7 +993,7 @@ public class EventCorrelatorService {
         }
         PlatformObject node = objectManager.tree().findByPath(objectPath).orElse(null);
         if (node == null) {
-            throw new IllegalArgumentException("Unknown object: " + objectPath);
+            throw new UnknownObjectReferenceException(objectPath);
         }
         Variable variable = node.getVariable(variableName).orElse(null);
         if (variable == null) {
@@ -973,16 +1002,14 @@ public class EventCorrelatorService {
         variable.requireCompatibleValue(parseVariableAssignment(rawValue));
     }
 
-    private void validateWorkflowAction(CorrelatorActionType actionType, String actionTarget) {
+    private String validateAndResolveWorkflowAction(CorrelatorActionType actionType, String actionTarget) {
         if (actionType != CorrelatorActionType.RUN_WORKFLOW) {
-            return;
+            return actionTarget;
         }
-        boolean workflow = objectManager.tree().findByPath(actionTarget)
+        PlatformObject workflow = objectManager.tree().findByPath(actionTarget)
                 .filter(node -> node.type() == ObjectType.WORKFLOW)
-                .isPresent();
-        if (!workflow) {
-            throw new IllegalArgumentException("Unknown workflow: " + actionTarget);
-        }
+                .orElseThrow(() -> new IllegalArgumentException("Unknown workflow: " + actionTarget));
+        return workflow.path() != null ? workflow.path() : actionTarget;
     }
 
     private static void validateRequest(

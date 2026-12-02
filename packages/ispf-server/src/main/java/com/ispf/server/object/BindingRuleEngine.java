@@ -7,6 +7,7 @@ import com.ispf.core.dashboard.DashboardContextConstants;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -26,6 +27,7 @@ import com.ispf.server.persistence.ObjectEntityMapper;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.server.object.pubsub.ObjectChangePublicationService;
 import com.ispf.server.plugin.blueprint.UnresolvedBindingPlaceholders;
+import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -160,38 +162,44 @@ public class BindingRuleEngine {
     }
 
     private void runRules(String objectPath, Trigger trigger, boolean guardDepth) {
-        if (guardDepth) {
-            int depth = ACTIVATION_DEPTH.get();
-            if (depth >= MAX_DEPTH) {
-                throw truncated(objectPath, "depth limit " + MAX_DEPTH);
-            }
-            ACTIVATION_DEPTH.set(depth + 1);
-        }
-        try {
-            Set<String> changedVariables = new LinkedHashSet<>();
-            // Event rules this chain already emitted; a later pass must not emit them again.
-            Set<String> firedEventRules = new LinkedHashSet<>();
-            boolean changedInPass = false;
-            for (int pass = 0; pass < MAX_PASSES; pass++) {
-                changedInPass = evaluatePass(objectPath, trigger, changedVariables, firedEventRules);
-                if (!changedInPass) {
-                    break;
-                }
-                trigger = Trigger.manual();
-            }
-            if (changedInPass) {
-                throw truncated(objectPath, "pass limit " + MAX_PASSES);
-            }
-            for (String variableName : changedVariables) {
-                if (shouldPublishVariableUpdate(variableName)) {
-                    publicationService.publishVariableChange(objectPath, variableName, null);
-                }
-            }
-        } finally {
+        ObjectTreeTenantContext.runForOwnerPath(objectPath, () -> {
             if (guardDepth) {
-                ACTIVATION_DEPTH.set(Math.max(0, ACTIVATION_DEPTH.get() - 1));
+                int depth = ACTIVATION_DEPTH.get();
+                if (depth >= MAX_DEPTH) {
+                    throw truncated(objectPath, "depth limit " + MAX_DEPTH);
+                }
+                ACTIVATION_DEPTH.set(depth + 1);
             }
-        }
+            try {
+                Set<String> changedVariables = new LinkedHashSet<>();
+                // Event rules this chain already emitted; a later pass must not emit them again.
+                Set<String> firedEventRules = new LinkedHashSet<>();
+                Trigger currentTrigger = trigger;
+                boolean changedInPass = false;
+                for (int pass = 0; pass < MAX_PASSES; pass++) {
+                    changedInPass = evaluatePass(objectPath, currentTrigger, changedVariables, firedEventRules);
+                    if (!changedInPass) {
+                        break;
+                    }
+                    currentTrigger = Trigger.manual();
+                }
+                if (changedInPass) {
+                    throw truncated(objectPath, "pass limit " + MAX_PASSES);
+                }
+                String publishPath = objectManager.tree() != null
+                        ? objectManager.tree().resolveVisiblePath(objectPath).orElse(objectPath)
+                        : objectPath;
+                for (String variableName : changedVariables) {
+                    if (shouldPublishVariableUpdate(variableName)) {
+                        publicationService.publishVariableChange(publishPath, variableName, null);
+                    }
+                }
+            } finally {
+                if (guardDepth) {
+                    ACTIVATION_DEPTH.set(Math.max(0, ACTIVATION_DEPTH.get() - 1));
+                }
+            }
+        });
     }
 
     private static boolean shouldPublishVariableUpdate(String variableName) {
@@ -206,7 +214,8 @@ public class BindingRuleEngine {
             Set<String> firedEventRules
     ) {
         PlatformObject object = objectManager.require(objectPath);
-        List<BindingRule> rules = bindingRulesService.listRules(objectPath).stream()
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
+        List<BindingRule> rules = bindingRulesService.listRules(canonicalPath).stream()
                 .filter(BindingRule::enabled)
                 .filter(BindingRule::isReactive)
                 .sorted(Comparator.comparingInt(BindingRule::order))
@@ -216,11 +225,11 @@ public class BindingRuleEngine {
             if (UnresolvedBindingPlaceholders.blocksEvaluation(rule)) {
                 continue;
             }
-            if (!matchesTrigger(objectPath, rule, trigger)) {
+            if (!matchesTrigger(canonicalPath, rule, trigger)) {
                 continue;
             }
             if (rule.activators().async()) {
-                scheduleAsyncRule(objectPath, rule, trigger);
+                scheduleAsyncRule(canonicalPath, rule, trigger);
                 continue;
             }
             if (evaluateRule(object, rule, changedVariables, firedEventRules, trigger)) {
@@ -231,22 +240,24 @@ public class BindingRuleEngine {
     }
 
     private void scheduleAsyncRule(String objectPath, BindingRule rule, Trigger trigger) {
-        asyncExecutor.schedule(objectPath, rule, () -> runSingleAsyncRule(objectPath, rule, trigger));
+        asyncExecutor.schedule(objectPath, rule, () ->
+                ObjectTreeTenantContext.runForOwnerPath(objectPath, () -> runSingleAsyncRule(objectPath, rule, trigger)));
     }
 
     private void runSingleAsyncRule(String objectPath, BindingRule rule, Trigger trigger) {
         if (UnresolvedBindingPlaceholders.blocksEvaluation(rule)) {
             return;
         }
-        if (!matchesTrigger(objectPath, rule, trigger)) {
+        PlatformObject object = objectManager.require(objectPath);
+        String canonicalPath = object.path() != null ? object.path() : objectPath;
+        if (!matchesTrigger(canonicalPath, rule, trigger)) {
             return;
         }
-        PlatformObject object = objectManager.require(objectPath);
         Set<String> changedVariables = new LinkedHashSet<>();
         if (evaluateRule(object, rule, changedVariables, new LinkedHashSet<>(), trigger)) {
             for (String variableName : changedVariables) {
                 if (shouldPublishVariableUpdate(variableName)) {
-                    publicationService.publishVariableChange(objectPath, variableName, null);
+                    publicationService.publishVariableChange(canonicalPath, variableName, null);
                 }
             }
         }
@@ -331,20 +342,25 @@ public class BindingRuleEngine {
             previous = target.variable().value().orElse(null);
             next = nextValue;
             if (!BindingExpressionEvaluator.recordsEqual(previous, nextValue)) {
-                if (target.objectPath().equals(object.path())) {
-                    target.variable().setComputedValue(nextValue);
-                    objectManager.persistBindingRuleTarget(object.path(), target.variable());
-                    changedVariables.add(target.evalVariableName());
-                } else {
-                    target.variable().setComputedValue(nextValue);
-                    objectManager.persistBindingRuleTarget(target.objectPath(), target.variable());
-                    if (shouldPublishVariableUpdate(target.evalVariableName())) {
-                        publicationService.publishVariableChange(
-                                target.objectPath(),
+                if (target.node().type() == ObjectType.WORKFLOW) {
+                    try {
+                        objectManager.guardWorkflowWrite(
+                                target.node(),
                                 target.evalVariableName(),
-                                null
+                                nextValue,
+                                () -> {
+                                    applyVariableTarget(object, target, nextValue, changedVariables);
+                                    return null;
+                                }
                         );
+                    } catch (IllegalArgumentException | WorkflowWebhookIndexUnavailableException ex) {
+                        success = false;
+                        error = ex.getMessage();
+                        log.warn("Binding rule {} on {}: {}", rule.id(), object.path(), error);
+                        return false;
                     }
+                } else {
+                    applyVariableTarget(object, target, nextValue, changedVariables);
                 }
                 changed = true;
                 return true;
@@ -368,6 +384,29 @@ public class BindingRuleEngine {
         }
     }
 
+    private void applyVariableTarget(
+            PlatformObject object,
+            ResolvedVariableTarget target,
+            DataRecord nextValue,
+            Set<String> changedVariables
+    ) {
+        if (target.objectPath().equals(object.path())) {
+            target.variable().setComputedValue(nextValue);
+            objectManager.persistBindingRuleTarget(object.path(), target.variable());
+            changedVariables.add(target.evalVariableName());
+        } else {
+            target.variable().setComputedValue(nextValue);
+            objectManager.persistBindingRuleTarget(target.objectPath(), target.variable());
+            if (shouldPublishVariableUpdate(target.evalVariableName())) {
+                publicationService.publishVariableChange(
+                        target.objectPath(),
+                        target.evalVariableName(),
+                        null
+                );
+            }
+        }
+    }
+
     private ResolvedVariableTarget resolveVariableTarget(String ruleObjectPath, BindingTarget target) {
         if (target.ref() != null && !target.ref().isBlank()) {
             PlatformRef ref = PlatformRefResolver.resolve(
@@ -376,7 +415,7 @@ public class BindingRuleEngine {
             );
             return objectManager.tree().findByPath(ref.object())
                     .flatMap(node -> node.getVariable(ref.name())
-                            .map(variable -> new ResolvedVariableTarget(ref.object(), variable, ref.name())))
+                            .map(variable -> new ResolvedVariableTarget(node, ref.object(), variable, ref.name())))
                     .orElse(null);
         }
         if (target.variableName() == null || target.variableName().isBlank()) {
@@ -384,7 +423,8 @@ public class BindingRuleEngine {
         }
         return objectManager.tree().findByPath(ruleObjectPath)
                 .flatMap(node -> node.getVariable(target.variableName())
-                        .map(variable -> new ResolvedVariableTarget(ruleObjectPath, variable, target.variableName())))
+                        .map(variable -> new ResolvedVariableTarget(
+                                node, ruleObjectPath, variable, target.variableName())))
                 .orElse(null);
     }
 
@@ -395,7 +435,12 @@ public class BindingRuleEngine {
         return target.variableName();
     }
 
-    private record ResolvedVariableTarget(String objectPath, Variable variable, String evalVariableName) {
+    private record ResolvedVariableTarget(
+            PlatformObject node,
+            String objectPath,
+            Variable variable,
+            String evalVariableName
+    ) {
     }
 
     private boolean evaluateContextRule(

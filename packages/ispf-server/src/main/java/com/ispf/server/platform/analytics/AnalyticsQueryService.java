@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.ispf.core.object.ScopePropagatingExecutorService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -37,11 +38,11 @@ public class AnalyticsQueryService {
     private final AnalyticsQueryRateLimiter rateLimiter;
     private final EventFrameService eventFrameService;
     private final VariableMemberAccessService variableMemberAccessService;
-    private final ExecutorService executor = Executors.newFixedThreadPool(4, runnable -> {
+    private final ExecutorService executor = new ScopePropagatingExecutorService(Executors.newFixedThreadPool(4, runnable -> {
         Thread thread = new Thread(runnable, "analytics-query-");
         thread.setDaemon(true);
         return thread;
-    });
+    }));
 
     public AnalyticsQueryService(
             VariableHistoryService variableHistoryService,

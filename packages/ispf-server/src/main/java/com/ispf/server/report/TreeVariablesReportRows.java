@@ -3,6 +3,7 @@ package com.ispf.server.report;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.FieldDefinition;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -76,11 +77,25 @@ public class TreeVariablesReportRows {
         if (path == null || pattern == null || pattern.isBlank()) {
             return false;
         }
-        if (pattern.contains("*")) {
-            String regex = "^" + pattern.replace(".", "\\.").replace("*", ".*") + "$";
+        if (!ObjectTreeTenantContext.isCanonicalVisible(path)) {
+            return false;
+        }
+        String canonicalPattern = ObjectTreeTenantContext.canonicalizePattern(pattern);
+        if (canonicalPattern.indexOf('/') >= 0
+                || canonicalPattern.indexOf('\\') >= 0
+                || canonicalPattern.indexOf('\0') >= 0) {
+            return false;
+        }
+        for (String segment : canonicalPattern.split("\\.", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        if (canonicalPattern.contains("*")) {
+            String regex = "^" + canonicalPattern.replace(".", "\\.").replace("*", ".*") + "$";
             return Pattern.compile(regex).matcher(path).matches();
         }
-        return path.equals(pattern) || path.startsWith(pattern);
+        return path.equals(canonicalPattern) || path.startsWith(canonicalPattern);
     }
 
     private static void flattenVariableToRows(

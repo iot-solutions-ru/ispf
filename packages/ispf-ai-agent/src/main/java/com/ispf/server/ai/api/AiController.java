@@ -1,5 +1,6 @@
 package com.ispf.server.ai.api;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.ai.audit.AgentAuditExportService;
 import com.ispf.server.ai.audit.AgentMetricsService;
 import com.ispf.server.ai.audit.AgentTraceService;
@@ -309,7 +310,7 @@ public class AiController {
             }
         };
 
-        ScheduledFuture<?> pollTask = progressStreamScheduler.scheduleAtFixedRate(() -> {
+        ScheduledFuture<?> pollTask = progressStreamScheduler.scheduleAtFixedRate(ObjectTreeTenantContext.wrap((Runnable) () -> {
             if (finished.get()) {
                 return;
             }
@@ -326,7 +327,7 @@ public class AiController {
                 stopPolling.run();
                 emitter.completeWithError(ex);
             }
-        }, 0, AGENT_PROGRESS_SSE_POLL_MS, TimeUnit.MILLISECONDS);
+        }), 0, AGENT_PROGRESS_SSE_POLL_MS, TimeUnit.MILLISECONDS);
         pollTaskRef.set(pollTask);
 
         emitter.onCompletion(() -> {

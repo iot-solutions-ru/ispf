@@ -163,6 +163,23 @@ class ObjectVariableServiceMissingTargetTest {
         verify(objectManager).setVariableValue(ALERT_PATH, "targetObjectPath", target);
     }
 
+    @Test
+    void workflowSlugWriteIsRefusedWhenNoWorkflowServiceCanCheckIt() {
+        String workflowPath = "root.platform.workflows.hook";
+        PlatformObject workflow = new PlatformObject("hook", workflowPath, ObjectType.WORKFLOW, "Hook", "", null);
+        workflow.addVariable(new Variable("webhookSlug", textSchema(), true, true, text("orders")));
+        when(tenantVirtualRootService.toCanonical(workflowPath, ADMIN)).thenReturn(workflowPath);
+        when(objectManager.require(workflowPath)).thenReturn(workflow);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(workflowPath, "webhookSlug", text("taken"), ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        verify(objectManager, never()).setVariableValue(eq(workflowPath), eq("webhookSlug"), any());
+    }
+
     private ObjectVariableController controller() {
         return new ObjectVariableController(
                 objectManager,

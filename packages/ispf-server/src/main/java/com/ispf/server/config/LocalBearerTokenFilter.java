@@ -34,6 +34,12 @@ public class LocalBearerTokenFilter extends OncePerRequestFilter {
         this.userService = userService;
     }
 
+    /** The async dispatch of SSE / Callable responses is re-authorised; the context is not carried over. */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
