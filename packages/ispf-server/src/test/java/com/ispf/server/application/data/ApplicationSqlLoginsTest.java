@@ -135,6 +135,32 @@ class ApplicationSqlLoginsTest {
     }
 
     @Test
+    void h2ProvisionsAnExistingSchemaNameLongerThanSixtyThreeCharacters() throws Exception {
+        String schema = "app_" + "a".repeat(66);
+        String url = "jdbc:h2:mem:logins-" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE";
+        try (Connection platform = DriverManager.getConnection(url + ";DB_CLOSE_DELAY=-1", "sa", "")) {
+            String login = ApplicationSqlLogins.loginName(schema);
+            String password = ApplicationSqlLogins.derivePassword("k", login);
+            assertThat(ApplicationSqlLogins.provisionH2(platform, schema, login, password)).isTrue();
+            try (Connection app = DriverManager.getConnection(ApplicationSqlLogins.confinedJdbcUrl(url), login, password)) {
+                exec(app, "SET SCHEMA " + schema);
+                exec(app, "CREATE TABLE demo_item (id INT PRIMARY KEY)");
+            }
+        }
+    }
+
+    @Test
+    void postgresOutboxViewFoldsAMixedCasePlatformSchemaLikeUnquotedNames() throws Exception {
+        FakePostgres server = new FakePostgres();
+
+        ApplicationSqlLogins.ensureOutboxView(server.connection, true, "app_demo", "ispf_app_app_demo",
+                "Ispf_Platform", List.of("demo"));
+
+        assertThat(server.executed.get(0)).contains("<I:ispf_platform>.application_outbox")
+                .doesNotContain("Ispf_Platform");
+    }
+
+    @Test
     void outboxViewIsNotCreatedWhenNoIdIsValid() throws Exception {
         Connection platform = mock(Connection.class);
         PreparedStatement none = mock(PreparedStatement.class);

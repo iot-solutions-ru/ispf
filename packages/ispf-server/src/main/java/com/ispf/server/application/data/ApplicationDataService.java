@@ -39,7 +39,15 @@ public class ApplicationDataService {
         requirePlatformCaller();
         ApplicationSchemaSupport.requireValidAppId(appId);
         if (schemaName != null && !schemaName.isBlank()) {
-            sqlSandbox.requireUsableSchemaName(schemaName.trim());
+            String requested = schemaName.trim();
+            sqlSandbox.requireUsableSchemaName(requested);
+            boolean registeredName = store.findApp(appId)
+                    .map(app -> requested.equalsIgnoreCase(String.valueOf(app.get("schema_name"))))
+                    .orElse(false);
+            if (!registeredName) {
+                // A name that is about to be created must fit the PostgreSQL limit; one already in use stays.
+                ApplicationSchemaSupport.requireSimpleIdentifier(requested);
+            }
         }
         store.registerApp(appId, displayName, tablePrefix, schemaName);
         Map<String, Object> app = store.findApp(appId).orElseThrow();

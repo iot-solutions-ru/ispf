@@ -353,14 +353,20 @@ final class ApplicationSqlLogins {
             ids.append(quoter.literal(appId));
         }
         if (ids.isEmpty()) {
+            // No valid id: nothing is written, so a view created earlier keeps its old definition.
             return true;
         }
-        ApplicationSchemaSupport.requireSimpleIdentifier(schemaKey);
-        ApplicationSchemaSupport.requireSimpleIdentifier(login);
-        ApplicationSchemaSupport.requireSimpleIdentifier(platformSchema);
+        // Unquoted PostgreSQL names fold to lower case, so the platform schema is looked up the way it was
+        // before names were quoted; H2 keeps its own rules for unquoted names.
+        String platformKey = postgres ? platformSchema.toLowerCase(Locale.ROOT) : platformSchema;
+        if (postgres) {
+            ApplicationSchemaSupport.requireSimpleIdentifier(schemaKey);
+            ApplicationSchemaSupport.requireSimpleIdentifier(login);
+            ApplicationSchemaSupport.requireSimpleIdentifier(platformKey);
+        }
         String view = quoter.identifier(schemaKey) + "." + OUTBOX_VIEW;
         String role = quoter.identifier(login);
-        String platformOutbox = quoter.identifier(platformSchema) + "." + OUTBOX_VIEW;
+        String platformOutbox = quoter.identifier(platformKey) + "." + OUTBOX_VIEW;
         try (Statement statement = platform.createStatement()) {
             // Selecting from a subquery keeps the view from being auto-updatable on PostgreSQL.
             statement.execute("CREATE OR REPLACE VIEW " + view + (postgres ? " WITH (security_barrier = true)" : "")
@@ -549,7 +555,7 @@ final class ApplicationSqlLogins {
             return new SqlQuoter() {
                 @Override
                 public String identifier(String name) {
-                    return ApplicationSchemaSupport.requireSimpleIdentifier(name);
+                    return ApplicationSchemaSupport.requireExistingSimpleIdentifier(name);
                 }
 
                 @Override

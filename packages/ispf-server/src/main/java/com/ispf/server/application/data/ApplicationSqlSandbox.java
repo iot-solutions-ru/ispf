@@ -178,7 +178,7 @@ public class ApplicationSqlSandbox {
 
     /** Rejects schema names that belong to the platform, a tenant, or another login. */
     public void requireUsableSchemaName(String schemaName) {
-        ApplicationSchemaSupport.requireSimpleIdentifier(schemaName);
+        ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
         String prefix = tenantIsolationProperties.getSchemaPrefix();
         if (ApplicationSqlLogins.isReservedSchema(schemaName, dialect.defaultPlatformSchema())
                 || (prefix != null && !prefix.isBlank()
@@ -250,12 +250,8 @@ public class ApplicationSqlSandbox {
         }
         try {
             connection.setAutoCommit(false);
-            String schema = ApplicationSchemaSupport.requireSimpleIdentifier(login.schemaName());
-            if (dialect.kind() == RelationalDbKind.POSTGRESQL) {
-                schema = ApplicationSqlLogins.SqlQuoter.postgres(connection).identifier(schema);
-            }
             try (Statement statement = connection.createStatement()) {
-                statement.execute(dialect.activateSchemaSql(schema));
+                statement.execute(login.activateSchemaSql());
             }
             return connection;
         } catch (SQLException ex) {
@@ -342,6 +338,7 @@ public class ApplicationSqlSandbox {
         String login = ApplicationSqlLogins.loginName(schemaName);
         String password = ApplicationSqlLogins.derivePassword(secretMaterial(), login);
         String url;
+        String activateSchemaSql;
         try (Connection platform = dataSource.getConnection()) {
             platform.setAutoCommit(true);
             url = confinedJdbcUrl(platform);
@@ -360,6 +357,7 @@ public class ApplicationSqlSandbox {
                         schemaName);
             }
             prepareOutboxView(platform, kind == RelationalDbKind.POSTGRESQL, schemaName, login);
+            activateSchemaSql = activateSchemaSql(platform, kind, schemaName);
         } catch (SQLException ex) {
             throw new IllegalStateException("cannot prepare application login " + login + ": " + ex.getMessage(), ex);
         }
@@ -376,7 +374,22 @@ public class ApplicationSqlSandbox {
         config.setInitializationFailTimeout(-1L);
         config.setAutoCommit(false);
         log.info("Application SQL for schema {} runs as confined login {}", schemaName, login);
-        return new ConfinedLogin(schemaName, login, new HikariDataSource(config));
+        return new ConfinedLogin(schemaName, login, new HikariDataSource(config), activateSchemaSql);
+    }
+
+    /**
+     * Quoted once per login, not per pooled connection. PostgreSQL folds the schema to lower case where the login
+     * is provisioned, so the name is quoted in lower case; the server does the quoting. H2 keeps the allowlisted
+     * name unquoted, as before.
+     */
+    private String activateSchemaSql(Connection platform, RelationalDbKind kind, String schemaName)
+            throws SQLException {
+        String schema = ApplicationSchemaSupport.requireExistingSimpleIdentifier(schemaName);
+        if (kind == RelationalDbKind.POSTGRESQL) {
+            schema = ApplicationSqlLogins.SqlQuoter.postgres(platform)
+                    .identifier(ApplicationSchemaSupport.requireSimpleIdentifier(schema.toLowerCase(Locale.ROOT)));
+        }
+        return dialect.activateSchemaSql(schema);
     }
 
     private void prepareOutboxView(Connection platform, boolean postgres, String schemaName, String login) {
@@ -488,7 +501,7 @@ public class ApplicationSqlSandbox {
         void run() throws SQLException;
     }
 
-    private record ConfinedLogin(String schemaName, String login, HikariDataSource pool) {
+    private record ConfinedLogin(String schemaName, String login, HikariDataSource pool, String activateSchemaSql) {
     }
 
     private static final class ConfinedConnectionHolder {

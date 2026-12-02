@@ -51,6 +51,9 @@ public final class ApplicationSchemaSupport {
     public static final int MAX_IDENTIFIER_LENGTH = 63;
     public static final int MAX_APP_ID_LENGTH = 64;
 
+    /** Upper bound for names that already exist (H2 allowed names longer than PostgreSQL does). */
+    private static final int MAX_EXISTING_IDENTIFIER_LENGTH = 255;
+
     private static final Pattern SIMPLE_IDENTIFIER = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
     private static final Pattern APP_ID = Pattern.compile("[A-Za-z0-9._:-]{1," + MAX_APP_ID_LENGTH + "}");
 
@@ -98,6 +101,21 @@ public final class ApplicationSchemaSupport {
      */
     public static String requireSimpleIdentifier(String identifier) {
         if (identifier == null || identifier.length() > MAX_IDENTIFIER_LENGTH
+                || !SIMPLE_IDENTIFIER.matcher(identifier).matches()) {
+            throw new IllegalArgumentException("Invalid SQL identifier: " + identifier);
+        }
+        return identifier;
+    }
+
+    /**
+     * Same allowlist as {@link #requireSimpleIdentifier} without the 63-character cap, for a schema or table
+     * that already exists and must stay reachable (switching to it, dropping it, rolling back a migration): H2
+     * accepted longer names than PostgreSQL does. Never use it for a name that is about to be created.
+     *
+     * @throws IllegalArgumentException when {@code identifier} is null, over 255 characters or not simple
+     */
+    public static String requireExistingSimpleIdentifier(String identifier) {
+        if (identifier == null || identifier.length() > MAX_EXISTING_IDENTIFIER_LENGTH
                 || !SIMPLE_IDENTIFIER.matcher(identifier).matches()) {
             throw new IllegalArgumentException("Invalid SQL identifier: " + identifier);
         }

@@ -54,6 +54,18 @@ class ApplicationSchemaSupportTest {
     }
 
     @Test
+    void existingNamesKeepTheSameAllowlistWithoutTheSixtyThreeCharacterCap() {
+        String existing = "app_" + "a".repeat(66);
+        assertEquals(existing, ApplicationSchemaSupport.requireExistingSimpleIdentifier(existing));
+        assertThrows(IllegalArgumentException.class,
+                () -> ApplicationSchemaSupport.requireExistingSimpleIdentifier("a".repeat(256)));
+        for (String bad : new String[] {null, "", "1abc", "a-b", "a\"b", "a'b", "a b", "a.b", existing + ";"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ApplicationSchemaSupport.requireExistingSimpleIdentifier(bad));
+        }
+    }
+
+    @Test
     void defaultSchemaNameStaysWithinTheIdentifierLimit() {
         assertEquals("app_erp_mes_core", ApplicationSchemaSupport.defaultSchemaName("erp-mes-core"));
         String a = ApplicationSchemaSupport.defaultSchemaName("a".repeat(64));

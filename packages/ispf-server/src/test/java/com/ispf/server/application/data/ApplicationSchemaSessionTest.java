@@ -64,4 +64,25 @@ class ApplicationSchemaSessionTest {
                 () -> ApplicationSchemaSupport.requireSimpleIdentifier("employees-app")
         ).getMessage()).contains("Invalid SQL identifier");
     }
+
+    @Test
+    void anExistingSchemaNameLongerThanSixtyThreeCharactersStaysReachable() throws Exception {
+        String longSchema = "app_" + "a".repeat(66);
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(connection.getSchema()).thenReturn("public");
+        when(connection.getAutoCommit()).thenReturn(false);
+
+        new ApplicationSchemaSession(dataSource, new PostgreSqlDialect()).runInSchema(longSchema, () -> { });
+
+        verify(statement, atLeastOnce()).execute("SET search_path TO " + longSchema + ", public");
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> ApplicationSchemaSupport.requireSimpleIdentifier(longSchema)
+        ).getMessage()).contains("Invalid SQL identifier");
+        assertThat(ApplicationSchemaSupport.requireExistingSimpleIdentifier(longSchema)).isEqualTo(longSchema);
+    }
 }

@@ -85,6 +85,29 @@ class ApplicationIdValidationApiTest {
                 .andExpect(jsonPath("$.status").value("ERROR"));
     }
 
+    @Test
+    void aSchemaNameLongerThanSixtyThreeCharactersIsRefusedForNewNamesOnly() throws Exception {
+        String appId = "longschema" + UUID.randomUUID().toString().substring(0, 8);
+        String tooLong = "app_ls_" + "a".repeat(57);
+        mockMvc.perform(post("/api/v1/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appId\":\"%s\",\"displayName\":\"Long\",\"schemaName\":\"%s\"}"
+                                .formatted(appId, tooLong)))
+                .andExpect(status().isBadRequest());
+        assertThat(dataStore.findApp(appId)).isEmpty();
+
+        // A name stored before the limit existed stays registerable, and a re-register keeps it.
+        dataStore.registerApp(appId, "Long", null, tooLong);
+        mockMvc.perform(post("/api/v1/applications")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appId\":\"%s\",\"displayName\":\"Long\",\"schemaName\":\"%s\"}"
+                                .formatted(appId, tooLong)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.schemaName").value(tooLong));
+        dataStore.registerApp(appId, "Long", null, null);
+        assertThat(dataStore.findApp(appId).orElseThrow().get("schema_name")).isEqualTo(tooLong);
+    }
+
     private static String jsonString(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }

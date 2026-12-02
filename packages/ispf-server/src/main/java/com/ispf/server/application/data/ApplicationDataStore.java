@@ -34,11 +34,16 @@ public class ApplicationDataStore {
 
     public void registerApp(String appId, String displayName, String tablePrefix, String schemaName) {
         ApplicationSchemaSupport.requireValidAppId(appId);
+        Optional<Map<String, Object>> existing = findApp(appId);
+        // A registered application keeps its schema when none is given: the default name is derived from the id
+        // and changed for ids whose sanitized form exceeded the PostgreSQL identifier limit.
         String resolvedSchema = schemaName != null && !schemaName.isBlank()
                 ? schemaName
-                : ApplicationSchemaSupport.defaultSchemaName(appId);
+                : existing.map(app -> app.get("schema_name")).map(String::valueOf)
+                        .filter(name -> !name.isBlank())
+                        .orElseGet(() -> ApplicationSchemaSupport.defaultSchemaName(appId));
 
-        if (findApp(appId).isPresent()) {
+        if (existing.isPresent()) {
             jdbcTemplate.update("""
                     UPDATE %s
                     SET display_name = ?, table_prefix = ?, schema_name = ?
