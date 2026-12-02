@@ -9,6 +9,7 @@ import {
 import { fetchDeployHistory, rollbackDeploy } from "../../api/applications";
 import { importPackage } from "../../api/packages";
 import { useAgentChat } from "../../context/useAgentChat";
+import DeployAuthorLabel from "../platform/DeployAuthorLabel";
 
 interface AiStudioBundleTabProps {
   appId: string;
@@ -192,6 +193,7 @@ export default function AiStudioBundleTab({
                   {entry.active ? t("bundle.active") : ""}
                   {entry.deployedAt ? ` — ${entry.deployedAt}` : ""}
                 </span>
+                <DeployAuthorLabel entry={entry} />
                 <Button
                   size="small"
                   disabled={entry.active}
