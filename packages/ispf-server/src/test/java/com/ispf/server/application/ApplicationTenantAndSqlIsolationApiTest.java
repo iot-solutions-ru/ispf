@@ -216,6 +216,10 @@ class ApplicationTenantAndSqlIsolationApiTest {
         postBlueprint(alpha, "iso-bp-by-tenant-" + suffix, null, null).andExpect(status().isForbidden());
         assertThat(blueprintNames(admin)).doesNotContain("iso-bp-by-tenant-" + suffix);
 
+        postBlueprint(admin, "iso-bp-ghost-" + suffix, null, "nosuchtenant" + suffix)
+                .andExpect(status().isBadRequest());
+        assertThat(blueprintNames(admin)).doesNotContain("iso-bp-ghost-" + suffix);
+
         String alphaId = createBlueprint(admin, alphaName, alphaTenant);
         String globalId = createBlueprint(admin, globalName, null);
 

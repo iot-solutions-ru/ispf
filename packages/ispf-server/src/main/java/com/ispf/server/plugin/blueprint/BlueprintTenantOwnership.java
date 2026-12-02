@@ -3,6 +3,7 @@ package com.ispf.server.plugin.blueprint;
 import com.ispf.plugin.blueprint.BlueprintDefinition;
 import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -23,12 +24,14 @@ public class BlueprintTenantOwnership {
     public static final String PARAM_OWNER_TENANT = BlueprintEngine.OWNER_TENANT_PARAM;
 
     /** No tenant scope (unit tests and callers without tenants). */
-    public static final BlueprintTenantOwnership NONE = new BlueprintTenantOwnership(null);
+    public static final BlueprintTenantOwnership NONE = new BlueprintTenantOwnership(null, null);
 
     private final TenantScopeService tenantScopeService;
+    private final TenantStore tenantStore;
 
-    public BlueprintTenantOwnership(TenantScopeService tenantScopeService) {
+    public BlueprintTenantOwnership(TenantScopeService tenantScopeService, TenantStore tenantStore) {
         this.tenantScopeService = tenantScopeService;
+        this.tenantStore = tenantStore;
     }
 
     /** Tenant of the current caller, or {@code null} for platform accounts. */
@@ -77,7 +80,11 @@ public class BlueprintTenantOwnership {
         if (owner == null || owner.isBlank()) {
             result.remove(PARAM_OWNER_TENANT);
         } else {
-            result.put(PARAM_OWNER_TENANT, owner.trim());
+            String trimmed = owner.trim();
+            if (tenantStore != null && !trimmed.equals(existingOwner) && tenantStore.findById(trimmed).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown tenant for ownerTenantId: " + trimmed);
+            }
+            result.put(PARAM_OWNER_TENANT, trimmed);
         }
         return result;
     }
