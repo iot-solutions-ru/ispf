@@ -393,3 +393,20 @@ jobs:
             exit 1
           fi
           echo "pr-fast passed (skipped jobs are OK for path-only changes)"
+
+  contract-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Check ContextPack & registry contract parity
+        run: python tools/ai-pack/build.py --check
+
+      - name: Check generated driver catalog docs & readiness audit
+        run: |
+          python tools/driver-stubs/generate-driver-catalog-docs.py --check
+          python tools/driver-readiness-audit.py --fail-on-findings
