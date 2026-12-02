@@ -1,5 +1,8 @@
 package com.ispf.server.application.data;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -19,12 +22,22 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * Database logins that own exactly one application schema. Identifiers reaching SQL text are allowlisted
- * ({@link ApplicationSchemaSupport#quoteIdentifier}); passwords are hex.
+ * Database logins that own exactly one application schema. On PostgreSQL the identifiers and literals that
+ * reach DDL text are quoted by the server ({@code quote_ident}, {@code quote_literal}), so correctness does not
+ * depend on {@code standard_conforming_strings}; names are also checked with
+ * {@link ApplicationSchemaSupport#requireSimpleIdentifier} first. On H2 identifiers are allowlisted and literals
+ * escape {@code '} only, because quoting would change identifier case there. Application ids are checked with
+ * {@link ApplicationSchemaSupport#requireValidAppId}; the SCRAM verifier and the H2 password are format-checked.
  */
 final class ApplicationSqlLogins {
+
+    private static final Logger log = LoggerFactory.getLogger(ApplicationSqlLogins.class);
+    private static final Pattern SCRAM_VERIFIER = Pattern.compile(
+            "^SCRAM-SHA-256\\$\\d+:[A-Za-z0-9+/=]+\\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$");
+    private static final Pattern H2_PASSWORD = Pattern.compile("^[0-9a-f]+$");
 
     static final String LOGIN_PREFIX = "ispf_app_";
     private static final int MAX_IDENTIFIER_LENGTH = 63;
@@ -43,6 +56,16 @@ final class ApplicationSqlLogins {
     private static final Set<String> JDBC_CREDENTIAL_PARAMETERS = Set.of("user", "password");
 
     private ApplicationSqlLogins() {
+    }
+
+    /**
+     * The name PostgreSQL gives a schema created from {@code schemaName}: folded to lower case like an unquoted
+     * identifier and cut to 63 characters, as the server always did (a 64-character name stored before names
+     * were checked refers to that cut schema).
+     */
+    static String postgresSchemaKey(String schemaName) {
+        String key = schemaName.toLowerCase(Locale.ROOT);
+        return key.length() <= MAX_IDENTIFIER_LENGTH ? key : key.substring(0, MAX_IDENTIFIER_LENGTH);
     }
 
     static String loginName(String schemaName) {
@@ -90,19 +113,22 @@ final class ApplicationSqlLogins {
             String password,
             String platformSchema
     ) throws SQLException {
-        String schema = ApplicationSchemaSupport.quoteIdentifier(schemaName.toLowerCase(Locale.ROOT));
-        String role = ApplicationSchemaSupport.quoteIdentifier(login);
-        String verifier = scramSha256Verifier(password);
+        String schemaKey = ApplicationSchemaSupport.requireSimpleIdentifier(postgresSchemaKey(schemaName));
+        ApplicationSchemaSupport.requireSimpleIdentifier(login);
+        SqlQuoter quoter = SqlQuoter.postgres(platform);
+        String schema = quoter.identifier(schemaKey);
+        String role = quoter.identifier(login);
+        String verifier = quoter.literal(requireScramVerifier(scramSha256Verifier(password)));
         try (Statement statement = platform.createStatement()) {
             if (!exists(platform, "SELECT 1 FROM pg_roles WHERE rolname = ?", login)) {
                 statement.execute("CREATE ROLE " + role + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
                         + " NOREPLICATION NOBYPASSRLS NOINHERIT");
             }
-            statement.execute("ALTER ROLE " + role + " LOGIN PASSWORD '" + verifier + "'");
+            statement.execute("ALTER ROLE " + role + " LOGIN PASSWORD " + verifier);
             if (!exists(platform, "SELECT 1 WHERE pg_has_role(current_user, ?, 'USAGE')", login)) {
                 statement.execute("GRANT " + role + " TO CURRENT_USER");
             }
-            String owner = schemaOwnerPostgres(platform, schemaName.toLowerCase(Locale.ROOT));
+            String owner = schemaOwnerPostgres(platform, schemaKey);
             if (owner == null) {
                 statement.execute("CREATE SCHEMA " + schema + " AUTHORIZATION " + role);
             } else if (!owner.equals(login)) {
@@ -112,7 +138,7 @@ final class ApplicationSqlLogins {
                 }
                 statement.execute("ALTER SCHEMA " + schema + " OWNER TO " + role);
             }
-            for (String alter : ownershipTransfers(platform, schemaName.toLowerCase(Locale.ROOT), login)) {
+            for (String alter : ownershipTransfers(platform, quoter, schemaKey, login)) {
                 statement.execute(alter);
             }
             statement.execute("REVOKE ALL ON SCHEMA " + schema + " FROM PUBLIC");
@@ -121,13 +147,14 @@ final class ApplicationSqlLogins {
             statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " REVOKE ALL ON SEQUENCES FROM " + role);
             statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA " + schema + " REVOKE ALL ON FUNCTIONS FROM " + role);
         }
-        List<String> revoked = revokePublicCreate(platform, schemaName.toLowerCase(Locale.ROOT));
-        verifyPostgresConfinement(platform, schemaName.toLowerCase(Locale.ROOT), login, platformSchema);
+        List<String> revoked = revokePublicCreate(platform, quoter, schemaKey);
+        verifyPostgresConfinement(platform, quoter, schemaKey, login, platformSchema);
         return revoked;
     }
 
     /** Revokes {@code CREATE} from {@code PUBLIC} on the schemas the platform user owns. */
-    private static List<String> revokePublicCreate(Connection platform, String schemaName) throws SQLException {
+    private static List<String> revokePublicCreate(Connection platform, SqlQuoter quoter, String schemaName)
+            throws SQLException {
         List<String> schemas = new ArrayList<>();
         try (PreparedStatement statement = platform.prepareStatement("""
                 SELECT n.nspname FROM pg_namespace n
@@ -145,8 +172,7 @@ final class ApplicationSqlLogins {
         }
         try (Statement statement = platform.createStatement()) {
             for (String schema : schemas) {
-                statement.execute("REVOKE CREATE ON SCHEMA " + ApplicationSchemaSupport.quoteIdentifier(schema)
-                        + " FROM PUBLIC");
+                statement.execute("REVOKE CREATE ON SCHEMA " + quoter.identifier(schema) + " FROM PUBLIC");
             }
         }
         return schemas;
@@ -159,6 +185,7 @@ final class ApplicationSqlLogins {
      */
     private static void verifyPostgresConfinement(
             Connection platform,
+            SqlQuoter quoter,
             String schemaName,
             String login,
             String platformSchema
@@ -179,9 +206,9 @@ final class ApplicationSqlLogins {
             statement.setString(2, login);
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    String schema = ApplicationSchemaSupport.quoteIdentifier(rs.getString(1));
+                    String schema = quoter.identifier(rs.getString(1));
                     problems.add("CREATE on schema " + rs.getString(1) + " (as its owner run: GRANT CREATE ON SCHEMA "
-                            + schema + " TO " + ApplicationSchemaSupport.quoteIdentifier(currentUser(platform))
+                            + schema + " TO " + quoter.identifier(currentUser(platform))
                             + "; REVOKE CREATE ON SCHEMA " + schema + " FROM PUBLIC)");
                 }
             }
@@ -237,8 +264,13 @@ final class ApplicationSqlLogins {
         }
     }
 
-    private static List<String> ownershipTransfers(Connection platform, String schemaName, String login)
-            throws SQLException {
+    private static List<String> ownershipTransfers(
+            Connection platform,
+            SqlQuoter quoter,
+            String schemaName,
+            String login
+    ) throws SQLException {
+        String owner = quoter.identifier(login);
         List<String> statements = new ArrayList<>();
         try (PreparedStatement statement = platform.prepareStatement("""
                 SELECT c.relname, c.relkind FROM pg_class c
@@ -261,8 +293,8 @@ final class ApplicationSqlLogins {
                         case "f" -> "FOREIGN TABLE";
                         default -> "TABLE";
                     };
-                    statements.add("ALTER " + kind + " " + qualified(schemaName, rs.getString(1)) + " OWNER TO "
-                            + ApplicationSchemaSupport.quoteIdentifier(login));
+                    statements.add("ALTER " + kind + " " + quoter.identifier(schemaName) + "."
+                            + quoter.identifier(rs.getString(1)) + " OWNER TO " + owner);
                 }
             }
         }
@@ -278,8 +310,7 @@ final class ApplicationSqlLogins {
                     String kind = "p".equals(rs.getString(2)) ? "PROCEDURE" : "a".equals(rs.getString(2))
                             ? "AGGREGATE" : "FUNCTION";
                     // regprocedure text is the server's own rendering of an existing signature.
-                    statements.add("ALTER " + kind + " " + rs.getString(1) + " OWNER TO "
-                            + ApplicationSchemaSupport.quoteIdentifier(login));
+                    statements.add("ALTER " + kind + " " + rs.getString(1) + " OWNER TO " + owner);
                 }
             }
         }
@@ -304,7 +335,7 @@ final class ApplicationSqlLogins {
         if (appIds.isEmpty()) {
             return true;
         }
-        String schemaKey = postgres ? schemaName.toLowerCase(Locale.ROOT) : schemaName;
+        String schemaKey = postgres ? postgresSchemaKey(schemaName) : schemaName;
         boolean replaceable = postgres
                 ? !exists(platform, """
                         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -318,21 +349,40 @@ final class ApplicationSqlLogins {
         if (!replaceable) {
             return false;
         }
+        SqlQuoter quoter = postgres ? SqlQuoter.postgres(platform) : SqlQuoter.h2(platform);
         StringBuilder ids = new StringBuilder();
         for (String appId : appIds) {
+            if (!ApplicationSchemaSupport.isValidAppId(appId)) {
+                log.warn("Application id {} is not a valid application id and is left out of the {} view of"
+                        + " schema {}", abbreviate(appId), OUTBOX_VIEW, schemaName);
+                continue;
+            }
             if (!ids.isEmpty()) {
                 ids.append(", ");
             }
-            ids.append('\'').append(appId.replace("'", "''")).append('\'');
+            ids.append(quoter.literal(appId));
         }
-        String view = ApplicationSchemaSupport.quoteIdentifier(schemaKey) + "." + OUTBOX_VIEW;
-        String role = ApplicationSchemaSupport.quoteIdentifier(login);
+        if (ids.isEmpty()) {
+            // No valid id: nothing is written, so a view created earlier keeps its old definition.
+            return true;
+        }
+        // Unquoted PostgreSQL names fold to lower case, so the platform schema is looked up the way it was
+        // before names were quoted; H2 keeps its own rules for unquoted names.
+        String platformKey = postgres ? platformSchema.toLowerCase(Locale.ROOT) : platformSchema;
+        if (postgres) {
+            ApplicationSchemaSupport.requireSimpleIdentifier(schemaKey);
+            ApplicationSchemaSupport.requireSimpleIdentifier(login);
+            ApplicationSchemaSupport.requireSimpleIdentifier(platformKey);
+        }
+        String view = quoter.identifier(schemaKey) + "." + OUTBOX_VIEW;
+        String role = quoter.identifier(login);
+        String platformOutbox = quoter.identifier(platformKey) + "." + OUTBOX_VIEW;
         try (Statement statement = platform.createStatement()) {
             // Selecting from a subquery keeps the view from being auto-updatable on PostgreSQL.
             statement.execute("CREATE OR REPLACE VIEW " + view + (postgres ? " WITH (security_barrier = true)" : "")
                     + " AS SELECT o.app_id, o.connector_id, o.message_id, o.status, o.attempts, o.created_at FROM"
                     + " (SELECT app_id, connector_id, message_id, status, attempts, created_at FROM "
-                    + ApplicationSchemaSupport.quoteIdentifier(platformSchema) + ".application_outbox"
+                    + platformOutbox
                     + " WHERE app_id IN (" + ids + ")) o");
             statement.execute("REVOKE ALL ON " + view + " FROM " + role);
             if (postgres) {
@@ -341,10 +391,6 @@ final class ApplicationSqlLogins {
             statement.execute("GRANT SELECT ON " + view + " TO " + role);
         }
         return true;
-    }
-
-    private static String qualified(String schemaName, String relation) {
-        return "\"" + schemaName.replace("\"", "\"\"") + "\".\"" + relation.replace("\"", "\"\"") + "\"";
     }
 
     private static String schemaOwnerPostgres(Connection platform, String schemaName) throws SQLException {
@@ -365,15 +411,18 @@ final class ApplicationSqlLogins {
      */
     static boolean provisionH2(Connection platform, String schemaName, String login, String password)
             throws SQLException {
-        String schema = ApplicationSchemaSupport.quoteIdentifier(schemaName);
-        String user = ApplicationSchemaSupport.quoteIdentifier(login);
+        String checkedPassword = requireH2Password(password);
+        SqlQuoter quoter = SqlQuoter.h2(platform);
+        String schema = quoter.identifier(schemaName);
+        String user = quoter.identifier(login);
+        String passwordLiteral = quoter.literal(checkedPassword);
         if (exists(platform, "SELECT 1 FROM information_schema.users WHERE LOWER(user_name) = LOWER(?) AND is_admin",
                 login)) {
             throw new SQLException("H2 user " + login + " has admin rights");
         }
         try (Statement statement = platform.createStatement()) {
-            statement.execute("CREATE USER IF NOT EXISTS " + user + " PASSWORD '" + password + "'");
-            statement.execute("ALTER USER " + user + " SET PASSWORD '" + password + "'");
+            statement.execute("CREATE USER IF NOT EXISTS " + user + " PASSWORD " + passwordLiteral);
+            statement.execute("ALTER USER " + user + " SET PASSWORD " + passwordLiteral);
             String owner = schemaOwnerH2(platform, schemaName);
             if (owner == null) {
                 statement.execute("CREATE SCHEMA " + schema + " AUTHORIZATION " + user);
@@ -467,6 +516,86 @@ final class ApplicationSqlLogins {
             }
         }
         return false;
+    }
+
+    static String requireScramVerifier(String verifier) {
+        if (verifier == null || !SCRAM_VERIFIER.matcher(verifier).matches()) {
+            throw new IllegalStateException("Generated SCRAM-SHA-256 verifier has an unexpected format");
+        }
+        return verifier;
+    }
+
+    static String requireH2Password(String password) {
+        if (password == null || !H2_PASSWORD.matcher(password).matches()) {
+            throw new IllegalStateException("Derived application login password is not lower-case hex");
+        }
+        return password;
+    }
+
+    private static String abbreviate(String value) {
+        String text = value == null ? "null" : value.replaceAll("\\p{Cntrl}", "?");
+        return text.length() <= 80 ? text : text.substring(0, 77) + "...";
+    }
+
+    /**
+     * Turns a name or text into SQL for DDL, and the database does the work in both cases: the text of a statement
+     * only ever contains what the database itself returned.
+     * <p>PostgreSQL quotes with {@code quote_ident} / {@code quote_literal}, so the result also follows
+     * {@code standard_conforming_strings}. H2 keeps an allowlisted name unquoted, because quoting would change its
+     * case: the name is checked in Java first and again by the database, which returns it only when it matches
+     * {@code [A-Za-z_][A-Za-z0-9_]*}. H2 literals are quoted by the database as well (only {@code '} is special in
+     * an H2 string).
+     */
+    interface SqlQuoter {
+
+        String identifier(String name) throws SQLException;
+
+        String literal(String value) throws SQLException;
+
+        static SqlQuoter postgres(Connection connection) {
+            return new SqlQuoter() {
+                @Override
+                public String identifier(String name) throws SQLException {
+                    return serverQuote(connection, "SELECT quote_ident(CAST(? AS text))", name);
+                }
+
+                @Override
+                public String literal(String value) throws SQLException {
+                    return serverQuote(connection, "SELECT quote_literal(CAST(? AS text))", value);
+                }
+            };
+        }
+
+        static SqlQuoter h2(Connection connection) {
+            return new SqlQuoter() {
+                @Override
+                public String identifier(String name) throws SQLException {
+                    ApplicationSchemaSupport.requireExistingSimpleIdentifier(name);
+                    return serverQuote(connection, "SELECT CASE WHEN REGEXP_LIKE(CAST(? AS VARCHAR),"
+                            + " '^[A-Za-z_][A-Za-z0-9_]*$') THEN CAST(? AS VARCHAR) END", name, name);
+                }
+
+                @Override
+                public String literal(String value) throws SQLException {
+                    return serverQuote(connection,
+                            "SELECT '''' || REPLACE(CAST(? AS VARCHAR), '''', '''''') || ''''", value);
+                }
+            };
+        }
+
+        private static String serverQuote(Connection connection, String sql, String... values) throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                for (int i = 0; i < values.length; i++) {
+                    statement.setString(i + 1, values[i]);
+                }
+                try (ResultSet rs = statement.executeQuery()) {
+                    if (!rs.next() || rs.getString(1) == null) {
+                        throw new SQLException("The database returned no quoted value");
+                    }
+                    return rs.getString(1);
+                }
+            }
+        }
     }
 
     /** RFC 7677 verifier, so the plaintext password never reaches the server's statement log. */

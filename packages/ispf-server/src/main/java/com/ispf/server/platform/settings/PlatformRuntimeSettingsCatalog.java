@@ -233,7 +233,7 @@ final class PlatformRuntimeSettingsCatalog {
             def("ai", "ai.enabled", "ISPF_AI_ENABLED", "ispf.ai.enabled", PlatformRuntimeSettingType.BOOLEAN, "true", false, false),
             def("ai", "ai.provider", "ISPF_AI_PROVIDER", "ispf.ai.provider", PlatformRuntimeSettingType.STRING, "noop", false, false),
             def("ai", "ai.base-url", "ISPF_AI_BASE_URL", "ispf.ai.base-url", PlatformRuntimeSettingType.STRING, "", false, false),
-            def("ai", "ai.model", "ISPF_AI_MODEL", "ispf.ai.model", PlatformRuntimeSettingType.STRING, "gpt-4o-mini", false, false),
+            def("ai", "ai.model", "ISPF_AI_MODEL", "ispf.ai.model", PlatformRuntimeSettingType.STRING, "", false, false),
             def("ai", "ai.api-key", "ISPF_AI_API_KEY", "ispf.ai.api-key", PlatformRuntimeSettingType.STRING, "", true, false),
             def("ai", "ai.timeout-seconds", "ISPF_AI_TIMEOUT_SECONDS", "ispf.ai.timeout-seconds", PlatformRuntimeSettingType.INTEGER, "60", false, false),
             def("ai", "ai.max-tokens", "ISPF_AI_MAX_TOKENS", "ispf.ai.max-tokens", PlatformRuntimeSettingType.INTEGER, "16384", false, false),

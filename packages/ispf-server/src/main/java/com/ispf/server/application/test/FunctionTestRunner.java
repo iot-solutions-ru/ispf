@@ -2,6 +2,7 @@ package com.ispf.server.application.test;
 
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
+import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSqlSandbox;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
@@ -202,13 +203,13 @@ public class FunctionTestRunner {
                 .map(app -> String.valueOf(app.get("schema_name")))
                 .filter(name -> name != null && !name.isBlank() && !"null".equals(name))
                 .orElse(ApplicationSchemaSupport.defaultSchemaName(appId));
-        sqlSandbox.run(schemaName, jdbc -> {
+        ApplicationExecutionBudgets.exempt(() -> sqlSandbox.run(schemaName, jdbc -> {
             for (String sql : fixtureSql) {
                 if (sql != null && !sql.isBlank()) {
                     jdbc.execute(sql);
                 }
             }
-        });
+        }));
     }
 
     private Map<String, Object> readVariable(String objectPath, String variable) {
