@@ -1036,9 +1036,12 @@ public class EventCorrelatorService {
      * then check the pattern against the window, event names and second event, and the action against its
      * target. This applies the same cross-field rules to a single-field write: {@code patternType},
      * {@code eventName} and {@code secondEventName} are checked against the stored pattern fields, and
-     * {@code actionType} and {@code actionTarget} against each other (webhook URL, fire event, report,
-     * workflow, and {@code SET_VARIABLE} assignment with its object path). {@code SEND_EMAIL} and
-     * {@code SEND_SMS} targets are checked by {@code validateExternalActionTarget}.
+     * {@code actionType}, {@code actionTarget} and {@code targetObjectPath} against each other (webhook URL,
+     * fire event, report, workflow, and {@code SET_VARIABLE} assignment with its object path).
+     * {@code SEND_EMAIL} and {@code SEND_SMS} targets are checked by {@code validateExternalActionTarget}.
+     * Because each write is checked against the stored value of the other field, the action type and its
+     * target cannot be switched to an incompatible pair one variable at a time; correlator update changes
+     * them together.
      */
     public void validateExternalCorrelatorFields(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -1047,11 +1050,14 @@ public class EventCorrelatorService {
                 || value.rowCount() == 0
                 || (!"patternType".equals(name) && !"actionType".equals(name)
                         && !"actionTarget".equals(name) && !"secondEventName".equals(name)
-                        && !"eventName".equals(name))) {
+                        && !"eventName".equals(name) && !"targetObjectPath".equals(name))) {
             return;
         }
         Object raw = value.firstRow().get("value");
         if (!(raw instanceof String text)) {
+            if ("patternType".equals(name) || "actionType".equals(name)) {
+                throw new IllegalArgumentException("Unknown " + name + ": " + raw);
+            }
             return;
         }
         switch (name) {
@@ -1061,7 +1067,7 @@ public class EventCorrelatorService {
                 } catch (IllegalArgumentException ex) {
                     throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
                 }
-                validateStoredPattern(
+                validatePatternRules(
                         text,
                         storedText(node, "eventName"),
                         storedText(node, "secondEventName"),
@@ -1079,13 +1085,24 @@ public class EventCorrelatorService {
                     throw new IllegalArgumentException("secondEventName must differ from eventName");
                 }
             }
-            case "secondEventName" -> validateStoredPattern(
+            case "secondEventName" -> validatePatternRules(
                     patternName(node),
                     storedText(node, "eventName"),
                     text,
                     storedInt(node, "windowSeconds")
             );
-            case "actionTarget" -> validateStoredAction(node, storedText(node, "actionType"), text);
+            case "actionTarget" -> validateStoredAction(
+                    storedText(node, "actionType"),
+                    text,
+                    storedText(node, "targetObjectPath").trim()
+            );
+            case "targetObjectPath" -> {
+                String actionTypeName = storedText(node, "actionType");
+                if (CorrelatorActionType.FIRE_EVENT.name().equals(actionTypeName)
+                        || CorrelatorActionType.SET_VARIABLE.name().equals(actionTypeName)) {
+                    validateStoredAction(actionTypeName, storedText(node, "actionTarget"), text.trim());
+                }
+            }
             default -> {
                 CorrelatorActionType actionType;
                 try {
@@ -1093,12 +1110,16 @@ public class EventCorrelatorService {
                 } catch (IllegalArgumentException ex) {
                     throw new IllegalArgumentException("Unknown " + name + ": " + text, ex);
                 }
-                validateStoredAction(node, actionType.name(), storedText(node, "actionTarget"));
+                validateStoredAction(
+                        actionType.name(),
+                        storedText(node, "actionTarget"),
+                        storedText(node, "targetObjectPath").trim()
+                );
             }
         }
     }
 
-    private void validateStoredAction(PlatformObject node, String actionTypeName, String actionTarget) {
+    private void validateStoredAction(String actionTypeName, String actionTarget, String objectPath) {
         CorrelatorActionType actionType;
         try {
             actionType = CorrelatorActionType.valueOf(actionTypeName);
@@ -1108,13 +1129,12 @@ public class EventCorrelatorService {
         if (actionType == CorrelatorActionType.SEND_EMAIL || actionType == CorrelatorActionType.SEND_SMS) {
             return;
         }
-        if (actionType == CorrelatorActionType.SET_VARIABLE && !actionTarget.contains("=")) {
-            throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
-        }
         if (actionTarget.isBlank()) {
             throw new IllegalArgumentException("actionTarget is required");
         }
-        String objectPath = storedText(node, "targetObjectPath").trim();
+        if (actionType == CorrelatorActionType.SET_VARIABLE && !actionTarget.contains("=")) {
+            throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
+        }
         switch (actionType) {
             case SEND_WEBHOOK -> OutboundUrlSafety.requireSafeHttpUrl(actionTarget, "", false);
             case FIRE_EVENT -> validateFireEventAction(objectPath, actionType, actionTarget);
@@ -1126,7 +1146,10 @@ public class EventCorrelatorService {
         }
     }
 
-    private static void validateStoredPattern(
+    /**
+     * Pattern rules shared by correlator create/update and by a single-field variable write.
+     */
+    private static void validatePatternRules(
             String pattern,
             String eventName,
             String secondEventName,
@@ -1366,30 +1389,7 @@ public class EventCorrelatorService {
             // SSRF guard: webhook targets must be safe outbound http(s) URLs (checked at dispatch too).
             OutboundUrlSafety.requireSafeHttpUrl(actionTarget, "", false);
         }
-        if (patternType == CorrelatorPatternType.SEQUENCE) {
-            if (secondEventName == null || secondEventName.isBlank()) {
-                throw new IllegalArgumentException("secondEventName is required for SEQUENCE pattern");
-            }
-            if (eventName.equals(secondEventName)) {
-                throw new IllegalArgumentException("secondEventName must differ from eventName");
-            }
-            if (windowSeconds <= 0) {
-                throw new IllegalArgumentException("windowSeconds must be > 0 for SEQUENCE pattern");
-            }
-        }
-        if (patternType == CorrelatorPatternType.EVENT_CHAIN) {
-            if (secondEventName == null || secondEventName.isBlank()) {
-                throw new IllegalArgumentException("secondEventName chain (comma-separated) is required for EVENT_CHAIN");
-            }
-        }
-        if (patternType == CorrelatorPatternType.WINDOW) {
-            if (secondEventName == null || secondEventName.isBlank()) {
-                throw new IllegalArgumentException("secondEventName (comma-separated event set) is required for WINDOW");
-            }
-            if (windowSeconds <= 0) {
-                throw new IllegalArgumentException("windowSeconds must be > 0 for WINDOW pattern");
-            }
-        }
+        validatePatternRules(patternType == null ? "" : patternType.name(), eventName, secondEventName, windowSeconds);
     }
 
     private void validateEmailAction(CorrelatorActionType actionType, String actionTarget) {

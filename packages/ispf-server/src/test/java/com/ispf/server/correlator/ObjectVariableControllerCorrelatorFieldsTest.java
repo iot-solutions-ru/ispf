@@ -369,6 +369,164 @@ class ObjectVariableControllerCorrelatorFieldsTest {
         assertRejected(correlator, "secondEventName", "", "secondEventName is required for SEQUENCE pattern");
     }
 
+    @Test
+    void eventChainWithoutSecondEventIsRejected() {
+        assertRejected(
+                correlatorNode(),
+                "patternType",
+                "EVENT_CHAIN",
+                "secondEventName chain (comma-separated) is required for EVENT_CHAIN"
+        );
+    }
+
+    @Test
+    void windowPatternWithZeroWindowIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "secondEventName", "cleared");
+        correlator.addVariable(new Variable(
+                "windowSeconds",
+                DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                true,
+                true,
+                DataRecord.single(
+                        DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                        Map.of("value", 0)
+                )
+        ));
+        assertRejected(correlator, "patternType", "WINDOW", "windowSeconds must be > 0 for WINDOW pattern");
+    }
+
+    @Test
+    void emptySetVariableTargetUsesTheCreateMessage() {
+        assertActionTypeRejected("SET_VARIABLE", "", null, "actionTarget is required");
+    }
+
+    @Test
+    void nonStringPatternTypeIsRejected() {
+        assertNonStringRejected("patternType", 5, "Unknown patternType: 5");
+        assertNonStringRejected("patternType", null, "Unknown patternType: null");
+    }
+
+    @Test
+    void nonStringActionTypeIsRejected() {
+        assertNonStringRejected("actionType", 7, "Unknown actionType: 7");
+        assertNonStringRejected("actionType", null, "Unknown actionType: null");
+    }
+
+    @Test
+    void actionTypeCannotBeSwitchedToAnIncompatibleStoredTarget() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        assertActionTypeRejected(
+                "SET_VARIABLE",
+                "https://8.8.8.8/hook",
+                null,
+                "actionTarget must be variableName=value for SET_VARIABLE"
+        );
+        assertActionTypeRejected(
+                "OPEN_OPERATOR_REPORT",
+                "https://8.8.8.8/hook",
+                null,
+                "Unknown report: https://8.8.8.8/hook"
+        );
+    }
+
+    @Test
+    void validWebhookTargetReachesSetVariableValue() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "actionTarget", "https://8.8.8.8/old");
+        assertAccepted(correlator, "actionTarget", text("actionTarget", "https://8.8.8.8/hook"));
+    }
+
+    @Test
+    void validSecondEventReachesSetVariableValue() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "patternType", "SEQUENCE");
+        put(correlator, "eventName", "alarm");
+        put(correlator, "secondEventName", "cleared");
+        correlator.addVariable(new Variable(
+                "windowSeconds",
+                DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                true,
+                true,
+                DataRecord.single(
+                        DataSchema.builder("windowSeconds").field("value", FieldType.INTEGER).build(),
+                        Map.of("value", 30)
+                )
+        ));
+        assertAccepted(correlator, "secondEventName", text("secondEventName", "acknowledged"));
+    }
+
+    @Test
+    void targetObjectPathWithoutTheFireEventIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "targetObjectPath", "");
+        put(correlator, "actionType", "FIRE_EVENT");
+        put(correlator, "actionTarget", "alarm");
+        when(objectManager.tree()).thenReturn(plantTree());
+        assertRejected(correlator, "targetObjectPath", PLANT_PATH, "Unknown event: alarm");
+    }
+
+    @Test
+    void targetObjectPathWithoutTheSetVariableTargetIsRejected() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "targetObjectPath", "");
+        put(correlator, "actionType", "SET_VARIABLE");
+        put(correlator, "actionTarget", "temp=1");
+        when(objectManager.tree()).thenReturn(plantTree());
+        assertRejected(correlator, "targetObjectPath", PLANT_PATH, "Unknown variable: temp");
+    }
+
+    @Test
+    void blankTargetObjectPathIsRejectedForFireEvent() {
+        PlatformObject correlator = correlatorNode();
+        put(correlator, "targetObjectPath", "");
+        put(correlator, "actionType", "FIRE_EVENT");
+        put(correlator, "actionTarget", "alarm");
+        assertRejected(correlator, "targetObjectPath", "", "FIRE_EVENT requires objectPath");
+    }
+
+    private static final String PLANT_PATH = "root.platform.devices.plant";
+
+    private static ObjectTree plantTree() {
+        ObjectTree tree = new ObjectTree();
+        tree.register(new PlatformObject("plant", PLANT_PATH, ObjectType.DEVICE, "Plant", "", null));
+        return tree;
+    }
+
+    private static void put(PlatformObject correlator, String name, String value) {
+        correlator.addVariable(new Variable(name, textSchema(name), true, true, text(name, value)));
+    }
+
+    private void assertAccepted(PlatformObject correlator, String name, DataRecord value) {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        when(objectManager.setVariableValue(CORRELATOR_PATH, name, value))
+                .thenReturn(correlator.getVariable(name).orElseThrow());
+
+        controller().setVariable(CORRELATOR_PATH, name, value, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, name, value);
+    }
+
+    private void assertNonStringRejected(String name, Object raw, String message) {
+        DataSchema schema = DataSchema.builder(name).field("value", FieldType.INTEGER).build();
+        java.util.Map<String, Object> row = new java.util.HashMap<>();
+        row.put("value", raw);
+        DataRecord value = DataRecord.single(schema, row);
+        PlatformObject correlator = correlatorNode();
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, name, value, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(message, exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq(name), any());
+    }
+
     private void assertActionTypeNotFound(String actionType, String storedTarget) {
         String missingPath = "root.platform.devices.gone";
         PlatformObject correlator = correlatorNode();
