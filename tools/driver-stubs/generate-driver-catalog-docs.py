@@ -343,14 +343,6 @@ PURPOSE_RU_EXTRA = {
 
 PURPOSE_RU.update(PURPOSE_RU_EXTRA)
 
-RU_ASSURANCE_NOTE = {
-    "PRODUCTION": "",
-    "LAB-TESTED": " (проверен лабораторным кодеком и loopback-тестом; без interop и полевой проверки)",
-    "BETA": " (бета: подмножество протокола или оболочка)",
-    "STUB": " (заглушка)",
-}
-
-
 def ru_purpose(driver_id: str, en: str, java_name: str, mat: str, assurance: str, stub_meta: dict) -> str:
     if driver_id in PURPOSE_RU:
         return PURPOSE_RU[driver_id]

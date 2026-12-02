@@ -185,6 +185,10 @@ class OpenApiContractTest {
                 .getResponse()
                 .getContentAsString(StandardCharsets.UTF_8);
         JsonNode adminPaths = objectMapper.readTree(adminJson).path("paths");
+        for (JsonNode specPaths : List.of(paths, adminPaths)) {
+            specPaths.propertyNames().forEach(path ->
+                    assertFalse(path.startsWith("/actuator"), "Actuator routes must not appear in any spec: " + path));
+        }
         assertFalse(adminPaths.path("/api/v1/security/users").isMissingNode(), "Admin spec missing /api/v1/security/users");
         assertFalse(adminPaths.path("/api/v1/platform/runtime-settings").isMissingNode(), "Admin spec missing /api/v1/platform/runtime-settings");
         assertFalse(adminPaths.path("/api/v1/objects/by-path/acl").isMissingNode(), "Admin spec missing /api/v1/objects/by-path/acl");

@@ -92,7 +92,7 @@ public class OpenApiConfiguration {
     public GroupedOpenApi platformOpenApiGroup() {
         return GroupedOpenApi.builder()
                 .group("platform")
-                .pathsToMatch("/api/v1/**", "/actuator/health")
+                .pathsToMatch("/api/v1/**")
                 .addOpenApiCustomizer(openApi -> {
                     OpenApiEndpointPolicy.filterToNonAdmin(openApi);
                     OpenApiEndpointPolicy.normalizeAndSort(openApi);
@@ -105,7 +105,7 @@ public class OpenApiConfiguration {
     public GroupedOpenApi adminOpenApiGroup() {
         return GroupedOpenApi.builder()
                 .group("admin")
-                .pathsToMatch("/api/v1/**", "/actuator/**")
+                .pathsToMatch("/api/v1/**")
                 .addOpenApiCustomizer(OpenApiEndpointPolicy::normalizeAndSort)
                 .build();
     }

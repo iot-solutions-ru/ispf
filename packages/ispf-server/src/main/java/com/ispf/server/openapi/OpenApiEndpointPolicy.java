@@ -43,10 +43,10 @@ public final class OpenApiEndpointPolicy {
             "/api/v1/auth/login",
             "/api/v1/auth/logout",
             "/api/v1/auth/config",
-            "/api/v1/auth/me",
-            "/actuator/health"
+            "/api/v1/auth/me"
     );
 
+    /** Actuator is not documented ({@code springdoc.show-actuator=false}); the prefix is a defensive filter. */
     private static final List<String> ADMIN_OR_INTERNAL_PREFIXES = List.of(
             "/actuator",
             "/error",
