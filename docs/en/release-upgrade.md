@@ -136,7 +136,7 @@ Schedules, workflows, correlators, process programs, binding rules and MQTT ingr
 | Deployed application functions (`application_functions`) | The app's latest human deployer (`deployed_by` from `V102`); empty when none is recorded. Every existing row keeps `run_as = FALSE`. | Migration `V104` |
 | Tree schedules, workflows, correlators, process programs; binding rules | The node's last editor when that is an enabled local account, otherwise `ispf:system` | Once, on the first start with `ispf.security.rbac-enabled=true`, before schedulers tick |
 
-`ispf:system` is a reserved owner that only the server assigns. It runs as `admin`, capped to `tenant-admin` inside the artifact's tenant, which is what these artifacts could do before the upgrade. The one-time backfill logs a WARN with the number of objects and rules per owner (`V104 owner backfill assigned owners ...`). In a cluster it runs on the bootstrap node. It runs only once: an artifact that loses its owner later is not backfilled again.
+`ispf:system` is a reserved owner that only the server assigns. It runs as `admin`, capped to `tenant-admin` inside the artifact's tenant, which is what these artifacts could do before the upgrade. The one-time backfill logs a WARN with the number of objects and rules per owner (`V104 owner backfill assigned owners ...`). In a cluster it runs on the bootstrap node. It completes only once: an artifact that loses its owner later is not backfilled again. If it fails on any object, it logs an ERROR (`V104 owner backfill failed on N objects`), stays pending, and runs again on the next start; objects it already did are not changed.
 
 After the upgrade:
 
@@ -146,6 +146,8 @@ After the upgrade:
 4. Accounts that exist only in an external identity provider (OIDC/Keycloak) and not in the ISPF user store count as unknown owners. Re-save their automations under a local account.
 5. Operators who edited binding rules through `PUT` / `DELETE /api/v1/objects/by-path/binding-rules` now get `403`; the endpoints require `developer`, `tenant-admin` or `admin`. The Web Console already shows the rule editor only to these roles.
 6. With RBAC disabled nothing is enforced and the backfill waits until the first start with RBAC enabled.
+7. Objects created or edited while RBAC was disabled: a signed-in user's save still records that user as owner, while saves without sign-in and platform code record no owner. The backfill covers everything still owner-less on the first start with RBAC enabled. If RBAC is disabled again after that start, objects created in the meantime stay owner-less and run with no roles once RBAC is back on: re-save them under the intended account.
+8. Binding rules that come from a user blueprint run as the account that last saved that blueprint (recorded by the server on each save) whenever the server rewrites them without a user, for example at startup. Blueprints saved before the upgrade have no recorded account; their rules keep the owner the backfill gave them until someone saves the blueprint.
 
 ## Related
 
