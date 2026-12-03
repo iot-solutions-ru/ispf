@@ -71,7 +71,7 @@ Details: [Object model](object-model.md) · [Blueprints](blueprints.md).
 
 ### 2. Equipment and IT connectivity (drivers)
 
-Pluggable driver packs connect industrial and IT protocols to `DEVICE` variables: Modbus TCP/RTU/UDP, OPC UA (client and server), Siemens S7, MQTT, SNMP, BACnet, IEC 60870-5-104, DNP3, EtherNet/IP, DLMS, HTTP, JDBC, and more. Each driver pack carries an explicit, test-verified maturity rating (`PRODUCTION` vs `BETA`, plus field-pilot checklists).
+Pluggable driver packs connect industrial and IT protocols to `DEVICE` variables: Modbus TCP/RTU/UDP, OPC UA (client and server), Siemens S7, MQTT, SNMP, BACnet, IEC 60870-5-104, DNP3, EtherNet/IP, DLMS, HTTP, JDBC, ONVIF, RTSP, and more. Each driver pack states its maturity in the catalog (`PRODUCTION` or `BETA`). A check of a given protocol on a customer site is arranged with the field playbook.
 Details: [Device drivers](drivers.md) · [Driver DDK](driver-ddk.md).
 
 ### 3. Real-time calculations and time-series historian
@@ -84,7 +84,8 @@ Details: [Calculation rules](bindings.md) · [Variable history](variable-history
 
 - **Dashboard Builder:** 84×8 grid layout with 40+ widget types (numeric cards, trends, gauges, master-detail object tables via `selectionKey`, Excel-like spreadsheets, reports, work queues).
 - **SCADA Mimic Editor:** browser-based vector P&ID and single-line diagram editor with 218 industrial symbols bound directly to live variables and equipment commands.
-- **Hosted React UI packs (`ui-pack`):** when a project requires a bespoke web interface (maps, 3D, complex MES boards), teams build a standalone React SPA in their IDE and serve it directly from ISPF at `/apps/<appId>/`.
+- **IP camera video on a mimic:** `onvif`, `rtsp`, and `camera-ai` drivers, plus an embedded picture from the `html-snippet` widget or a ui-pack on the same operator screen.
+- **Hosted React UI packs (`ui-pack`):** when a project requires a bespoke web interface (maps, 3D, complex MES boards, a camera view), teams build a standalone React SPA in their IDE and serve it directly from ISPF at `/apps/<appId>/`.
 Details: [Dashboards](dashboards.md) · [SCADA](scada.md) · [Widgets](widgets.md) · [Custom React UI](external-ide.md).
 
 ### 5. Alarms, event correlation, and BPMN workflows
@@ -103,8 +104,9 @@ Details: [Solution developer guide](solution-developer-guide.md) · [Application
 
 - Role-based access control (`admin`, `operator`, custom roles) down to objects, variables, and functions; local login or enterprise SSO via OAuth2/Keycloak; optional TOTP MFA.
 - Air-gapped installation bundles for isolated industrial networks.
-- Clustering (HA) and hub-edge federation with store-and-forward buffering.
-Details: [Security](security.md) · [Air-gap deployment](air-gap-deployment.md) · [Cluster](cluster.md) · [Federation](federation.md).
+- Clustering (HA): hot standby 1+1, confirmed on the lab stand. Hub-edge federation with store-and-forward buffering is a separate capability.
+- FSTEC certification of the product is arranged on the customer's request.
+Details: [Security](security.md) · [Air-gap deployment](air-gap-deployment.md) · [Cluster](cluster.md) · [Federation](federation.md) · [Compliance tender pack](compliance-tender-pack.md).
 
 ---
 
@@ -142,6 +144,7 @@ ISPF serves two distinct interfaces from the same server depending on user role 
 
 - **Backend:** Java 25, Spring Boot 4, PostgreSQL / TimescaleDB (H2 embedded for local evaluation; optional ClickHouse, NATS, MQTT, Keycloak).
 - **Frontend:** React 19, TypeScript, Vite, REST + WebSocket (`WS /ws/objects`).
+- **Hardware:** the edge ARM profile runs on a Raspberry Pi 4 with 4 GB RAM. **4 vCPU and 8 GB RAM** is a recommended server, not a floor. Sizing notes: [demostands](demostands.md) · [edge ARM profile](../../deploy/edge/arm64/README.md).
 - **License:** Core platform (`main`) is licensed under **GNU AGPL v3**, with an optional commercial license for proprietary deployments. Driver packs and application bundles can carry separate licenses — see [License](license.md) and [Plugins](plugins.md).
 
 Full documentation catalog: **[docs/en/readme.md](readme.md)**.

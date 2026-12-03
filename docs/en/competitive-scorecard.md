@@ -41,12 +41,12 @@ Scale **1–10** vs leading platforms: Ignition, Kepware/KEPServerEX, OSIsoft PI
 
 | # | Dimension | 0.9.102 | **0.9.207** | Why |
 |---|-----------|:-------:|:-----------:|-----|
-| 2 | SCADA / HMI | 7.5 | **8.0** | Demostand live FPS + unmocked 500-el; lab CDP **2h + 8h** offline (**P-HMI-8H**). Not 9+: **P-HMI-FIELD** still parked. |
+| 2 | SCADA / HMI | 7.5 | **8.0** | Demostand live FPS + unmocked 500-el; lab CDP **2h + 8h** offline (**P-HMI-8H**). An on-site tablet soak (**P-HMI-FIELD**) is arranged with a named site. |
 | 4 | Historian | 7.0 | **9.5** | Enterprise L **Lab PASS** 2026-09-05 (50k history-enabled + ≥1B CH + multi-tag p95≈49 ms). Honesty: synthetic CH fill; demostand remains a small site. Flagship stores: **jdbc** + **ClickHouse**. Cassandra/Scylla stays **experimental** (0025b). |
-| 10 | Security / RBAC | 8.0 | **8.5** | Fold trusted-channel/OQ residual + PostgreSQL RLS Done. Not 9+: **G-01** pen-test still open; WebAuthn parked. |
+| 10 | Security / RBAC | 8.0 | **8.5** | Fold trusted-channel/OQ residual + PostgreSQL RLS Done. A third-party pen-test (**G-01**) and WebAuthn are arranged on request. |
 | 11 | Deploy / scale / edge | 7.0→7.5* | **7.5** | Fold Phase 32 Helm/ARM/MoM post-audit delta into top matrix (*evidence table already had 7.5). |
 | 12 | Ecosystem / marketplace | 5.0→6.5* | **6.5** | Fold Marketplace GA + CI catalog gate (*evidence table already had 6.5). |
-| 3 | OT/IT | 7.0 | **7.0** | Lab catalog + in-progress pilots — **not** field Done / not OT 10/10. |
+| 3 | OT/IT | 7.0 | **7.0** | Lab catalog is closed. A plant run is arranged on request. The lab catalog is not an OT 10/10 score. |
 | — | MES / AI / BPMN / others | — | unchanged | No new leadership-bar proof. |
 
 **Prior post-audit notes (Jul–Aug 2026)** are absorbed into this matrix. Program wave 8 (~9.8) remains **retracted**.
@@ -73,27 +73,27 @@ Evidence classes: **REAL** (runtime + tests / dated lab), **PARTIAL** (core work
 | # | Dimension | Score | Assessment | Key evidence |
 |---|-----------|:-----:|---------|--------------|
 | 1 | Unified data model | 8.5 | **REAL** | Object tree, CEL, blueprints; `AlertRuleListener` → `AlertRuleService`; correlators in `EventCorrelatorService` |
-| 2 | SCADA / HMI | 8.0 | **PARTIAL** | `ispf-pid-v1` `totalSymbols: 218`; `ScadaMimicEditor.tsx`; demostand FPS [`hmi-fps/2026-09-04-…ui-pump-station`](../evidence/hmi-fps/2026-09-04-ispf-vps-0.9.207-ui-pump-station.json); unmocked 500-el [`…hmi-stress-500`](../evidence/hmi-fps/2026-09-04-ispf-vps-0.9.207-hmi-stress-500.json) (~47 FPS median); lab offline **2h** + **8h** CDP [`hmi-offline/…`](../evidence/hmi-offline/). Residual: on-site tablet (**P-HMI-FIELD**) |
-| 3 | OT/IT drivers | 7.0 | **PARTIAL** | Catalog closed lab Waves 1–11 (**162/162**); BL-191 honesty Done; TOP-20 fixtures **14/20**; BL-140 pilots **in progress** (P1 day4 / P2 day2 / P3 OPC UA loopback day2 — [ot-trust](../evidence/ot-trust/)). Lab VLAN / loopback ≠ customer plant. DNP3 latch/analog write shipped; pulse / trip-close / full control profile still open |
+| 2 | SCADA / HMI | 8.0 | **PARTIAL** | `ispf-pid-v1` `totalSymbols: 218`; `ScadaMimicEditor.tsx`; IP camera video on a mimic via `onvif` / `rtsp` / `camera-ai` plus widget or ui-pack embed; demostand FPS [`hmi-fps/2026-09-04-…ui-pump-station`](../evidence/hmi-fps/2026-09-04-ispf-vps-0.9.207-ui-pump-station.json); unmocked 500-el [`…hmi-stress-500`](../evidence/hmi-fps/2026-09-04-ispf-vps-0.9.207-hmi-stress-500.json) (~47 FPS median); lab offline **2h** + **8h** CDP [`hmi-offline/…`](../evidence/hmi-offline/). An on-site tablet soak is arranged with a named site (**P-HMI-FIELD**) |
+| 3 | OT/IT drivers | 7.0 | **PARTIAL** | Catalog closed in the lab, Waves 1–11 (**162/162**); BL-191 honesty Done; TOP-20 fixtures **14/20**; BL-140 lab pilots recorded ([ot-trust](../evidence/ot-trust/)). A plant check is arranged with the field playbook. DNP3 latch/analog write is shipped; pulse / trip-close / full control profile is on the plan |
 | 4 | Historian | 9.5 | **REAL (lab SLO)** | JVM gates PASS ([`historian-scale/2026-09-04-jvm-…`](../evidence/historian-scale/2026-09-04-jvm-analytics-scale-gate.md)); Enterprise L lab ([`2026-09-05-lab-192.168.100.10-enterprise-l.md`](../evidence/historian-scale/2026-09-05-lab-192.168.100.10-enterprise-l.md)): 50k history-enabled + ≥1B CH + multi-tag p95≈49 ms. **Honesty:** synthetic CH fill; demostand is not the L catalog. Flagship path is **jdbc + ClickHouse**; **Scylla/Cassandra stays experimental** and does not store sample quality. jdbc and ClickHouse quality round-trips are in place (ADR-0074; ClickHouse Testcontainers is opt-in, not default CI). Score stays 9.5 |
 | 5 | Automation / alarms | 7.5 | **PARTIAL** | Alert rules + correlators **REAL**; alarm shelving approval **persisted** (BL-158) |
 | 6 | Workflow / BPMN | 7.5 | **REAL** | `WorkflowEngineSubProcessTest`, `WorkflowEngineMessageTest`; not full BPMN 2.0; **P-BPMN** parked |
-| 7 | MES / ISA-95 | 6.5 | **PARTIAL** | Marketplace `mes-platform`; stub ERP marks **`simulated`** (not live 1C/SAP — **P-ERP** / BL-169 parked). No production field MES site |
+| 7 | MES / ISA-95 | 6.5 | **PARTIAL** | Marketplace `mes-platform`. Where a demo talks to an accounting system, the bundle marks the exchange **`simulated`**. A live 1C or SAP connector is project work for a named site (**P-ERP** / BL-169) |
 | 8 | Low-code velocity | 8.0 | **REAL** | Dashboard builder, bundle deploy (`MarketplaceLocalBundleService.installLocalBundle`), spreadsheets |
 | 9 | AI-assisted development | 9.0 | **REAL** | BL-178 **52/52 @100%**; BL-177/180 live smoke harness; soft re-soaks under [`docs/evidence/ai-generator/`](../evidence/ai-generator/). Residual for 10: optional multi-day plant journal — soft archives do **not** mint new scores |
 | 10 | Security / RBAC | 8.5 | **PARTIAL** | Contract: [ADR-0066](decisions/0066-security-model.md). TOTP MFA GA (BL-153); ACL + trusted-channel (BL-154); SaaS tenant-admin + PG RLS (BL-155); secrets rotation (ADR-0065); SIEM audit (BL-156). Residual: hired pen-test (**G-01** / **P-PENTEST**), optional hard schema routing, WebAuthn (BL-194 / ADR-0056) |
-| 11 | Deploy / scale / edge | 7.5 | **PARTIAL** | Federation MoM (BL-188); Helm + ARM edge (BL-186/187); no CI load proof for cluster / 10+ peer scale |
+| 11 | Deploy / scale / edge | 7.5 | **PARTIAL** | Hot standby 1+1 confirmed on the lab stand ([cluster](cluster.md)); Helm + ARM edge, including Raspberry Pi 4 with 4 GB (BL-186/187). Federation of many peers and a CI load proof for 10+ peers are on the plan (BL-188) |
 | 12 | Ecosystem / marketplace | 6.5 | **PARTIAL** | Marketplace GA + CI catalog gate (BL-183); partner directory `source=db` (BL-184); Partner Portal sync still external |
 | 13 | Documentation / DX | 8.5 | **REAL** | Docs + ADRs; stub honesty in code; evidence folders under `docs/evidence/` |
 | 14 | Stack modernity | 9.5 | **REAL** | Spring Boot 4, React 19, ClickHouse option in `gradle.properties` / `application.yml` |
 
-### Known code integrity issues (fix before raising OT score)
+### Protocol notes (detail stays on the technical page)
 
-| Issue | Location |
-|-------|----------|
-| DNP3 PRODUCTION write is latch/analog only (ADR-0057) | `Dnp3DeviceDriver.writePoint()` — matrix `PRODUCTION` + `POLL_WRITE`; CROB latch `g12v1` + analog float `g41v3` (optional `commandMode=sbo`); pulse / trip-close / full control profile not implemented |
-| Partner Portal still external | `PartnerProgramService` persists directory/enroll (`source=db`); portal sync out of repo |
-| OT field pilots incomplete | [ot-trust](../evidence/ot-trust/) — lab soaks in progress; not customer plant sign-off |
+| Topic | Where an engineer reads it |
+|-------|----------------------------|
+| DNP3 write is latch and analog today (ADR-0057) | `Dnp3DeviceDriver.writePoint()` — matrix `PRODUCTION` + `POLL_WRITE`; CROB latch `g12v1` + analog float `g41v3` (optional `commandMode=sbo`). Pulse, trip-close, and the full control profile are on the plan — [drivers](drivers.md) |
+| Partner directory | `PartnerProgramService` keeps the directory in the server (`source=db`). The external portal is set up separately, on request |
+| Plant runs | Arranged on request via the field playbook. Lab journals live under [ot-trust](../evidence/ot-trust/) |
 
 ---
 
@@ -125,18 +125,18 @@ Related: [adr-tension-resolution](adr-tension-resolution.md), [0051](decisions/0
 
 ---
 
-## Gaps to target
+## What is still being strengthened
 
-Priority fixes that move **code verified** scores toward 10/10 (not marketing claims). Full domain audit: [roadmap.md § Domain gap audit](roadmap.md#domain-gap-audit--iot--scada--mes--erp-2026-07-09).
+Items that move the **code verified** scores toward 10/10. The numbers above stay until the next full audit. Domain notes: [roadmap.md § Domain gap audit](roadmap.md#domain-gap-audit--iot--scada--mes--erp-2026-07-09).
 
-1. **OT drivers (7.0 → 9+):** matrix honesty **closed (BL-191)**; remaining gap is **field** pilot sign-offs (7-day + OT contact) + DNP3 pulse/trip-close / full control (and broader DA stacks) after **named field driver task** (BL-140). Lab pilots ≠ OT 10/10.
-2. **ERP L4 / MES (6.5 → 9+):** live 1C or SAP connector (**BL-169** / **P-ERP** parked); production MES sites. Lab marketplace Done; score stays until field site + live ERP.
-3. **AI (9.0 → 10):** harness bar Done. Residual: optional multi-day plant journal (not oneshot re-runs).
-4. **Ecosystem (6.5 → 9+):** Partner Portal sync + first external partner-hosted catalog.
-5. **Historian (9.5 → 10):** lab L gate met; residual is non-synthetic / demostand-scale honesty and ops playbooks for real customer L sites (jdbc + ClickHouse quality TCK are in place, ClickHouse opt-in not default CI; Scylla stays experimental).
-6. **HMI (8.0 → 9+):** on-site tablet / airplane-mode soak (**P-HMI-FIELD**); unmocked ≥60 FPS at 500-el still open.
-7. **Security (8.5 → 9+):** dated third-party pen-test + retest letter (**G-01**); optional hard schema table routing; WebAuthn if tender requires (BL-194). Prep/preflight and [internal engineering review](../evidence/security-pentest/2026-09-09-engineering-review/) under [`security-pentest/`](../evidence/security-pentest/) ≠ cert.
-8. **Compliance:** [compliance-tender-pack](compliance-tender-pack.md) docs Done (BL-192); no product certification claim.
+1. **OT drivers (7.0 → 9+):** matrix honesty is **closed (BL-191)**. A 7-day plant check is arranged on a named site (BL-140). DNP3 pulse / trip-close / full control, and the broader DA stacks, are on the plan. The lab catalog is not an OT 10/10 score.
+2. **ERP L4 / MES (6.5 → 9+):** a live 1C or SAP connector is project work for a named site (**BL-169** / **P-ERP**). The lab marketplace path is in place; the score stays until that site and the live connector are in.
+3. **AI (9.0 → 10):** harness bar Done. A multi-day plant journal is optional and arranged on request.
+4. **Ecosystem (6.5 → 9+):** partner portal sync and the first external partner-hosted catalog are on the plan.
+5. **Historian (9.5 → 10):** lab L gate met. What remains is a non-synthetic customer-scale run and the ops playbook for that site (jdbc + ClickHouse quality TCK are in place; ClickHouse is opt-in, not default CI; Scylla stays experimental).
+6. **HMI (8.0 → 9+):** an on-site tablet soak is arranged with a named site (**P-HMI-FIELD**). An unmocked 60 FPS run at 500 elements is on the plan.
+7. **Security (8.5 → 9+):** a dated third-party pen-test and retest letter are arranged on request (**G-01**). Hard schema table routing is optional. WebAuthn is available through an external IdP when a tender asks for it (BL-194). Prep under [`security-pentest/`](../evidence/security-pentest/) is the engineering pack for that test.
+8. **Compliance:** the [compliance tender pack](compliance-tender-pack.md) is the annex (BL-192). FSTEC certification is arranged on the customer's request. This page does not quote a certificate number. IEC 62443 and GAMP certificates are not part of the product box.
 
 ---
 

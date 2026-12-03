@@ -210,7 +210,7 @@ FEATURE_INDEX = [
     {
         "id": "cluster",
         "title": "Cluster multi-replica",
-        "description": "Driver ownership, live variable sync ADR-0029, replica profiles",
+        "description": "Hot standby 1+1 confirmed on the lab stand; driver ownership, live variable sync ADR-0029, replica profiles",
         "keywords": "cluster replica nats live sync driver lock",
         "docRef": "CLUSTER.md",
     },

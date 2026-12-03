@@ -711,6 +711,8 @@ The widget editor edits nested widgets, slides, wizard steps, map path lists, po
 
 ### `html-snippet` — HTML snippet
 
+A single external iframe (a camera page the operator trusts) is rendered as the widget. Together with the `onvif`, `rtsp`, and `camera-ai` drivers, or with a ui-pack, this is how an IP camera picture sits on the operator screen next to a mimic. The `rtsp` driver describes the session; it does not decode an RTP stream — see [drivers](drivers.md).
+
 | Field | Description |
 |-------|-------------|
 | `htmlJson` | HTML (XSS caution — trusted content only) |

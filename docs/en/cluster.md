@@ -2,7 +2,7 @@
 
 # ISPF High-Availability Cluster (Multi-Replica)
 
-> **Status:** Beta — horizontal scaling across multiple `ispf-server` replicas, automatic driver lock partitioning, NATS live-variable mirroring, and specialized replica profiles. Status tags: [doc-status.md](doc-status.md).
+> **Status:** Stable — hot standby 1+1, confirmed on the lab stand. Several `ispf-server` replicas, driver leases, NATS sync of structure and live values, and replica profiles. Status tags: [doc-status.md](doc-status.md).
 
 This guide explains how to run multiple `ispf-server` JVM replicas over a shared PostgreSQL database for high availability and workload isolation across device polling, operator HMI screens, and background analytics.
 

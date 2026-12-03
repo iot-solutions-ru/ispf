@@ -140,4 +140,4 @@ Ready-to-explore reference examples in `examples/`: [Lab without a PLC](lab-with
 | What mistakes should I avoid? | [Common design mistakes](anti-patterns.md) |
 | How do I diagnose a slow or failing node? | [Observability](observability.md) · [Device drivers](drivers.md) |
 | Where is the full list of all ~130 docs? | [Documentation index](readme.md) |
-| What do we not claim yet? | [Known limitations](known-limitations.md) |
+| Where are the engineering boundaries? | [Known limitations](known-limitations.md) |

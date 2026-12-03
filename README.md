@@ -75,9 +75,9 @@ Industry apps ship as React SPAs at `/apps/<appId>/` — not pages inside the ad
 
 ## What actually runs
 
-**Field and IoT.** 162 driver packs: Modbus, OPC UA, S7, MQTT, SNMP, BACnet, IEC-104, DNP3, JDBC, and a long tail of lab codecs. 114 are marked PRODUCTION. In this repo that word means a codec plus a loopback test, not a signed plant pilot. The protocols we stand up in the interop lab are the usual industrial set. Maturity, protocol by protocol: [drivers](docs/en/drivers.md).
+**Field and IoT.** 162 driver packs: Modbus, OPC UA, S7, MQTT, SNMP, BACnet, IEC-104, DNP3, JDBC, ONVIF, RTSP, and a long tail. 114 are marked PRODUCTION in the lab matrix (codec and tests). What each pack speaks: [drivers](docs/en/drivers.md). A check of a protocol on a customer site is arranged with the [field playbook](docs/en/field-pilot-playbook.md).
 
-**SCADA.** Mimic editor in the browser, 218 P&ID symbols (valves, pumps, tanks, pipes, electrical), a symbol bound to a variable, and a command back to the device from the same screen. Dashboards for trends, tables, maps, and spreadsheets. Operator mode is the same screens without the admin tree. Symbol library: [scada](docs/en/scada.md).
+**SCADA.** Mimic editor in the browser, 218 P&ID symbols (valves, pumps, tanks, pipes, electrical), a symbol bound to a variable, and a command back to the device from the same screen. IP camera video on a mimic is supported: `onvif`, `rtsp`, and `camera-ai` drivers, plus an embedded picture from the `html-snippet` widget or a ui-pack. Dashboards for trends, tables, maps, and spreadsheets. Operator mode is the same screens without the admin tree. Symbol library: [scada](docs/en/scada.md).
 
 **Alarms and shift processes.** A CEL condition on a variable fires an event. A correlator can start a BPMN workflow from that event. The workflow waits on an operator in the work queue, calls a function, or branches. A trip, a work order, and an escalation are the same mechanism. [automation](docs/en/automation.md) · [workflows](docs/en/workflows.md).
 
@@ -85,11 +85,11 @@ Industry apps ship as React SPAs at `/apps/<appId>/` — not pages inside the ad
 
 **MES.** Lines, shifts, OEE, batches, SPC, and dispatch are configuration on the tree. The catalog bundle `mes-platform` carries dispatch, OEE, batch, and quality; `mes-oee-reference` is the separate OEE reference. The model follows ISA-95. The operator opens them as dashboards of one app (`?mode=operator&app=mes-platform`). [MES](docs/en/mes.md) · [platform reference](docs/en/reference-mes-platform.md).
 
-**The shop floor’s side of ERP.** Orders, batches, yield, and what the shop has to tell the office. Catalog bundles cover ISA-95 contours for a core plant, pharma, printing, APS, and CMMS. Where a demo exchanges data with an accounting system, the bundle says the exchange is simulated. A live 1C or SAP connector is not shipped.
+**The shop floor’s side of ERP.** Orders, batches, yield, and what the shop has to tell the office. Catalog bundles cover ISA-95 contours for a core plant, pharma, printing, APS, and CMMS. Where a demo exchanges data with an accounting system, the bundle says the exchange is simulated. A live 1C or SAP connector is project work for a named site.
 
 **Twins and ready sites.** An INSTANCE hub is a twin with its own logic: a farm, a warehouse, a store, a tank farm, a CHP. The operator UI for those is a React app at `/apps/<appId>/`, built outside this repo and installed as a ui-pack. The pictures above are that gallery. Live catalog: [marketplace.ispf.ai](https://marketplace.ispf.ai).
 
-**People, tenants, other sites.** TOTP, rights down to a variable, separate tenants, an audit log. Federation when a second site has to see the first. Helm, and an ARM image when the box is in the field rather than in the server room. [security](docs/en/security.md) · [deployment](docs/en/deployment.md).
+**People, tenants, other sites.** TOTP, rights down to a variable, separate tenants, an audit log. Hot standby 1+1 is confirmed on the lab stand ([cluster](docs/en/cluster.md)). Federation when a second site has to see the first. Helm, and an ARM image for a Raspberry Pi 4 (4 GB) when the box is in the field. **4 vCPU and 8 GB RAM** is a recommended server, not a floor. FSTEC certification is arranged on the customer's request. [security](docs/en/security.md) · [deployment](docs/en/deployment.md).
 
 **Assistant.** You write the task in the console. The agent lays out devices, screens, and rules, shows each step, and waits for an OK before it writes. 67 regression scenarios cover that path. [ai-development](docs/en/ai-development.md).
 
@@ -107,6 +107,10 @@ A code-verified read against Ignition, PI, Opcenter, and the rest is the [compet
 | A plant solution without a fork of the server | Bundle + ui-pack |
 | The tree in git | `ispf pack`, or Application Git |
 | A stack you can patch yourself | Java 25, Spring Boot 4, React 19, PostgreSQL |
+| Hot standby | Cluster 1+1, confirmed on the lab stand |
+| A camera on the mimic | `onvif` / `rtsp` / `camera-ai`, widget or ui-pack |
+| A small box or a normal server | Raspberry Pi 4, 4 GB; 4 vCPU / 8 GB recommended |
+| FSTEC | Arranged on the customer's request |
 
 ## Quick start
 

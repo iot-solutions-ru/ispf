@@ -6,6 +6,8 @@
 
 This guide explains how to choose the right `ISPF_DEPLOY_PROFILE` and thread-pool configuration for your hardware and workload. Ready-to-use environment files and scripts live under [`deploy/`](../../deploy/).
 
+ISPF runs on modest hardware. The edge ARM profile is a Raspberry Pi 4 with 4 GB RAM ([edge compose](../../deploy/edge/arm64/README.md)). **4 vCPU and 8 GB RAM** is a recommended server for ordinary plant work, not a product floor. The **4+ vCPU per JVM** line below is sizing for sustained driver load on the `production` profile.
+
 **Related guides:** [Customer demo playbook](customer-demo-playbook.md) · [Deployment and configuration](deployment.md) · [Security](security.md) · [ISPF Cluster](cluster.md) · [Load testing](load-testing.md) · [Observability](observability.md) · [ADR-0026](decisions/0026-elastic-telemetry-ingress.md) · [ADR-0033](decisions/0033-prod-idle-demostand-tuning.md).
 
 ---
