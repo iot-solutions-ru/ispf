@@ -7,15 +7,18 @@
 # GRADLEW_RETRY_ATTEMPTS (default 4). A test that prints 429 elsewhere is not
 # retried.
 #
-# "Plugin [id: ...] was not found" is retried once. Gradle prints that for a
-# plugin-portal blip and does not include the network cause unless --info is
-# on, so the kotlin-dsl lookup failure is in this bucket. A real typo gets the
-# same one extra attempt.
+# "Plugin [id: ...] was not found" is retried once, with --info. Gradle prints
+# that for a plugin-portal blip and does not include the network cause on the
+# first run. If the --info log contains Gradle's own "Failed to get resource
+# ... [HTTP 429]" line, later attempts follow the 429 rule. A typo has no such
+# line, so it stops after that one extra attempt.
 set -euo pipefail
 
 max_attempts="${GRADLEW_RETRY_ATTEMPTS:-4}"
 gradlew="${GRADLEW:-./gradlew}"
 attempt=1
+plugin_retried=0
+info_args=()
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
@@ -41,6 +44,10 @@ classify() {
     {
       if ($0 ~ /Plugin \[id:/ && $0 ~ /was not found/) {
         plugin_miss = 1
+      }
+      # Gradle logs this at info when a GET fails. A test log does not use this line.
+      if ($0 ~ /Failed to get resource:/ && $0 ~ /\[HTTP (408|429|5[0-9][0-9])/) {
+        hit429 = 1
       }
       if ($0 ~ /^[[:space:]]*$/) {
         next
@@ -80,7 +87,7 @@ fi
 
 while true; do
   set +e
-  "$gradlew" "$@" 2>&1 | tee "$log"
+  "$gradlew" "$@" "${info_args[@]}" 2>&1 | tee "$log"
   code=${PIPESTATUS[0]}
   set -e
   if [ "$code" -eq 0 ]; then
@@ -94,10 +101,12 @@ while true; do
       fi
       ;;
     plugin)
-      # One extra attempt. attempt is 1 on the first failure.
-      if [ "$attempt" -ge 2 ]; then
+      # The opaque "was not found" message is retried once, with --info.
+      if [ "$plugin_retried" -ge 1 ]; then
         exit "$code"
       fi
+      plugin_retried=1
+      info_args=(--info)
       ;;
     *)
       exit "$code"
