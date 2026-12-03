@@ -257,7 +257,7 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
      * workflow, correlator, process program) from the author's live account.
      *
      * <p>An artifact with no owner and an artifact whose author is no longer in the user store are
-     * treated the same way: under RBAC they execute as {@code unowned} with zero roles, so every
+     * treated the same way: under RBAC they execute as {@code ispf:unowned} with zero roles, so every
      * access-checked action fails closed (a rate-limited WARN names the artifact). With RBAC disabled
      * both return {@code null} (legacy unauthenticated execution). A disabled author is rejected with 403.
      * {@link #SYSTEM_OWNER} resolves to {@code admin}, capped to {@code tenant-admin} in tenant scope.
