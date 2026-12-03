@@ -16,10 +16,10 @@ expect_class() {
   fi
 }
 
-expect_class kotlin-dsl-plugin-portal.log plugin
-expect_class maven-central-429.log 429
-expect_class test-output-429.log none
-expect_class plugin-typo.log plugin
+expect_class kotlin-dsl-plugin-portal.txt plugin
+expect_class maven-central-429.txt 429
+expect_class test-output-429.txt none
+expect_class plugin-typo.txt plugin
 
 # The wrapper stops after one extra attempt for "plugin was not found",
 # keeps going for a 429 block, and does not repeat a stray test 429.
@@ -45,10 +45,10 @@ EOF
   echo "$calls"
 }
 
-plugin_calls=$(attempts_for kotlin-dsl-plugin-portal.log)
-typo_calls=$(attempts_for plugin-typo.log)
-http_calls=$(attempts_for maven-central-429.log)
-stray_calls=$(attempts_for test-output-429.log)
+plugin_calls=$(attempts_for kotlin-dsl-plugin-portal.txt)
+typo_calls=$(attempts_for plugin-typo.txt)
+http_calls=$(attempts_for maven-central-429.txt)
+stray_calls=$(attempts_for test-output-429.txt)
 
 if [ "$plugin_calls" != 2 ] || [ "$typo_calls" != 2 ] || [ "$http_calls" != 4 ] || [ "$stray_calls" != 1 ]; then
   echo "attempt counts: plugin=$plugin_calls typo=$typo_calls 429=$http_calls stray=$stray_calls" >&2

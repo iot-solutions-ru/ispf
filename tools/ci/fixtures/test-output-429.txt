@@ -1,0 +1,4 @@
+HttpClientTest > statusLineIsSurfaced FAILED
+    org.opentest4j.AssertionFailedError: Received status code 429
+        at com.ispf.driver.http.HttpClientTest.statusLineIsSurfaced(HttpClientTest.java:40)
+Could not resolve host 'device.example' from the test double
