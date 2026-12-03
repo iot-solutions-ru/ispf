@@ -884,6 +884,13 @@ public class EventCorrelatorService {
         if (Double.isNaN(value) || (Double.isFinite(value) && value != Math.rint(value))) {
             return null;
         }
+        // Bound before the narrowing cast so a value outside the long range cannot truncate.
+        if (value >= (double) Long.MAX_VALUE) {
+            return Long.MAX_VALUE;
+        }
+        if (value <= (double) Long.MIN_VALUE) {
+            return Long.MIN_VALUE;
+        }
         return (long) value;
     }
 
