@@ -9,6 +9,7 @@ on:
       - "deploy/driver-interop/**"
       - "deploy/tools/driver-interop-report.sh"
       - "deploy/tools/driver-interop-smoke.sh"
+      - "tools/ci/gradlew-retry.sh"
   workflow_dispatch:
 
 permissions:
@@ -114,7 +115,7 @@ jobs:
         id: test
         run: |
           START_MS=$(date +%s%3N)
-          ./gradlew :packages:${{ matrix.module }}:test --no-daemon
+          bash tools/ci/gradlew-retry.sh :packages:${{ matrix.module }}:test --no-daemon
           END_MS=$(date +%s%3N)
           echo "duration_ms=$((END_MS - START_MS))" >> "$GITHUB_OUTPUT"
 
@@ -234,11 +235,11 @@ jobs:
             --fail-on-findings
 
       - name: Stub-kit lab contract (STUB_LAB base)
-        run: ./gradlew :packages:ispf-driver-stub-kit:test --no-daemon
+        run: bash tools/ci/gradlew-retry.sh :packages:ispf-driver-stub-kit:test --no-daemon
 
       - name: Verify PRODUCTION↔interop matrix gate (BL-85 / BL-140)
         run: >
-          ./gradlew
+          bash tools/ci/gradlew-retry.sh
           :packages:ispf-server:test
           --tests com.ispf.server.driver.DriverInteropWorkflowGateTest
           --tests com.ispf.server.driver.DriverProductionMatrixTest

@@ -185,7 +185,7 @@ jobs:
           # Soften SpringBootTest JVM churn vs forkEvery=1 (~1h); raise to 1 if flakes return.
           ISPF_TEST_FORK_EVERY: "5"
         run: >
-          ./gradlew
+          bash tools/ci/gradlew-retry.sh
           testPrFast
           --no-daemon
           -Dorg.gradle.workers.max=2
