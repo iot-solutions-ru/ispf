@@ -114,9 +114,11 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         assertThat(problems).isEmpty();
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRulesAllowingUnresolvedPlaceholders(
+        verify(rulesService).saveRulesFromBlueprint(
                 eq("root.platform.devices.hub.sensor"),
-                savedCaptor.capture()
+                savedCaptor.capture(),
+                eq(true),
+                eq(false)
         );
         List<BindingRule> saved = savedCaptor.getValue();
         assertThat(saved).hasSize(2);
@@ -223,7 +225,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         assertThat(problems.get(0).message()).contains("missing").contains("no saved");
         assertThat(problems.get(1).message()).contains("bad").contains("${...}");
         assertThat(problems).allSatisfy(problem -> assertThat(problem.blueprintId()).isEqualTo("templated"));
-        verify(rulesService).saveRulesAllowingUnresolvedPlaceholders(eq("root.platform.devices.obj"), any());
+        verify(rulesService).saveRulesFromBlueprint(eq("root.platform.devices.obj"), any(), eq(true), eq(false));
     }
 
     @Test
@@ -294,7 +296,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         assertThat(merger.syncBlueprintRulesAtStartup("root.obj", model, Set.of())).isEmpty();
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRulesAllowingUnresolvedPlaceholders(eq("root.obj"), savedCaptor.capture());
+        verify(rulesService).saveRulesFromBlueprint(eq("root.obj"), savedCaptor.capture(), eq(true), eq(false));
         assertThat(savedCaptor.getValue().getFirst().name()).isEqualTo("Copy chamber-1");
     }
 
@@ -344,7 +346,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         );
 
         assertThat(merger.syncBlueprintRulesAtStartup("root.obj", model, Set.of("copy"))).isEmpty();
-        verify(rulesService).saveRulesAllowingUnresolvedPlaceholders("root.obj", List.of(mixinCopy));
+        verify(rulesService).saveRulesFromBlueprint("root.obj", List.of(mixinCopy), true, false);
     }
 
     @Test

@@ -121,7 +121,8 @@ class BlueprintContractAndRuleResolutionTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRules(eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture());
+        verify(rulesService).saveRulesFromBlueprint(
+                eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture(), eq(false), eq(false));
         assertThat(savedCaptor.getValue()).hasSize(1);
         BindingRule saved = savedCaptor.getValue().getFirst();
         assertThat(saved.id()).isEqualTo("limit-${code}");
@@ -204,7 +205,8 @@ class BlueprintContractAndRuleResolutionTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRules(eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture());
+        verify(rulesService).saveRulesFromBlueprint(
+                eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture(), eq(false), eq(false));
         BindingRule saved = savedCaptor.getValue().getFirst();
         assertThat(saved.activators().onVariableChange()).hasSize(1);
         assertThat(saved.activators().onVariableChange().getFirst().ref())
