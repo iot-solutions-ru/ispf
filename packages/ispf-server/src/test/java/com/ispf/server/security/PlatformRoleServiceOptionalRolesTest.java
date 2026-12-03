@@ -57,10 +57,10 @@ class PlatformRoleServiceOptionalRolesTest {
     void blankNullAndUnknownNamesAreRejected() {
         assertThatThrownBy(() -> roleService.validateOptionalRoleNames(List.of("  ")))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Unknown role:   ");
+                .hasMessage("Invoke role must not be blank");
         assertThatThrownBy(() -> roleService.validateOptionalRoleNames(java.util.Arrays.asList((String) null)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Unknown role: null");
+                .hasMessage("Invoke role must not be blank");
         assertThatThrownBy(() -> roleService.validateOptionalRoleNames(List.of("noSuchRole")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown role: noSuchRole");
@@ -83,6 +83,16 @@ class PlatformRoleServiceOptionalRolesTest {
         ))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Role belongs to another tenant: other");
+    }
+
+    @Test
+    void sharedRoleIsAcceptedFromATenantCaller() {
+        when(roleStore.findByName("admin")).thenReturn(Optional.of(role("admin", null)));
+
+        ObjectTreeTenantContext.runWithTenant(
+                "tenant-a",
+                () -> roleService.validateOptionalRoleNames(List.of("admin"))
+        );
     }
 
     @Test

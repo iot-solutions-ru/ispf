@@ -458,6 +458,49 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void existingInvokeRoleIsSaved() {
+        variableService.setPlatformRoleService(platformRoleService);
+        FunctionDescriptor function = new FunctionDescriptor(
+                "ping",
+                "Ping",
+                null,
+                null,
+                "expression",
+                "1",
+                null,
+                null,
+                List.of("admin")
+        );
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor saved = variableService.upsertFunction(PATH, function);
+
+        assertThat(saved.invokeRoles()).containsExactly("admin");
+        verify(platformRoleService).validateOptionalRoleNames(List.of("admin"));
+        verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("ping"), any());
+    }
+
+    @Test
+    void storedEventInvokeRoleIsKeptWhenTheRoleNoLongerExists() {
+        lenient().doThrow(new IllegalArgumentException("Unknown role: noSuchRole"))
+                .when(platformRoleService).validateOptionalRoleNames(List.of("noSuchRole"));
+        variableService.setPlatformRoleService(platformRoleService);
+        EventDescriptor event = new EventDescriptor(
+                "alarm",
+                "",
+                null,
+                EventLevel.INFO,
+                List.of("noSuchRole")
+        );
+        node.addEvent(event);
+
+        variableService.upsertEvent(PATH, event);
+
+        verify(platformRoleService).validateOptionalRoleNames(List.of());
+        assertThat(node.events().get("alarm").invokeRoles()).containsExactly("noSuchRole");
+    }
+
+    @Test
     void upsertFunctionRejectsInvalidScriptBeforeSaving() {
         FunctionDescriptor function = new FunctionDescriptor(
                 "listRows",

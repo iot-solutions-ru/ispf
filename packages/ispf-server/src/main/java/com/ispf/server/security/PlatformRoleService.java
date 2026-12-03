@@ -202,7 +202,7 @@ public class PlatformRoleService {
         String callerTenant = ObjectTreeTenantContext.current().tenantId();
         for (String role : roles) {
             if (role == null || role.isBlank()) {
-                throw new IllegalArgumentException("Unknown role: " + role);
+                throw new IllegalArgumentException("Invoke role must not be blank");
             }
             PlatformRoleStore.PlatformRole stored = roleStore.findByName(role).orElse(null);
             if (stored == null) {
