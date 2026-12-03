@@ -232,6 +232,8 @@ export default function EditDescriptorDialog({
             dataSourcePath: fn.dataSourcePath,
             version: fn.version,
             invokeRoles: fn.invokeRoles ?? [],
+            ...(fn.owner !== undefined ? { owner: fn.owner } : {}),
+            ...(fn.runAs !== undefined ? { runAs: fn.runAs } : {}),
           },
           null,
           2
@@ -257,6 +259,7 @@ export default function EditDescriptorDialog({
     if (!isFunction) {
       return JSON.stringify({ payloadSchema, invokeRoles }, null, 2);
     }
+    const existingFn = isFunction ? (initial as FunctionDescriptor | undefined) : undefined;
     return JSON.stringify({
       inputSchema,
       outputSchema,
@@ -265,6 +268,8 @@ export default function EditDescriptorDialog({
       dataSourcePath: dataSourcePath || null,
       version: version || null,
       invokeRoles,
+      ...(existingFn?.owner !== undefined ? { owner: existingFn.owner } : {}),
+      ...(existingFn?.runAs !== undefined ? { runAs: existingFn.runAs } : {}),
     }, null, 2);
   }
 
@@ -394,6 +399,7 @@ export default function EditDescriptorDialog({
     mutationFn: async () => {
       if (isFunction) {
         let fn: FunctionDescriptor;
+        const existingFn = initial as FunctionDescriptor | undefined;
         if (showAdvancedJson) {
           const parsed = JSON.parse(schemaJson) as FunctionDescriptor;
           fn = normalizeFunctionDescriptor({
@@ -406,6 +412,8 @@ export default function EditDescriptorDialog({
             dataSourcePath: parsed.dataSourcePath,
             version: parsed.version,
             invokeRoles: parsed.invokeRoles ?? invokeRoles,
+            owner: parsed.owner !== undefined ? parsed.owner : existingFn?.owner,
+            runAs: parsed.runAs !== undefined ? parsed.runAs : existingFn?.runAs,
           });
         } else {
           const effectiveSourceType = queryCatalogFunction ? "object-query" : sourceType || null;
@@ -422,6 +430,8 @@ export default function EditDescriptorDialog({
             dataSourcePath: dataSourcePath || null,
             version: version || null,
             invokeRoles,
+            owner: existingFn?.owner,
+            runAs: existingFn?.runAs,
           });
         }
         return upsertFunction(objectPath, fn);
