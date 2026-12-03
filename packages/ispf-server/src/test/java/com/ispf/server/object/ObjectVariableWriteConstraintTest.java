@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -444,7 +445,120 @@ class ObjectVariableWriteConstraintTest {
         verify(objectManager, never()).bumpRevision(any());
         verify(objectManager, never()).setVariableValue(any(), any(), any());
         verify(variableRepository).saveAll(any());
+        verify(variableRepository).flush();
         verify(nodeRepository).save(nodeRow);
+    }
+
+    @Test
+    void aFlushFailureLeavesTheLiveNodeAndStoredRowsUnchanged() {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.addVariable(textVariable("owner", "kept-owner"));
+        schedule.setRevision(7);
+        schedule.setLastChangedBy("earlier");
+        Instant changedAt = Instant.parse("2020-01-01T00:00:00Z");
+        schedule.setLastChangedAt(changedAt);
+
+        ObjectEntityMapper realMapper = new ObjectEntityMapper(new ObjectMapper());
+        ObjectVariableEntity typeRow = storedRow(realMapper, "actionType");
+        ObjectVariableEntity jsonRow = storedRow(realMapper, "actionJson");
+        ObjectVariableEntity ownerRow = storedRow(realMapper, "owner");
+        String typeJson = typeRow.getValueJson();
+        String actionJson = jsonRow.getValueJson();
+        String ownerJson = ownerRow.getValueJson();
+        ObjectNodeEntity nodeRow = new ObjectNodeEntity();
+        nodeRow.setId(schedule.id());
+        nodeRow.setPath(PATH);
+        nodeRow.setRevision(7);
+        nodeRow.setLastChangedBy("earlier");
+        nodeRow.setLastChangedAt(changedAt);
+
+        ObjectVariableService writer = writer(realMapper);
+        AuthorPrincipalResolver resolver = mock(AuthorPrincipalResolver.class);
+        when(resolver.currentAuthorName()).thenReturn("editor");
+        @SuppressWarnings("unchecked")
+        ObjectProvider<AuthorPrincipalResolver> authors = mock(ObjectProvider.class);
+        when(authors.getIfAvailable()).thenReturn(resolver);
+        writer.setFunctionSecurityProviders(authors, null, null);
+        writer.setNodeRepository(nodeRepository);
+        when(variableRepository.findByObjectPathAndName(eq(PATH), any())).thenAnswer(invocation -> switch (invocation.getArgument(1).toString()) {
+            case "actionType" -> Optional.of(typeRow);
+            case "actionJson" -> Optional.of(jsonRow);
+            case "owner" -> Optional.of(ownerRow);
+            default -> Optional.empty();
+        });
+        when(nodeRepository.findByPath(PATH)).thenReturn(Optional.of(nodeRow));
+        when(variableRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(nodeRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        String[] liveOwnerDuringFlush = new String[1];
+        long[] liveRevisionDuringFlush = new long[1];
+        doAnswer(invocation -> {
+            liveOwnerDuringFlush[0] = String.valueOf(stored("owner"));
+            liveRevisionDuringFlush[0] = schedule.revision();
+            throw new IllegalStateException("flush failed");
+        }).when(variableRepository).flush();
+        when(objectManager.require(PATH)).thenReturn(schedule);
+        doAnswer(invocation -> {
+            writer.applyPreparedVariableValues(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
+            return null;
+        }).when(objectManager).applyPreparedVariableValues(eq(PATH), any(), eq(true));
+
+        ScheduleObjectService schedules = new ScheduleObjectService(objectManager, structureService, new ObjectMapper());
+        assertThatThrownBy(() -> schedules.storeActionPair(
+                PATH,
+                ScheduleObjectService.ACTION_WRITE_POINT,
+                "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}"
+        ))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("flush failed");
+
+        assertThat(liveOwnerDuringFlush[0]).isEqualTo("kept-owner");
+        assertThat(liveRevisionDuringFlush[0]).isEqualTo(7);
+        assertThat(stored("owner")).isEqualTo("kept-owner");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(stored("actionJson")).isEqualTo("{}");
+        assertThat(schedule.revision()).isEqualTo(7);
+        assertThat(schedule.lastChangedBy()).isEqualTo("earlier");
+        assertThat(schedule.lastChangedAt()).isEqualTo(changedAt);
+        assertThat(typeRow.getValueJson()).isEqualTo(typeJson);
+        assertThat(jsonRow.getValueJson()).isEqualTo(actionJson);
+        assertThat(ownerRow.getValueJson()).isEqualTo(ownerJson);
+        assertThat(nodeRow.getRevision()).isEqualTo(7);
+        assertThat(nodeRow.getLastChangedBy()).isEqualTo("earlier");
+        verify(variableRepository).saveAll(any());
+        verify(variableRepository).flush();
+        verify(nodeRepository).save(nodeRow);
+        verify(objectManager, never()).publish(any());
+        verify(objectManager, never()).bumpRevision(any());
+    }
+
+    @Test
+    void aPreparedWriteRefusesAReadOnlyVariable() {
+        DataSchema schema = DataSchema.builder("actionJson").field("value", FieldType.STRING).build();
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(new Variable(
+                "actionJson",
+                schema,
+                true,
+                false,
+                DataRecord.single(schema, Map.of("value", "{}"))
+        ));
+        ObjectVariableService writer = writer(new ObjectEntityMapper(new ObjectMapper()));
+        DataSchema typeSchema = DataSchema.builder("actionType").field("value", FieldType.STRING).build();
+        Map<String, DataRecord> values = Map.of(
+                "actionType", DataRecord.single(typeSchema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT)),
+                "actionJson", DataRecord.single(schema, Map.of("value", "{\"pointId\":\"cmd\"}"))
+        );
+
+        assertThatThrownBy(() -> writer.applyPreparedVariableValues(PATH, values, false))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Variable is read-only: actionJson");
+
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(stored("actionJson")).isEqualTo("{}");
+        verify(variableRepository, never()).saveAll(any());
+        verify(variableRepository, never()).flush();
+        verify(objectManager, never()).publish(any());
     }
 
     private ObjectVariableService writer(ObjectEntityMapper realMapper) {

@@ -509,9 +509,9 @@ public class ObjectManager {
     }
 
     /**
-     * Stores several already-checked values as one configuration write.
-     * The live node, including {@code owner} and the revision, changes only after every row is stored.
-     * {@code stampOwner} records the caller as {@code owner} in that same write for an owned automation.
+     * Schedule action pair only ({@code actionType} and {@code actionJson}). Not a general variable write.
+     * The rows are flushed before the live node, including {@code owner} and the revision, changes.
+     * {@code stampOwner} records the caller as {@code owner} in that same write.
      */
     @Transactional
     public void applyPreparedVariableValues(String path, Map<String, DataRecord> values, boolean stampOwner) {
