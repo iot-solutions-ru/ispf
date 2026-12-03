@@ -164,12 +164,12 @@ public class ScheduleObjectService {
                 definition.cronExpression() != null ? definition.cronExpression() : "");
         setString(canonicalPath, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
                 ? definition.timeZone() : "UTC");
-        validateIncomingActionPair(definition.actionType(), definition.actionJson());
+        StoredAction action = normalizeIncomingActionPair(definition.actionType(), definition.actionJson());
         boolean previous = normalizedWrite.get();
         normalizedWrite.set(Boolean.TRUE);
         try {
-            setString(canonicalPath, "actionType", definition.actionType());
-            setString(canonicalPath, "actionJson", definition.actionJson());
+            setString(canonicalPath, "actionType", action.type());
+            setString(canonicalPath, "actionJson", action.json());
         } finally {
             normalizedWrite.set(previous);
         }
@@ -442,35 +442,47 @@ public class ScheduleObjectService {
     }
 
     /**
-     * Bundle upsert writes both action fields in one call. Check that pair once, then store it
-     * without comparing either field to the value that is still on the node.
+     * Bundle upsert writes both action fields in one call. A blank type is {@code invoke_function},
+     * the blueprint default and the type a tick runs when the field was never set. The returned
+     * JSON for an invoke action uses the canonical object path and the trimmed function name.
+     * Both fields are then stored together, so the node never keeps a mismatched pair.
      */
-    private void validateIncomingActionPair(String actionType, String actionJson) {
-        String type = actionType == null ? "" : actionType.trim();
-        if (type.isEmpty()) {
-            return;
-        }
+    private StoredAction normalizeIncomingActionPair(String actionType, String actionJson) {
+        String type = effectiveActionType(actionType);
         if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type)) {
             throw new IllegalArgumentException("Unknown actionType: " + type);
         }
         if (actionJson == null || actionJson.isBlank()) {
-            return;
+            return new StoredAction(type, "");
         }
         Map<String, Object> action = readActionObject(actionJson);
         if (isBlankAction(action)) {
-            return;
+            return new StoredAction(type, actionJson);
         }
         if (ACTION_WRITE_POINT.equals(type)) {
             if (!isWritePointShape(action)) {
                 throw new IllegalArgumentException("actionType write_point does not match actionJson");
             }
             requireWritePointAction(action);
-            return;
+            return new StoredAction(type, actionJson);
         }
         if (isWritePointShape(action)) {
-            throw new IllegalArgumentException("actionType invoke_function does not match actionJson");
+            throw new IllegalArgumentException("actionJson write_point does not match actionType invoke_function");
         }
-        requireInvokeAction(action);
+        return new StoredAction(type, storeInvokeAction(action, actionJson));
+    }
+
+    /**
+     * A single-field write is checked against the other field already stored. A missing or blank
+     * {@code actionType} counts as {@code invoke_function}. A {@code write_point} payload is
+     * rejected while that type is still {@code invoke_function}, so a tick never sees a pair it
+     * cannot run. The only transitional value is a blank {@code actionJson} ({@code {}} or empty
+     * object and function): write that, then the new type, then the new payload. Bundle
+     * {@link #upsert} does not use this gap; it stores a checked pair in one call.
+     */
+    private static String effectiveActionType(String actionType) {
+        String type = actionType == null ? "" : actionType.trim();
+        return type.isEmpty() ? ACTION_INVOKE_FUNCTION : type;
     }
 
     private String requireActionType(PlatformObject node, Object raw) {
@@ -482,12 +494,7 @@ public class ScheduleObjectService {
         if (storedJson.isBlank()) {
             return text;
         }
-        Map<String, Object> action;
-        try {
-            action = readActionObject(storedJson);
-        } catch (IllegalArgumentException ex) {
-            return text;
-        }
+        Map<String, Object> action = readActionObject(storedJson);
         if (isBlankAction(action)) {
             return text;
         }
@@ -516,17 +523,19 @@ public class ScheduleObjectService {
         if (isBlankAction(action)) {
             return text;
         }
-        String actionType = readString(node, "actionType").orElse("").trim();
+        String actionType = effectiveActionType(readString(node, "actionType").orElse(""));
         if (ACTION_WRITE_POINT.equals(actionType)) {
+            if (!isWritePointShape(action)) {
+                throw new IllegalArgumentException("actionJson does not match actionType write_point");
+            }
             requireWritePointAction(action);
             return text;
+        }
+        if (!ACTION_INVOKE_FUNCTION.equals(actionType)) {
+            throw new IllegalArgumentException("Unknown actionType: " + actionType);
         }
         if (isWritePointShape(action)) {
-            requireWritePointAction(action);
-            return text;
-        }
-        if (!actionType.isEmpty() && !ACTION_INVOKE_FUNCTION.equals(actionType)) {
-            throw new IllegalArgumentException("Unknown actionType: " + actionType);
+            throw new IllegalArgumentException("actionJson write_point does not match actionType invoke_function");
         }
         return storeInvokeAction(action, text);
     }
@@ -740,6 +749,9 @@ public class ScheduleObjectService {
     }
 
     private record ActionTarget(String objectPath, String functionName) {
+    }
+
+    private record StoredAction(String type, String json) {
     }
 
     public void recordTick(String path, Instant at, String error) {

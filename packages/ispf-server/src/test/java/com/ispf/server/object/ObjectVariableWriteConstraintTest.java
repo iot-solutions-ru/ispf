@@ -116,7 +116,7 @@ class ObjectVariableWriteConstraintTest {
     }
 
     @Test
-    void writePointFieldsPassThroughSetVariableValueInEitherOrder() {
+    void writePointPayloadIsRejectedUntilTheTypeMatches() {
         when(mapper.auditDiff(any(), any())).thenReturn("{}");
         DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
         String writePoint = "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}";
@@ -127,21 +127,23 @@ class ObjectVariableWriteConstraintTest {
                 "actionJson", schema, true, true,
                 DataRecord.single(schema, Map.of("value", "{}"))));
 
-        variableService.setVariableValue(PATH, "actionJson", DataRecord.single(schema, Map.of("value", writePoint)));
-        variableService.setVariableValue(PATH, "actionType", DataRecord.single(schema, Map.of("value", "write_point")));
-        assertThat(stored("actionJson")).isEqualTo(writePoint);
-        assertThat(stored("actionType")).isEqualTo("write_point");
+        assertThatThrownBy(() -> variableService.setVariableValue(
+                PATH, "actionJson", DataRecord.single(schema, Map.of("value", writePoint))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("actionJson write_point does not match actionType invoke_function");
+        assertThat(stored("actionType")).isEqualTo("invoke_function");
+        assertThat(stored("actionJson")).isEqualTo("{}");
 
-        schedule.addVariable(new Variable(
-                "actionType", schema, true, true,
-                DataRecord.single(schema, Map.of("value", "invoke_function"))));
-        schedule.addVariable(new Variable(
-                "actionJson", schema, true, true,
-                DataRecord.single(schema, Map.of("value", "{}"))));
         variableService.setVariableValue(PATH, "actionType", DataRecord.single(schema, Map.of("value", "write_point")));
         variableService.setVariableValue(PATH, "actionJson", DataRecord.single(schema, Map.of("value", writePoint)));
         assertThat(stored("actionType")).isEqualTo("write_point");
         assertThat(stored("actionJson")).isEqualTo(writePoint);
+
+        assertThatThrownBy(() -> variableService.setVariableValue(
+                PATH, "actionType", DataRecord.single(schema, Map.of("value", "invoke_function"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("actionType invoke_function does not match actionJson");
+        assertThat(stored("actionType")).isEqualTo("write_point");
     }
 
     @Test
