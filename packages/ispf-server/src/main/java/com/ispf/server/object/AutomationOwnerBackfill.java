@@ -29,7 +29,9 @@ import java.util.TreeMap;
  * <p>Runs on the first start with RBAC enabled, before the object tree is marked ready (so before schedulers
  * tick). Each owner-less artifact gets its node's last editor when that is an enabled account, otherwise
  * {@link AuthorInvocationScope#SYSTEM_OWNER}. Existing owners are never changed. The V104 marker row is deleted
- * afterwards, so artifacts that become owner-less later are not elevated by a restart.
+ * only after every node succeeded, so artifacts that become owner-less later are not elevated by a restart. When
+ * any node fails, the marker stays and the whole pass runs again on the next start; it only fills blank owners,
+ * so nodes already done are left as they are.
  */
 @Component
 public class AutomationOwnerBackfill {
@@ -78,7 +80,13 @@ public class AutomationOwnerBackfill {
             return;
         }
         Result result = ObjectTreeTenantContext.callUnscoped(this::backfill);
-        jdbcTemplate.update("DELETE FROM platform_upgrade_tasks WHERE task_id = ?", TASK_ID);
+        if (result.failures() > 0) {
+            log.error("V104 owner backfill failed on {} objects; the task stays pending and is retried on the next"
+                            + " start. Owner-less automations on those objects run with no roles until then.",
+                    result.failures());
+        } else {
+            jdbcTemplate.update("DELETE FROM platform_upgrade_tasks WHERE task_id = ?", TASK_ID);
+        }
         if (result.total() > 0) {
             log.warn("V104 owner backfill assigned owners to {} automation objects and {} binding rules"
                             + " (owner -> count: {}). Review them: each now runs with its owner's live roles.",
@@ -102,6 +110,7 @@ public class AutomationOwnerBackfill {
     Result backfill() {
         int objects = 0;
         int rules = 0;
+        int failures = 0;
         TreeMap<String, Integer> byOwner = new TreeMap<>();
         List<PlatformObject> nodes = List.copyOf(objectManager.tree().all());
         for (PlatformObject node : nodes) {
@@ -124,17 +133,18 @@ public class AutomationOwnerBackfill {
                     log.debug("V104 owner backfill: {} binding rules on {} -> {}", assigned, path, owner);
                 }
             } catch (RuntimeException ex) {
-                log.warn("V104 owner backfill skipped {}: {}", path, ex.getMessage());
+                failures++;
+                log.warn("V104 owner backfill failed on {}: {}", path, ex.getMessage());
             }
         }
-        return new Result(objects, rules, byOwner);
+        return new Result(objects, rules, failures, byOwner);
     }
 
     private String legacyOwner(PlatformObject node) {
         return resolver.enabledUsername(node.lastChangedBy()).orElse(AuthorInvocationScope.SYSTEM_OWNER);
     }
 
-    record Result(int objects, int rules, TreeMap<String, Integer> byOwner) {
+    record Result(int objects, int rules, int failures, TreeMap<String, Integer> byOwner) {
         int total() {
             return objects + rules;
         }
