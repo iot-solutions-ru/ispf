@@ -87,7 +87,11 @@ public class AutomationOwnerBackfill {
 
     private void runBackfill(BooleanSupplier leaseHeld) {
         Result result = ObjectTreeTenantContext.callUnscoped(() -> backfill(leaseHeld));
-        if (result.failures() > 0) {
+        if (result.deferred()) {
+            log.warn("V104 owner backfill lost its cluster lease after {} objects and {} binding rules; pass deferred,"
+                            + " the task stays pending and is retried on the next start.",
+                    result.objects(), result.rules());
+        } else if (result.failures() > 0) {
             log.error("V104 owner backfill failed on {} objects; the task stays pending and is retried on the next"
                             + " start. Owner-less automations on those objects run with no roles until then.",
                     result.failures());
@@ -122,12 +126,12 @@ public class AutomationOwnerBackfill {
         int objects = 0;
         int rules = 0;
         int failures = 0;
+        boolean deferred = false;
         TreeMap<String, Integer> byOwner = new TreeMap<>();
         List<PlatformObject> nodes = List.copyOf(objectManager.tree().all());
         for (PlatformObject node : nodes) {
             if (!leaseHeld.getAsBoolean()) {
-                failures++;
-                log.warn("V104 owner backfill lost its cluster lease; stopping so another replica can continue");
+                deferred = true;
                 break;
             }
             String path = node.path();
@@ -153,14 +157,14 @@ public class AutomationOwnerBackfill {
                 log.warn("V104 owner backfill failed on {}: {}", path, ex.getMessage());
             }
         }
-        return new Result(objects, rules, failures, byOwner);
+        return new Result(objects, rules, failures, deferred, byOwner);
     }
 
     private String legacyOwner(PlatformObject node) {
         return resolver.enabledUsername(node.lastChangedBy()).orElse(AuthorInvocationScope.SYSTEM_OWNER);
     }
 
-    record Result(int objects, int rules, int failures, TreeMap<String, Integer> byOwner) {
+    record Result(int objects, int rules, int failures, boolean deferred, TreeMap<String, Integer> byOwner) {
         int total() {
             return objects + rules;
         }

@@ -91,7 +91,8 @@ class AutomationOwnerBackfillRetryTest {
         AutomationOwnerBackfill.Result result = backfill.backfill(() -> checks.incrementAndGet() <= 1);
 
         assertThat(result.objects()).isEqualTo(1);
-        assertThat(result.failures()).isEqualTo(1);
+        assertThat(result.failures()).isZero();
+        assertThat(result.deferred()).isTrue();
         verify(structure, never()).assignOwnerIfBlank(eq("root.platform.schedules.b"), anyString());
     }
 
