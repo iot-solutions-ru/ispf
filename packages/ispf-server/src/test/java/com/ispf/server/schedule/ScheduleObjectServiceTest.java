@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.FunctionDescriptor;
+import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
@@ -296,6 +297,54 @@ class ScheduleObjectServiceTest {
         );
 
         verify(objectManager).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void objectMissingFromMemoryIsLoadedBeforeCreate() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        PlatformObject device = device("root.platform.devices.dev");
+        device.addFunction(new FunctionDescriptor("doWork", "", null, null));
+        when(objectManager.require("root.platform.devices.dev")).thenReturn(device);
+        PlatformObject schedule = schedule("root.platform.schedules.sched-ok");
+        when(objectManager.require("root.platform.schedules.sched-ok")).thenReturn(schedule);
+        when(objectManager.create(any(), any(), any(), any(), any(), any())).thenReturn(schedule);
+
+        service.create(
+                "sched-ok",
+                null,
+                null,
+                false,
+                60_000L,
+                null,
+                null,
+                "root.platform.devices.dev",
+                "doWork"
+        );
+
+        verify(objectManager).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void objectMissingFromMemoryAndDatabaseDoesNotCreateTheSchedule() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        when(objectManager.require("root.platform.devices.missing"))
+                .thenThrow(new ObjectNotFoundException("root.platform.devices.missing"));
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.create(
+                        "sched-proof",
+                        null,
+                        null,
+                        false,
+                        60_000L,
+                        null,
+                        null,
+                        "root.platform.devices.missing",
+                        "noSuchFn"
+                ));
+
+        assertEquals("Unknown object: root.platform.devices.missing", missing.getMessage());
+        verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
     }
 
     private static PlatformObject device(String path) {

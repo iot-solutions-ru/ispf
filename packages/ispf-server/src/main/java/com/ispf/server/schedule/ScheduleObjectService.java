@@ -271,9 +271,7 @@ public class ScheduleObjectService {
         if (path.isEmpty() && function.isEmpty()) {
             return null;
         }
-        PlatformObject node = path.isEmpty() || objectManager.tree() == null
-                ? null
-                : objectManager.tree().findByPath(path).orElse(null);
+        PlatformObject node = resolveActionObject(path);
         if (!path.isEmpty() && (node == null || node.path() == null)) {
             throw new IllegalArgumentException("Unknown object: " + path);
         }
@@ -281,6 +279,27 @@ public class ScheduleObjectService {
             throw new IllegalArgumentException("Unknown function: " + function);
         }
         return node;
+    }
+
+    /**
+     * Memory first. A follower may not have the node yet, so a miss loads it the same way as {@code require}.
+     * A missing object stays {@code Unknown object}, not a 404.
+     */
+    private PlatformObject resolveActionObject(String path) {
+        if (path.isEmpty()) {
+            return null;
+        }
+        if (objectManager.tree() != null) {
+            PlatformObject cached = objectManager.tree().findByPath(path).orElse(null);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        try {
+            return objectManager.require(path);
+        } catch (ObjectNotFoundException ex) {
+            return null;
+        }
     }
 
     /**
