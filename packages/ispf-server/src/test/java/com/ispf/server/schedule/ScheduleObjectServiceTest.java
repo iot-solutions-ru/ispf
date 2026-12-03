@@ -506,6 +506,33 @@ class ScheduleObjectServiceTest {
     }
 
     @Test
+    void bundleUpsertStoresAnInvokeTargetThatIsNotInTheTreeYet() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        when(objectManager.require(anyString())).thenAnswer(invocation ->
+                new PlatformObject("pending", invocation.getArgument(0), ObjectType.SCHEDULE, "pending", "", null));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    return new PlatformObject(name, parent + "." + name, invocation.getArgument(2), name, "", null);
+                });
+        String action = "{\"objectPath\":\"root.platform.devices.later\",\"functionName\":\"heartbeat\"}";
+
+        service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                "", "pending", true, 60_000L, "", "UTC",
+                ScheduleObjectService.ACTION_INVOKE_FUNCTION, action, null, null));
+
+        assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, prepared("actionType"));
+        assertEquals(action, prepared("actionJson"));
+        verify(objectManager, never()).require("root.platform.devices.later");
+
+        IllegalArgumentException broken = assertThrows(IllegalArgumentException.class, () ->
+                service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                        "", "broken", true, 60_000L, "", "UTC", "", "{", null, null)));
+        assertEquals("Invalid schedule actionJson", broken.getMessage());
+    }
+
+    @Test
     void storeActionPairRejectsANonScheduleBeforeWriting() {
         PlatformObject device = new PlatformObject(
                 "pump", "root.platform.devices.pump", ObjectType.DEVICE, "pump", "", null);

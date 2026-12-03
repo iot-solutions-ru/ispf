@@ -130,6 +130,19 @@ public class ScheduleObjectService {
 
     @Transactional
     public void upsert(ScheduleDefinition definition) {
+        upsert(definition, true);
+    }
+
+    /**
+     * Bundle apply. The action format is checked in one call. The invoke target does not have to
+     * be in the tree yet: a manifest often names a device or instance the objects list does not create.
+     */
+    @Transactional
+    public void upsertFromBundle(ScheduleDefinition definition) {
+        upsert(definition, false);
+    }
+
+    private void upsert(ScheduleDefinition definition, boolean requireInvokeTarget) {
         ensureCatalogInternal();
         String nodeName = sanitizeNodeName(definition.scheduleId());
         String path = SCHEDULES_ROOT + "." + nodeName;
@@ -164,7 +177,15 @@ public class ScheduleObjectService {
                 definition.cronExpression() != null ? definition.cronExpression() : "");
         setString(canonicalPath, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
                 ? definition.timeZone() : "UTC");
-        storeActionPair(canonicalPath, definition.actionType(), definition.actionJson());
+        if (requireInvokeTarget) {
+            storeActionPair(canonicalPath, definition.actionType(), definition.actionJson());
+        } else {
+            objectManager.runWithScheduleActionLocks(canonicalPath, () ->
+                    storePreparedAction(
+                            canonicalPath,
+                            normalizeIncomingActionPair(definition.actionType(), definition.actionJson(), false),
+                            false));
+        }
         if (effectiveOwner != null) {
             setSystemString(canonicalPath, "owner", effectiveOwner);
         }
@@ -370,7 +391,7 @@ public class ScheduleObjectService {
     private static int requireInterval(Object raw) {
         long interval = readInterval(raw);
         requirePositiveInterval(interval);
-        return (int) interval;
+        return Math.toIntExact(interval);
     }
 
     private static long readInterval(Object raw) {

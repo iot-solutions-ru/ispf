@@ -317,11 +317,9 @@ class TenantFunctionRunAsIsolationApiTest {
                   "scheduleId": "%s",
                   "displayName": "Provisioned",
                   "enabled": false,
-                  "intervalMs": 60000,
-                  "objectPath": "root.platform.devices.%s",
-                  "functionName": "run"
+                  "intervalMs": 60000
                 }
-                """.formatted(scheduleId, deviceName);
+                """.formatted(scheduleId);
         mockMvc.perform(post("/api/v1/platform-schedules")
                         .header("Authorization", "Bearer " + tenantAdminToken)
                         .contentType(MediaType.APPLICATION_JSON)

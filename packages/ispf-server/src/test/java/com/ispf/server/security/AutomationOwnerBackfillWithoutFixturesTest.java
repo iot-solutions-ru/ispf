@@ -78,9 +78,7 @@ class AutomationOwnerBackfillWithoutFixturesTest {
                                   "scheduleId": "%s",
                                   "displayName": "Legacy",
                                   "enabled": false,
-                                  "intervalMs": 60000,
-                                  "objectPath": "root.platform",
-                                  "functionName": "run"
+                                  "intervalMs": 60000
                                 }
                                 """.formatted(scheduleId)))
                 .andExpect(status().isOk());

@@ -151,7 +151,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
         BundleApplyLog log = BundleApplyLog.empty();
         applier.apply(appId, manifest, false, path, log);
 
-        verify(scheduleObjectService).upsert(org.mockito.ArgumentMatchers.any());
+        verify(scheduleObjectService).upsertFromBundle(org.mockito.ArgumentMatchers.any());
         ArgumentCaptor<PlatformSchedulerService.PlatformSchedule> captor =
                 ArgumentCaptor.forClass(PlatformSchedulerService.PlatformSchedule.class);
         verify(platformSchedulerService).upsert(captor.capture());

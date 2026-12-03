@@ -310,7 +310,7 @@ public class BundleTreeArtifactsApplier {
                         continue;
                     }
                     String actionJson = objectMapper.writeValueAsString(schedule.action());
-                    scheduleObjectService.upsert(new ScheduleObjectService.ScheduleDefinition(
+                    scheduleObjectService.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
                             "",
                             schedule.scheduleId(),
                             schedule.enabled(),

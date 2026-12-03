@@ -1197,22 +1197,22 @@ public class ObjectVariableService {
     ) {
         PlatformObject node = objectManager.tree().require(canonicalPath);
         if (node.getVariable(name).isPresent()) {
-                return setSystemVariableValue(canonicalPath, name, value);
-            }
-            Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
-            if (persisted.isPresent()) {
-                ObjectVariableEntity entity = persisted.get();
-                node.addVariable(mapper.toVariable(entity));
-                return setSystemVariableValue(canonicalPath, name, value);
-            }
-            DataRecord normalized = normalizeExternalValue(node, name, value);
-            Variable created = new Variable(name, schema, false, false, normalized);
-            node.addVariable(created);
-            // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
-            // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.
-            objectManager.persistVariable(canonicalPath, created);
-            objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
-            return created;
+            return setSystemVariableValue(canonicalPath, name, value);
+        }
+        Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
+        if (persisted.isPresent()) {
+            ObjectVariableEntity entity = persisted.get();
+            node.addVariable(mapper.toVariable(entity));
+            return setSystemVariableValue(canonicalPath, name, value);
+        }
+        DataRecord normalized = normalizeExternalValue(node, name, value);
+        Variable created = new Variable(name, schema, false, false, normalized);
+        node.addVariable(created);
+        // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
+        // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.
+        objectManager.persistVariable(canonicalPath, created);
+        objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
+        return created;
     }
 
     private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
