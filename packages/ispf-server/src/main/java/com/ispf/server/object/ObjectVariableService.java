@@ -424,6 +424,7 @@ public class ObjectVariableService {
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
+        DataRecord normalized = initialValue == null ? null : normalizeExternalValue(node, name, initialValue);
         objectManager.assertExpectedRevision(canonicalPath);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
         long revisionBefore = node.revision();
@@ -432,7 +433,7 @@ public class ObjectVariableService {
                 schema,
                 readable,
                 writable,
-                initialValue,
+                normalized,
                 historyEnabled,
                 historyRetentionDays,
                 readRoles,
@@ -989,7 +990,8 @@ public class ObjectVariableService {
                 node.addVariable(mapper.toVariable(entity));
                 return setSystemVariableValue(canonicalPath, name, value);
             }
-            Variable created = new Variable(name, schema, false, false, value);
+            DataRecord normalized = normalizeExternalValue(node, name, value);
+            Variable created = new Variable(name, schema, false, false, normalized);
             node.addVariable(created);
             // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
             // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.

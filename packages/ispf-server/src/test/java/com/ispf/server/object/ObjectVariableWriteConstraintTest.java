@@ -115,6 +115,35 @@ class ObjectVariableWriteConstraintTest {
     }
 
     @Test
+    void writePointFieldsPassThroughSetVariableValueInEitherOrder() {
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+        String writePoint = "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}";
+        schedule.addVariable(new Variable(
+                "actionType", schema, true, true,
+                DataRecord.single(schema, Map.of("value", "invoke_function"))));
+        schedule.addVariable(new Variable(
+                "actionJson", schema, true, true,
+                DataRecord.single(schema, Map.of("value", "{}"))));
+
+        variableService.setVariableValue(PATH, "actionJson", DataRecord.single(schema, Map.of("value", writePoint)));
+        variableService.setVariableValue(PATH, "actionType", DataRecord.single(schema, Map.of("value", "write_point")));
+        assertThat(stored("actionJson")).isEqualTo(writePoint);
+        assertThat(stored("actionType")).isEqualTo("write_point");
+
+        schedule.addVariable(new Variable(
+                "actionType", schema, true, true,
+                DataRecord.single(schema, Map.of("value", "invoke_function"))));
+        schedule.addVariable(new Variable(
+                "actionJson", schema, true, true,
+                DataRecord.single(schema, Map.of("value", "{}"))));
+        variableService.setVariableValue(PATH, "actionType", DataRecord.single(schema, Map.of("value", "write_point")));
+        variableService.setVariableValue(PATH, "actionJson", DataRecord.single(schema, Map.of("value", writePoint)));
+        assertThat(stored("actionType")).isEqualTo("write_point");
+        assertThat(stored("actionJson")).isEqualTo(writePoint);
+    }
+
+    @Test
     void directWriteStoresANumericStringAsTheCreateInteger() {
         when(mapper.auditDiff(any(), any())).thenReturn("{}");
         DataSchema schema = DataSchema.builder("intervalMs").field("value", FieldType.STRING).build();
@@ -124,6 +153,55 @@ class ObjectVariableWriteConstraintTest {
         assertThat(schedule.getVariable("intervalMs").orElseThrow().value().orElseThrow().firstRow().get("value"))
                 .isEqualTo(120_000);
         verify(objectManager).persistVariable(eq(PATH), any());
+    }
+
+    @Test
+    void creatingATimeZoneVariableRejectsAnInvalidZone() {
+        PlatformObject device = new PlatformObject(
+                "pump", "root.platform.devices.pump", ObjectType.DEVICE, "pump", "", null);
+        PlatformObject folder = new PlatformObject(
+                "devices", "root.platform.devices", ObjectType.DEVICES, "devices", "", null);
+        objectTree.register(folder);
+        objectTree.register(device);
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        DataRecord invalid = DataRecord.single(schema, Map.of("value", "Not/AZone"));
+        variableService.setVariableConstraints(new ObjectVariableConstraintRegistry(List.of(
+                new com.ispf.server.platform.time.TimeZoneVariableConstraint(),
+                new ScheduleVariableConstraint(new ScheduleObjectService(objectManager, structureService, new ObjectMapper()))
+        )));
+
+        assertThatThrownBy(() -> variableService.createVariable(
+                device.path(), "timeZone", schema, true, true, invalid, false, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+        assertThatThrownBy(() -> variableService.createVariable(
+                folder.path(), "timeZone", schema, true, true, invalid, false, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
+    void upsertSystemVariableCreateRejectsAnInvalidZone() {
+        PlatformObject device = new PlatformObject(
+                "pump", "root.platform.devices.pump", ObjectType.DEVICE, "pump", "", null);
+        objectTree.register(device);
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        when(objectManager.lockForVariable(device.path(), "timeZone")).thenReturn(new Object());
+        when(variableRepository.findByObjectPathAndName(device.path(), "timeZone")).thenReturn(Optional.empty());
+        variableService.setVariableConstraints(new ObjectVariableConstraintRegistry(List.of(
+                new com.ispf.server.platform.time.TimeZoneVariableConstraint()
+        )));
+
+        assertThatThrownBy(() -> variableService.upsertSystemVariable(
+                device.path(),
+                "timeZone",
+                schema,
+                DataRecord.single(schema, Map.of("value", "Not/AZone"))
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+        verify(objectManager, never()).persistVariable(any(), any());
     }
 
     @Test
@@ -179,6 +257,10 @@ class ObjectVariableWriteConstraintTest {
         EventDescriptor event = new EventDescriptor("alarm", "alarm", null, EventLevel.INFO, List.of("gone"));
         schedule.addEvent(event);
         assertThat(variableService.upsertEvent(PATH, event).invokeRoles()).containsExactly("gone");
+    }
+
+    private Object stored(String name) {
+        return schedule.getVariable(name).orElseThrow().value().orElseThrow().firstRow().get("value");
     }
 
     private static PlatformRoleStore.PlatformRole role(String name) {

@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -270,8 +271,8 @@ class ScheduleObjectServiceTest {
                 service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{")));
         IllegalArgumentException array = assertThrows(IllegalArgumentException.class, () ->
                 service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "[]")));
-        IllegalArgumentException emptyObject = assertThrows(IllegalArgumentException.class, () ->
-                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{}")));
+        assertEquals("{}", service.validateAndNormalizeExternalScheduleField(
+                schedule, "actionJson", text("actionJson", "{}")).firstRow().get("value"));
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
                 service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{\"foo\":1}")));
         IllegalArgumentException nonStringField = assertThrows(IllegalArgumentException.class, () ->
@@ -283,7 +284,6 @@ class ScheduleObjectServiceTest {
         assertEquals(deviceJson, service.validateAndNormalizeExternalScheduleField(device, "actionJson", deviceJson));
         assertEquals("Invalid schedule actionJson", broken.getMessage());
         assertEquals("Invalid schedule actionJson", array.getMessage());
-        assertEquals("actionJson requires string objectPath and functionName", emptyObject.getMessage());
         assertEquals("actionJson requires string objectPath and functionName", missing.getMessage());
         assertEquals("actionJson requires string objectPath and functionName", nonStringField.getMessage());
         assertEquals("actionJson must be a string", nonStringJson.getMessage());
@@ -333,6 +333,77 @@ class ScheduleObjectServiceTest {
                         "actionJson",
                         text("actionJson", "{\"objectPath\":\"root.missing\",\"functionName\":\"ok\"}")));
         assertEquals("Unknown object: root.missing", unknown.getMessage());
+    }
+
+    @Test
+    void writePointFieldsAreAcceptedInEitherOrderAndAMismatchIsRejected() {
+        String writePoint = "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}";
+
+        PlatformObject jsonFirst = scheduleWithAction("{}", ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertEquals(writePoint, service.validateAndNormalizeExternalScheduleField(
+                jsonFirst, "actionJson", text("actionJson", writePoint)).firstRow().get("value"));
+        jsonFirst.addVariable(variable("actionJson", writePoint));
+        assertEquals(ScheduleObjectService.ACTION_WRITE_POINT, service.validateAndNormalizeExternalScheduleField(
+                jsonFirst, "actionType", text("actionType", ScheduleObjectService.ACTION_WRITE_POINT)).firstRow().get("value"));
+
+        PlatformObject typeFirst = scheduleWithAction("{}", ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertEquals(ScheduleObjectService.ACTION_WRITE_POINT, service.validateAndNormalizeExternalScheduleField(
+                typeFirst, "actionType", text("actionType", ScheduleObjectService.ACTION_WRITE_POINT)).firstRow().get("value"));
+        typeFirst.addVariable(variable("actionType", ScheduleObjectService.ACTION_WRITE_POINT));
+        assertEquals(writePoint, service.validateAndNormalizeExternalScheduleField(
+                typeFirst, "actionJson", text("actionJson", writePoint)).firstRow().get("value"));
+
+        IllegalArgumentException mismatch = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(
+                        jsonFirst, "actionType", text("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION)));
+        assertEquals("actionType invoke_function does not match actionJson", mismatch.getMessage());
+
+        PlatformObject invokeStored = scheduleWithAction(
+                "{\"objectPath\":\"root.platform.devices.demo\",\"functionName\":\"ok\"}",
+                ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        IllegalArgumentException reverse = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(
+                        invokeStored, "actionType", text("actionType", ScheduleObjectService.ACTION_WRITE_POINT)));
+        assertEquals("actionType write_point does not match actionJson", reverse.getMessage());
+    }
+
+    @Test
+    void upsertStoresWritePointWithoutADeviceLookupAndChecksAnInvokeTargetOnce() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = new PlatformObject(
+                "demo", "root.platform.devices.demo", ObjectType.DEVICE, "demo", "", null);
+        device.addFunction(new FunctionDescriptor("tick", "tick", null, null));
+        tree.register(device);
+        when(objectManager.tree()).thenReturn(tree);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    PlatformObject created = new PlatformObject(name, parent + "." + name, invocation.getArgument(2), name, "", null);
+                    tree.register(created);
+                    return created;
+                });
+        String writePoint = "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}";
+
+        service.upsert(new ScheduleObjectService.ScheduleDefinition(
+                "", "backup", true, 86_400_000L, "", "UTC",
+                ScheduleObjectService.ACTION_WRITE_POINT, writePoint, null, null));
+
+        verify(objectManager, never()).require("root.platform.devices.demo");
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
+        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
+        assertEquals(ScheduleObjectService.ACTION_WRITE_POINT, stored(names, records, "", "actionType"));
+        assertEquals(writePoint, stored(names, records, "", "actionJson"));
+
+        service.upsert(new ScheduleObjectService.ScheduleDefinition(
+                "", "backup", true, 86_400_000L, "", "UTC",
+                ScheduleObjectService.ACTION_INVOKE_FUNCTION,
+                "{\"objectPath\":\"root.platform.devices.demo\",\"functionName\":\"tick\"}",
+                null, null));
+
+        verify(objectManager, times(1)).require("root.platform.devices.demo");
     }
 
     @Test
@@ -420,6 +491,13 @@ class ScheduleObjectServiceTest {
 
     private static PlatformObject scheduleNode() {
         return new PlatformObject("sched", "root.platform.schedules.sched", ObjectType.SCHEDULE, "sched", "", null);
+    }
+
+    private static PlatformObject scheduleWithAction(String actionJson, String actionType) {
+        PlatformObject schedule = scheduleNode();
+        schedule.addVariable(variable("actionType", actionType));
+        schedule.addVariable(variable("actionJson", actionJson));
+        return schedule;
     }
 
     private static Variable variable(String name, String value) {

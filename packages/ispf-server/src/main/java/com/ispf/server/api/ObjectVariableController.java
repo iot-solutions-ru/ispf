@@ -18,7 +18,6 @@ import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
-import com.ispf.server.object.ObjectVariableConstraintRegistry;
 import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.PlatformUserService;
@@ -33,7 +32,6 @@ import jakarta.validation.constraints.NotBlank;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -79,7 +77,6 @@ public class ObjectVariableController {
     private final EventCorrelatorService eventCorrelatorService;
     private ObjectProvider<WorkflowService> workflowService;
     private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
-    private ObjectVariableConstraintRegistry variableConstraints;
 
     private static final java.util.Set<ObjectType> OWNED_AUTOMATION_TYPES = java.util.Set.of(
             ObjectType.WORKFLOW,
@@ -116,11 +113,6 @@ public class ObjectVariableController {
         this.eventFilterObjectService = eventFilterObjectService;
         this.objectVariableService = objectVariableService;
         this.eventCorrelatorService = eventCorrelatorService;
-    }
-
-    @Autowired
-    public void setVariableConstraints(ObjectVariableConstraintRegistry variableConstraints) {
-        this.variableConstraints = variableConstraints;
     }
 
     /**
@@ -263,24 +255,21 @@ public class ObjectVariableController {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
             guardDirectHttpOwnedVariableWrite(node, path, name, authentication);
             variableMemberAccessService.requireWrite(existing, path, authentication);
-            DataRecord stored = variableConstraints != null
-                    ? variableConstraints.normalize(node, name, value)
-                    : value;
-            eventFilterObjectService.validateExternalVariable(node, name, stored);
-            objectVariableService.validateExternalAlertVariable(node, name, stored);
-            eventCorrelatorService.validateExternalCorrelatorFields(node, name, stored);
-            eventCorrelatorService.validateExternalWindow(node, name, stored);
-            eventCorrelatorService.validateExternalPayloadFilter(node, name, stored);
-            eventCorrelatorService.validateExternalCooldown(node, name, stored);
-            eventCorrelatorService.validateExternalMinOccurrences(node, name, stored);
-            eventCorrelatorService.validateExternalActionTarget(node, name, stored);
-            eventCorrelatorService.validateExternalSourceEvent(node, name, stored);
+            eventFilterObjectService.validateExternalVariable(node, name, value);
+            objectVariableService.validateExternalAlertVariable(node, name, value);
+            eventCorrelatorService.validateExternalCorrelatorFields(node, name, value);
+            eventCorrelatorService.validateExternalWindow(node, name, value);
+            eventCorrelatorService.validateExternalPayloadFilter(node, name, value);
+            eventCorrelatorService.validateExternalCooldown(node, name, value);
+            eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
+            eventCorrelatorService.validateExternalActionTarget(node, name, value);
+            eventCorrelatorService.validateExternalSourceEvent(node, name, value);
             String writePath = path;
             Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, writePath, null, () -> {
-                Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, stored);
+                Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
                 WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
                 if (workflows != null) {
-                    return workflows.applyExternalVariableWrite(node, name, stored, write);
+                    return workflows.applyExternalVariableWrite(node, name, value, write);
                 } else if (WorkflowService.guardsExternalVariableWrite(node, name)) {
                     throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                             "Workflow service unavailable; cannot validate " + name);
@@ -289,7 +278,7 @@ public class ObjectVariableController {
                 }
             });
             if (platformUserService.isSecurityUserPath(path)) {
-                platformUserService.syncVariableFromObject(path, name, stored);
+                platformUserService.syncVariableFromObject(path, name, value);
             }
             return VariableDto.from(variable);
         } catch (UnknownObjectReferenceException e) {

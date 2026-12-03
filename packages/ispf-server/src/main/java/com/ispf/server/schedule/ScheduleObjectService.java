@@ -61,6 +61,8 @@ public class ScheduleObjectService {
     private final ObjectMapper objectMapper;
     private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
     private ObjectProvider<ApplicationFunctionStore> applicationFunctionStore;
+    /** Set while create/update writes fields it has already normalized, so the registry does not check them again. */
+    private final ThreadLocal<Boolean> normalizedWrite = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     public ScheduleObjectService(
             ObjectManager objectManager,
@@ -162,8 +164,15 @@ public class ScheduleObjectService {
                 definition.cronExpression() != null ? definition.cronExpression() : "");
         setString(canonicalPath, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
                 ? definition.timeZone() : "UTC");
-        setString(canonicalPath, "actionType", definition.actionType());
-        setString(canonicalPath, "actionJson", definition.actionJson());
+        validateIncomingActionPair(definition.actionType(), definition.actionJson());
+        boolean previous = normalizedWrite.get();
+        normalizedWrite.set(Boolean.TRUE);
+        try {
+            setString(canonicalPath, "actionType", definition.actionType());
+            setString(canonicalPath, "actionJson", definition.actionJson());
+        } finally {
+            normalizedWrite.set(previous);
+        }
         if (effectiveOwner != null) {
             setSystemString(canonicalPath, "owner", effectiveOwner);
         }
@@ -231,7 +240,10 @@ public class ScheduleObjectService {
         }
         requireValidScheduleInputs(cronExpression, timeZone);
         requirePositiveInterval(intervalMs);
-        requireActionTarget(objectPath, functionName);
+        ActionTarget preparedAction = null;
+        if (objectPath != null || functionName != null) {
+            preparedAction = requireActionTarget(objectPath, functionName);
+        }
         String nodeName = sanitizeNodeName(scheduleId);
         PlatformObject created = objectManager.create(
                 SCHEDULES_ROOT,
@@ -243,7 +255,7 @@ public class ScheduleObjectService {
         );
         String canonicalPath = created != null && created.path() != null ? created.path() : path;
         applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
-                objectPath, functionName);
+                preparedAction);
         AuthorPrincipalResolver resolver = authorPrincipalResolver != null
                 ? authorPrincipalResolver.getIfAvailable()
                 : null;
@@ -299,10 +311,11 @@ public class ScheduleObjectService {
         }
         String scheduleId = readString(node, "scheduleId").orElse(canonicalPath.substring(canonicalPath.lastIndexOf('.') + 1));
         requireValidScheduleInputs(cronExpression, timeZone);
+        ActionTarget preparedAction = null;
         if (objectPath != null || functionName != null) {
             ScheduleDefinition current = toDefinition(canonicalPath, node).orElseThrow();
             ActionTarget stored = parseActionTarget(current.actionType(), current.actionJson());
-            requireActionTarget(
+            preparedAction = requireActionTarget(
                     objectPath != null ? objectPath : stored.objectPath(),
                     functionName != null ? functionName : stored.functionName()
             );
@@ -311,7 +324,7 @@ public class ScheduleObjectService {
         String nextDescription = description != null ? description : node.description();
         objectManager.updateInfo(canonicalPath, nextDisplayName, nextDescription);
         applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
-                objectPath, functionName);
+                preparedAction);
         String callerName = resolver != null ? resolver.currentAuthorName() : null;
         if (callerName != null) {
             setSystemString(canonicalPath, "owner", callerName);
@@ -346,7 +359,8 @@ public class ScheduleObjectService {
      * A non-schedule node and any other variable name are returned unchanged.
      */
     public DataRecord validateAndNormalizeExternalScheduleField(PlatformObject node, String name, DataRecord value) {
-        if (node == null || node.type() != ObjectType.SCHEDULE || !isExternalScheduleField(name)
+        if (Boolean.TRUE.equals(normalizedWrite.get())
+                || node == null || node.type() != ObjectType.SCHEDULE || !isExternalScheduleField(name)
                 || value == null || value.rowCount() == 0) {
             return value;
         }
@@ -355,7 +369,7 @@ public class ScheduleObjectService {
             case "intervalMs" -> textRecord(value, requireInterval(raw));
             case "cronExpression" -> textRecord(value, requireCron(raw));
             case "timeZone" -> textRecord(value, requireScheduleTimeZone(raw));
-            case "actionType" -> textRecord(value, requireActionType(raw));
+            case "actionType" -> textRecord(value, requireActionType(node, raw));
             case "actionJson" -> textRecord(value, requireActionJson(node, raw));
             default -> value;
         };
@@ -427,11 +441,67 @@ public class ScheduleObjectService {
         return text.trim();
     }
 
-    private static String requireActionType(Object raw) {
+    /**
+     * Bundle upsert writes both action fields in one call. Check that pair once, then store it
+     * without comparing either field to the value that is still on the node.
+     */
+    private void validateIncomingActionPair(String actionType, String actionJson) {
+        String type = actionType == null ? "" : actionType.trim();
+        if (type.isEmpty()) {
+            return;
+        }
+        if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type)) {
+            throw new IllegalArgumentException("Unknown actionType: " + type);
+        }
+        if (actionJson == null || actionJson.isBlank()) {
+            return;
+        }
+        Map<String, Object> action = readActionObject(actionJson);
+        if (isBlankAction(action)) {
+            return;
+        }
+        if (ACTION_WRITE_POINT.equals(type)) {
+            if (!isWritePointShape(action)) {
+                throw new IllegalArgumentException("actionType write_point does not match actionJson");
+            }
+            requireWritePointAction(action);
+            return;
+        }
+        if (isWritePointShape(action)) {
+            throw new IllegalArgumentException("actionType invoke_function does not match actionJson");
+        }
+        requireInvokeAction(action);
+    }
+
+    private String requireActionType(PlatformObject node, Object raw) {
         String text = raw instanceof String value ? value.trim() : String.valueOf(raw);
         if (!ACTION_INVOKE_FUNCTION.equals(text) && !ACTION_WRITE_POINT.equals(text)) {
             throw new IllegalArgumentException("Unknown actionType: " + text);
         }
+        String storedJson = readString(node, "actionJson").orElse("");
+        if (storedJson.isBlank()) {
+            return text;
+        }
+        Map<String, Object> action;
+        try {
+            action = readActionObject(storedJson);
+        } catch (IllegalArgumentException ex) {
+            return text;
+        }
+        if (isBlankAction(action)) {
+            return text;
+        }
+        if (ACTION_WRITE_POINT.equals(text)) {
+            if (isWritePointShape(action)) {
+                requireWritePointAction(action);
+                return text;
+            }
+            throw new IllegalArgumentException("actionType write_point does not match actionJson");
+        }
+        if (isWritePointShape(action)) {
+            throw new IllegalArgumentException("actionType invoke_function does not match actionJson");
+        }
+        requireInvokeAction(action);
         return text;
     }
 
@@ -443,17 +513,25 @@ public class ScheduleObjectService {
             return "";
         }
         Map<String, Object> action = readActionObject(text);
-        String actionType = readString(node, "actionType").orElse(ACTION_INVOKE_FUNCTION).trim();
-        if (actionType.isEmpty()) {
-            actionType = ACTION_INVOKE_FUNCTION;
+        if (isBlankAction(action)) {
+            return text;
         }
+        String actionType = readString(node, "actionType").orElse("").trim();
         if (ACTION_WRITE_POINT.equals(actionType)) {
             requireWritePointAction(action);
             return text;
         }
-        if (!ACTION_INVOKE_FUNCTION.equals(actionType)) {
+        if (isWritePointShape(action)) {
+            requireWritePointAction(action);
+            return text;
+        }
+        if (!actionType.isEmpty() && !ACTION_INVOKE_FUNCTION.equals(actionType)) {
             throw new IllegalArgumentException("Unknown actionType: " + actionType);
         }
+        return storeInvokeAction(action, text);
+    }
+
+    private String storeInvokeAction(Map<String, Object> action, String original) {
         if (!action.containsKey("objectPath") || !action.containsKey("functionName")
                 || !(action.get("objectPath") instanceof String objectPath)
                 || !(action.get("functionName") instanceof String functionName)) {
@@ -461,7 +539,7 @@ public class ScheduleObjectService {
         }
         ActionTarget checked = requireActionTarget(objectPath, functionName);
         if (checked.objectPath().equals(objectPath) && checked.functionName().equals(functionName)) {
-            return text;
+            return original;
         }
         action.put("objectPath", checked.objectPath());
         action.put("functionName", checked.functionName());
@@ -470,6 +548,31 @@ public class ScheduleObjectService {
         } catch (Exception ex) {
             throw new IllegalArgumentException("Invalid schedule actionJson", ex);
         }
+    }
+
+    private void requireInvokeAction(Map<String, Object> action) {
+        storeInvokeAction(action, "");
+    }
+
+    private static boolean isWritePointShape(Map<String, Object> action) {
+        return action.get("pointId") instanceof String pointId && !pointId.isBlank();
+    }
+
+    private static boolean isBlankAction(Map<String, Object> action) {
+        if (action.isEmpty()) {
+            return true;
+        }
+        for (Map.Entry<String, Object> entry : action.entrySet()) {
+            String key = entry.getKey();
+            if (!"objectPath".equals(key) && !"functionName".equals(key)) {
+                return false;
+            }
+            Object value = entry.getValue();
+            if (!(value instanceof String text) || !text.isBlank()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Map<String, Object> readActionObject(String text) {
@@ -577,34 +680,32 @@ public class ScheduleObjectService {
             Long intervalMs,
             String cronExpression,
             String timeZone,
-            String objectPath,
-            String functionName
+            ActionTarget preparedAction
     ) {
         requirePositiveInterval(intervalMs);
         ensureStructure(path);
-        setString(path, "scheduleId", scheduleId);
-        if (enabled != null) {
-            setBoolean(path, "enabled", enabled);
-        }
-        if (intervalMs != null) {
-            setInteger(path, "intervalMs", intervalMs);
-        }
-        if (cronExpression != null) {
-            setString(path, "cronExpression", ScheduleDueChecker.normalizeCronOrBlank(cronExpression));
-        }
-        if (timeZone != null) {
-            ScheduleDueChecker.resolveZone(timeZone.isBlank() ? "UTC" : timeZone);
-            setString(path, "timeZone", timeZone.isBlank() ? "UTC" : timeZone.trim());
-        }
-        if (objectPath != null || functionName != null) {
-            ScheduleDefinition current = toDefinition(path, objectManager.require(path)).orElseThrow();
-            ActionTarget stored = parseActionTarget(current.actionType(), current.actionJson());
-            ActionTarget checked = requireActionTarget(
-                    objectPath != null ? objectPath : stored.objectPath(),
-                    functionName != null ? functionName : stored.functionName()
-            );
-            setString(path, "actionType", ACTION_INVOKE_FUNCTION);
-            setString(path, "actionJson", buildActionJson(checked.objectPath(), checked.functionName()));
+        boolean previous = normalizedWrite.get();
+        normalizedWrite.set(Boolean.TRUE);
+        try {
+            setString(path, "scheduleId", scheduleId);
+            if (enabled != null) {
+                setBoolean(path, "enabled", enabled);
+            }
+            if (intervalMs != null) {
+                setInteger(path, "intervalMs", intervalMs);
+            }
+            if (cronExpression != null) {
+                setString(path, "cronExpression", ScheduleDueChecker.normalizeCronOrBlank(cronExpression));
+            }
+            if (timeZone != null) {
+                setString(path, "timeZone", timeZone.isBlank() ? "UTC" : timeZone.trim());
+            }
+            if (preparedAction != null) {
+                setString(path, "actionType", ACTION_INVOKE_FUNCTION);
+                setString(path, "actionJson", buildActionJson(preparedAction.objectPath(), preparedAction.functionName()));
+            }
+        } finally {
+            normalizedWrite.set(previous);
         }
     }
 

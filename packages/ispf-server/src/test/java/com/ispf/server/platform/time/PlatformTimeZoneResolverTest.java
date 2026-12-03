@@ -8,11 +8,16 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.object.ObjectManager;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 
@@ -72,17 +77,29 @@ class PlatformTimeZoneResolverTest {
     }
 
     @Test
-    void storedInvalidZoneIsNotReplacedWithUtc() {
+    void storedInvalidZoneFallsBackToUtcUnlessTheCallerAskedForIt() {
         register("root.platform.devices.bad-zone", ObjectType.DEVICE, "Not/AZone");
         register("root.platform.folders.bad", ObjectType.DEVICES, "Not/AZone");
         register("root.platform.folders.bad.device", ObjectType.DEVICE, "  ");
 
-        assertThatThrownBy(() -> resolver.resolve("root.platform.devices.bad-zone"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid IANA timeZone: Not/AZone");
-        assertThatThrownBy(() -> resolver.resolve("root.platform.folders.bad.device"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid IANA timeZone: Not/AZone");
+        Logger logger = (Logger) LoggerFactory.getLogger(PlatformTimeZoneResolver.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThat(resolver.resolve("root.platform.devices.bad-zone")).isEqualTo("UTC");
+            assertThat(resolver.resolve("root.platform.folders.bad.device")).isEqualTo("UTC");
+            assertThat(appender.list).anyMatch(event ->
+                    event.getLevel() == Level.WARN && event.getFormattedMessage().contains("Not/AZone"));
+            assertThatThrownBy(() -> resolver.resolveRequested("root.platform.devices.bad-zone"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Invalid IANA timeZone: Not/AZone");
+            assertThatThrownBy(() -> resolver.resolveRequested("root.platform.folders.bad.device"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Invalid IANA timeZone: Not/AZone");
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     @Test
