@@ -193,6 +193,17 @@ public class ScheduleObjectService {
         }
     }
 
+    /** The action pair and schedule fields stored on the node, after normalization. */
+    @Transactional(readOnly = true)
+    public ScheduleDefinition storedSchedule(String path) {
+        PlatformObject node = objectManager.require(path);
+        if (node.type() != ObjectType.SCHEDULE) {
+            throw new IllegalArgumentException("Not a schedule object: " + path);
+        }
+        String canonicalPath = node.path() != null ? node.path() : path;
+        return toDefinition(canonicalPath, node).orElseThrow();
+    }
+
     @Transactional(readOnly = true)
     public ScheduleView getByPath(String path) {
         PlatformObject node = objectManager.require(path);

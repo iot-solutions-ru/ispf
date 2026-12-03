@@ -301,6 +301,7 @@ public class BundleTreeArtifactsApplier {
             }
         }
 
+        List<BundleSchedule> installedSchedules = new ArrayList<>();
         if (manifest.schedules() != null) {
             for (BundleSchedule schedule : manifest.schedules()) {
                 try {
@@ -322,15 +323,7 @@ public class BundleTreeArtifactsApplier {
                             null,
                             null
                     ));
-                    platformSchedulerService.upsert(new PlatformSchedulerService.PlatformSchedule(
-                            schedule.scheduleId(),
-                            appId,
-                            schedule.enabled(),
-                            schedule.intervalMs(),
-                            schedule.actionType(),
-                            actionJson
-                    ));
-                    applied.add("schedule:" + schedule.scheduleId());
+                    installedSchedules.add(schedule);
                 } catch (Exception ex) {
                     errors.add("schedule:" + schedule.scheduleId() + ": " + ex.getMessage());
                 }
@@ -367,18 +360,37 @@ public class BundleTreeArtifactsApplier {
             }
         }
 
-        if (manifest.schedules() != null) {
-            for (BundleSchedule schedule : manifest.schedules()) {
-                String marker = "schedule:" + schedule.scheduleId();
-                if (!applied.contains(marker)) {
-                    continue;
-                }
-                try {
-                    scheduleObjectService.requireStoredActionTarget(scheduleTreePath(schedule));
-                } catch (RuntimeException ex) {
-                    errors.add(marker + ": " + ex.getMessage());
-                }
+        for (BundleSchedule schedule : installedSchedules) {
+            String marker = "schedule:" + schedule.scheduleId();
+            String schedulePath = scheduleTreePath(schedule);
+            try {
+                scheduleObjectService.requireStoredActionTarget(schedulePath);
+                ScheduleObjectService.ScheduleDefinition stored =
+                        scheduleObjectService.storedSchedule(schedulePath);
+                platformSchedulerService.upsert(new PlatformSchedulerService.PlatformSchedule(
+                        schedule.scheduleId(),
+                        appId,
+                        stored.enabled(),
+                        stored.intervalMs(),
+                        stored.actionType(),
+                        stored.actionJson()
+                ));
+                applied.add(marker);
+            } catch (RuntimeException ex) {
+                errors.add(marker + ": " + ex.getMessage());
+                removeScheduleNode(schedulePath, marker, errors);
             }
+        }
+    }
+
+    /** A failed target check must not leave the schedule counted as installed. */
+    private void removeScheduleNode(String schedulePath, String marker, List<String> errors) {
+        try {
+            if (treePathExists(schedulePath)) {
+                objectManager.delete(schedulePath);
+            }
+        } catch (RuntimeException ex) {
+            errors.add(marker + ": " + ex.getMessage());
         }
     }
 
