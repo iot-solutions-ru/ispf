@@ -4,7 +4,6 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
 import com.ispf.core.object.ObjectNotFoundException;
-import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.Variable;
@@ -276,12 +275,12 @@ public class ObjectVariableController {
     }
 
     /**
-     * Direct variable write. A blank device timezone stays allowed and resolves through the parent or UTC.
-     * A stored value that is not an IANA zone is rejected instead of being treated as unset.
+     * Direct variable write. A blank timezone stays allowed and resolves through the parent or UTC.
+     * A stored value that is not an IANA zone is rejected on any object, including a folder,
+     * instead of being treated as unset.
      */
     private static void validateDeviceTimeZone(PlatformObject node, String name, DataRecord value) {
-        if (node.type() != ObjectType.DEVICE
-                || !"timeZone".equals(name)
+        if (!"timeZone".equals(name)
                 || value == null
                 || value.rowCount() == 0) {
             return;

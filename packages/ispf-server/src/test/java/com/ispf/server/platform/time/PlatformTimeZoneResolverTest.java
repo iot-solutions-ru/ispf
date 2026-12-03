@@ -95,4 +95,39 @@ class PlatformTimeZoneResolverTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Invalid IANA timeZone: Not/AZone");
     }
+
+    @Test
+    void invalidFolderTimeZoneIsNotReplacedWithUtcForChildDevice() {
+        String folderPath = "root.platform.devices";
+        PlatformObject folder = new PlatformObject(
+                "devices",
+                folderPath,
+                ObjectType.DEVICES,
+                "Devices",
+                "",
+                null
+        );
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        folder.addVariable(new Variable(
+                "timeZone",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", "Not/AZone"))
+        ));
+        PlatformObject device = new PlatformObject(
+                "tz-child",
+                folderPath + ".tz-child",
+                ObjectType.DEVICE,
+                "tz-child",
+                "",
+                null
+        );
+        tree.register(folder);
+        tree.register(device);
+
+        assertThatThrownBy(() -> resolver.resolve(device.path()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+    }
 }

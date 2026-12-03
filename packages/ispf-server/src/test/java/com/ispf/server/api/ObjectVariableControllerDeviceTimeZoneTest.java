@@ -118,6 +118,22 @@ class ObjectVariableControllerDeviceTimeZoneTest {
         verify(objectManager).setVariableValue(DEVICE_PATH, "timeZone", moscow);
     }
 
+    @Test
+    void invalidFolderTimeZoneIsRejected() {
+        String folderPath = "root.platform.devices";
+        when(tenantVirtualRootService.toCanonical(folderPath, ADMIN)).thenReturn(folderPath);
+        when(objectManager.require(folderPath)).thenReturn(folder(folderPath));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(folderPath, "timeZone", zone("Not/AZone"), ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Invalid IANA timeZone: Not/AZone", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(folderPath), eq("timeZone"), any());
+    }
+
     private ObjectVariableController controller() {
         return new ObjectVariableController(
                 objectManager,
@@ -142,6 +158,26 @@ class ObjectVariableControllerDeviceTimeZoneTest {
                 DEVICE_PATH,
                 ObjectType.DEVICE,
                 "TZ",
+                "",
+                null
+        );
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        node.addVariable(new Variable(
+                "timeZone",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", "UTC"))
+        ));
+        return node;
+    }
+
+    private static PlatformObject folder(String path) {
+        PlatformObject node = new PlatformObject(
+                "devices",
+                path,
+                ObjectType.DEVICES,
+                "Devices",
                 "",
                 null
         );
