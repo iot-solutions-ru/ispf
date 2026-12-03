@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -126,6 +127,23 @@ class ExpressionEvaluationServiceBreakpointTest {
         assertThat(result.steps()).anyMatch(step -> "compile-cel".equals(step.phase()));
         assertThat(result.steps()).noneMatch(step ->
                 "cel-bindings".equals(step.phase()) && "ok".equals(step.status()));
+    }
+
+    @Test
+    void stackOverflowDuringEvaluateBecomesErrorResult() {
+        when(bindingContext.invokeFunction(eq(PATH), eq("myFunc"), any()))
+                .thenThrow(new StackOverflowError());
+
+        ExpressionEvaluationService.EvaluateResult result = service.evaluate(
+                PATH,
+                "call(@/fn/myFunc)",
+                null
+        );
+
+        assertThat(result.valid()).isFalse();
+        assertThat(result.error()).contains("stack overflow");
+        assertThat(result.steps()).anyMatch(step ->
+                "evaluate".equals(step.phase()) && "error".equals(step.status()));
     }
 
     @Test

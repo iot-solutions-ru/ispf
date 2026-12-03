@@ -30,6 +30,9 @@ public class ExpressionEvaluationService {
             .field("value", FieldType.STRING)
             .build();
 
+    // Only the request's own stack is affected and it is unwound by the time the catch runs.
+    private static final String STACK_OVERFLOW_ERROR = "Expression is too complex to evaluate (stack overflow)";
+
     private final ObjectManager objectManager;
     private final ServerBindingEvaluationContext bindingContext;
     private final VariableMemberAccessService variableMemberAccessService;
@@ -88,9 +91,10 @@ public class ExpressionEvaluationService {
         try {
             BindingExpressionValidator.validateOrThrow(trimmed);
             steps.add(new EvaluateStep("validate", "ok", Map.of("expression", trimmed)));
-        } catch (Exception e) {
-            steps.add(new EvaluateStep("validate", "error", e.getMessage()));
-            return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+        } catch (Exception | StackOverflowError e) {
+            String error = errorMessage(e);
+            steps.add(new EvaluateStep("validate", "error", error));
+            return new EvaluateResult(false, trimmed, null, null, error, steps, false, null);
         }
 
         if (pauseIfNeeded("load-object", breakpointSet, ignorePauseOn, steps)) {
@@ -134,9 +138,10 @@ public class ExpressionEvaluationService {
             try {
                 expressionEngine.validateCelCompile(trimmed);
                 steps.add(new EvaluateStep("compile-cel", "ok", Map.of("engine", "cel", "expression", trimmed)));
-            } catch (Exception e) {
-                steps.add(new EvaluateStep("compile-cel", "error", e.getMessage()));
-                return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+            } catch (Exception | StackOverflowError e) {
+                String error = errorMessage(e);
+                steps.add(new EvaluateStep("compile-cel", "error", error));
+                return new EvaluateResult(false, trimmed, null, null, error, steps, false, null);
             }
             if (pauseIfNeeded("cel-bindings", breakpointSet, ignorePauseOn, steps)) {
                 return paused(trimmed, steps, "cel-bindings");
@@ -162,10 +167,15 @@ public class ExpressionEvaluationService {
                 )));
             }
             return new EvaluateResult(true, trimmed, rawResult, resultType, null, steps, false, null);
-        } catch (Exception e) {
-            steps.add(new EvaluateStep("evaluate", "error", e.getMessage()));
-            return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+        } catch (Exception | StackOverflowError e) {
+            String error = errorMessage(e);
+            steps.add(new EvaluateStep("evaluate", "error", error));
+            return new EvaluateResult(false, trimmed, null, null, error, steps, false, null);
         }
+    }
+
+    private static String errorMessage(Throwable e) {
+        return e instanceof StackOverflowError ? STACK_OVERFLOW_ERROR : e.getMessage();
     }
 
     private static Set<String> normalizeBreakpoints(List<String> breakpoints) {
