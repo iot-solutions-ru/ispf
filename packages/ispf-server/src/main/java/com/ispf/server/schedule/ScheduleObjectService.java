@@ -42,6 +42,8 @@ public class ScheduleObjectService {
             .field("value", FieldType.BOOLEAN)
             .build();
 
+    private static final Set<String> SUPPORTED_ACTION_TYPES = Set.of("invoke_function", "write_point");
+
     private final ObjectManager objectManager;
     private final SystemObjectStructureService structureService;
     private final ObjectMapper objectMapper;
@@ -314,6 +316,24 @@ public class ScheduleObjectService {
             return objectMapper.writeValueAsString(action);
         } catch (Exception ex) {
             throw new IllegalArgumentException("Failed to serialize schedule action", ex);
+        }
+    }
+
+    /**
+     * Direct variable write. The scheduler runs only these action types.
+     * Anything else would be stored and then hide the object and function on read.
+     */
+    public static void validateExternalActionType(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.SCHEDULE
+                || !"actionType".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text) || !SUPPORTED_ACTION_TYPES.contains(text)) {
+            throw new IllegalArgumentException("Unknown actionType: " + raw);
         }
     }
 
