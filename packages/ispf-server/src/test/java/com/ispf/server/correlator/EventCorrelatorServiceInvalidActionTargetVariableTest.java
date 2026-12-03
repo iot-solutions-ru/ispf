@@ -51,6 +51,7 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
 
     private static final String CORRELATOR_PATH = "root.platform.correlators.sms-proof";
     private static final String VALID_TARGET = "79001234567|alarm";
+    private static final String VALID_EMAIL_TARGET = "ops@example.com|alarm|body";
     private static final Authentication ADMIN = new UsernamePasswordAuthenticationToken(
             "admin",
             "N/A",
@@ -160,17 +161,76 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
     }
 
     @Test
-    void blankSmsTargetIsStored() {
+    void emptySmsTargetIsRejected() {
+        assertTargetRejected("SEND_SMS", VALID_TARGET, "");
+    }
+
+    @Test
+    void blankSmsTargetIsRejected() {
+        assertTargetRejected("SEND_SMS", VALID_TARGET, "   ");
+    }
+
+    @Test
+    void emptyEmailTargetIsRejected() {
+        assertTargetRejected("SEND_EMAIL", VALID_EMAIL_TARGET, "");
+    }
+
+    @Test
+    void blankEmailTargetIsRejected() {
+        assertTargetRejected("SEND_EMAIL", VALID_EMAIL_TARGET, " \t ");
+    }
+
+    @Test
+    void emptyTargetIsRejectedWhenNotificationChecksAreAbsent() {
         PlatformObject correlator = correlatorNode("SEND_SMS", VALID_TARGET);
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
         when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
-        DataRecord blank = text("actionTarget", "");
-        when(objectManager.setVariableValue(CORRELATOR_PATH, "actionTarget", blank))
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller(service(null)).setVariable(
+                        CORRELATOR_PATH,
+                        "actionTarget",
+                        text("actionTarget", ""),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("actionTarget is required", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionTarget"), any());
+    }
+
+    @Test
+    void smsActionTypeWithBlankStoredTargetIsRejected() {
+        assertActionTypeRejected("SEND_SMS");
+    }
+
+    @Test
+    void emailActionTypeWithBlankStoredTargetIsRejected() {
+        assertActionTypeRejected("SEND_EMAIL");
+    }
+
+    @Test
+    void validEmailTargetReachesSetVariableValue() {
+        PlatformObject correlator = correlatorNode("SEND_EMAIL", "not-an-email");
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlator);
+        DataRecord valid = text("actionTarget", VALID_EMAIL_TARGET);
+        when(objectManager.setVariableValue(CORRELATOR_PATH, "actionTarget", valid))
                 .thenReturn(correlator.getVariable("actionTarget").orElseThrow());
 
-        controller().setVariable(CORRELATOR_PATH, "actionTarget", blank, ADMIN, HttpHeaders.EMPTY);
+        VariableDto result = controller().setVariable(
+                CORRELATOR_PATH,
+                "actionTarget",
+                valid,
+                ADMIN,
+                HttpHeaders.EMPTY
+        );
 
-        verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", blank);
+        assertEquals("actionTarget", result.name());
+        verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", valid);
     }
 
     @Test
@@ -227,6 +287,46 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
         controller(service(null)).setVariable(CORRELATOR_PATH, "actionTarget", invalid, ADMIN, HttpHeaders.EMPTY);
 
         verify(objectManager).setVariableValue(CORRELATOR_PATH, "actionTarget", invalid);
+    }
+
+    private void assertTargetRejected(String actionType, String storedTarget, String written) {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(actionType, storedTarget));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "actionTarget",
+                        text("actionTarget", written),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("actionTarget is required", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionTarget"), any());
+    }
+
+    private void assertActionTypeRejected(String actionType) {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("SEND_WEBHOOK", ""));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(
+                        CORRELATOR_PATH,
+                        "actionType",
+                        text("actionType", actionType),
+                        ADMIN,
+                        HttpHeaders.EMPTY
+                )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("actionTarget is required", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionType"), any());
     }
 
     private ObjectVariableController controller() {
