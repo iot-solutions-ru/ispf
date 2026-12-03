@@ -533,6 +533,83 @@ class ScheduleObjectServiceTest {
     }
 
     @Test
+    void bundleUpsertTrimsTheInvokeTargetAndAcceptsItAfterTheObjectExists() {
+        ObjectTree tree = bundleTree();
+        service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                "", "later", true, 60_000L, "", "UTC",
+                ScheduleObjectService.ACTION_INVOKE_FUNCTION,
+                "{\"objectPath\":\" root.platform.devices.later \",\"functionName\":\" tick \"}",
+                null, null));
+
+        String actionJson = (String) prepared("actionJson");
+        assertTrue(actionJson.contains("\"objectPath\":\"root.platform.devices.later\""));
+        assertTrue(actionJson.contains("\"functionName\":\"tick\""));
+        assertFalse(actionJson.contains(" tick "));
+
+        String schedulePath = "root.platform.schedules.later";
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.requireStoredActionTarget(schedulePath));
+        assertEquals("Unknown object: root.platform.devices.later", missing.getMessage());
+
+        PlatformObject device = new PlatformObject(
+                "later-device", "root.platform.devices.later", ObjectType.DEVICE, "later", "", null);
+        device.addFunction(new FunctionDescriptor("tick", "tick", null, null));
+        tree.register(device);
+
+        service.requireStoredActionTarget(schedulePath);
+    }
+
+    @Test
+    void bundleEndCheckRejectsAMisspelledFunction() {
+        ObjectTree tree = bundleTree();
+        PlatformObject device = new PlatformObject(
+                "later-device", "root.platform.devices.later", ObjectType.DEVICE, "later", "", null);
+        tree.register(device);
+        service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                "", "later", true, 60_000L, "", "UTC",
+                ScheduleObjectService.ACTION_INVOKE_FUNCTION,
+                "{\"objectPath\":\"root.platform.devices.later\",\"functionName\":\"tick\"}",
+                null, null));
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.requireStoredActionTarget("root.platform.schedules.later"));
+        assertEquals("Unknown function: tick", missing.getMessage());
+        verify(objectManager, never()).applyPreparedVariableValues(
+                eq("root.platform.devices.later"), any(), anyBoolean());
+    }
+
+    private ObjectTree bundleTree() {
+        ObjectTree tree = new ObjectTree();
+        when(objectManager.tree()).thenReturn(tree);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    PlatformObject created = new PlatformObject(
+                            name, parent + "." + name, invocation.getArgument(2), name, "", null);
+                    tree.register(created);
+                    return created;
+                });
+        doAnswer(invocation -> {
+            String path = invocation.getArgument(0);
+            @SuppressWarnings("unchecked")
+            Map<String, DataRecord> values = invocation.getArgument(1);
+            PlatformObject node = tree.require(path);
+            for (Map.Entry<String, DataRecord> entry : values.entrySet()) {
+                if (node.getVariable(entry.getKey()).isPresent()) {
+                    node.setVariableValue(entry.getKey(), entry.getValue());
+                } else {
+                    node.addVariable(new Variable(
+                            entry.getKey(), entry.getValue().schema(), true, true, entry.getValue()));
+                }
+            }
+            return null;
+        }).when(objectManager).applyPreparedVariableValues(anyString(), any(), anyBoolean());
+        return tree;
+    }
+
+    @Test
     void storeActionPairRejectsANonScheduleBeforeWriting() {
         PlatformObject device = new PlatformObject(
                 "pump", "root.platform.devices.pump", ObjectType.DEVICE, "pump", "", null);

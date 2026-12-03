@@ -134,8 +134,10 @@ public class ScheduleObjectService {
     }
 
     /**
-     * Bundle apply. The action format is checked in one call. The invoke target does not have to
-     * be in the tree yet: a manifest often names a device or instance the objects list does not create.
+     * Bundle apply. The action format is checked in one call, and the invoke names are stored
+     * trimmed. When the object is already in the tree its canonical path is stored. Existence of
+     * the target is checked by {@link #requireStoredActionTarget(String)} after the bundle tree
+     * is installed.
      */
     @Transactional
     public void upsertFromBundle(ScheduleDefinition definition) {
@@ -541,7 +543,8 @@ public class ScheduleObjectService {
     /**
      * A blank action is stored blank, not as {@code invoke_function}, so a tick does not try to
      * run it. A non-blank payload with a blank type is checked as {@code invoke_function}.
-     * When {@code requireTargets} is false, the invoke object and function are not looked up yet.
+     * When {@code requireTargets} is false, a missing object or function is not rejected yet.
+     * The names are still trimmed, and an object already in the tree is stored at its canonical path.
      */
     private StoredAction normalizeIncomingActionPair(String actionType, String actionJson, boolean requireTargets) {
         String requested = actionType == null ? "" : actionType.trim();
@@ -568,7 +571,7 @@ public class ScheduleObjectService {
         }
         requireInvokeShape(action);
         if (!requireTargets) {
-            return new StoredAction(type, actionJson);
+            return new StoredAction(type, canonicalizeDeferredInvokeAction(action, actionJson));
         }
         return new StoredAction(type, storeInvokeAction(action, actionJson));
     }
@@ -654,6 +657,33 @@ public class ScheduleObjectService {
                 || !(action.get("objectPath") instanceof String)
                 || !(action.get("functionName") instanceof String)) {
             throw new IllegalArgumentException("actionJson requires string objectPath and functionName");
+        }
+    }
+
+    /**
+     * Trims the invoke names and, when the object is already in the tree, stores its canonical path.
+     * A missing object or function is left for {@link #requireStoredActionTarget(String)}.
+     */
+    private String canonicalizeDeferredInvokeAction(Map<String, Object> action, String original) {
+        requireInvokeShape(action);
+        String objectPath = ((String) action.get("objectPath")).trim();
+        String functionName = ((String) action.get("functionName")).trim();
+        String canonicalPath = objectPath;
+        if (!objectPath.isEmpty() && objectManager.tree() != null) {
+            Optional<PlatformObject> existing = objectManager.tree().findByPath(objectPath);
+            if (existing.isPresent() && existing.get().path() != null) {
+                canonicalPath = existing.get().path();
+            }
+        }
+        if (canonicalPath.equals(action.get("objectPath")) && functionName.equals(action.get("functionName"))) {
+            return original;
+        }
+        action.put("objectPath", canonicalPath);
+        action.put("functionName", functionName);
+        try {
+            return objectMapper.writeValueAsString(action);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid schedule actionJson", ex);
         }
     }
 

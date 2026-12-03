@@ -366,6 +366,20 @@ public class BundleTreeArtifactsApplier {
                 errors.add("events: " + ex.getMessage());
             }
         }
+
+        if (manifest.schedules() != null) {
+            for (BundleSchedule schedule : manifest.schedules()) {
+                String marker = "schedule:" + schedule.scheduleId();
+                if (!applied.contains(marker)) {
+                    continue;
+                }
+                try {
+                    scheduleObjectService.requireStoredActionTarget(scheduleTreePath(schedule));
+                } catch (RuntimeException ex) {
+                    errors.add(marker + ": " + ex.getMessage());
+                }
+            }
+        }
     }
 
     private boolean treePathExists(String path) {

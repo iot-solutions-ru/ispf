@@ -1054,15 +1054,17 @@ public class ObjectVariableService {
             requested.put(entry.getKey(), entry.getValue());
         }
         withVariableLocks(canonicalPath, scheduleActionLockNames(stampOwner), () -> {
+            // reloadFromDatabase can replace the node while this write waits for the locks.
+            PlatformObject live = objectManager.tree().require(canonicalPath);
             LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
             for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
-                normalized.put(entry.getKey(), normalizeExternalValue(node, entry.getKey(), entry.getValue()));
+                normalized.put(entry.getKey(), normalizeExternalValue(live, entry.getKey(), entry.getValue()));
             }
-            DataRecord ownerRecord = stampOwner ? ownerStampRecord(node) : null;
+            DataRecord ownerRecord = stampOwner ? ownerStampRecord(live) : null;
             if (ownerRecord != null) {
                 normalized.putIfAbsent("owner", ownerRecord);
             }
-            applyPreparedUnderLock(node, canonicalPath, normalized, ownerRecord != null);
+            applyPreparedUnderLock(live, canonicalPath, normalized, ownerRecord != null);
         });
     }
 

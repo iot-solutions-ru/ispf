@@ -310,13 +310,19 @@ public class ObjectManager {
     }
 
     private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
+        String path = node.path();
         Variable[] written = new Variable[1];
-        variableService.runWithWriteLocks(node.path(), node, name, () ->
-                written[0] = applyRuntimeVariableValueUnderLock(node, name, value, publishEvent));
+        variableService.runWithWriteLocks(path, node, name, () ->
+                written[0] = applyRuntimeVariableValueUnderLock(path, name, value, publishEvent));
         return written[0];
     }
 
-    private Variable applyRuntimeVariableValueUnderLock(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
+    /**
+     * {@code reloadFromDatabase} replaces non-root nodes without the variable locks. A runtime
+     * write that waited on those locks must update the node that is in the tree now.
+     */
+    private Variable applyRuntimeVariableValueUnderLock(String path, String name, DataRecord value, boolean publishEvent) {
+        PlatformObject node = objectTree.require(path);
         String canonicalPath = node.path();
         DataRecord normalized = value == null ? null : variableService.normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name).orElseGet(() -> {
