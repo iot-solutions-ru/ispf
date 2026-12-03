@@ -180,7 +180,9 @@ public final class AgentToolInputSchemas {
                         "functionName", stringProp("Function name"),
                         "path", stringProp("Object tree path"),
                         "displayName", stringProp("Display name"),
-                        "enabled", booleanProp("Enabled")
+                        "enabled", booleanProp("Enabled"),
+                        "actionType", stringProp("invoke_function or write_point; stored with actionJson in one call"),
+                        "actionJson", stringProp("Action JSON object; stored with actionType in one call")
                 ),
                 List.of(),
                 true

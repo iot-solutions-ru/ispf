@@ -134,7 +134,8 @@ final class AgentPlatformTools {
             @Override
             public String description() {
                 return "Create or update platform schedule. Args: scheduleId, intervalMs, objectPath, functionName, "
-                        + "optional path (for update), displayName, description, enabled.";
+                        + "optional path (for update), displayName, description, enabled. "
+                        + "To set actionType and actionJson together, pass both; that pair is stored in one call.";
             }
 
             @Override
@@ -177,6 +178,18 @@ final class AgentPlatformTools {
                                 );
                             }
                     );
+                    if (arguments.containsKey("actionType") || arguments.containsKey("actionJson")) {
+                        scheduleObjectService.storeActionPair(
+                                saved.path(),
+                                arguments.containsKey("actionType")
+                                        ? stringArg(arguments, "actionType")
+                                        : saved.actionType(),
+                                arguments.containsKey("actionJson")
+                                        ? stringArg(arguments, "actionJson")
+                                        : saved.actionJson()
+                        );
+                        saved = scheduleObjectService.getByPath(saved.path());
+                    }
                     return Map.of("status", "OK", "schedule", scheduleRow(saved));
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());

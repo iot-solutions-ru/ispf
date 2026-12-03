@@ -1,28 +1,33 @@
 import type { DataRecord } from "../../types";
-import { cloneRecord, setFieldValue } from "../ui/record";
 
 export interface ScheduleVariableWrite {
   name: string;
   value: DataRecord;
 }
 
+export interface ScheduleActionPair {
+  actionType: string;
+  actionJson: string;
+}
+
 /**
- * A schedule save that changes both action fields must not send actionJson first.
- * Blank the payload, write the type, then write the payload. Other fields stay
- * in their original order and are written before the pair.
+ * When both action fields change, they go out as one pair. Other fields stay
+ * in their original order and are written on their own.
  */
-export function orderScheduleVariableWrites(writes: ScheduleVariableWrite[]): ScheduleVariableWrite[] {
+export function splitScheduleActionPair(writes: ScheduleVariableWrite[]): {
+  rest: ScheduleVariableWrite[];
+  pair: ScheduleActionPair | null;
+} {
   const actionType = writes.find((write) => write.name === "actionType");
   const actionJson = writes.find((write) => write.name === "actionJson");
   if (!actionType || !actionJson) {
-    return writes;
+    return { rest: writes, pair: null };
   }
-  const rest = writes.filter((write) => write.name !== "actionType" && write.name !== "actionJson");
-  const blank = setFieldValue(cloneRecord(actionJson.value), "value", "{}");
-  return [
-    ...rest,
-    { name: "actionJson", value: blank },
-    actionType,
-    actionJson,
-  ];
+  return {
+    rest: writes.filter((write) => write.name !== "actionType" && write.name !== "actionJson"),
+    pair: {
+      actionType: String(actionType.value.rows[0]?.value ?? ""),
+      actionJson: String(actionJson.value.rows[0]?.value ?? ""),
+    },
+  };
 }

@@ -284,6 +284,34 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    void emptyActionTickDoesNotFailOrRecordLastError() {
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of());
+        for (String actionJson : List.of("", "{}")) {
+            ScheduleDefinition schedule = new ScheduleDefinition(
+                    "root.platform.schedules.idle",
+                    "idle",
+                    true,
+                    60_000L,
+                    "",
+                    "UTC",
+                    "",
+                    actionJson,
+                    null,
+                    null
+            );
+            when(scheduleObjectService.listEnabled()).thenReturn(List.of(schedule));
+
+            scheduler.tickSchedules();
+
+            verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
+            verify(scheduleObjectService, never()).recordError(any(), any());
+            verify(scheduleObjectService).recordTick(eq("root.platform.schedules.idle"), any(), isNull());
+            org.mockito.Mockito.clearInvocations(functionService, scheduleObjectService);
+        }
+    }
+
+    @Test
     void blankScheduleActionIsNotATick() {
         ObjectMapper mapper = new ObjectMapper();
         assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "")).isTrue();

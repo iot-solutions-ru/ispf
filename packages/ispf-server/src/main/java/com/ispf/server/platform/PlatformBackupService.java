@@ -140,6 +140,7 @@ public class PlatformBackupService {
         int created = 0;
         int updated = 0;
         int skipped = 0;
+        List<String> schedulePaths = new ArrayList<>();
         for (BackupNode node : document.nodes()) {
             if (node.path().equals(ROOT_PATH)) {
                 continue;
@@ -156,6 +157,12 @@ public class PlatformBackupService {
                 updateNode(node);
                 updated++;
             }
+            if (node.type() == ObjectType.SCHEDULE) {
+                schedulePaths.add(node.path());
+            }
+        }
+        for (String schedulePath : schedulePaths) {
+            scheduleObjectService.requireStoredActionTarget(schedulePath);
         }
         return new ImportResult(preview, created, updated, skipped, false);
     }
@@ -202,6 +209,9 @@ public class PlatformBackupService {
                 node.templateId()
         );
         applyNodeConfig(childPath, node);
+        if (node.type() == ObjectType.SCHEDULE) {
+            scheduleObjectService.requireStoredActionTarget(childPath);
+        }
         return childPath;
     }
 
@@ -399,7 +409,7 @@ public class PlatformBackupService {
             restoreVariable(path, variable);
         }
         if (scheduleActionType != null && scheduleActionJson != null) {
-            scheduleObjectService.storeActionPair(
+            scheduleObjectService.storeActionPairDeferringTarget(
                     path,
                     snapshotText(scheduleActionType),
                     snapshotText(scheduleActionJson)

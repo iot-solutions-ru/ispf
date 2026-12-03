@@ -33,7 +33,8 @@ import {
   setFieldValue,
 } from "../../utils/ui/record";
 import { applyRemoteVariables } from "../../utils/object/objectPropertiesRemoteSync";
-import { orderScheduleVariableWrites } from "../../utils/object/scheduleActionSave";
+import { splitScheduleActionPair } from "../../utils/object/scheduleActionSave";
+import { replaceScheduleAction } from "../../api/platformSchedules";
 import IconPicker from "../icons/IconPicker";
 import ObjectTreeIcon from "../icons/ObjectTreeIcon";
 import VariableFieldEditor from "./VariableFieldEditor";
@@ -482,11 +483,19 @@ export default function ObjectPropertiesEditor({
           variableWrites.push({ name: variable.name, value: current });
         }
       }
-      const orderedWrites = editorQuery.data.object.type === "SCHEDULE"
-        ? orderScheduleVariableWrites(variableWrites)
-        : variableWrites;
-      for (const write of orderedWrites) {
+      const schedulePair = editorQuery.data.object.type === "SCHEDULE"
+        ? splitScheduleActionPair(variableWrites)
+        : { rest: variableWrites, pair: null };
+      for (const write of schedulePair.rest) {
         await setVariable(path, write.name, write.value, writeOpts);
+      }
+      if (schedulePair.pair) {
+        await replaceScheduleAction(
+          path,
+          schedulePair.pair.actionType,
+          schedulePair.pair.actionJson,
+          writeOpts,
+        );
       }
       for (const variable of editorQuery.data.variables) {
         const currentHistory = state.variableHistory[variable.name];

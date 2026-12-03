@@ -434,31 +434,85 @@ public class ScheduleObjectService {
     }
 
     /**
-     * Stores {@code actionType} and {@code actionJson} as one pair. A blank type is
-     * {@code invoke_function}. The values already on the node are not consulted, so a backup
-     * import or a bundle upsert can replace a {@code write_point} pair with an invoke pair
-     * without a transitional write. An invoke target is stored as the canonical path and the
-     * trimmed function name.
+     * Stores {@code actionType} and {@code actionJson} as one pair. A blank action stays blank
+     * so a tick does not invoke it. A non-blank action with a blank type is {@code invoke_function}.
+     * The values already on the node are not consulted. An invoke target is stored as the
+     * canonical path and the trimmed function name. One optimistic-revision check covers both fields.
      */
     public void storeActionPair(String path, String actionType, String actionJson) {
-        StoredAction action = normalizeIncomingActionPair(actionType, actionJson);
+        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true));
+    }
+
+    /**
+     * Same format checks as {@link #storeActionPair}, without requiring the invoke target to exist yet.
+     * Backup import uses this while nodes are still being created, then
+     * {@link #requireStoredActionTarget(String)} after the tree is complete.
+     */
+    public void storeActionPairDeferringTarget(String path, String actionType, String actionJson) {
+        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false));
+    }
+
+    /**
+     * After every imported node exists, require an invoke target and store its canonical path.
+     * A blank action and {@code write_point} do not require the device to exist.
+     */
+    public void requireStoredActionTarget(String path) {
+        PlatformObject node = objectManager.require(path);
+        if (node.type() != ObjectType.SCHEDULE) {
+            return;
+        }
+        String type = readString(node, "actionType").orElse("").trim();
+        String json = readString(node, "actionJson").orElse("");
+        if (!ACTION_INVOKE_FUNCTION.equals(type) || json.isBlank()) {
+            return;
+        }
+        Map<String, Object> action = readActionObject(json);
+        if (isBlankAction(action)) {
+            return;
+        }
+        String canonical = storeInvokeAction(action, json);
+        if (!canonical.equals(json)) {
+            storePreparedAction(path, new StoredAction(type, canonical));
+        }
+    }
+
+    private void storePreparedAction(String path, StoredAction action) {
+        com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation =
+                com.ispf.server.object.ObjectRevisionContext.expectation();
         boolean previous = normalizedWrite.get();
         normalizedWrite.set(Boolean.TRUE);
         try {
             setString(path, "actionType", action.type());
+            advanceRevisionExpectation(expectation);
             setString(path, "actionJson", action.json());
         } finally {
             normalizedWrite.set(previous);
+            if (expectation == null) {
+                com.ispf.server.object.ObjectRevisionContext.setExpectation(null, false);
+            } else {
+                com.ispf.server.object.ObjectRevisionContext.setExpectation(
+                        expectation.expectedRevision(),
+                        expectation.forceOverwrite()
+                );
+            }
         }
     }
 
+    private static void advanceRevisionExpectation(
+            com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation
+    ) {
+        if (expectation == null || expectation.forceOverwrite() || expectation.expectedRevision() == null) {
+            return;
+        }
+        com.ispf.server.object.ObjectRevisionContext.setExpectation(expectation.expectedRevision() + 1, false);
+    }
+
     /**
-     * Bundle upsert writes both action fields in one call. A blank type is {@code invoke_function},
-     * the blueprint default and the type a tick runs when the field was never set. The returned
-     * JSON for an invoke action uses the canonical object path and the trimmed function name.
-     * Both fields are then stored together, so the node never keeps a mismatched pair.
+     * A blank action is stored blank, not as {@code invoke_function}, so a tick does not try to
+     * run it. A non-blank payload with a blank type is checked as {@code invoke_function}.
+     * When {@code requireTargets} is false, the invoke object and function are not looked up yet.
      */
-    private StoredAction normalizeIncomingActionPair(String actionType, String actionJson) {
+    private StoredAction normalizeIncomingActionPair(String actionType, String actionJson, boolean requireTargets) {
         String requested = actionType == null ? "" : actionType.trim();
         String type = requested.isEmpty() ? ACTION_INVOKE_FUNCTION : requested;
         if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type)) {
@@ -481,7 +535,19 @@ public class ScheduleObjectService {
         if (isWritePointShape(action)) {
             throw new IllegalArgumentException("actionJson write_point does not match actionType invoke_function");
         }
+        requireInvokeShape(action);
+        if (!requireTargets) {
+            return new StoredAction(type, actionJson);
+        }
         return new StoredAction(type, storeInvokeAction(action, actionJson));
+    }
+
+    /**
+     * A blank requested type with a blank action stays blank. Storing {@code invoke_function}
+     * would make the tick parse that empty payload and record {@code lastError} on every poll.
+     */
+    private static String blankTypeStaysBlank(String requested, String effective) {
+        return requested.isEmpty() ? "" : effective;
     }
 
     /**
@@ -492,14 +558,6 @@ public class ScheduleObjectService {
      * object and function): write that, then the new type, then the new payload. Bundle
      * {@link #upsert} does not use this gap; it stores a checked pair in one call.
      */
-    /**
-     * A blank requested type with a blank action stays blank. Storing {@code invoke_function}
-     * would make the tick parse that empty payload and record {@code lastError} on every poll.
-     */
-    private static String blankTypeStaysBlank(String requested, String effective) {
-        return requested.isEmpty() ? "" : effective;
-    }
-
     private static String effectiveActionType(String actionType) {
         String type = actionType == null ? "" : actionType.trim();
         return type.isEmpty() ? ACTION_INVOKE_FUNCTION : type;
@@ -560,12 +618,18 @@ public class ScheduleObjectService {
         return storeInvokeAction(action, text);
     }
 
-    private String storeInvokeAction(Map<String, Object> action, String original) {
+    private static void requireInvokeShape(Map<String, Object> action) {
         if (!action.containsKey("objectPath") || !action.containsKey("functionName")
-                || !(action.get("objectPath") instanceof String objectPath)
-                || !(action.get("functionName") instanceof String functionName)) {
+                || !(action.get("objectPath") instanceof String)
+                || !(action.get("functionName") instanceof String)) {
             throw new IllegalArgumentException("actionJson requires string objectPath and functionName");
         }
+    }
+
+    private String storeInvokeAction(Map<String, Object> action, String original) {
+        requireInvokeShape(action);
+        String objectPath = (String) action.get("objectPath");
+        String functionName = (String) action.get("functionName");
         ActionTarget checked = requireActionTarget(objectPath, functionName);
         if (checked.objectPath().equals(objectPath) && checked.functionName().equals(functionName)) {
             return original;
