@@ -253,6 +253,28 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * Direct variable write. Create and update already reject a non-positive interval.
+     * A stored negative value would still be clamped to one millisecond on an empty cron.
+     */
+    public static void validateExternalInterval(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.SCHEDULE
+                || !"intervalMs".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof Number number)) {
+            throw new IllegalArgumentException("intervalMs must be positive");
+        }
+        requirePositiveInterval(number.longValue());
+    }
+
     private static void requirePositiveInterval(Long intervalMs) {
         if (intervalMs != null && intervalMs <= 0) {
             throw new IllegalArgumentException("intervalMs must be positive");
