@@ -53,6 +53,21 @@ val serverProject = project(":packages:ispf-server")
 
 tasks.named<ProcessResources>("processResources") {
     dependsOn(rootProject.tasks.named("buildContextPack"))
+    // Ship the pack just built from this checkout. The committed
+    // src/main/resources copy stays untouched so a pull request does not have to
+    // regenerate it; doLast replaces it on the classpath output only.
+    val generatedPack = rootProject.layout.buildDirectory.file("generated/ai/context-pack.json")
+    inputs.file(generatedPack).withPropertyName("generatedContextPack")
+    val resourceRoot = destinationDirectory
+    doLast {
+        val generated = generatedPack.get().asFile
+        if (!generated.isFile) {
+            throw GradleException("Context pack was not generated: $generated")
+        }
+        val dest = resourceRoot.get().asFile.resolve("ai/context-pack.json")
+        dest.parentFile.mkdirs()
+        generated.copyTo(dest, overwrite = true)
+    }
 }
 
 tasks.named<Test>("test") {

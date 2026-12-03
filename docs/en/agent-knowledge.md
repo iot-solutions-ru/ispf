@@ -619,12 +619,12 @@ Use `search_context` with `topic` or keywords from this table.
 
 ## ContextPack and MCP resources
 
-- Build: `python tools/ai-pack/build.py` -> `ai/context-pack.json`
+- Build check: `python tools/ai-pack/build.py --check`. Do not commit the regenerated pack; the Context pack workflow updates both committed copies on `main`.
 - MCP: `contextpack://doc-chunks`, `contextpack://feature-index`, `contextpack://example-summaries`
 - Briefing: `PlatformBriefingService` - drivers, examples, live tree snapshot
 
 ---
 
-*Update this file when new approaches are added (ADR, REQ-PF), when Web Console UI<->API coverage expands, and when docChunks are rebuilt (`python tools/ai-pack/build.py`).*
+*Update this file when new approaches are added (ADR, REQ-PF) and when Web Console UI<->API coverage expands. Doc chunks are rebuilt on `main` by the Context pack workflow (`python tools/ai-pack/build.py --check` to verify a branch).*
 
 **Last knowledge update:** 2026-06-30 - UI<->API parity ~100% (Application lifecycle, platform schedules, semantic export, workflow instance control, federation proxy invoke, device TZ resolve); prod **0.9.60**.

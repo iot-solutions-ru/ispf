@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/changelog/assemble.py. Does not edit the real changelogs."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("assemble", Path(__file__).with_name("assemble.py"))
+assemble = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(assemble)
+
+EN_TEMPLATE = """# Changelog
+
+## [Unreleased]
+
+### Added
+
+- already noted
+
+## [1.0.19] - 2026-11-29
+
+### Added
+
+- previous
+
+[Unreleased]: https://github.com/iot-solutions-ru/ispf/compare/v1.0.0...HEAD
+[1.0.19]: https://github.com/iot-solutions-ru/ispf/compare/v1.0.0...v1.0.19
+"""
+
+RU_TEMPLATE = """# Журнал
+
+## [Unreleased]
+
+### Добавлено
+
+- уже было
+
+## [1.0.19] - 2026-11-29
+
+### Добавлено
+
+- прошлое
+"""
+
+
+class AssembleTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._saved = (
+            assemble.EN_DIR,
+            assemble.RU_DIR,
+            assemble.EN_CHANGELOG,
+            assemble.RU_CHANGELOG,
+            assemble.ROOT,
+        )
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        assemble.ROOT = root
+        assemble.EN_DIR = root / "changelog.d"
+        assemble.RU_DIR = root / "docs" / "ru" / "changelog.d"
+        assemble.EN_CHANGELOG = root / "CHANGELOG.md"
+        assemble.RU_CHANGELOG = root / "docs" / "ru" / "changelog.md"
+        assemble.EN_DIR.mkdir(parents=True)
+        assemble.RU_DIR.mkdir(parents=True)
+        assemble.EN_CHANGELOG.write_text(EN_TEMPLATE, encoding="utf-8")
+        assemble.RU_CHANGELOG.parent.mkdir(parents=True, exist_ok=True)
+        assemble.RU_CHANGELOG.write_text(RU_TEMPLATE, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        (
+            assemble.EN_DIR,
+            assemble.RU_DIR,
+            assemble.EN_CHANGELOG,
+            assemble.RU_CHANGELOG,
+            assemble.ROOT,
+        ) = self._saved
+        self.tmp.cleanup()
+
+    def _write_pair(self, name: str, en: str, ru: str) -> None:
+        (assemble.EN_DIR / name).write_text(en, encoding="utf-8")
+        (assemble.RU_DIR / name).write_text(ru, encoding="utf-8")
+
+    def test_assemble_inserts_under_release_heading_and_deletes_fragments(self) -> None:
+        self._write_pair(
+            "changed-topic.md",
+            "### Changed\n\n- English note.\n",
+            "### Изменено\n\n- Русская заметка.\n",
+        )
+        self._write_pair(
+            "fixed-other.md",
+            "### Fixed\n\n- English fix.\n",
+            "### Исправлено\n\n- Русское исправление.\n",
+        )
+        (assemble.EN_DIR / "README.md").write_text("### Added\n\n- not a fragment\n", encoding="utf-8")
+
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        self.assertLess(en.index("## [Unreleased]"), en.index("## [1.2.3] - 2026-12-03"))
+        self.assertLess(en.index("## [1.2.3] - 2026-12-03"), en.index("## [1.0.19]"))
+        self.assertIn("### Changed\n\n- English note.", en)
+        self.assertIn("### Fixed\n\n- English fix.", en)
+        self.assertNotIn("Русская", en)
+        self.assertNotIn("not a fragment", en)
+        self.assertIn("[1.2.3]: https://github.com/iot-solutions-ru/ispf/compare/v1.0.19...v1.2.3", en)
+        self.assertIn("- Русская заметка.", ru)
+        self.assertIn("### Исправлено", ru)
+        self.assertNotIn("[1.2.3]:", ru)
+        self.assertFalse((assemble.EN_DIR / "changed-topic.md").exists())
+        self.assertFalse((assemble.RU_DIR / "fixed-other.md").exists())
+        self.assertTrue((assemble.EN_DIR / "README.md").exists())
+        self.assertIn("- already noted", en)
+
+    def test_dry_run_keeps_fragments(self) -> None:
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- One.\n",
+            "### Добавлено\n\n- Один.\n",
+        )
+        before = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertFalse(assemble.assemble("1.2.3", "2026-12-03", dry_run=True))
+        self.assertEqual(before, assemble.EN_CHANGELOG.read_text(encoding="utf-8"))
+        self.assertTrue((assemble.EN_DIR / "added-one.md").exists())
+
+    def test_no_fragments_is_a_no_op(self) -> None:
+        before = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertFalse(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        self.assertEqual(before, assemble.EN_CHANGELOG.read_text(encoding="utf-8"))
+
+    def test_duplicate_version_is_rejected(self) -> None:
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- One.\n",
+            "### Добавлено\n\n- Один.\n",
+        )
+        with self.assertRaises(assemble.FragmentError):
+            assemble.assemble("1.0.19", "2026-12-03", dry_run=False)
+
+    def test_unpaired_fragment_is_rejected(self) -> None:
+        (assemble.EN_DIR / "added-one.md").write_text("### Added\n\n- One.\n", encoding="utf-8")
+        with self.assertRaises(assemble.FragmentError) as caught:
+            assemble.paired_fragments()
+        self.assertIn("docs/ru/changelog.d/added-one.md", str(caught.exception))
+
+    def test_unknown_category_and_missing_bullet(self) -> None:
+        path = assemble.EN_DIR / "added-one.md"
+        path.write_text("### Whatever\n\n- No.\n", encoding="utf-8")
+        with self.assertRaises(assemble.FragmentError):
+            assemble.parse_fragment(path.read_text(encoding="utf-8"), Path("changelog.d/added-one.md"))
+        path.write_text("### Added\n\nNo bullet here.\n", encoding="utf-8")
+        with self.assertRaises(assemble.FragmentError):
+            assemble.parse_fragment(path.read_text(encoding="utf-8"), Path("changelog.d/added-one.md"))
+
+    def test_fragments_merge_in_filename_order(self) -> None:
+        self._write_pair("added-b.md", "### Added\n\n- Beta.\n", "### Добавлено\n\n- Бета.\n")
+        self._write_pair("added-a.md", "### Added\n\n- Alpha.\n", "### Добавлено\n\n- Альфа.\n")
+        assemble.assemble("1.2.4", "2026-12-03", dry_run=False)
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertLess(en.index("- Alpha."), en.index("- Beta."))
+
+    def test_require_assembled_fails_while_fragments_exist(self) -> None:
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- One.\n",
+            "### Добавлено\n\n- Один.\n",
+        )
+        self.assertEqual(assemble.main(["--require-assembled"]), 1)
+        self.assertEqual(assemble.main(["--pending"]), 0)
+        self.assertEqual(assemble.main(["--check"]), 0)
+
+    def test_note_satisfied_by_fragment_or_legacy_edit(self) -> None:
+        self.assertEqual(
+            assemble.changelog_note_satisfied(["changelog.d/added-one.md", "src/App.java"]),
+            "fragment",
+        )
+        self.assertEqual(
+            assemble.changelog_note_satisfied(["docs/ru/changelog.d/added-one.md"]),
+            "fragment",
+        )
+        self.assertEqual(assemble.changelog_note_satisfied(["CHANGELOG.md"]), "legacy")
+        self.assertEqual(assemble.changelog_note_satisfied(["docs/ru/changelog.md"]), "legacy")
+        self.assertEqual(
+            assemble.changelog_note_satisfied(["changelog.d/README.md", "CHANGELOG.md"]),
+            "legacy",
+        )
+        self.assertEqual(assemble.changelog_note_satisfied(["README.md"]), "none")
+
+
+if __name__ == "__main__":
+    raise SystemExit(unittest.main())

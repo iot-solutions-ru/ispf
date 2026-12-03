@@ -36,11 +36,13 @@ See [0004-ai-artifact-generation-gates](decisions/0004-ai-artifact-generation-ga
 Build from code registries, docs, and `examples/*/bundle.json` (`--check` verifies registry parity without writing files; `--output <path>` writes a single artifact):
 
 ```bash
-python tools/ai-pack/build.py
 python tools/ai-pack/build.py --check
+python tools/ai-pack/build.py --output /tmp/ispf-context-pack.json
 ```
 
-Outputs:
+`bootRun` and tests build a fresh pack into `build/generated/ai/context-pack.json` and put that file on the classpath. They do not modify the committed copies. Pull requests must not commit a regenerated pack. The [Context pack workflow](../../.github/workflows/context-pack.yml) rewrites both committed copies on `main` (and when a `v*` tag is pushed) when the payload changes. `generatedAt` and `contentSha256` alone do not count as a change.
+
+Committed copies (one document, kept identical):
 
 - `ai/context/generated/ispf-context-pack.json`
 - `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`
@@ -61,7 +63,7 @@ Pack metadata: `embeddingModel`, `embeddingDims`, `embeddingCoverage`. Runtime q
 
 Primary agent router doc: [agent-knowledge](agent-knowledge.md) (`search_context topic=agent-knowledge`). Readiness gaps: `search_context topic=gaps`.
 
-CI and release workflows run `python tools/ai-pack/build.py` before server tests/build (`ISPF_VERSION` from tag in release).
+Pull-request CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary file. It does not require the committed pack to match the branch. The release workflow builds the pack for the tag into the JAR via Gradle; the committed copies on `main` are updated by the Context pack workflow. `ISPF_VERSION` on a release build comes from the tag.
 
 ### Context pack v2 (BL-182)
 

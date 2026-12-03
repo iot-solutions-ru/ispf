@@ -177,5 +177,5 @@ Wave 8 program mean ~9.8 — **retracted** after code audit 2026-07-08.
 3. Program wave columns (if used) track BL shipment only — never substitute for code verified.
 4. Link evidence to tests, `packages/` paths, and evidence JSON/MD — not roadmap claims alone.
 5. Lab PASS items in [parked-backlog](parked-backlog.md) become scorecard inputs only on a **named full audit** (this document).
-6. Refresh AI `competitiveGapIndex` via `python tools/ai-pack/build.py` after matrix edits.
+6. After matrix edits, check the context pack with `python tools/ai-pack/build.py --check`. Do not commit the regenerated JSON; the Context pack workflow updates `competitiveGapIndex` on `main`.
 7. **AI-authoring lane** weights/scores: update only with an explicit note (not folded into the classic 14-dim mean). A named pin audit may later replace the judgment column. 2026-10-13: guarantees 8.0→8.3 and air-gap 7.5→7.7 are **Partial** (see the lane section).

@@ -15,6 +15,8 @@ bundle changelogs (those live in each package manifest).
 
 Russian summary: [docs/ru/changelog.md](docs/ru/changelog.md).
 
+**Pull requests** add a fragment under [changelog.d/](changelog.d/) and [docs/ru/changelog.d/](docs/ru/changelog.d/). Do not add bullets here; `python tools/changelog/assemble.py --version <version>` does that under the release heading.
+
 ## [Unreleased]
 
 ### Added

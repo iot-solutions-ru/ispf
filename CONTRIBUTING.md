@@ -15,10 +15,31 @@ rights described in [CLA.md](CLA.md) (dual licensing / commercial relicensing).
    (binary extensions must be allow-listed there, files > 2 MiB need a reason, ui-pack zips live only under
    `examples/marketplace-catalog/` within a 20 MiB budget). Publish anything else as a CI/Release artifact.
 4. See [docs/en/plugins.md](docs/en/plugins.md) and [docs/en/license.md](docs/en/license.md) for boundaries.
-5. For user-visible platform changes, add a bullet under **`[Unreleased]`** in
-   [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog). Move that section into a versioned
-   heading when bumping `gradle.properties` `version=`. Russian summary:
-   [docs/ru/changelog.md](docs/ru/changelog.md).
+5. For a user-visible platform change, add a changelog fragment instead of editing
+   [CHANGELOG.md](CHANGELOG.md) or [docs/ru/changelog.md](docs/ru/changelog.md).
+   Use the same file name in both directories:
+
+   - `changelog.d/<name>.md` — English, one `### Added` / `Changed` / `Deprecated` /
+     `Removed` / `Fixed` / `Security` section and `- ` bullets
+   - `docs/ru/changelog.d/<name>.md` — Russian (`### Добавлено` / `Изменено` /
+     `Устарело` / `Удалено` / `Исправлено` / `Безопасность`)
+
+   Before tagging a release, assemble the fragments under the version heading and
+   commit the result (the release workflow rejects a tag while fragments are still
+   present):
+
+   ```bash
+   python tools/changelog/assemble.py --version 1.2.3
+   ```
+
+   Russian guide: [docs/ru/contributing.md](docs/ru/contributing.md).
+6. Do not commit the AI context pack. `ai/context/generated/ispf-context-pack.json`
+   and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` are the same
+   generated document. `bootRun` and tests build a fresh pack into `build/generated/`
+   and do not modify those files. The Context pack workflow
+   (`.github/workflows/context-pack.yml`) regenerates both on `main` and when a `v*`
+   tag is pushed. Pull-request CI runs `python tools/ai-pack/build.py --check` and a
+   full build to a temporary file; it does not require the committed pack to be current.
 
 ## Driver changes
 

@@ -28,11 +28,18 @@ ISPF включает встроенные средства автоматиза
 Пакет знаний собирается из актуальных кодовых реестров, документации и эталонных примеров `examples/*/bundle.json` (флаг `--check` проверяет отсутствие расхождений с кодом без перезаписи файлов; `--output <путь>` пишет единичный артефакт):
 
 ```bash
-python tools/ai-pack/build.py
 python tools/ai-pack/build.py --check
+python tools/ai-pack/build.py --output /tmp/ispf-context-pack.json
 ```
 
-Скрипт формирует файл `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`, содержащий:
+`bootRun` и тесты собирают свежий пакет в `build/generated/ai/context-pack.json` и кладут его в classpath. Закоммиченные копии они не меняют. Pull request не должен их коммитить. Workflow [Context pack](../../.github/workflows/context-pack.yml) перезаписывает обе копии на `main` (и при теге `v*`), когда меняется содержимое, а не только `generatedAt` и `contentSha256`.
+
+Закоммиченные копии (один документ, они совпадают побайтно):
+
+- `ai/context/generated/ispf-context-pack.json`
+- `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`
+
+Файл на classpath содержит:
 - автоматически извлечённые из реестров сервера и консоли `bundle.json` (`bundle.schema.json` / `BundleManifest`), шаги скриптовых функций (`FunctionScriptValidator` / `FunctionScriptEngine`) и типы виджетов (`BundleManifestValidator` / `dashboard.ts`);
 - каталог драйверов (`driverCatalog`, включая `maturity`, `readiness`, `evidence`, `capabilities`), список возможностей (`featureIndex`) и сводки примеров (`exampleSummaries`);
 - разбитую на фрагменты документацию (`docChunks`) с векторными и лексическими индексами для гибридного поиска (`search_context`, [ADR-0077](../en/decisions/0077-contextpack-hybrid-retrieval.md)).

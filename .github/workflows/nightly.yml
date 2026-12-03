@@ -40,8 +40,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build AI context pack
-        run: ISPF_VERSION=0.9.2 python tools/ai-pack/build.py
+      - name: Build AI context pack from this branch
+        run: python tools/ai-pack/build.py --output "${RUNNER_TEMP}/ispf-context-pack.json"
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -133,6 +133,10 @@ jobs:
           path: nightly-*.log
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Committed context pack was left untouched
+        if: success()
+        run: git diff --exit-code -- ai/context/generated/ispf-context-pack.json packages/ispf-ai-agent/src/main/resources/ai/context-pack.json
 
       - name: Stop Gradle daemon
         if: always()

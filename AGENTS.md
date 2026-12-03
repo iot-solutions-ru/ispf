@@ -6,7 +6,7 @@ Start both processes below with the `local` profile. The run is finished when `h
 
 A source run has two processes. The Java API listens on 8080. The Vite dev server serves the console on 5173, applies console edits without a rebuild, and proxies `/api` and `/ws` to 8080. The portable zip, the container, and a release JAR built with `-PembedWebConsole=true` serve the console and the API from one process on 8080; `bootRun` does not. Describe the two ports to the user as the normal layout of a source run. Details: `docs/en/getting-started.md` § Why two processes (and two ports)?.
 
-The wrapper uses `JAVA_HOME` when that variable is set, otherwise a JDK on `PATH`. That JDK must be 17 through 27. The server compiles and runs on JDK 25. The Foojay plugin in `settings.gradle.kts` downloads 25 when JDK 25 is not already installed. Python 3 must be on `PATH`: `bootRun` regenerates the AI context pack before the server starts. Node.js 20+ is required for the Web Console. The portable zip is a different path: that JAR needs JDK 25 on the machine that runs `start.bat` / `start.sh`, and it serves the console on port 8080.
+The wrapper uses `JAVA_HOME` when that variable is set, otherwise a JDK on `PATH`. That JDK must be 17 through 27. The server compiles and runs on JDK 25. The Foojay plugin in `settings.gradle.kts` downloads 25 when JDK 25 is not already installed. Python 3 must be on `PATH`: `bootRun` builds a fresh AI context pack into `build/generated/` for the process it starts. That build does not modify the committed pack files. Node.js 20+ is required for the Web Console. The portable zip is a different path: that JAR needs JDK 25 on the machine that runs `start.bat` / `start.sh`, and it serves the console on port 8080.
 
 ### Terminal 1 — API
 
@@ -55,6 +55,17 @@ POST /api/v1/solutions/marketplaces/default-publisher/listings/<slug>/install
 `operator` is 403 on that install. A companion screen lands at `/apps/<appId>/`. Direct `POST /api/v1/applications/.../deploy` still requires a signed license when that check is on. Details: `docs/en/marketplace.md`.
 
 The built-in virtual cluster is not a marketplace card. `POST /api/v1/platform/presets/virt-cluster` with an `admin` or `developer` token installs it. Paths and the operator URL: `docs/en/virt-cluster.md`. If `bootRun` reports port 8080 already in use, `GET /api/v1/info` (no token) returns `version`, `javaVersion`, and `environment`. That call does not name the checkout directory. `GET /api/v1/auth/config` returns `mode`. With a token, `GET /api/v1/platform/effective-config` includes `profile.activeProfiles` when a Spring profile is active. A process with no profile omits that field.
+
+## Pull requests
+
+Do not commit a regenerated AI context pack. The committed copies are `ai/context/generated/ispf-context-pack.json` and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` (the same document). `bootRun` and tests write a fresh pack under `build/generated/` and leave those files alone. The Context pack workflow regenerates both copies on `main` (and when a `v*` tag is pushed). To confirm the branch still builds the pack: `python tools/ai-pack/build.py --check`.
+
+Do not edit `CHANGELOG.md` or `docs/ru/changelog.md`. Add a fragment pair instead, same file name in both directories:
+
+- `changelog.d/<name>.md` (English)
+- `docs/ru/changelog.d/<name>.md` (Russian)
+
+`python tools/changelog/assemble.py --version <version>` moves the fragments under the release heading and deletes them. That commit is what gets tagged.
 
 ## Logic objects (hard rule — canon)
 

@@ -35,7 +35,7 @@
 | **Собрать и перенести готовое прикладное решение** | [Руководство разработчика решений](solution-developer-guide.md) · [Архитектурные правила решений](application-principles.md) · [API приложений](applications.md) |
 | **Написать отдельный веб-интерфейс оператора на React** | [Внешний React-интерфейс (IDE и UI-пакеты)](external-ide.md) |
 | **Развернуть сервер в продакшене или закрытом контуре** | [Развёртывание и настройка](deployment.md) · [Установка без интернета (air-gap)](air-gap-deployment.md) · [Безопасность и права](security.md) · [Мониторинг и диагностика](observability.md) |
-| **Разрабатывать саму платформу ISPF** | [Локальная сборка и проверка](getting-started.md#контрибут-локальный-dev--qa) · [Тестирование](testing.md) · [Архитектура сервера](architecture.md) · [Архитектурные решения (ADR)](decisions/readme.md) |
+| **Разрабатывать саму платформу ISPF** | [Участие в разработке](contributing.md) · [Локальная сборка и проверка](getting-started.md#контрибут-локальный-dev--qa) · [Тестирование](testing.md) · [Архитектура сервера](architecture.md) · [Архитектурные решения (ADR)](decisions/readme.md) |
 
 Метки готовности разделов (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) расшифрованы в [doc-status.md](doc-status.md). Что мы пока **не** заявляем: [Известные ограничения](known-limitations.md) · [Parked backlog](parked-backlog.md). История изменений релизов: [changelog.md](changelog.md) (полный журнал — [CHANGELOG.md](../../CHANGELOG.md)).
 

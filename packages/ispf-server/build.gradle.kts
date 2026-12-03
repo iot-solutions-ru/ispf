@@ -180,6 +180,8 @@ springBoot {
 }
 
 tasks.named<ProcessResources>("processResources") {
+    // Builds the pack into build/generated. The classpath copy is applied by
+    // ispf-ai-agent processResources; the committed JSON is not rewritten.
     dependsOn(rootProject.tasks.named("buildContextPack"))
     from(rootProject.file("gradle/driver-packs.json")) {
         into("driver-pack")

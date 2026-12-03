@@ -36,8 +36,8 @@ python tools/docs-audit/audit_en_language.py
 ./gradlew :packages:ispf-server:test --tests "com.ispf.server.docs.AdrHonestyGateTest" -Dispf.test.skipLoad=true
 ```
 
-При добавлении новых возможностей или примеров `examples/*/bundle.json` также пересоберите пакет знаний для ИИ-студии:
+При добавлении новых возможностей или примеров `examples/*/bundle.json` проверьте, что пакет знаний собирается. Закоммиченные копии обновляет workflow на `main`; в pull request их не коммитьте:
 
 ```bash
-python tools/ai-pack/build.py
+python tools/ai-pack/build.py --check
 ```

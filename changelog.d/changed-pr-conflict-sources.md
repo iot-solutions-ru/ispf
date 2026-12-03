@@ -1,0 +1,4 @@
+### Changed
+
+- Pull requests leave the committed AI context pack alone. `ai/context/generated/ispf-context-pack.json` and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` are regenerated together by the Context pack workflow after a push to `main` (and when a `v*` tag is pushed). Local `bootRun` and tests build a fresh pack under `build/generated/` and do not modify those files. Pull-request CI still builds the pack from the branch and does not require the committed copies to be current.
+- Release notes for a pull request go in `changelog.d/<name>.md` and `docs/ru/changelog.d/<name>.md` instead of `CHANGELOG.md` and `docs/ru/changelog.md`. `python tools/changelog/assemble.py --version <version>` moves those fragments under the release heading and deletes them. The two changelog files use a `union` merge until open branches stop editing them directly.

@@ -1,0 +1,5 @@
+# Interim: pull requests used to prepend a line to these files. union keeps both
+# sides without a conflict marker while open branches still edit them. New notes
+# belong in changelog.d/ and docs/ru/changelog.d/.
+CHANGELOG.md merge=union
+docs/ru/changelog.md merge=union

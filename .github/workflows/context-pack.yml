@@ -1,0 +1,40 @@
+name: Context pack
+
+# Regenerates the committed AI context pack on main (and when a release tag is
+# pushed) and commits both copies together. Pull requests must not commit the
+# pack; pr-fast still builds it from the branch sources.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: context-pack-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    # The commit this workflow pushes is authored by github-actions[bot] and
+    # would otherwise rebuild the same pack. Manual runs still rebuild.
+    # A release tag pushed by a person still runs.
+    if: github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Regenerate the committed context pack and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ai-pack/commit-committed-pack.sh

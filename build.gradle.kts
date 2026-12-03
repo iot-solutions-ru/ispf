@@ -510,13 +510,14 @@ tasks.register("testNightlyBackend") {
 }
 
 val contextPackScript = layout.projectDirectory.file("tools/ai-pack/build.py")
-val contextPackResource = layout.projectDirectory.file(
-    "packages/ispf-ai-agent/src/main/resources/ai/context-pack.json"
-)
+// Build output only. The committed copies under ai/context/generated and
+// packages/ispf-ai-agent/.../context-pack.json are updated on main by the
+// Context pack workflow, not by bootRun or a pull request.
+val generatedContextPack = layout.buildDirectory.file("generated/ai/context-pack.json")
 
 tasks.register<Exec>("buildContextPack") {
     group = "ai"
-    description = "Regenerate ai/context-pack.json from docs and examples (FW-41); runs before server bootJar"
+    description = "Build the AI context pack into build/generated (does not modify the committed JSON copies)"
     val python = listOf("python3", "python").firstOrNull { cmd ->
         try {
             providers.exec {
@@ -531,7 +532,12 @@ tasks.register<Exec>("buildContextPack") {
             false
         }
     } ?: if (org.gradle.internal.os.OperatingSystem.current().isWindows) "python" else "python3"
-    commandLine(python, contextPackScript.asFile.absolutePath)
+    commandLine(
+        python,
+        contextPackScript.asFile.absolutePath,
+        "--output",
+        generatedContextPack.get().asFile.absolutePath,
+    )
     environment("ISPF_VERSION", version.toString())
     inputs.file(contextPackScript)
     inputs.file(layout.projectDirectory.file("tools/driver-readiness-audit.py"))
@@ -555,5 +561,5 @@ tasks.register<Exec>("buildContextPack") {
     )
     inputs.dir(layout.projectDirectory.dir("docs/en"))
     inputs.dir(layout.projectDirectory.dir("examples"))
-    outputs.file(contextPackResource)
+    outputs.file(generatedContextPack)
 }

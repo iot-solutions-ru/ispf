@@ -1,0 +1,4 @@
+### Изменено
+
+- Pull request больше не коммитит пересобранный пакет контекста ИИ. Файлы `ai/context/generated/ispf-context-pack.json` и `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` вместе обновляет workflow Context pack после push в `main` (и при теге `v*`). Локальные `bootRun` и тесты собирают свежий пакет в `build/generated/` и эти файлы не меняют. CI pull request по-прежнему собирает пакет из исходников ветки и не требует, чтобы закоммиченные копии были актуальны.
+- Заметки к pull request кладут в `changelog.d/<имя>.md` и `docs/ru/changelog.d/<имя>.md`, а не в `CHANGELOG.md` и `docs/ru/changelog.md`. `python tools/changelog/assemble.py --version <версия>` переносит фрагменты под заголовок релиза и удаляет их. Для двух файлов журнала задан merge `union`, пока открытые ветки не перестанут править их напрямую.
