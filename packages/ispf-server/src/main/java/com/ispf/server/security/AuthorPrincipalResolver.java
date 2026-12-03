@@ -11,6 +11,8 @@ import com.ispf.server.tenant.DelegatedTenantAuthenticationDetails;
 import com.ispf.server.tenant.TenantPaths;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -28,6 +30,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 
 /**
@@ -37,6 +41,13 @@ import java.util.function.Supplier;
  */
 @Service
 public class AuthorPrincipalResolver implements AuthorInvocationScope {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthorPrincipalResolver.class);
+    private static final long UNRESOLVED_AUTHOR_WARN_INTERVAL_MS = 10 * 60 * 1000L;
+    private static final int UNRESOLVED_AUTHOR_WARN_KEYS_MAX = 10_000;
+    static final String UNOWNED_PRINCIPAL = RESERVED_PRINCIPAL_PREFIX + "unowned";
+
+    private final ConcurrentMap<String, Long> unresolvedAuthorWarnedAt = new ConcurrentHashMap<>();
 
     private final PlatformUserStore platformUserStore;
     private final TenantStore tenantStore;
@@ -117,7 +128,30 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
             return null;
         }
         String name = auth.getName();
-        return name != null && !name.isBlank() ? name.trim() : null;
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        String trimmed = name.trim();
+        return trimmed.toLowerCase(Locale.ROOT).startsWith(RESERVED_PRINCIPAL_PREFIX) ? null : trimmed;
+    }
+
+    /** True when platform code runs with no principal bound, or under the system principal. */
+    public boolean isPlatformContext() {
+        Authentication auth = currentAuthentication();
+        return auth == null || auth instanceof SystemOwnerAuthenticationToken;
+    }
+
+    @Override
+    public String ownerForWrite(String existingOwner) {
+        String caller = currentAuthorName();
+        if (caller != null) {
+            return caller;
+        }
+        if (existingOwner != null && !existingOwner.isBlank()) {
+            return existingOwner.trim();
+        }
+        // With RBAC off nothing is enforced, and unauthenticated writes stay owner-less as before.
+        return isRbacEnforced() && isPlatformContext() ? SYSTEM_OWNER : null;
     }
 
     @Override
@@ -131,13 +165,15 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
             return false;
         }
         String normalized = owner.trim();
-        if (platformUserStore != null) {
-            Optional<PlatformUserStore.PlatformUser> user = findUser(normalized);
-            if (user.isPresent()) {
-                return StoredRolesJson.read(objectMapper, user.get().rolesJson()).contains(IspfRoles.ADMIN);
-            }
+        if (AuthorInvocationScope.isSystemOwner(normalized)) {
+            return true;
         }
-        return "admin".equalsIgnoreCase(normalized) || "system".equalsIgnoreCase(normalized);
+        if (platformUserStore == null) {
+            return false;
+        }
+        return findUser(normalized)
+                .map(user -> StoredRolesJson.read(objectMapper, user.rolesJson()).contains(IspfRoles.ADMIN))
+                .orElse(false);
     }
 
     @Override
@@ -159,8 +195,9 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
 
     /**
      * Resolves the live elevated principal for a {@code runAs=true} function. Fails closed if the
-     * owner is missing, disabled, or demoted from global {@code admin}, and caps elevation to
-     * {@code tenant-admin} inside the caller/object tenant when running in tenant scope.
+     * owner is missing, not in the user store, disabled, or demoted from global {@code admin}, and caps
+     * elevation to {@code tenant-admin} inside the caller/object tenant when running in tenant scope.
+     * The only owner accepted without a user-store entry is the server-assigned {@link #SYSTEM_OWNER}.
      */
     public Authentication resolveRunAsPrincipal(String owner, String objectPath, Authentication callerAuth) {
         if (owner == null || owner.isBlank()) {
@@ -171,42 +208,41 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
         }
         String normalizedOwner = owner.trim();
         List<String> liveRoles = List.of(IspfRoles.ADMIN);
-        if (platformUserStore != null) {
-            Optional<PlatformUserStore.PlatformUser> userOpt = findUser(normalizedOwner);
-            if (userOpt.isPresent()) {
-                PlatformUserStore.PlatformUser user = userOpt.get();
-                if (!user.enabled()) {
-                    throw new ResponseStatusException(
-                            HttpStatus.FORBIDDEN,
-                            "Elevated function owner is disabled: " + normalizedOwner
-                    );
-                }
-                liveRoles = StoredRolesJson.read(objectMapper, user.rolesJson());
-                if (!liveRoles.contains(IspfRoles.ADMIN)) {
-                    throw new ResponseStatusException(
-                            HttpStatus.FORBIDDEN,
-                            "Elevated function owner is no longer an admin: " + normalizedOwner
-                    );
-                }
-            } else if (securityProperties == null || securityProperties.isTokenAuthEnabled()) {
+        if (!AuthorInvocationScope.isSystemOwner(normalizedOwner)) {
+            Optional<PlatformUserStore.PlatformUser> userOpt = platformUserStore != null
+                    ? findUser(normalizedOwner)
+                    : Optional.empty();
+            if (userOpt.isEmpty()) {
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
                         "Elevated function owner account not found: " + normalizedOwner
                 );
             }
+            PlatformUserStore.PlatformUser user = userOpt.get();
+            if (!user.enabled()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Elevated function owner is disabled: " + normalizedOwner
+                );
+            }
+            liveRoles = StoredRolesJson.read(objectMapper, user.rolesJson());
+            if (!liveRoles.contains(IspfRoles.ADMIN)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Elevated function owner is no longer an admin: " + normalizedOwner
+                );
+            }
         }
 
         Optional<String> tenantId = resolveActiveTenantId(callerAuth, objectPath);
+        if (AuthorInvocationScope.isSystemOwner(normalizedOwner)) {
+            return systemOwnerPrincipal(tenantId);
+        }
         if (tenantId.isPresent()) {
-            List<GrantedAuthority> tenantScoped = List.of(
-                    new SimpleGrantedAuthority("ROLE_" + IspfRoles.TENANT_ADMIN),
-                    new SimpleGrantedAuthority("ROLE_" + IspfRoles.DEVELOPER),
-                    new SimpleGrantedAuthority("ROLE_" + IspfRoles.OPERATOR)
-            );
             UsernamePasswordAuthenticationToken elevated = new UsernamePasswordAuthenticationToken(
                     normalizedOwner,
                     "run-as",
-                    tenantScoped
+                    tenantAdminAuthorities()
             );
             elevated.setDetails(new DelegatedTenantAuthenticationDetails(tenantId.get()));
             return elevated;
@@ -218,26 +254,24 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
 
     /**
      * Resolves the execution {@link Authentication} for a user-authored artifact (schedule, binding rule,
-     * workflow, correlator, process program). Returns {@code null} only when RBAC is disabled AND the
-     * artifact is legacy unowned; under RBAC, unowned artifacts execute with zero roles (fail closed).
+     * workflow, correlator, process program) from the author's live account.
+     *
+     * <p>An artifact with no owner and an artifact whose author is no longer in the user store are
+     * treated the same way: under RBAC they execute as {@code unowned} with zero roles, so every
+     * access-checked action fails closed (a rate-limited WARN names the artifact). With RBAC disabled
+     * both return {@code null} (legacy unauthenticated execution). A disabled author is rejected with 403.
+     * {@link #SYSTEM_OWNER} resolves to {@code admin}, capped to {@code tenant-admin} in tenant scope.
      */
     public Authentication resolveAuthorPrincipal(String author, String contextObjectPath) {
         Optional<String> contextTenant = resolveActiveTenantId(null, contextObjectPath);
         if (author == null || author.isBlank()) {
-            if (!isRbacEnforced()) {
-                return null;
-            }
-            UsernamePasswordAuthenticationToken unprivileged = new UsernamePasswordAuthenticationToken(
-                    "unowned",
-                    "author-scope",
-                    List.of()
-            );
-            contextTenant.ifPresent(tenantId ->
-                    unprivileged.setDetails(new DelegatedTenantAuthenticationDetails(tenantId)));
-            return unprivileged;
+            return unresolvedAuthorPrincipal(null, contextObjectPath, contextTenant);
         }
 
         String normalized = author.trim();
+        if (AuthorInvocationScope.isSystemOwner(normalized)) {
+            return systemOwnerPrincipal(contextTenant);
+        }
         if (platformUserStore != null) {
             Optional<PlatformUserStore.PlatformUser> userOpt = findUser(normalized);
             if (userOpt.isPresent()) {
@@ -267,14 +301,64 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
             }
         }
 
-        UsernamePasswordAuthenticationToken fallback = new UsernamePasswordAuthenticationToken(
-                normalized,
+        return unresolvedAuthorPrincipal(normalized, contextObjectPath, contextTenant);
+    }
+
+    private Authentication unresolvedAuthorPrincipal(
+            String author,
+            String contextObjectPath,
+            Optional<String> contextTenant
+    ) {
+        if (!isRbacEnforced()) {
+            return null;
+        }
+        warnUnresolvedAuthor(author, contextObjectPath);
+        UsernamePasswordAuthenticationToken unprivileged = new UsernamePasswordAuthenticationToken(
+                UNOWNED_PRINCIPAL,
                 "author-scope",
-                List.of(new SimpleGrantedAuthority("ROLE_" + IspfRoles.OPERATOR))
+                List.of()
         );
         contextTenant.ifPresent(tenantId ->
-                fallback.setDetails(new DelegatedTenantAuthenticationDetails(tenantId)));
-        return fallback;
+                unprivileged.setDetails(new DelegatedTenantAuthenticationDetails(tenantId)));
+        return unprivileged;
+    }
+
+    private static Authentication systemOwnerPrincipal(Optional<String> contextTenant) {
+        if (contextTenant.isPresent()) {
+            SystemOwnerAuthenticationToken tenantScoped =
+                    new SystemOwnerAuthenticationToken(SYSTEM_OWNER, tenantAdminAuthorities());
+            tenantScoped.setDetails(new DelegatedTenantAuthenticationDetails(contextTenant.get()));
+            return tenantScoped;
+        }
+        return new SystemOwnerAuthenticationToken(SYSTEM_OWNER, toAuthorities(List.of(IspfRoles.ADMIN)));
+    }
+
+    private void warnUnresolvedAuthor(String author, String contextObjectPath) {
+        String key = (author == null ? "" : author) + "|" + (contextObjectPath == null ? "" : contextObjectPath);
+        long now = System.currentTimeMillis();
+        Long previous = unresolvedAuthorWarnedAt.get(key);
+        if (previous != null && now - previous < UNRESOLVED_AUTHOR_WARN_INTERVAL_MS) {
+            return;
+        }
+        if (unresolvedAuthorWarnedAt.size() >= UNRESOLVED_AUTHOR_WARN_KEYS_MAX) {
+            unresolvedAuthorWarnedAt.clear();
+        }
+        unresolvedAuthorWarnedAt.put(key, now);
+        if (author == null) {
+            log.warn("Automation at {} has no owner; it runs with no roles and access-checked actions are denied."
+                    + " An admin must re-save it (see CHANGELOG \"Upgrade notes\" for owner backfill).", contextObjectPath);
+        } else {
+            log.warn("Automation at {} is owned by '{}', who is not in the user store; it runs with no roles and"
+                    + " access-checked actions are denied. An admin must re-save it.", contextObjectPath, author);
+        }
+    }
+
+    private static List<GrantedAuthority> tenantAdminAuthorities() {
+        return List.of(
+                new SimpleGrantedAuthority("ROLE_" + IspfRoles.TENANT_ADMIN),
+                new SimpleGrantedAuthority("ROLE_" + IspfRoles.DEVELOPER),
+                new SimpleGrantedAuthority("ROLE_" + IspfRoles.OPERATOR)
+        );
     }
 
     public <T> T supplyAsAuthor(String author, String contextObjectPath, Supplier<T> action) {
@@ -334,6 +418,16 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
             throw failure[0];
         }
         return result;
+    }
+
+    /** The stored username when {@code name} is an enabled account in the user store. */
+    public Optional<String> enabledUsername(String name) {
+        if (name == null || name.isBlank() || platformUserStore == null) {
+            return Optional.empty();
+        }
+        return findUser(name.trim())
+                .filter(PlatformUserStore.PlatformUser::enabled)
+                .map(PlatformUserStore.PlatformUser::username);
     }
 
     private Optional<PlatformUserStore.PlatformUser> findUser(String username) {
