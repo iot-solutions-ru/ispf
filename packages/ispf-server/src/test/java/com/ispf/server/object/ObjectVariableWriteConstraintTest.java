@@ -13,10 +13,14 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.function.java.JavaFunctionRuntimeService;
 import com.ispf.server.persistence.ObjectEntityMapper;
+import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
+import com.ispf.server.persistence.entity.ObjectNodeEntity;
+import com.ispf.server.persistence.entity.ObjectVariableEntity;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.schedule.ScheduleVariableConstraint;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.PlatformRoleService;
 import com.ispf.server.security.PlatformRoleStore;
 import com.ispf.server.security.PlatformUserObjectTreeService;
@@ -41,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,6 +61,8 @@ class ObjectVariableWriteConstraintTest {
     private ObjectManager objectManager;
     @Mock
     private ObjectVariableRepository variableRepository;
+    @Mock
+    private ObjectNodeRepository nodeRepository;
     @Mock
     private ObjectEntityMapper mapper;
     @Mock
@@ -263,6 +270,206 @@ class ObjectVariableWriteConstraintTest {
         EventDescriptor event = new EventDescriptor("alarm", "alarm", null, EventLevel.INFO, List.of("gone"));
         schedule.addEvent(event);
         assertThat(variableService.upsertEvent(PATH, event).invokeRoles()).containsExactly("gone");
+    }
+
+    @Test
+    void aDifferentUsersFailedPairWriteLeavesOwnerActionAndRevisionUnchanged() {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.addVariable(textVariable("owner", "kept-owner"));
+        schedule.setRevision(7);
+        schedule.setLastChangedBy("earlier");
+        Instant changedAt = Instant.parse("2020-01-01T00:00:00Z");
+        schedule.setLastChangedAt(changedAt);
+        Instant ownerUpdatedAt = schedule.getVariable("owner").orElseThrow().updatedAt().orElseThrow();
+
+        ObjectEntityMapper realMapper = new ObjectEntityMapper(new ObjectMapper());
+        ObjectVariableEntity typeRow = storedRow(realMapper, "actionType");
+        ObjectVariableEntity jsonRow = storedRow(realMapper, "actionJson");
+        ObjectVariableEntity ownerRow = storedRow(realMapper, "owner");
+        String typeJson = typeRow.getValueJson();
+        String actionJson = jsonRow.getValueJson();
+        String ownerJson = ownerRow.getValueJson();
+        ObjectNodeEntity nodeRow = new ObjectNodeEntity();
+        nodeRow.setId(schedule.id());
+        nodeRow.setPath(PATH);
+        nodeRow.setRevision(7);
+        nodeRow.setLastChangedBy("earlier");
+        nodeRow.setLastChangedAt(changedAt);
+
+        ObjectVariableService writer = writer(realMapper);
+        AuthorPrincipalResolver resolver = mock(AuthorPrincipalResolver.class);
+        when(resolver.currentAuthorName()).thenReturn("editor");
+        @SuppressWarnings("unchecked")
+        ObjectProvider<AuthorPrincipalResolver> authors = mock(ObjectProvider.class);
+        when(authors.getIfAvailable()).thenReturn(resolver);
+        writer.setFunctionSecurityProviders(authors, null, null);
+        writer.setNodeRepository(nodeRepository);
+        when(variableRepository.findByObjectPathAndName(eq(PATH), any())).thenAnswer(invocation -> {
+            String name = invocation.getArgument(1);
+            if ("actionType".equals(name)) {
+                return Optional.of(typeRow);
+            }
+            if ("actionJson".equals(name)) {
+                return Optional.of(jsonRow);
+            }
+            if ("owner".equals(name)) {
+                return Optional.of(ownerRow);
+            }
+            return Optional.empty();
+        });
+        when(nodeRepository.findByPath(PATH)).thenReturn(Optional.of(nodeRow));
+        String[] stagedOwnerDuringWrite = new String[1];
+        String[] liveOwnerDuringWrite = new String[1];
+        String[] typeDuringWrite = new String[1];
+        String[] jsonDuringWrite = new String[1];
+        long[] liveRevisionDuringWrite = new long[1];
+        long[] storedRevisionDuringWrite = new long[1];
+        when(variableRepository.saveAll(any())).thenAnswer(invocation -> {
+            stagedOwnerDuringWrite[0] = ownerRow.getValueJson();
+            liveOwnerDuringWrite[0] = String.valueOf(stored("owner"));
+            typeDuringWrite[0] = typeRow.getValueJson();
+            jsonDuringWrite[0] = jsonRow.getValueJson();
+            liveRevisionDuringWrite[0] = schedule.revision();
+            storedRevisionDuringWrite[0] = nodeRow.getRevision();
+            throw new IllegalStateException("actionJson failed");
+        });
+        when(objectManager.require(PATH)).thenReturn(schedule);
+        doAnswer(invocation -> {
+            writer.applyPreparedVariableValues(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
+            return null;
+        }).when(objectManager).applyPreparedVariableValues(eq(PATH), any(), eq(true));
+        ObjectRevisionContext.setActor("editor");
+        try {
+            ScheduleObjectService schedules = new ScheduleObjectService(objectManager, structureService, new ObjectMapper());
+            assertThatThrownBy(() -> schedules.storeActionPair(
+                    PATH,
+                    ScheduleObjectService.ACTION_WRITE_POINT,
+                    "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}"
+            ))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("actionJson failed");
+        } finally {
+            ObjectRevisionContext.clear();
+        }
+
+        assertThat(stagedOwnerDuringWrite[0]).contains("editor");
+        assertThat(liveOwnerDuringWrite[0]).isEqualTo("kept-owner");
+        assertThat(typeDuringWrite[0]).contains("write_point");
+        assertThat(jsonDuringWrite[0]).contains("pointId");
+        assertThat(liveRevisionDuringWrite[0]).isEqualTo(7);
+        assertThat(storedRevisionDuringWrite[0]).isEqualTo(8);
+        assertThat(stored("owner")).isEqualTo("kept-owner");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(stored("actionJson")).isEqualTo("{}");
+        assertThat(schedule.revision()).isEqualTo(7);
+        assertThat(schedule.lastChangedBy()).isEqualTo("earlier");
+        assertThat(schedule.lastChangedAt()).isEqualTo(changedAt);
+        assertThat(schedule.getVariable("owner").orElseThrow().updatedAt()).contains(ownerUpdatedAt);
+        assertThat(typeRow.getValueJson()).isEqualTo(typeJson);
+        assertThat(jsonRow.getValueJson()).isEqualTo(actionJson);
+        assertThat(ownerRow.getValueJson()).isEqualTo(ownerJson);
+        assertThat(nodeRow.getRevision()).isEqualTo(7);
+        assertThat(nodeRow.getLastChangedBy()).isEqualTo("earlier");
+        assertThat(nodeRow.getLastChangedAt()).isEqualTo(changedAt);
+        verify(nodeRepository, never()).save(any());
+        verify(objectManager, never()).bumpRevision(any());
+        verify(objectManager, never()).persistVariable(any(), any());
+        verify(objectManager, never()).setSystemVariableValue(any(), any(), any());
+        verify(objectManager, never()).publish(any());
+    }
+
+    @Test
+    void aDifferentUsersPairWriteStoresOwnerActionAndRevisionTogether() {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.addVariable(textVariable("owner", "kept-owner"));
+        schedule.setRevision(7);
+        schedule.setLastChangedBy("earlier");
+
+        ObjectEntityMapper realMapper = new ObjectEntityMapper(new ObjectMapper());
+        ObjectVariableEntity typeRow = storedRow(realMapper, "actionType");
+        ObjectVariableEntity jsonRow = storedRow(realMapper, "actionJson");
+        ObjectVariableEntity ownerRow = storedRow(realMapper, "owner");
+        ObjectNodeEntity nodeRow = new ObjectNodeEntity();
+        nodeRow.setId(schedule.id());
+        nodeRow.setPath(PATH);
+        nodeRow.setRevision(7);
+        nodeRow.setLastChangedBy("earlier");
+
+        ObjectVariableService writer = writer(realMapper);
+        AuthorPrincipalResolver resolver = mock(AuthorPrincipalResolver.class);
+        when(resolver.currentAuthorName()).thenReturn("editor");
+        @SuppressWarnings("unchecked")
+        ObjectProvider<AuthorPrincipalResolver> authors = mock(ObjectProvider.class);
+        when(authors.getIfAvailable()).thenReturn(resolver);
+        writer.setFunctionSecurityProviders(authors, null, null);
+        writer.setNodeRepository(nodeRepository);
+        when(variableRepository.findByObjectPathAndName(eq(PATH), any())).thenAnswer(invocation -> switch (invocation.getArgument(1).toString()) {
+            case "actionType" -> Optional.of(typeRow);
+            case "actionJson" -> Optional.of(jsonRow);
+            case "owner" -> Optional.of(ownerRow);
+            default -> Optional.empty();
+        });
+        when(nodeRepository.findByPath(PATH)).thenReturn(Optional.of(nodeRow));
+        when(variableRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(nodeRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(objectManager.require(PATH)).thenReturn(schedule);
+        doAnswer(invocation -> {
+            writer.applyPreparedVariableValues(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
+            return null;
+        }).when(objectManager).applyPreparedVariableValues(eq(PATH), any(), eq(true));
+        ObjectRevisionContext.setActor("editor");
+        try {
+            ScheduleObjectService schedules = new ScheduleObjectService(objectManager, structureService, new ObjectMapper());
+            schedules.storeActionPair(
+                    PATH,
+                    ScheduleObjectService.ACTION_WRITE_POINT,
+                    "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}"
+            );
+        } finally {
+            ObjectRevisionContext.clear();
+        }
+
+        assertThat(stored("owner")).isEqualTo("editor");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_WRITE_POINT);
+        assertThat(String.valueOf(stored("actionJson"))).contains("pointId");
+        assertThat(schedule.revision()).isEqualTo(8);
+        assertThat(schedule.lastChangedBy()).isEqualTo("editor");
+        assertThat(typeRow.getValueJson()).contains("write_point");
+        assertThat(jsonRow.getValueJson()).contains("pointId");
+        assertThat(ownerRow.getValueJson()).contains("editor");
+        assertThat(nodeRow.getRevision()).isEqualTo(8);
+        assertThat(nodeRow.getLastChangedBy()).isEqualTo("editor");
+        verify(objectManager, never()).bumpRevision(any());
+        verify(objectManager, never()).setVariableValue(any(), any(), any());
+        verify(variableRepository).saveAll(any());
+        verify(nodeRepository).save(nodeRow);
+    }
+
+    private ObjectVariableService writer(ObjectEntityMapper realMapper) {
+        return new ObjectVariableService(
+                objectManager,
+                variableRepository,
+                realMapper,
+                telemetryPolicyService,
+                javaFunctionRuntimeService,
+                new FunctionScriptValidator(new ObjectMapper()),
+                null,
+                null
+        );
+    }
+
+    private ObjectVariableEntity storedRow(ObjectEntityMapper realMapper, String name) {
+        ObjectVariableEntity entity = new ObjectVariableEntity();
+        entity.setId(name.hashCode() & 0xffffL);
+        realMapper.copyVariableFields(entity, PATH, schedule.getVariable(name).orElseThrow());
+        return entity;
+    }
+
+    private static Variable textVariable(String name, String value) {
+        DataSchema schema = DataSchema.builder(name).field("value", FieldType.STRING).build();
+        return new Variable(name, schema, true, true, DataRecord.single(schema, Map.of("value", value)));
     }
 
     private Object stored(String name) {

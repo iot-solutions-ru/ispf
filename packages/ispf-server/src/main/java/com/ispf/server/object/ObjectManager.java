@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -505,6 +506,16 @@ public class ObjectManager {
     @Transactional
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         return variableService.setSystemVariableValue(path, name, value);
+    }
+
+    /**
+     * Stores several already-checked values as one configuration write.
+     * The live node, including {@code owner} and the revision, changes only after every row is stored.
+     * {@code stampOwner} records the caller as {@code owner} in that same write for an owned automation.
+     */
+    @Transactional
+    public void applyPreparedVariableValues(String path, Map<String, DataRecord> values, boolean stampOwner) {
+        variableService.applyPreparedVariableValues(path, values, stampOwner);
     }
 
     @Transactional

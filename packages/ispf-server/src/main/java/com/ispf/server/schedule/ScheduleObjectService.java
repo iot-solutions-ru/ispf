@@ -490,66 +490,25 @@ public class ScheduleObjectService {
     /**
      * {@code systemWrite} is the backup-import path. It does not stamp {@code owner}, so the
      * imported principal stays the one in the snapshot and the scheduler does not run as the importer.
-     * If the second write fails, the in-memory values and the node revision are put back so they
-     * match the database after the transaction rolls back. Restoring a value goes through
-     * {@code setComputedValue}, which moves that variable's {@code updatedAt}.
+     * Both values are already checked. They are stored in one write, and the live node changes
+     * only after that write returns, so a failure leaves {@code owner}, both action fields, and
+     * the revision as they were.
      */
     private void storePreparedAction(String path, StoredAction action, boolean systemWrite) {
-        PlatformObject node = objectManager.require(path);
-        DataRecord typeBefore = currentValue(node, "actionType");
-        DataRecord jsonBefore = currentValue(node, "actionJson");
-        long revisionBefore = node.revision();
-        com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation =
-                com.ispf.server.object.ObjectRevisionContext.expectation();
         boolean previous = normalizedWrite.get();
         normalizedWrite.set(Boolean.TRUE);
-        boolean typeWritten = false;
         try {
-            if (systemWrite) {
-                setSystemString(path, "actionType", action.type());
-                typeWritten = true;
-                setSystemString(path, "actionJson", action.json());
-            } else {
-                setString(path, "actionType", action.type());
-                typeWritten = true;
-                advanceRevisionExpectation(expectation);
-                setString(path, "actionJson", action.json());
-            }
-        } catch (RuntimeException ex) {
-            if (typeWritten) {
-                restoreValue(node, "actionType", typeBefore);
-                restoreValue(node, "actionJson", jsonBefore);
-                node.setRevision(revisionBefore);
-            }
-            throw ex;
+            Map<String, DataRecord> values = new LinkedHashMap<>();
+            values.put("actionType", stringRecord(action.type()));
+            values.put("actionJson", stringRecord(action.json()));
+            objectManager.applyPreparedVariableValues(path, values, !systemWrite);
         } finally {
             normalizedWrite.set(previous);
-            if (expectation == null) {
-                com.ispf.server.object.ObjectRevisionContext.setExpectation(null, false);
-            } else {
-                com.ispf.server.object.ObjectRevisionContext.setExpectation(
-                        expectation.expectedRevision(),
-                        expectation.forceOverwrite()
-                );
-            }
         }
     }
 
-    private static DataRecord currentValue(PlatformObject node, String name) {
-        return node.getVariable(name).flatMap(Variable::value).orElse(null);
-    }
-
-    private static void restoreValue(PlatformObject node, String name, DataRecord previous) {
-        node.getVariable(name).ifPresent(variable -> variable.setComputedValue(previous));
-    }
-
-    private static void advanceRevisionExpectation(
-            com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation
-    ) {
-        if (expectation == null || expectation.forceOverwrite() || expectation.expectedRevision() == null) {
-            return;
-        }
-        com.ispf.server.object.ObjectRevisionContext.setExpectation(expectation.expectedRevision() + 1, false);
+    private static DataRecord stringRecord(String value) {
+        return DataRecord.single(STRING_SCHEMA, Map.of("value", value != null ? value : ""));
     }
 
     /**
@@ -839,8 +798,14 @@ public class ScheduleObjectService {
                 setString(path, "timeZone", timeZone.isBlank() ? "UTC" : timeZone.trim());
             }
             if (preparedAction != null) {
-                setString(path, "actionType", ACTION_INVOKE_FUNCTION);
-                setString(path, "actionJson", buildActionJson(preparedAction.objectPath(), preparedAction.functionName()));
+                Map<String, DataRecord> action = new LinkedHashMap<>();
+                action.put("actionType", stringRecord(ACTION_INVOKE_FUNCTION));
+                action.put("actionJson", stringRecord(buildActionJson(
+                        preparedAction.objectPath(),
+                        preparedAction.functionName()
+                )));
+                // Owner is written by create/update after this call.
+                objectManager.applyPreparedVariableValues(path, action, false);
             }
         } finally {
             normalizedWrite.set(previous);

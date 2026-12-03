@@ -150,7 +150,7 @@ Send it as `Authorization: Bearer <token>`. `ISPF_BASE_URL` must be that same or
 
 ## A schedule `actionType` write returns `Invalid schedule actionJson`
 
-The stored `actionJson` is not valid JSON, so the type cannot be checked against it. Clear `actionJson` first with `PUT /api/v1/objects/by-path/variables` and the value `{}` or a blank string. Then write `actionType`, then the new payload. A `write_point` payload is accepted only after `actionType` is `write_point`. The object editor saves both fields with one `PUT /api/v1/platform-schedules/by-path/action`. A backup import checks the action format while it creates nodes and requires the invoke target only after the tree is complete. A schedule with no action does not record `lastError` on each tick.
+The stored `actionJson` is not valid JSON, so the type cannot be checked against it. Clear `actionJson` first with `PUT /api/v1/objects/by-path/variables` and the value `{}` or a blank string. Then write `actionType`, then the new payload. A `write_point` payload is accepted only after `actionType` is `write_point`. The object editor saves both fields with one `PUT /api/v1/platform-schedules/by-path/action`. A backup import checks the action format while it creates nodes and requires the invoke target only after the tree is complete. A schedule with no action does not record `lastError` on each tick. If the pair write fails, the schedule owner and revision stay as they were, in memory and in the database.
 
 ## Related
 

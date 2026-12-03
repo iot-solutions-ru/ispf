@@ -32,10 +32,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -180,7 +182,7 @@ class ScheduleObjectServiceTest {
         assertEquals("every:5m", stored(names, records, "root.platform.schedules.trimmed", "cronExpression"));
         assertEquals("UTC", stored(names, records, "root.platform.schedules.trimmed", "timeZone"));
         assertEquals(60_000, stored(names, records, "root.platform.schedules.trimmed", "intervalMs"));
-        String actionJson = (String) stored(names, records, "root.platform.schedules.trimmed", "actionJson");
+        String actionJson = (String) prepared("actionJson");
         assertTrue(actionJson.contains("\"functionName\":\"doWork\""));
         assertTrue(actionJson.contains("root.platform.devices.demo"));
         assertFalse(actionJson.contains(" doWork "));
@@ -411,11 +413,8 @@ class ScheduleObjectServiceTest {
                 ScheduleObjectService.ACTION_WRITE_POINT, writePoint, null, null));
 
         verify(objectManager, never()).require("root.platform.devices.demo");
-        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
-        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
-        assertEquals(ScheduleObjectService.ACTION_WRITE_POINT, stored(names, records, "", "actionType"));
-        assertEquals(writePoint, stored(names, records, "", "actionJson"));
+        assertEquals(ScheduleObjectService.ACTION_WRITE_POINT, prepared("actionType"));
+        assertEquals(writePoint, prepared("actionJson"));
 
         service.upsert(new ScheduleObjectService.ScheduleDefinition(
                 "", "backup", true, 86_400_000L, "", "UTC",
@@ -464,6 +463,7 @@ class ScheduleObjectServiceTest {
         assertEquals("Unknown object: root.missing", missing.getMessage());
         assertEquals("actionJson write_point does not match actionType invoke_function", writePoint.getMessage());
         verify(objectManager, never()).setVariableValue(anyString(), eq("actionJson"), any());
+        verify(objectManager, never()).applyPreparedVariableValues(anyString(), any(), anyBoolean());
 
         service.upsert(new ScheduleObjectService.ScheduleDefinition(
                 "", "canonical", true, 60_000L, "", "UTC",
@@ -471,11 +471,8 @@ class ScheduleObjectServiceTest {
                 "{\"objectPath\":\" root.platform.devices.demo \",\"functionName\":\" tick \"}",
                 null, null));
 
-        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
-        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
-        assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, stored(names, records, "", "actionType"));
-        String actionJson = (String) stored(names, records, "", "actionJson");
+        assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, prepared("actionType"));
+        String actionJson = (String) prepared("actionJson");
         assertTrue(actionJson.contains("\"objectPath\":\"root.platform.devices.demo\""));
         assertTrue(actionJson.contains("\"functionName\":\"tick\""));
         assertFalse(actionJson.contains(" tick "));
@@ -497,11 +494,8 @@ class ScheduleObjectServiceTest {
         service.upsert(new ScheduleObjectService.ScheduleDefinition(
                 "", "idle", true, 60_000L, "", "UTC", "", "{}", null, null));
 
-        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
-        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
-        assertEquals("", stored(names, records, "", "actionType"));
-        assertEquals("{}", stored(names, records, "", "actionJson"));
+        assertEquals("", prepared("actionType"));
+        assertEquals("{}", prepared("actionJson"));
     }
 
     @Test
@@ -520,25 +514,20 @@ class ScheduleObjectServiceTest {
         assertEquals("Not a schedule object: " + device.path(), error.getMessage());
         verify(objectManager, never()).setVariableValue(anyString(), anyString(), any());
         verify(objectManager, never()).setSystemVariableValue(anyString(), anyString(), any());
+        verify(objectManager, never()).applyPreparedVariableValues(anyString(), any(), anyBoolean());
     }
 
     @Test
-    void aFailedPayloadWriteRestoresThePreviousAction() {
+    void aFailedPayloadWriteDoesNotTouchTheLiveNode() {
         PlatformObject schedule = scheduleNode();
         schedule.addVariable(variable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
         schedule.addVariable(variable("actionJson", "{}"));
+        schedule.addVariable(variable("owner", "kept-owner"));
+        schedule.setLastChangedBy("earlier");
+        schedule.setRevision(4);
         when(objectManager.require(schedule.path())).thenReturn(schedule);
-        long revisionBefore = schedule.revision();
-        when(objectManager.setVariableValue(eq(schedule.path()), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
-            String name = invocation.getArgument(1);
-            DataRecord value = invocation.getArgument(2);
-            schedule.setVariableValue(name, value);
-            schedule.setRevision(schedule.revision() + 1);
-            if ("actionJson".equals(name)) {
-                throw new IllegalStateException("actionJson failed");
-            }
-            return schedule.getVariable(name).orElseThrow();
-        });
+        doThrow(new IllegalStateException("actionJson failed"))
+                .when(objectManager).applyPreparedVariableValues(eq(schedule.path()), any(), eq(true));
 
         assertThrows(IllegalStateException.class, () -> service.storeActionPair(
                 schedule.path(),
@@ -548,7 +537,11 @@ class ScheduleObjectServiceTest {
 
         assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, storedValue(schedule, "actionType"));
         assertEquals("{}", storedValue(schedule, "actionJson"));
-        assertEquals(revisionBefore, schedule.revision());
+        assertEquals("kept-owner", storedValue(schedule, "owner"));
+        assertEquals("earlier", schedule.lastChangedBy());
+        assertEquals(4, schedule.revision());
+        verify(objectManager, never()).setVariableValue(anyString(), anyString(), any());
+        verify(objectManager, never()).setSystemVariableValue(anyString(), anyString(), any());
     }
 
     @Test
@@ -615,12 +608,23 @@ class ScheduleObjectServiceTest {
 
         service.update(schedule.path(), null, null, null, null, null, null, null, "next");
 
-        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
-        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
-        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
-        String actionJson = (String) stored(names, records, schedule.path(), "actionJson");
+        String actionJson = (String) prepared("actionJson");
         assertTrue(actionJson.contains("\"functionName\":\"next\""));
         assertTrue(actionJson.contains("root.platform.devices.demo"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object prepared(String name) {
+        ArgumentCaptor<Map<String, DataRecord>> batches = ArgumentCaptor.forClass(Map.class);
+        verify(objectManager, atLeastOnce()).applyPreparedVariableValues(anyString(), batches.capture(), anyBoolean());
+        List<Map<String, DataRecord>> captured = batches.getAllValues();
+        for (int i = captured.size() - 1; i >= 0; i--) {
+            DataRecord record = captured.get(i).get(name);
+            if (record != null) {
+                return record.firstRow().get("value");
+            }
+        }
+        throw new AssertionError("missing variable " + name);
     }
 
     private static Object stored(ArgumentCaptor<String> names, ArgumentCaptor<DataRecord> records, String pathIgnored, String name) {

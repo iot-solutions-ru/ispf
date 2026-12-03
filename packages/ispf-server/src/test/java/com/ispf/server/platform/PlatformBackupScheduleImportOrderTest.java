@@ -26,8 +26,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -72,6 +74,19 @@ class PlatformBackupScheduleImportOrderTest {
             tree.register(created);
             return created;
         });
+        lenient().doAnswer(invocation -> {
+            PlatformObject node = tree.require(invocation.getArgument(0));
+            @SuppressWarnings("unchecked")
+            Map<String, DataRecord> values = invocation.getArgument(1);
+            for (Map.Entry<String, DataRecord> entry : values.entrySet()) {
+                if (node.getVariable(entry.getKey()).isEmpty()) {
+                    node.addVariable(new Variable(entry.getKey(), entry.getValue().schema(), true, true, entry.getValue()));
+                } else {
+                    node.setVariableValue(entry.getKey(), entry.getValue());
+                }
+            }
+            return null;
+        }).when(objectManager).applyPreparedVariableValues(anyString(), any(), anyBoolean());
         lenient().when(objectManager.setSystemVariableValue(anyString(), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
             PlatformObject node = tree.require(invocation.getArgument(0));
             String name = invocation.getArgument(1);
