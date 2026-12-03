@@ -69,6 +69,32 @@ class AutomationOwnerBackfillRetryTest {
         verify(jdbc, times(1)).update(DELETE_MARKER, AutomationOwnerBackfill.TASK_ID);
     }
 
+    @Test
+    void passStopsAndKeepsTheMarkerWhenTheClusterLeaseIsLost() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ObjectManager objectManager = mock(ObjectManager.class);
+        ObjectTree tree = mock(ObjectTree.class);
+        PlatformObject first = node("root.platform.schedules.a");
+        PlatformObject second = node("root.platform.schedules.b");
+        when(objectManager.tree()).thenReturn(tree);
+        when(tree.all()).thenReturn(List.of(first, second));
+        SystemObjectStructureService structure = mock(SystemObjectStructureService.class);
+        when(structure.assignOwnerIfBlank(anyString(), anyString())).thenReturn(true);
+        AuthorPrincipalResolver resolver = mock(AuthorPrincipalResolver.class);
+        when(resolver.enabledUsername(org.mockito.ArgumentMatchers.any())).thenReturn(Optional.empty());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ClusterPlatformBootstrapService> cluster = mock(ObjectProvider.class);
+        AutomationOwnerBackfill backfill = new AutomationOwnerBackfill(
+                jdbc, objectManager, structure, mock(BindingRulesService.class), resolver, cluster);
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+
+        AutomationOwnerBackfill.Result result = backfill.backfill(() -> checks.incrementAndGet() <= 1);
+
+        assertThat(result.objects()).isEqualTo(1);
+        assertThat(result.failures()).isEqualTo(1);
+        verify(structure, never()).assignOwnerIfBlank(eq("root.platform.schedules.b"), anyString());
+    }
+
     private static PlatformObject node(String path) {
         PlatformObject node = mock(PlatformObject.class);
         when(node.path()).thenReturn(path);

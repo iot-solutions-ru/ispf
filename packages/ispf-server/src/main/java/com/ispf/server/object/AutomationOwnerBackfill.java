@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * One-time owner backfill for automations created before V104, when schedules, workflows, correlators, process
@@ -28,7 +29,7 @@ import java.util.TreeMap;
  *
  * <p>Runs on the first start with RBAC enabled, before the object tree is marked ready (so before schedulers
  * tick). It does not depend on demo fixtures ({@code ispf.bootstrap.fixtures-enabled}); in a cluster one replica
- * at a time claims a lease. Each owner-less artifact gets its node's last editor when that is an enabled account, otherwise
+ * at a time holds a renewed lease for the whole pass. Each owner-less artifact gets its node's last editor when that is an enabled account, otherwise
  * {@link AuthorInvocationScope#SYSTEM_OWNER}. Existing owners are never changed. The V104 marker row is deleted
  * only after every node succeeded, so artifacts that become owner-less later are not elevated by a restart. When
  * any node fails, the marker stays and the whole pass runs again on the next start; it only fills blank owners,
@@ -77,20 +78,15 @@ public class AutomationOwnerBackfill {
             return;
         }
         ClusterPlatformBootstrapService cluster = clusterBootstrap.getIfAvailable();
-        if (cluster != null && !cluster.tryClaimOwnerBackfill()) {
-            return;
-        }
-        try {
-            runBackfill();
-        } finally {
-            if (cluster != null) {
-                cluster.releaseOwnerBackfill();
-            }
+        if (cluster == null) {
+            runBackfill(() -> true);
+        } else {
+            cluster.runOwnerBackfill(this::runBackfill);
         }
     }
 
-    private void runBackfill() {
-        Result result = ObjectTreeTenantContext.callUnscoped(this::backfill);
+    private void runBackfill(BooleanSupplier leaseHeld) {
+        Result result = ObjectTreeTenantContext.callUnscoped(() -> backfill(leaseHeld));
         if (result.failures() > 0) {
             log.error("V104 owner backfill failed on {} objects; the task stays pending and is retried on the next"
                             + " start. Owner-less automations on those objects run with no roles until then.",
@@ -119,12 +115,21 @@ public class AutomationOwnerBackfill {
     }
 
     Result backfill() {
+        return backfill(() -> true);
+    }
+
+    Result backfill(BooleanSupplier leaseHeld) {
         int objects = 0;
         int rules = 0;
         int failures = 0;
         TreeMap<String, Integer> byOwner = new TreeMap<>();
         List<PlatformObject> nodes = List.copyOf(objectManager.tree().all());
         for (PlatformObject node : nodes) {
+            if (!leaseHeld.getAsBoolean()) {
+                failures++;
+                log.warn("V104 owner backfill lost its cluster lease; stopping so another replica can continue");
+                break;
+            }
             String path = node.path();
             if (path == null) {
                 continue;

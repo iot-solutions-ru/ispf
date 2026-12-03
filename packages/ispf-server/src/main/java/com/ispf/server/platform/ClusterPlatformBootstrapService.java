@@ -71,17 +71,24 @@ public class ClusterPlatformBootstrapService {
     }
 
     /**
-     * Claims the one-time upgrade owner backfill. Independent of demo fixtures: a single node (or the replica
-     * holding the lease in a cluster) runs it. Pair with {@link #releaseOwnerBackfill()}.
+     * Runs the one-time upgrade owner backfill. Independent of demo fixtures: a single node, or in a cluster the
+     * replica holding the {@value #OWNER_BACKFILL_LOCK} lease, which is renewed in the background for as long as
+     * {@code task} runs. The task receives a check that turns false when this replica lost the lease, so a long
+     * pass stops instead of overlapping with another replica.
+     *
+     * @return false when another replica holds the lease and the task did not run
      */
-    public boolean tryClaimOwnerBackfill() {
-        return !clusterProperties.enabled() || leaderLockService.tryAcquire(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL);
-    }
-
-    public void releaseOwnerBackfill() {
-        if (clusterProperties.enabled()) {
+    public boolean runOwnerBackfill(java.util.function.Consumer<java.util.function.BooleanSupplier> task) {
+        if (!clusterProperties.enabled()) {
+            task.accept(() -> true);
+            return true;
+        }
+        boolean ran = leaderLockService.runIfLeader(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL,
+                () -> task.accept(() -> leaderLockService.isHeld(OWNER_BACKFILL_LOCK)));
+        if (ran) {
             leaderLockService.release(OWNER_BACKFILL_LOCK);
         }
+        return ran;
     }
 
     public boolean shouldRunFixtureBootstrap() {
