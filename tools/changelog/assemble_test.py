@@ -186,6 +186,28 @@ class AssembleTest(unittest.TestCase):
         block = en[en.index("## [1.2.3]") : en.index("## [1.0.19]")]
         self.assertIn("- already noted", block)
 
+    def test_one_language_does_not_get_an_empty_version_heading(self) -> None:
+        assemble.RU_CHANGELOG.write_text(
+            RU_TEMPLATE.replace("### Добавлено\n\n- уже было\n\n", ""),
+            encoding="utf-8",
+        )
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        self.assertIn("- already noted", en[en.index("## [1.2.3]") : en.index("## [1.0.19]")])
+        self.assertNotIn("## [1.2.3]", ru)
+        self.assertEqual(assemble.unreleased_body(en), "")
+        ru = ru.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Добавлено\n\n- Позже.\n\n", 1)
+        assemble.RU_CHANGELOG.write_text(ru, encoding="utf-8")
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        en_again = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertEqual(en_again, en)
+        self.assertEqual(en_again.count("## [1.2.3]"), 1)
+        self.assertIn("- Позже.", ru[ru.index("## [1.2.3]") : ru.index("## [1.0.19]")])
+        self.assertEqual(assemble.unreleased_body(ru), "")
+        self.assertEqual(ru.count("## [1.2.3]"), 1)
+
     def test_duplicate_version_is_rejected(self) -> None:
         self._write_pair(
             "added-one.md",

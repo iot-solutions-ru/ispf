@@ -285,36 +285,53 @@ def _validate() -> list[Path]:
     return en_files
 
 
+def _has_notes(fragment_section: str, pending: str) -> bool:
+    """True when this language has fragment bullets or Unreleased notes to move."""
+    if pending.strip():
+        return True
+    return bool(_body_after_release_heading(fragment_section).strip())
+
+
 def assemble(version: str, date: str, *, dry_run: bool) -> bool:
     en_files, ru_files = paired_fragments()
     en_pending = unreleased_body(EN_CHANGELOG.read_text(encoding="utf-8"))
     ru_pending = unreleased_body(RU_CHANGELOG.read_text(encoding="utf-8"))
-    if not en_files and not en_pending and not ru_pending:
-        print("No changelog fragments and [Unreleased] is empty.")
-        return False
     en_section = render_release(load_sections(en_files), version, date, "en") if en_files else ""
     ru_section = render_release(load_sections(ru_files), version, date, "ru") if ru_files else ""
-    if dry_run:
-        print(compose_version_section(en_section, en_pending, version, date, "en"))
-        print("---")
-        print(compose_version_section(ru_section, ru_pending, version, date, "ru"))
+    sides = (
+        (EN_CHANGELOG, en_section, en_pending, "en", True),
+        (RU_CHANGELOG, ru_section, ru_pending, "ru", False),
+    )
+    if not any(_has_notes(section, pending) for _path, section, pending, _lang, _link in sides):
+        print("No changelog fragments and [Unreleased] is empty.")
         return False
-    en_text, previous = insert_release(
-        EN_CHANGELOG.read_text(encoding="utf-8"), en_section, version, date, "en"
-    )
-    ru_text, _ru_previous = insert_release(
-        RU_CHANGELOG.read_text(encoding="utf-8"), ru_section, version, date, "ru"
-    )
-    en_text = add_compare_link(en_text, version, previous)
-    EN_CHANGELOG.write_text(en_text, encoding="utf-8")
-    RU_CHANGELOG.write_text(ru_text, encoding="utf-8")
+    if dry_run:
+        for _path, section, pending, lang, _link in sides:
+            if not _has_notes(section, pending):
+                continue
+            print(compose_version_section(section, pending, version, date, lang))
+            print("---")
+        return False
+    wrote = False
+    for path, section, pending, lang, link in sides:
+        # Do not plant a heading-only "## [version]" in the language that has
+        # nothing to move. A later assemble of that same version would then
+        # refuse to accept notes, because the empty heading already exists.
+        if not _has_notes(section, pending):
+            continue
+        updated, previous = insert_release(path.read_text(encoding="utf-8"), section, version, date, lang)
+        if link:
+            updated = add_compare_link(updated, version, previous)
+        path.write_text(updated, encoding="utf-8")
+        wrote = True
     for path in en_files + ru_files:
         path.unlink()
-    print(
-        f"Assembled {len(en_files)} fragment(s) and the [Unreleased] notes "
-        f"under ## [{version}] - {date}"
-    )
-    return True
+    if wrote:
+        print(
+            f"Assembled {len(en_files)} fragment(s) and the [Unreleased] notes "
+            f"under ## [{version}] - {date}"
+        )
+    return wrote
 
 
 def main(argv: list[str] | None = None) -> int:
