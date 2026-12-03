@@ -7,10 +7,12 @@ the pack from the branch (``build.py --check`` and Gradle ``buildContextPack``)
 is separate and does not require these files to be current.
 
 The branch ``automation/context-pack`` is the only pull request allowed to
-change the files. The workflow opens it with the ``CONTEXT_PACK_TOKEN`` secret
-when ``main`` rejects a direct push, so the author is that token's user, not
-necessarily ``github-actions[bot]``. A ``GITHUB_TOKEN`` pull request is not used:
-it would not run pull-request workflows.
+change the files, and only when that branch is in this repository. A fork pull
+request that reuses the branch name is rejected. The workflow opens the branch
+with the ``CONTEXT_PACK_TOKEN`` secret when ``main`` rejects a direct push, so
+the author is that token's user, not necessarily ``github-actions[bot]``. A
+``GITHUB_TOKEN`` pull request is not used: it would not run pull-request
+workflows.
 """
 
 from __future__ import annotations
@@ -43,18 +45,33 @@ def copies_identical(root: Path) -> str | None:
     return None
 
 
-def pack_paths_in_diff(changed_paths: list[str], head_ref: str, author: str) -> list[str]:
+def _same_repository(head_repo: str, base_repo: str) -> bool:
+    """True when the pull request head is this repository, not a fork."""
+    head = head_repo.strip().casefold()
+    base = base_repo.strip().casefold()
+    return bool(head) and head == base
+
+
+def pack_paths_in_diff(
+    changed_paths: list[str],
+    head_ref: str,
+    author: str,
+    head_repo: str = "",
+    base_repo: str = "",
+) -> list[str]:
     """Paths in ``changed_paths`` that a normal pull request must not touch.
 
-    ``author`` is kept for callers. ``automation/context-pack`` is exempt for any
-    author because ``CONTEXT_PACK_TOKEN`` is not the Actions bot account.
+    ``author`` is kept for callers. ``automation/context-pack`` is exempt only
+    when ``head_repo`` is this repository (``base_repo``). A fork can reuse the
+    branch name; ``github.head_ref`` does not include the owner. A missing head
+    repository is not exempt.
     """
     del author
     banned = set(pack_build.COMMITTED_PACK_RELATIVE)
     hit = [path for path in changed_paths if path in banned]
     if not hit:
         return []
-    if head_ref == AUTOMATION_BRANCH:
+    if head_ref == AUTOMATION_BRANCH and _same_repository(head_repo, base_repo):
         return []
     return hit
 
@@ -122,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         changed,
         os.environ.get("PR_HEAD_REF", ""),
         os.environ.get("PR_AUTHOR", ""),
+        os.environ.get("PR_HEAD_REPO", ""),
+        repo,
     )
     if hit:
         print(

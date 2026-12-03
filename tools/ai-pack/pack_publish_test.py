@@ -91,14 +91,38 @@ class PublishTest(unittest.TestCase):
 class GuardTest(unittest.TestCase):
     def test_policy_rejects_pack_edits_except_the_automation_branch(self) -> None:
         paths = list(pack_build.COMMITTED_PACK_RELATIVE)
-        self.assertEqual(guard.pack_paths_in_diff(paths, "feature", "octocat"), paths)
+        repo = "iot-solutions-ru/ispf"
+        self.assertEqual(guard.pack_paths_in_diff(paths, "feature", "octocat", repo, repo), paths)
         # The repository secret that pushes this branch is not github-actions[bot].
-        self.assertEqual(guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, "octocat"), [])
         self.assertEqual(
-            guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, guard.AUTOMATION_AUTHOR),
+            guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, "octocat", repo, repo),
             [],
         )
+        self.assertEqual(
+            guard.pack_paths_in_diff(
+                paths, guard.AUTOMATION_BRANCH, guard.AUTOMATION_AUTHOR, repo, repo
+            ),
+            [],
+        )
+        # A missing head repository is not exempt: github.head_ref is only a name.
+        self.assertEqual(
+            guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, "octocat", "", repo),
+            paths,
+        )
         self.assertEqual(guard.pack_paths_in_diff(["changelog.d/added-one.md"], "feature", "octocat"), [])
+
+    def test_fork_with_the_automation_branch_name_is_rejected(self) -> None:
+        paths = list(pack_build.COMMITTED_PACK_RELATIVE)
+        self.assertEqual(
+            guard.pack_paths_in_diff(
+                paths,
+                guard.AUTOMATION_BRANCH,
+                "fork-user",
+                "fork-user/ispf",
+                "iot-solutions-ru/ispf",
+            ),
+            paths,
+        )
 
     def test_real_copies_match(self) -> None:
         self.assertIsNone(guard.copies_identical(pack_build.ROOT))
