@@ -32,7 +32,7 @@ python tools/ai-pack/build.py --check
 python tools/ai-pack/build.py --output /tmp/ispf-context-pack.json
 ```
 
-`bootRun` и тесты собирают свежий пакет в `build/generated/ai/context-pack.json` и кладут его в classpath. Закоммиченные копии они не меняют. Pull request не должен их коммитить. Workflow [Context pack](../../.github/workflows/context-pack.yml) перезаписывает обе копии на `main` (и при теге `v*`), когда меняется содержимое, а не только `generatedAt` и `contentSha256`.
+`bootRun` и тесты собирают свежий пакет в `build/generated/ai/context-pack.json` и кладут его в classpath. Закоммиченные копии они не меняют. Запуск из IDE без Gradle читает закоммиченный файл, он может отставать от ветки. Pull request не должен их коммитить. Workflow [Context pack](../../.github/workflows/context-pack.yml) перезаписывает обе копии после push в `main`, когда меняется содержимое, а не только `generatedAt` и `contentSha256`. На теге релиза workflow не запускается: пакет для JAR тега собирает Gradle из этого тега. Если `main` отклоняет `GITHUB_TOKEN`, нужен секрет `CONTEXT_PACK_TOKEN` (PAT или токен GitHub App). Pull request через `GITHUB_TOKEN` workflow не открывает: у такого запроса не запускается CI.
 
 Закоммиченные копии (один документ, они совпадают побайтно):
 

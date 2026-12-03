@@ -104,18 +104,23 @@ class AssembleTest(unittest.TestCase):
         ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
         self.assertLess(en.index("## [Unreleased]"), en.index("## [1.2.3] - 2026-12-03"))
         self.assertLess(en.index("## [1.2.3] - 2026-12-03"), en.index("## [1.0.19]"))
-        self.assertIn("### Changed\n\n- English note.", en)
-        self.assertIn("### Fixed\n\n- English fix.", en)
+        self.assertEqual(assemble.unreleased_body(en), "")
+        self.assertEqual(assemble.unreleased_body(ru), "")
+        version_block = en[en.index("## [1.2.3]") : en.index("## [1.0.19]")]
+        self.assertIn("- already noted", version_block)
+        self.assertIn("### Changed\n\n- English note.", version_block)
+        self.assertIn("### Fixed\n\n- English fix.", version_block)
         self.assertNotIn("Русская", en)
         self.assertNotIn("not a fragment", en)
         self.assertIn("[1.2.3]: https://github.com/iot-solutions-ru/ispf/compare/v1.0.19...v1.2.3", en)
-        self.assertIn("- Русская заметка.", ru)
-        self.assertIn("### Исправлено", ru)
+        ru_block = ru[ru.index("## [1.2.3]") : ru.index("## [1.0.19]")]
+        self.assertIn("- уже было", ru_block)
+        self.assertIn("- Русская заметка.", ru_block)
+        self.assertIn("### Исправлено", ru_block)
         self.assertNotIn("[1.2.3]:", ru)
         self.assertFalse((assemble.EN_DIR / "changed-topic.md").exists())
         self.assertFalse((assemble.RU_DIR / "fixed-other.md").exists())
         self.assertTrue((assemble.EN_DIR / "README.md").exists())
-        self.assertIn("- already noted", en)
 
     def test_dry_run_keeps_fragments(self) -> None:
         self._write_pair(
@@ -128,10 +133,58 @@ class AssembleTest(unittest.TestCase):
         self.assertEqual(before, assemble.EN_CHANGELOG.read_text(encoding="utf-8"))
         self.assertTrue((assemble.EN_DIR / "added-one.md").exists())
 
-    def test_no_fragments_is_a_no_op(self) -> None:
+    def _empty_unreleased(self) -> None:
+        assemble.EN_CHANGELOG.write_text(
+            EN_TEMPLATE.replace("### Added\n\n- already noted\n\n", ""),
+            encoding="utf-8",
+        )
+        assemble.RU_CHANGELOG.write_text(
+            RU_TEMPLATE.replace("### Добавлено\n\n- уже было\n\n", ""),
+            encoding="utf-8",
+        )
+
+    def test_no_fragments_and_empty_unreleased_is_a_no_op(self) -> None:
+        self._empty_unreleased()
         before = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
         self.assertFalse(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
         self.assertEqual(before, assemble.EN_CHANGELOG.read_text(encoding="utf-8"))
+
+    def test_existing_unreleased_notes_move_into_the_version(self) -> None:
+        self._write_pair(
+            "added-new.md",
+            "### Added\n\n- New added.\n",
+            "### Добавлено\n\n- Новое.\n",
+        )
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertEqual(assemble.unreleased_body(en), "")
+        block = en[en.index("## [1.2.3]") : en.index("## [1.0.19]")]
+        self.assertLess(block.index("- New added."), block.index("- already noted"))
+        self.assertNotIn("- already noted", en[: en.index("## [1.2.3]")])
+
+    def test_empty_unreleased_keeps_only_fragments(self) -> None:
+        self._empty_unreleased()
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- Only fragment.\n",
+            "### Добавлено\n\n- Только фрагмент.\n",
+        )
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        self.assertEqual(assemble.unreleased_body(en), "")
+        self.assertEqual(assemble.unreleased_body(ru), "")
+        block = en[en.index("## [1.2.3]") : en.index("## [1.0.19]")]
+        self.assertIn("- Only fragment.", block)
+        self.assertNotIn("already noted", en)
+        self.assertIn("- Только фрагмент.", ru[ru.index("## [1.2.3]") : ru.index("## [1.0.19]")])
+
+    def test_unreleased_notes_without_fragments_still_ship(self) -> None:
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        self.assertEqual(assemble.unreleased_body(en), "")
+        block = en[en.index("## [1.2.3]") : en.index("## [1.0.19]")]
+        self.assertIn("- already noted", block)
 
     def test_duplicate_version_is_rejected(self) -> None:
         self._write_pair(

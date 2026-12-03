@@ -15,11 +15,15 @@
 
 Каждая заметка начинается с `- `.
 
-Перед тегом релиза соберите фрагменты под заголовок версии и закоммитьте результат. Workflow релиза отклоняет тег, пока фрагменты ещё лежат в каталогах:
+Перед тегом релиза соберите фрагменты и закоммитьте результат. Workflow релиза отклоняет тег, пока фрагменты ещё лежат в каталогах:
 
 ```bash
 python tools/changelog/assemble.py --version 1.2.3
 ```
+
+Команда переносит фрагменты и всё, что уже лежит под `[Unreleased]`, в раздел `## [версия] - дата` и оставляет `[Unreleased]` пустым. Тег ставят на этот коммит.
+
+`.gitattributes` задаёт `merge=union` для двух файлов журнала только при локальных `git merge` и `git rebase`. Кнопка слияния и проверка конфликтов на GitHub драйверы из `.gitattributes` не используют, поэтому конфликт в интерфейсе GitHub остаётся. `union` сохраняет строки обеих сторон без гарантированного порядка и без удаления дублей. После локального слияния файл нужно прочитать.
 
 ## Пакет контекста ИИ
 
@@ -28,6 +32,6 @@ python tools/changelog/assemble.py --version 1.2.3
 - `ai/context/generated/ispf-context-pack.json`
 - `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`
 
-`bootRun` и тесты пишут свежий пакет в `build/generated/` и эти файлы не меняют. Workflow Context pack (`.github/workflows/context-pack.yml`) обновляет обе копии на `main` и при теге `v*`. В CI pull request пакет собирается из исходников ветки (`python tools/ai-pack/build.py --check`); актуальность закоммиченных копий не требуется.
+`bootRun` и тесты пишут свежий пакет в `build/generated/` и эти файлы не меняют. Запуск из IDE без Gradle читает закоммиченный файл, он может отставать от ветки. Workflow Context pack (`.github/workflows/context-pack.yml`) обновляет обе копии после push в `main`. На теге релиза он не запускается: JAR тега собирает Gradle из этого тега. Если `main` отклоняет `GITHUB_TOKEN`, нужен секрет репозитория `CONTEXT_PACK_TOKEN` (PAT или токен GitHub App), который может пушить, а если пуш всё равно запрещён — открывать pull request. Workflow не открывает pull request токеном `GITHUB_TOKEN`: у такого запроса не запускается CI. В CI pull request пакет собирается из исходников ветки (`python tools/ai-pack/build.py --check`); актуальность закоммиченных копий не требуется.
 
 Проверки и драйверы — в [CONTRIBUTING.md](../../CONTRIBUTING.md).

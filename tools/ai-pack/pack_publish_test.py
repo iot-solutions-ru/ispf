@@ -92,10 +92,8 @@ class GuardTest(unittest.TestCase):
     def test_policy_rejects_pack_edits_except_the_automation_branch(self) -> None:
         paths = list(pack_build.COMMITTED_PACK_RELATIVE)
         self.assertEqual(guard.pack_paths_in_diff(paths, "feature", "octocat"), paths)
-        self.assertEqual(
-            guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, "octocat"),
-            paths,
-        )
+        # The repository secret that pushes this branch is not github-actions[bot].
+        self.assertEqual(guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, "octocat"), [])
         self.assertEqual(
             guard.pack_paths_in_diff(paths, guard.AUTOMATION_BRANCH, guard.AUTOMATION_AUTHOR),
             [],

@@ -40,7 +40,7 @@ python tools/ai-pack/build.py --check
 python tools/ai-pack/build.py --output /tmp/ispf-context-pack.json
 ```
 
-`bootRun` and tests build a fresh pack into `build/generated/ai/context-pack.json` and put that file on the classpath. They do not modify the committed copies. Pull requests must not commit a regenerated pack. The [Context pack workflow](../../.github/workflows/context-pack.yml) rewrites both committed copies on `main` (and when a `v*` tag is pushed) when the payload changes. `generatedAt` and `contentSha256` alone do not count as a change.
+`bootRun` and tests build a fresh pack into `build/generated/ai/context-pack.json` and put that file on the classpath. They do not modify the committed copies. An IDE run that does not delegate the build to Gradle reads the committed file, which can be older than the branch. Pull requests must not commit a regenerated pack. The [Context pack workflow](../../.github/workflows/context-pack.yml) rewrites both committed copies after a push to `main` when the payload changes. It does not run for a release tag; Gradle builds that tag's pack into the JAR. `generatedAt` and `contentSha256` alone do not count as a change. If `main` rejects `GITHUB_TOKEN`, the repository secret `CONTEXT_PACK_TOKEN` (a PAT or GitHub App token) is required. The workflow does not open a pull request with `GITHUB_TOKEN`, because that pull request would not run CI.
 
 Committed copies (one document, kept identical):
 
@@ -63,7 +63,7 @@ Pack metadata: `embeddingModel`, `embeddingDims`, `embeddingCoverage`. Runtime q
 
 Primary agent router doc: [agent-knowledge](agent-knowledge.md) (`search_context topic=agent-knowledge`). Readiness gaps: `search_context topic=gaps`.
 
-Pull-request CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary file. It does not require the committed pack to match the branch. The release workflow builds the pack for the tag into the JAR via Gradle; the committed copies on `main` are updated by the Context pack workflow. `ISPF_VERSION` on a release build comes from the tag.
+Pull-request CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary file. It does not require the committed pack to match the branch. The release workflow builds the pack for the tag into the JAR via Gradle, from that tag. The committed copies on `main` are updated by the Context pack workflow on push to `main`, not by the tag. `ISPF_VERSION` on a release build comes from the tag.
 
 ### Context pack v2 (BL-182)
 

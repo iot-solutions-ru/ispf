@@ -1,13 +1,14 @@
 name: Context pack
 
-# Regenerates the committed AI context pack on main (and when a release tag is
-# pushed) and commits both copies together. Pull requests must not commit the
-# pack; pr-fast still builds it from the branch sources.
+# Regenerates the committed AI context pack after a push to main and commits
+# both copies together. A release tag is not a trigger: the release workflow
+# builds that tag's pack into the JAR with Gradle, from the tag, and this
+# workflow only updates the copies on main.
+# Pull requests must not commit the pack; pr-fast still builds it from the branch.
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -20,15 +21,17 @@ permissions:
 
 jobs:
   update:
-    # The commit this workflow pushes is authored by github-actions[bot] and
-    # would otherwise rebuild the same pack. Manual runs still rebuild.
-    # A release tag pushed by a person still runs.
-    if: github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          # A push or pull request made with GITHUB_TOKEN does not run
+          # workflows. When main rejects that token, CONTEXT_PACK_TOKEN (a PAT
+          # or GitHub App token) is what can push or open a pull request that
+          # CI will actually run. Without the secret the job fails instead of
+          # opening a pull request that can never go green.
+          token: ${{ secrets.CONTEXT_PACK_TOKEN || github.token }}
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -36,5 +39,6 @@ jobs:
 
       - name: Regenerate the committed context pack and publish it
         env:
-          GH_TOKEN: ${{ github.token }}
+          CONTEXT_PACK_TOKEN: ${{ secrets.CONTEXT_PACK_TOKEN }}
+          GH_TOKEN: ${{ secrets.CONTEXT_PACK_TOKEN || github.token }}
         run: bash tools/ai-pack/commit-committed-pack.sh

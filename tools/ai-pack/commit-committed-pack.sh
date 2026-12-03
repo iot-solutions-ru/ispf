@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Regenerate the committed AI context pack and publish it to main when the
-# payload changed. For GitHub Actions, on a checkout of main, with a
-# push-capable origin. If main rejects the push, retry once on the latest
-# main, then open or update the pull request automation/context-pack.
+# payload changed. For GitHub Actions, on a checkout of main.
+#
+# A direct push uses the checkout credentials. Those are the repository secret
+# CONTEXT_PACK_TOKEN when it is set, otherwise the default GITHUB_TOKEN.
+# If main rejects the push and CONTEXT_PACK_TOKEN is unset, this script fails
+# and does not open a pull request: a GITHUB_TOKEN pull request does not run
+# pull_request workflows, so required checks never appear. When the secret is
+# set and main still rejects the push, the script opens automation/context-pack
+# with that token, which does run CI.
 set -euo pipefail
 
 if [[ "${GITHUB_ACTIONS}" != "true" ]]; then
@@ -59,7 +65,9 @@ open_or_update_pr() {
     --body "$(cat <<'EOF'
 Automated update of the committed AI context pack.
 
-`main` rejected a direct push. This branch is the only pull request that may commit:
+`main` rejected a direct push. This pull request was opened with the
+CONTEXT_PACK_TOKEN secret, not GITHUB_TOKEN, so pull_request workflows run.
+This branch is the only pull request that may commit:
 
 - `ai/context/generated/ispf-context-pack.json`
 - `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json`
@@ -67,6 +75,18 @@ Automated update of the committed AI context pack.
 Both files are the same document. Other pull requests must not regenerate them.
 EOF
 )"
+}
+
+explain_rejected_push() {
+  cat >&2 <<'EOF'
+Direct push to main was rejected (branch protection, or GITHUB_TOKEN is not allowed to push).
+
+This workflow does not open a pull request with GITHUB_TOKEN. That pull request would not run pull_request workflows, so required checks would never appear. "Allow GitHub Actions to create and approve pull requests" does not fix the missing checks.
+
+Set the repository secret CONTEXT_PACK_TOKEN to a fine-grained personal access token or a GitHub App installation token with contents:write on this repository, and pull-requests:write if it must open a pull request. The workflow checks out and pushes with that token, so the push runs workflows. If the token still cannot push to main, it opens or updates pull request automation/context-pack, and that pull request does run CI.
+
+Until the secret is set, this job fails and the committed context pack on main stays as it was. Release JARs are unaffected: Gradle builds a fresh pack into the artifact from the tag.
+EOF
 }
 
 # Returns 0 when the pack is on main (pushed or already current), 2 when the
@@ -101,8 +121,12 @@ fi
 if [[ "${status}" -ne 2 ]]; then
   exit "${status}"
 fi
+if [[ -z "${CONTEXT_PACK_TOKEN:-}" ]]; then
+  explain_rejected_push
+  exit 1
+fi
 
-echo "Push to main was rejected. Rebuilding on the latest main and retrying once."
+echo "Push to main was rejected. Rebuilding on the latest main and retrying with CONTEXT_PACK_TOKEN."
 git fetch origin main
 git reset --hard origin/main
 status=0
@@ -114,5 +138,5 @@ if [[ "${status}" -ne 2 ]]; then
   exit "${status}"
 fi
 
-echo "Push to main is still rejected. Opening pull request automation/context-pack."
+echo "Push to main is still rejected. Opening pull request automation/context-pack with CONTEXT_PACK_TOKEN."
 open_or_update_pr

@@ -24,22 +24,36 @@ rights described in [CLA.md](CLA.md) (dual licensing / commercial relicensing).
    - `docs/ru/changelog.d/<name>.md` — Russian (`### Добавлено` / `Изменено` /
      `Устарело` / `Удалено` / `Исправлено` / `Безопасность`)
 
-   Before tagging a release, assemble the fragments under the version heading and
-   commit the result (the release workflow rejects a tag while fragments are still
-   present):
+   Before tagging a release, assemble the fragments and commit the result (the
+   release workflow rejects a tag while fragments are still present):
 
    ```bash
    python tools/changelog/assemble.py --version 1.2.3
    ```
 
+   That moves the fragments and everything already under `[Unreleased]` into
+   `## [version] - date`, and leaves `[Unreleased]` empty. Tag that commit.
+
+   `.gitattributes` sets `merge=union` on the two changelog files for **local**
+   `git merge` and `git rebase` only. GitHub's merge button and conflict check
+   do not use merge drivers from `.gitattributes`, so a conflict still shows in
+   the GitHub UI. Union keeps both sides' added lines, in no guaranteed order,
+   and does not remove duplicates. Read the file after a local merge.
+
    Russian guide: [docs/ru/contributing.md](docs/ru/contributing.md).
 6. Do not commit the AI context pack. `ai/context/generated/ispf-context-pack.json`
    and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` are the same
    generated document. `bootRun` and tests build a fresh pack into `build/generated/`
-   and do not modify those files. The Context pack workflow
-   (`.github/workflows/context-pack.yml`) regenerates both on `main` and when a `v*`
-   tag is pushed. Pull-request CI runs `python tools/ai-pack/build.py --check` and a
-   full build to a temporary file; it does not require the committed pack to be current.
+   and do not modify those files. An IDE launch that does not delegate to Gradle
+   reads the committed file, which can be older than the branch. The Context pack
+   workflow (`.github/workflows/context-pack.yml`) regenerates both copies after a
+   push to `main`. It does not run on a release tag; Gradle builds that tag's pack
+   into the JAR. If `main` rejects `GITHUB_TOKEN`, set the repository secret
+   `CONTEXT_PACK_TOKEN` to a PAT or GitHub App token that can push (and open a
+   pull request if push is still denied). The workflow does not open a pull
+   request with `GITHUB_TOKEN`: that pull request would not run CI. Pull-request
+   CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary
+   file; it does not require the committed pack to be current.
 
 ## Driver changes
 

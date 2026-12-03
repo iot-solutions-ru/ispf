@@ -7,10 +7,11 @@ changelog:
     changelog.d/<name>.md
     docs/ru/changelog.d/<name>.md
 
-``--version`` inserts those notes under a new ``## [version] - date`` heading
-(after ``[Unreleased]``) and deletes the fragments. ``--check`` validates the
-fragments without writing. A fragment satisfies the changelog note; editing
-``CHANGELOG.md`` directly is no longer required.
+``--version`` moves those notes, and whatever is already under ``[Unreleased]``,
+into a new ``## [version] - date`` heading and leaves ``[Unreleased]`` empty.
+It then deletes the fragments. ``--check`` validates the fragments without
+writing. A fragment satisfies the changelog note; editing ``CHANGELOG.md``
+directly is no longer required.
 
 Categories (English or Russian heading, either file):
 
@@ -141,31 +142,104 @@ def render_release(sections: dict[str, str], version: str, date: str, lang: str)
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _previous_version(text: str, insert_at: int) -> str | None:
-    match = VERSION_HEADING.search(text, insert_at)
-    if not match:
-        return None
-    version = match.group(1).strip()
-    if version.lower() == "unreleased":
-        return None
-    return version
-
-
-def insert_release(text: str, section: str, version: str) -> tuple[str, str | None]:
-    if re.search(rf"^## \[{re.escape(version)}\]", text, re.M):
-        raise FragmentError(f"changelog already has ## [{version}]")
+def _unreleased_bounds(text: str) -> tuple[int, int, str | None]:
+    """Return (end of the Unreleased heading, start of what follows it, previous version)."""
     unreleased = UNRELEASED.search(text)
     if not unreleased:
         raise FragmentError("changelog is missing ## [Unreleased]")
-    rest_start = unreleased.end()
-    nxt = VERSION_HEADING.search(text, rest_start)
-    if nxt:
-        insert_at = nxt.start()
-    else:
-        link = re.search(r"^\[Unreleased\]:", text, re.M)
-        insert_at = link.start() if link else len(text)
-    previous = _previous_version(text, insert_at)
-    updated = text[:insert_at].rstrip() + "\n\n" + section.strip() + "\n\n" + text[insert_at:].lstrip("\n")
+    nxt = VERSION_HEADING.search(text, unreleased.end())
+    if nxt and nxt.group(1).strip().lower() != "unreleased":
+        return unreleased.end(), nxt.start(), nxt.group(1).strip()
+    link = re.search(r"^\[Unreleased\]:", text, re.M)
+    body_end = link.start() if link else len(text)
+    return unreleased.end(), body_end, None
+
+
+def unreleased_body(text: str) -> str:
+    heading_end, body_end, _previous = _unreleased_bounds(text)
+    return text[heading_end:body_end].strip()
+
+
+def _body_after_release_heading(section: str) -> str:
+    lines = section.strip().splitlines()
+    if lines and lines[0].startswith("## ["):
+        rest = lines[1:]
+        if rest and rest[0] == "":
+            rest = rest[1:]
+        return "\n".join(rest).strip()
+    return section.strip()
+
+
+def _parse_note_body(body: str) -> tuple[str, dict[str, str], list[tuple[str, str]]]:
+    """Split a note body into leading prose, known categories, and other headings."""
+    if not body.strip():
+        return "", {}, []
+    matches = list(HEADING.finditer(body))
+    if not matches:
+        return body.strip(), {}, []
+    lead = body[: matches[0].start()].strip()
+    known: dict[str, list[str]] = {}
+    unknown: list[tuple[str, str]] = []
+    for index, match in enumerate(matches):
+        title = match.group(1).strip()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
+        chunk = body[match.end() : end].strip()
+        key = HEADING_TO_KEY.get(title.lower())
+        if key is None:
+            unknown.append((title, chunk))
+            continue
+        if chunk:
+            known.setdefault(key, []).append(chunk)
+    return lead, {key: "\n\n".join(parts) for key, parts in known.items()}, unknown
+
+
+def compose_version_section(
+    fragment_section: str,
+    unreleased: str,
+    version: str,
+    date: str,
+    lang: str,
+) -> str:
+    """One release heading: fragment notes, then the notes that were under Unreleased."""
+    frag_lead, frag_known, frag_unknown = _parse_note_body(_body_after_release_heading(fragment_section))
+    old_lead, old_known, old_unknown = _parse_note_body(unreleased)
+    merged: dict[str, str] = {}
+    for key, _en, _ru in CATEGORIES:
+        parts = [part for part in (frag_known.get(key), old_known.get(key)) if part]
+        if parts:
+            merged[key] = "\n\n".join(parts)
+    rendered = render_release(merged, version, date, lang).rstrip()
+    extras: list[str] = []
+    for lead in (frag_lead, old_lead):
+        if lead:
+            extras.append(lead)
+    for title, chunk in frag_unknown + old_unknown:
+        block = f"### {title}"
+        if chunk:
+            block += "\n\n" + chunk
+        extras.append(block)
+    if extras:
+        rendered += "\n\n" + "\n\n".join(extras)
+    return rendered.rstrip() + "\n"
+
+
+def insert_release(
+    text: str,
+    fragment_section: str,
+    version: str,
+    date: str,
+    lang: str,
+) -> tuple[str, str | None]:
+    """Replace the body of ``[Unreleased]`` with nothing and put it in ``[version]``.
+
+    Fragment notes and the previous Unreleased notes share one version section.
+    ``[Unreleased]`` is left as an empty heading.
+    """
+    if re.search(rf"^## \[{re.escape(version)}\]", text, re.M):
+        raise FragmentError(f"changelog already has ## [{version}]")
+    heading_end, body_end, previous = _unreleased_bounds(text)
+    section = compose_version_section(fragment_section, text[heading_end:body_end], version, date, lang)
+    updated = text[:heading_end].rstrip() + "\n\n" + section.strip() + "\n\n" + text[body_end:].lstrip("\n")
     if not updated.endswith("\n"):
         updated += "\n"
     return updated, previous
@@ -213,24 +287,33 @@ def _validate() -> list[Path]:
 
 def assemble(version: str, date: str, *, dry_run: bool) -> bool:
     en_files, ru_files = paired_fragments()
-    if not en_files:
-        print("No changelog fragments.")
+    en_pending = unreleased_body(EN_CHANGELOG.read_text(encoding="utf-8"))
+    ru_pending = unreleased_body(RU_CHANGELOG.read_text(encoding="utf-8"))
+    if not en_files and not en_pending and not ru_pending:
+        print("No changelog fragments and [Unreleased] is empty.")
         return False
-    en_section = render_release(load_sections(en_files), version, date, "en")
-    ru_section = render_release(load_sections(ru_files), version, date, "ru")
+    en_section = render_release(load_sections(en_files), version, date, "en") if en_files else ""
+    ru_section = render_release(load_sections(ru_files), version, date, "ru") if ru_files else ""
     if dry_run:
-        print(en_section)
+        print(compose_version_section(en_section, en_pending, version, date, "en"))
         print("---")
-        print(ru_section)
+        print(compose_version_section(ru_section, ru_pending, version, date, "ru"))
         return False
-    en_text, previous = insert_release(EN_CHANGELOG.read_text(encoding="utf-8"), en_section, version)
-    ru_text, _ru_previous = insert_release(RU_CHANGELOG.read_text(encoding="utf-8"), ru_section, version)
+    en_text, previous = insert_release(
+        EN_CHANGELOG.read_text(encoding="utf-8"), en_section, version, date, "en"
+    )
+    ru_text, _ru_previous = insert_release(
+        RU_CHANGELOG.read_text(encoding="utf-8"), ru_section, version, date, "ru"
+    )
     en_text = add_compare_link(en_text, version, previous)
     EN_CHANGELOG.write_text(en_text, encoding="utf-8")
     RU_CHANGELOG.write_text(ru_text, encoding="utf-8")
     for path in en_files + ru_files:
         path.unlink()
-    print(f"Assembled {len(en_files)} fragment(s) under ## [{version}] - {date}")
+    print(
+        f"Assembled {len(en_files)} fragment(s) and the [Unreleased] notes "
+        f"under ## [{version}] - {date}"
+    )
     return True
 
 

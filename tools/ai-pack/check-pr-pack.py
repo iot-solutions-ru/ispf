@@ -6,9 +6,11 @@ either file: the Context pack workflow rewrites the pair on ``main``. Building
 the pack from the branch (``build.py --check`` and Gradle ``buildContextPack``)
 is separate and does not require these files to be current.
 
-The automation branch ``automation/context-pack`` opened by that workflow is the
-only pull request allowed to change the files, and only when GitHub Actions
-authors it (``main`` rejected a direct push).
+The branch ``automation/context-pack`` is the only pull request allowed to
+change the files. The workflow opens it with the ``CONTEXT_PACK_TOKEN`` secret
+when ``main`` rejects a direct push, so the author is that token's user, not
+necessarily ``github-actions[bot]``. A ``GITHUB_TOKEN`` pull request is not used:
+it would not run pull-request workflows.
 """
 
 from __future__ import annotations
@@ -42,12 +44,17 @@ def copies_identical(root: Path) -> str | None:
 
 
 def pack_paths_in_diff(changed_paths: list[str], head_ref: str, author: str) -> list[str]:
-    """Paths in ``changed_paths`` that a normal pull request must not touch."""
+    """Paths in ``changed_paths`` that a normal pull request must not touch.
+
+    ``author`` is kept for callers. ``automation/context-pack`` is exempt for any
+    author because ``CONTEXT_PACK_TOKEN`` is not the Actions bot account.
+    """
+    del author
     banned = set(pack_build.COMMITTED_PACK_RELATIVE)
     hit = [path for path in changed_paths if path in banned]
     if not hit:
         return []
-    if head_ref == AUTOMATION_BRANCH and author == AUTOMATION_AUTHOR:
+    if head_ref == AUTOMATION_BRANCH:
         return []
     return hit
 

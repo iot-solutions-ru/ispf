@@ -58,14 +58,14 @@ The built-in virtual cluster is not a marketplace card. `POST /api/v1/platform/p
 
 ## Pull requests
 
-Do not commit a regenerated AI context pack. The committed copies are `ai/context/generated/ispf-context-pack.json` and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` (the same document). `bootRun` and tests write a fresh pack under `build/generated/` and leave those files alone. The Context pack workflow regenerates both copies on `main` (and when a `v*` tag is pushed). To confirm the branch still builds the pack: `python tools/ai-pack/build.py --check`.
+Do not commit a regenerated AI context pack. The committed copies are `ai/context/generated/ispf-context-pack.json` and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` (the same document). `bootRun` and tests write a fresh pack under `build/generated/` and leave those files alone. The Context pack workflow regenerates both copies after a push to `main`. A release tag does not run that workflow; the release JAR is built from the tag by Gradle. To confirm the branch still builds the pack: `python tools/ai-pack/build.py --check`. If `main` rejects `GITHUB_TOKEN`, the workflow needs the `CONTEXT_PACK_TOKEN` secret (a PAT or GitHub App token). It does not open a pull request with `GITHUB_TOKEN`, because that pull request would not run CI.
 
 Do not edit `CHANGELOG.md` or `docs/ru/changelog.md`. Add a fragment pair instead, same file name in both directories:
 
 - `changelog.d/<name>.md` (English)
 - `docs/ru/changelog.d/<name>.md` (Russian)
 
-`python tools/changelog/assemble.py --version <version>` moves the fragments under the release heading and deletes them. That commit is what gets tagged.
+`python tools/changelog/assemble.py --version <version>` moves the fragments and the current `[Unreleased]` notes under the release heading, leaves `[Unreleased]` empty, and deletes the fragments. That commit is what gets tagged. `.gitattributes` `merge=union` applies only to local `git merge` and `git rebase`. GitHub's merge button ignores it, and union keeps both sides' lines without ordering them or dropping duplicates.
 
 ## Logic objects (hard rule — canon)
 
