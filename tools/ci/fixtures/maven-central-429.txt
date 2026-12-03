@@ -1,0 +1,18 @@
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':packages:ispf-concurrent:compileJava' (registered by plugin class 'org.gradle.api.plugins.JavaBasePlugin').
+> Could not resolve all files for configuration ':packages:ispf-concurrent:compileClasspath'.
+   > Could not resolve org.springframework.boot:spring-boot-starter.
+     Required by:
+         project ':packages:ispf-concurrent'
+      > Repository MavenRepo is disabled due to earlier error below:
+         > Could not resolve org.springframework.boot:spring-boot-dependencies:4.2.0.
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom'.
+                  > Received status code 429 from server: Too Many Requests
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+
+BUILD FAILED in 27s

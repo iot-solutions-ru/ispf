@@ -144,8 +144,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build AI context pack
-        run: ISPF_VERSION=0.9.2 python tools/ai-pack/build.py
+      - name: Build AI context pack from this branch
+        # Proves the generator runs, including embeddings. Does not write the
+        # committed copies and does not require them to be current.
+        run: python tools/ai-pack/build.py --output "${RUNNER_TEMP}/ispf-context-pack.json"
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -183,7 +185,7 @@ jobs:
           # Soften SpringBootTest JVM churn vs forkEvery=1 (~1h); raise to 1 if flakes return.
           ISPF_TEST_FORK_EVERY: "5"
         run: >
-          ./gradlew
+          bash tools/ci/gradlew-retry.sh
           testPrFast
           --no-daemon
           -Dorg.gradle.workers.max=2
@@ -214,6 +216,9 @@ jobs:
         with:
           path: build/driver-packs
           key: driver-packs-dev-${{ hashFiles('gradle/driver-packs.json', 'build.gradle.kts', 'buildSrc/**', 'packages/ispf-driver-virtual/**', 'packages/ispf-driver-mqtt/**', 'packages/ispf-driver-modbus/**', 'packages/ispf-driver-http/**', 'packages/ispf-driver-cwmp/**', 'packages/ispf-driver-flexible/**', 'packages/ispf-driver-gps-tracker/**', 'packages/ispf-driver-application/**', 'packages/ispf-driver-jdbc/**') }}
+
+      - name: Committed context pack was left untouched
+        run: git diff --exit-code -- ai/context/generated/ispf-context-pack.json packages/ispf-ai-agent/src/main/resources/ai/context-pack.json
 
   web-console:
     needs: changes
@@ -359,6 +364,9 @@ jobs:
           path: build/driver-packs
           key: driver-packs-dev-${{ hashFiles('gradle/driver-packs.json', 'build.gradle.kts', 'buildSrc/**', 'packages/ispf-driver-virtual/**', 'packages/ispf-driver-mqtt/**', 'packages/ispf-driver-modbus/**', 'packages/ispf-driver-http/**', 'packages/ispf-driver-cwmp/**', 'packages/ispf-driver-flexible/**', 'packages/ispf-driver-gps-tracker/**', 'packages/ispf-driver-application/**', 'packages/ispf-driver-jdbc/**') }}
 
+      - name: Committed context pack was left untouched
+        run: git diff --exit-code -- ai/context/generated/ispf-context-pack.json packages/ispf-ai-agent/src/main/resources/ai/context-pack.json
+
   pr-fast-ok:
     needs: [changes, backend, driver-packs, web-console, agent-regression, marketplace-catalog, helm-chart, examples-index, contract-parity]
     if: always()
@@ -398,6 +406,9 @@ jobs:
           echo "pr-fast passed (skipped jobs are OK for path-only changes)"
 
   contract-parity:
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -406,8 +417,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check ContextPack & registry contract parity
+      - name: Check ContextPack builds from this branch
+        # --check builds in memory and verifies registry parity. It does not
+        # compare the committed pack and does not require that pack to be current.
         run: python tools/ai-pack/build.py --check
+
+      - name: Changelog fragments
+        run: |
+          python tools/changelog/assemble.py --check
+          python tools/changelog/assemble_test.py
+          python tools/ai-pack/pack_publish_test.py
+          bash tools/ci/gradlew-retry_test.sh
+
+      - name: Committed context pack is a synced pair and was not regenerated here
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python tools/ai-pack/check-pr-pack.py
 
       - name: Check generated driver catalog docs & readiness audit
         run: |

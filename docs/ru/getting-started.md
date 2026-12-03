@@ -94,7 +94,7 @@ docker compose -f deploy/docker-compose.evaluate.yml up -d
 |-----------|--------|------------|
 | JDK | **17–27 для запуска обёртки, 25 для сервера** | Обёртка берёт `JAVA_HOME`, если переменная задана, иначе `PATH`. Сборка и сервер идут на 25; плагин Foojay в `settings.gradle.kts` скачивает 25, если его ещё нет. Готовому архиву по-прежнему нужен JDK 25 на машине, где запускают `start.bat` / `start.sh`. |
 | Gradle | В репозитории (`./gradlew` / `gradlew.bat`) | Ставить отдельно не нужно |
-| Python | **3** | В `PATH`. `bootRun` перед стартом сервера заново собирает пакет контекста для AI; backend-тесты (`ContextPackContractParityTest`) тоже запускают Python-скрипты. |
+| Python | **3** | В `PATH`. `bootRun` собирает свежий пакет контекста ИИ в `build/generated/` для запускаемого процесса и не меняет закоммиченную копию. Backend-тесты (`ContextPackContractParityTest`) тоже запускают Python-скрипты. |
 | Node.js | **20+** | Для веб-консоли (`apps/web-console`), терминал 2 |
 | Docker | Необязательно | Нужен только для полного окружения с PostgreSQL, Keycloak, MQTT и NATS |
 

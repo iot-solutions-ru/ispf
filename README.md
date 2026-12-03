@@ -143,7 +143,7 @@ Console http://127.0.0.1:8080, `admin` / `admin` on the `local` profile. From a 
 
 ### From source (dev)
 
-**Requirements:** `JAVA_HOME` or `PATH` must point at JDK 17 through 27 so the wrapper can start. The server compiles and runs on JDK **25**; the Foojay plugin downloads 25 when it is not already installed. Python 3 on `PATH` (the server build regenerates the AI context pack). Node.js 20+ for the console. Docker is optional (Postgres/NATS/Keycloak for fuller stacks). The portable zip is different: that JAR needs JDK 25.
+**Requirements:** `JAVA_HOME` or `PATH` must point at JDK 17 through 27 so the wrapper can start. The server compiles and runs on JDK **25**; the Foojay plugin downloads 25 when it is not already installed. Python 3 on `PATH` (the server build writes a fresh AI context pack under `build/generated/` and does not modify the committed pack). Node.js 20+ for the console. Docker is optional (Postgres/NATS/Keycloak for fuller stacks). The portable zip is different: that JAR needs JDK 25.
 
 Windows PowerShell, from the repository root:
 
@@ -229,6 +229,6 @@ Output the AI agent produces in a customer's installation belongs to the custome
 
 Issues and PRs welcome — especially driver/HMI bugs, docs fixes, and real-plant pilot feedback.
 
-Notable product changes go in **[CHANGELOG.md](CHANGELOG.md)** (`[Unreleased]` until the next version bump). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Notable product changes go in a fragment under **[changelog.d/](changelog.d/)** and **[docs/ru/changelog.d/](docs/ru/changelog.d/)**. The release step assembles them into **[CHANGELOG.md](CHANGELOG.md)**. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If ISPF helps your project, a GitHub ★ helps others discover it. For OT / integrator discussions, open an issue with your stack (protocols, historian size, HMI constraints).

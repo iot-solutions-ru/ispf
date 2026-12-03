@@ -35,7 +35,7 @@ If you are opening ISPF for the first time, read these four pages in order:
 | **Build and package a complete application** | [Solution developer guide](solution-developer-guide.md) · [Application architecture rules](application-principles.md) · [Applications API](applications.md) |
 | **Build a custom React web UI for operators** | [Custom React UI (external IDE & UI packs)](external-ide.md) |
 | **Deploy to a server, cluster, or offline site** | [Deployment](deployment.md) · [Air-gap (offline) install](air-gap-deployment.md) · [Security & RBAC](security.md) · [Observability](observability.md) |
-| **Contribute to the platform core** | [Local dev & QA](getting-started.md#contribute-local-dev--qa) · [Testing](testing.md) · [Architecture](architecture.md) · [ADRs](decisions/readme.md) |
+| **Contribute to the platform core** | [Contributing](../../CONTRIBUTING.md) · [Local dev & QA](getting-started.md#contribute-local-dev--qa) · [Testing](testing.md) · [Architecture](architecture.md) · [ADRs](decisions/readme.md) |
 
 Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are explained in [doc-status.md](doc-status.md). Engineering boundaries (protocol limits, items on the plan, work that waits for a customer request): [Known limitations](known-limitations.md) · [Parked backlog](parked-backlog.md). Release notes: [CHANGELOG.md](../../CHANGELOG.md).
 

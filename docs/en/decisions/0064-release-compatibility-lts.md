@@ -38,6 +38,7 @@ Related gaps: [0037](0037-relational-core-portability.md) described a “baselin
 Until the first **1.0.0** tag:
 
 - Semver for the platform follows Keep a Changelog; **breaking** changes are allowed on `0.9.x` but must be called out in `CHANGELOG.md`.
+- Notable changes, including breaking ones, are recorded as fragments in `changelog.d/` (English) and `docs/ru/changelog.d/` (Russian). The release step assembles them into `CHANGELOG.md` and `docs/ru/changelog.md`.
 - Public HTTP `/api/v1/**` and driver SPI avoid silent semantic changes; prefer additive fields.
 - After **1.0.0**: minor/patch must remain backward compatible for documented surfaces; major may break with a migration guide.
 

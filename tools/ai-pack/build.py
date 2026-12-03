@@ -40,6 +40,14 @@ SERVER_RESOURCE = (
     / "ai"
     / "context-pack.json"
 )
+# Both committed copies are the same document. Pull requests do not update them;
+# the Context pack workflow rewrites this pair on main.
+COMMITTED_PACK_RELATIVE = (
+    (OUT_DIR / "ispf-context-pack.json").relative_to(ROOT).as_posix(),
+    SERVER_RESOURCE.relative_to(ROOT).as_posix(),
+)
+# Rebuilt on every run. Ignored when deciding whether the committed pair changed.
+VOLATILE_PACK_KEYS = ("generatedAt", "contentSha256")
 
 SCRIPT_VALIDATOR_JAVA = (
     ROOT / "packages/ispf-server/src/main/java/com/ispf/server/application/script/FunctionScriptValidator.java"
@@ -883,6 +891,28 @@ def build_pack(*, no_embed: bool = False) -> dict:
     return pack
 
 
+def serialize_pack(pack: dict) -> str:
+    return json.dumps(pack, indent=2, ensure_ascii=False) + "\n"
+
+
+def pack_payload(pack: dict) -> dict:
+    return {key: value for key, value in pack.items() if key not in VOLATILE_PACK_KEYS}
+
+
+def canonical_pack_payload(pack: dict) -> str:
+    """Stable text of the pack without the timestamp and content hash.
+
+    Round-trips through JSON so in-memory floats match values loaded from disk.
+    """
+    payload = json.loads(json.dumps(pack_payload(pack), ensure_ascii=False))
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def assert_pack_honest(serialized: str) -> None:
+    if "SET status = 'sent'" in serialized:
+        raise RuntimeError("Generated context pack contains forbidden SET status = 'sent' marker")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -903,9 +933,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     pack = build_pack(no_embed=args.no_embed or args.check)
-    serialized = json.dumps(pack, indent=2, ensure_ascii=False) + "\n"
-    if "SET status = 'sent'" in serialized:
-        raise RuntimeError("Generated context pack contains forbidden SET status = 'sent' marker")
+    serialized = serialize_pack(pack)
+    assert_pack_honest(serialized)
 
     if args.check:
         print(

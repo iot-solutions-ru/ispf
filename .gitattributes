@@ -1,0 +1,8 @@
+# Local git only. GitHub's merge button and conflict check ignore merge
+# drivers in this file, so a CHANGELOG.md conflict still shows in the GitHub
+# UI and still has to be resolved there. `git merge` and `git rebase` on a
+# clone use `union`: both sides' added lines are kept, in no guaranteed order,
+# and duplicate lines are not removed. Read the result. New notes belong in
+# changelog.d/ and docs/ru/changelog.d/.
+CHANGELOG.md merge=union
+docs/ru/changelog.md merge=union

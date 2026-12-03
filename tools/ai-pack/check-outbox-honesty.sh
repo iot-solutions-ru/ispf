@@ -15,7 +15,8 @@ for pack in "${PACKS[@]}"; do
     continue
   fi
   if grep -n "SET status = 'sent'" "$pack" >/dev/null; then
-    echo "DISHONEST outbox status 'sent' in $pack — run: python tools/ai-pack/build.py" >&2
+    echo "DISHONEST outbox status 'sent' in $pack" >&2
+    echo "The Context pack workflow on main refreshes the committed copies. Do not commit a regenerated pack from a pull request." >&2
     grep -n "SET status = 'sent'" "$pack" | head -5 >&2
     bad=1
   fi

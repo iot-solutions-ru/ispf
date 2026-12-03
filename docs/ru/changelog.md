@@ -4,6 +4,8 @@
 
 Краткое русское зеркало. Полные формулировки и ссылки — в корневом `CHANGELOG.md`.
 
+**Pull request** добавляет фрагмент в [changelog.d/](../../changelog.d/) и [docs/ru/changelog.d/](changelog.d/). Не дописывайте пункты в этот файл: `python tools/changelog/assemble.py --version <версия>` переносит их под заголовок релиза.
+
 **Область:** ядро платформы, server, web-console, драйверы, AI agent.  
 Changelog отдельных application bundles — в манифестах пакетов.
 

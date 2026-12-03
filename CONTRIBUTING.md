@@ -15,10 +15,45 @@ rights described in [CLA.md](CLA.md) (dual licensing / commercial relicensing).
    (binary extensions must be allow-listed there, files > 2 MiB need a reason, ui-pack zips live only under
    `examples/marketplace-catalog/` within a 20 MiB budget). Publish anything else as a CI/Release artifact.
 4. See [docs/en/plugins.md](docs/en/plugins.md) and [docs/en/license.md](docs/en/license.md) for boundaries.
-5. For user-visible platform changes, add a bullet under **`[Unreleased]`** in
-   [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog). Move that section into a versioned
-   heading when bumping `gradle.properties` `version=`. Russian summary:
-   [docs/ru/changelog.md](docs/ru/changelog.md).
+5. For a user-visible platform change, add a changelog fragment instead of editing
+   [CHANGELOG.md](CHANGELOG.md) or [docs/ru/changelog.md](docs/ru/changelog.md).
+   Use the same file name in both directories:
+
+   - `changelog.d/<name>.md` — English, one `### Added` / `Changed` / `Deprecated` /
+     `Removed` / `Fixed` / `Security` section and `- ` bullets
+   - `docs/ru/changelog.d/<name>.md` — Russian (`### Добавлено` / `Изменено` /
+     `Устарело` / `Удалено` / `Исправлено` / `Безопасность`)
+
+   Before tagging a release, assemble the fragments and commit the result (the
+   release workflow rejects a tag while fragments are still present):
+
+   ```bash
+   python tools/changelog/assemble.py --version 1.2.3
+   ```
+
+   That moves the fragments and everything already under `[Unreleased]` into
+   `## [version] - date`, and leaves `[Unreleased]` empty. Tag that commit.
+
+   `.gitattributes` sets `merge=union` on the two changelog files for **local**
+   `git merge` and `git rebase` only. GitHub's merge button and conflict check
+   do not use merge drivers from `.gitattributes`, so a conflict still shows in
+   the GitHub UI. Union keeps both sides' added lines, in no guaranteed order,
+   and does not remove duplicates. Read the file after a local merge.
+
+   Russian guide: [docs/ru/contributing.md](docs/ru/contributing.md).
+6. Do not commit the AI context pack. `ai/context/generated/ispf-context-pack.json`
+   and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` are the same
+   generated document. `bootRun` and tests build a fresh pack into `build/generated/`
+   and do not modify those files. An IDE launch that does not delegate to Gradle
+   reads the committed file, which can be older than the branch. The Context pack
+   workflow (`.github/workflows/context-pack.yml`) regenerates both copies after a
+   push to `main`. It does not run on a release tag; Gradle builds that tag's pack
+   into the JAR. If `main` rejects `GITHUB_TOKEN`, set the repository secret
+   `CONTEXT_PACK_TOKEN` to a PAT or GitHub App token that can push (and open a
+   pull request if push is still denied). The workflow does not open a pull
+   request with `GITHUB_TOKEN`: that pull request would not run CI. Pull-request
+   CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary
+   file; it does not require the committed pack to be current.
 
 ## Driver changes
 

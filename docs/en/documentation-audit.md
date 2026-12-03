@@ -81,4 +81,4 @@ python tools/docs-audit/polish-docs.py       # normalize links, trim boilerplate
 
 ## Known follow-ups
 
-- Regenerate context pack: `python tools/ai-pack/build.py`
+- Context pack: `python tools/ai-pack/build.py --check` (do not commit the regenerated JSON; `main` updates it)

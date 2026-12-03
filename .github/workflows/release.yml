@@ -59,9 +59,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build AI context pack
+      - name: Changelog fragments are already assembled
+        run: python tools/changelog/assemble.py --require-assembled
+
+      - name: Build AI context pack for this version
+        # Proves the generator runs for the release version, from this tag.
+        # Gradle bootJar rebuilds the pack into build/generated and ships that
+        # file. This step does not modify the committed copies. Those are
+        # updated on main by the Context pack workflow, which does not run
+        # for the tag.
         run: |
-          ISPF_VERSION="${{ steps.ver.outputs.version }}" python tools/ai-pack/build.py
+          ISPF_VERSION="${{ steps.ver.outputs.version }}" \
+            python tools/ai-pack/build.py --output "${RUNNER_TEMP}/ispf-context-pack.json"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
