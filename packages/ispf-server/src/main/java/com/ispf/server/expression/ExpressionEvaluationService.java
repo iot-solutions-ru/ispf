@@ -111,14 +111,19 @@ public class ExpressionEvaluationService {
                 node = readableVariablesOnly(node, authentication);
             }
             steps.add(new EvaluateStep("load-object", "ok", objectPath));
-        } catch (Exception e) {
+        } catch (Exception | StackOverflowError e) {
             return failed("load-object", objectPath, trimmed, steps, e);
         }
 
         if (pauseIfNeeded("variable-context", breakpointSet, ignorePauseOn, steps)) {
             return paused(trimmed, steps, "variable-context");
         }
-        Map<String, Object> variableContext = buildVariableContext(node);
+        Map<String, Object> variableContext;
+        try {
+            variableContext = buildVariableContext(node);
+        } catch (StackOverflowError e) {
+            return failed("variable-context", objectPath, trimmed, steps, e);
+        }
         steps.add(new EvaluateStep("variable-context", "ok", variableContext));
 
         Optional<PlatformBinding> platformBinding;

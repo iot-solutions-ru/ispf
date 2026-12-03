@@ -184,6 +184,30 @@ class ExpressionEvaluationServiceBreakpointTest {
     }
 
     @Test
+    void stackOverflowWhileLoadingObjectBecomesErrorResult() {
+        when(objectManager.require(PATH)).thenThrow(new StackOverflowError());
+
+        ExpressionEvaluationService.EvaluateResult result = service.evaluate(PATH, "self.temperature.value", null);
+
+        assertStackOverflowAt(result, "load-object");
+    }
+
+    @Test
+    void stackOverflowWhileBuildingVariableContextBecomesErrorResult() {
+        PlatformObject broken = new PlatformObject(UUID.randomUUID().toString(), PATH, ObjectType.DEVICE, "x", "", null) {
+            @Override
+            public Map<String, Variable> variables() {
+                throw new StackOverflowError();
+            }
+        };
+        when(objectManager.require(PATH)).thenReturn(broken);
+
+        ExpressionEvaluationService.EvaluateResult result = service.evaluate(PATH, "self.temperature.value", null);
+
+        assertStackOverflowAt(result, "variable-context");
+    }
+
+    @Test
     void stackOverflowWhileMatchingPlatformBindingBecomesErrorResult() {
         try (MockedStatic<PlatformBindingRegistry> registry = mockStatic(PlatformBindingRegistry.class)) {
             registry.when(() -> PlatformBindingRegistry.find("self.temperature.value"))
