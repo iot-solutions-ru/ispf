@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -68,5 +69,30 @@ class PlatformTimeZoneResolverTest {
         tree.register(device);
 
         assertThat(resolver.resolve(DEVICE_PATH)).isEqualTo("Asia/Yekaterinburg");
+    }
+
+    @Test
+    void invalidDeviceTimeZoneIsNotReplacedWithUtc() {
+        PlatformObject device = new PlatformObject(
+                "tz-resolver-it",
+                DEVICE_PATH,
+                ObjectType.DEVICE,
+                "tz-resolver-it",
+                "",
+                null
+        );
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        device.addVariable(new Variable(
+                "timeZone",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", "Not/AZone"))
+        ));
+        tree.register(device);
+
+        assertThatThrownBy(() -> resolver.resolve(DEVICE_PATH))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
     }
 }

@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.Variable;
@@ -17,6 +18,7 @@ import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableService;
+import com.ispf.server.platform.time.PlatformTimeZones;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -247,6 +249,7 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             eventCorrelatorService.validateExternalSourceEvent(node, name, value);
+            validateDeviceTimeZone(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
             WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
@@ -270,6 +273,24 @@ public class ObjectVariableController {
         } finally {
             endWrite();
         }
+    }
+
+    /**
+     * Direct variable write. A blank device timezone stays allowed and resolves through the parent or UTC.
+     * A stored value that is not an IANA zone is rejected instead of being treated as unset.
+     */
+    private static void validateDeviceTimeZone(PlatformObject node, String name, DataRecord value) {
+        if (node.type() != ObjectType.DEVICE
+                || !"timeZone".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (!(raw instanceof String text) || text.isBlank()) {
+            return;
+        }
+        PlatformTimeZones.normalize(text);
     }
 
     @PatchMapping("/by-path/variables/history")
