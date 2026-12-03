@@ -1041,8 +1041,9 @@ public class EventCorrelatorService {
      * {@code eventName} and {@code secondEventName} are checked against the stored pattern fields, and
      * {@code actionType}, {@code actionTarget} and {@code targetObjectPath} against each other (webhook URL,
      * fire event, report, workflow, and {@code SET_VARIABLE} assignment with its object path).
-     * An empty, blank or {@code null} target is rejected for every action type, including {@code SEND_EMAIL} and {@code SEND_SMS}; the
-     * format of an email or SMS target is checked by {@code validateExternalActionTarget}.
+     * An empty, blank or {@code null} target is rejected for every action type, including
+     * {@code SEND_EMAIL} and {@code SEND_SMS}; the format of an email or SMS target is checked by
+     * {@code validateExternalActionTarget}.
      * Because each write is checked against the stored value of the other field, the action type and its
      * target cannot be switched to an incompatible pair one variable at a time; correlator update changes
      * them together.
@@ -1067,7 +1068,8 @@ public class EventCorrelatorService {
             if (raw == null) {
                 throw new IllegalArgumentException("actionTarget is required");
             }
-            // A STRING variable stringifies any incoming type, so check what would be stored.
+            // Variable.setValue projects a non-string cell onto a declared STRING field with
+            // String.valueOf (Variable.coerceCell), so check the text that would be stored.
             text = String.valueOf(raw);
         } else {
             return;
