@@ -148,6 +148,7 @@ After the upgrade:
 6. With RBAC disabled nothing is enforced and the backfill waits until the first start with RBAC enabled.
 7. Objects created or edited while RBAC was disabled: a signed-in user's save still records that user as owner, while saves without sign-in and platform code record no owner. The backfill covers everything still owner-less on the first start with RBAC enabled. If RBAC is disabled again after that start, objects created in the meantime stay owner-less and run with no roles once RBAC is back on: re-save them under the intended account.
 8. Binding rules that come from a user blueprint run as the account that last saved that blueprint (recorded by the server on each save) whenever the server rewrites them without a user, for example at startup. Blueprints saved before the upgrade have no recorded account; their rules keep the owner the backfill gave them until someone saves the blueprint.
+9. In a cluster, replicas that start while the claiming replica is still running the backfill do not wait for it: for that short window (the backfill runs before schedulers tick on the claiming replica) owner-less automations on the other replicas can still run with no roles and log `has no owner` WARN lines. They recover on their own once the backfill commits; if the claiming replica fails, the marker stays and the next start retries.
 
 ## Related
 

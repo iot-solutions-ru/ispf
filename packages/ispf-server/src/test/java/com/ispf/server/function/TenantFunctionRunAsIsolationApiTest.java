@@ -2,6 +2,8 @@ package com.ispf.server.function;
 
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.binding.BindingRule;
+import com.ispf.server.object.BindingRulesService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,9 @@ class TenantFunctionRunAsIsolationApiTest {
 
     @Autowired
     private AuthorPrincipalResolver authorPrincipalResolver;
+
+    @Autowired
+    private BindingRulesService bindingRulesService;
 
     @Test
     void tenantAdminCannotUseRunAsAndAdminRunAsCapsToTenantScope() throws Exception {
@@ -347,6 +352,78 @@ class TenantFunctionRunAsIsolationApiTest {
                 .flatMap(com.ispf.core.object.Variable::value)
                 .map(r -> String.valueOf(r.firstRow().get("value")))
                 .orElse(null)).isEqualTo(tenantAdmin);
+    }
+
+    @Test
+    void systemOwnerCallerCannotOverwriteAdminOwnedBindingRulesInATenantButNoCallerCan() throws Exception {
+        String admin = login("admin", "admin");
+        String tenantId = "sysrule" + suffix();
+        mockMvc.perform(post("/api/v1/tenants")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "tenantId": "%s", "displayName": "Rules", "enabled": true }
+                                """.formatted(tenantId)))
+                .andExpect(status().isOk());
+        String deviceName = "rule_dev_" + suffix();
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.tenant.%s.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(tenantId, deviceName, deviceName)))
+                .andExpect(status().isOk());
+        String path = "root.tenant." + tenantId + ".platform.devices." + deviceName;
+        objectManager.createVariable(path, "target", STRING_SCHEMA, true, true,
+                com.ispf.core.model.DataRecord.single(STRING_SCHEMA, java.util.Map.of("value", "initial")),
+                false, null, List.of(), List.of());
+        String ruleBody = """
+                [{
+                  "id": "admin-rule",
+                  "name": "admin-rule",
+                  "enabled": true,
+                  "order": 1,
+                  "activators": { "onStartup": false, "onVariableChange": [], "periodicMs": 0 },
+                  "condition": "",
+                  "expression": "'%s'",
+                  "target": { "kind": "variable", "variableName": "target", "field": "value" }
+                }]
+                """;
+        mockMvc.perform(put("/api/v1/objects/by-path/binding-rules")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("path", path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ruleBody.formatted("from-admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].author").value("admin"));
+        BindingRule original = bindingRulesService.listRules(path).getFirst();
+        BindingRule changed = new BindingRule(original.id(), original.name(), original.enabled(), original.order(),
+                original.kind(), original.activators(), original.condition(), "'from-system'", original.target(),
+                original.windowBucket(), original.rollupBuckets(), original.formulaRef(), original.formulaParams(),
+                original.formulaScope(), original.formulaAppId(), original.author());
+
+        Authentication systemToken = authorPrincipalResolver.resolveAuthorPrincipal("ispf:system", path);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(systemToken);
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            bindingRulesService.saveRulesFromBlueprint(path, List.of(changed), false, java.util.Map.of()))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("admin-owned binding rule");
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        assertThat(bindingRulesService.listRules(path).getFirst().expression()).isEqualTo("'from-admin'");
+        assertThat(bindingRulesService.listRules(path).getFirst().author()).isEqualTo("admin");
+
+        bindingRulesService.saveRulesFromBlueprint(path, List.of(changed), false,
+                java.util.Map.of(original.id(), "admin"));
+        assertThat(bindingRulesService.listRules(path).getFirst().expression()).isEqualTo("'from-system'");
+        assertThat(bindingRulesService.listRules(path).getFirst().author()).isEqualTo("admin");
     }
 
     private String tenantUser(String adminToken, String tenantId, String username, String role) throws Exception {

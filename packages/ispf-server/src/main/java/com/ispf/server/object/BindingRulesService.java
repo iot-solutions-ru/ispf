@@ -302,9 +302,11 @@ public class BindingRulesService {
                 .map(BindingRule::id)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        // Startup sync and platform deploys rewrite blueprint rules with no caller; authors then come from the
-        // blueprint provenance below, so there is no caller whose edit rights could be checked.
-        boolean platformMaterialization = resolver != null && customRuleAuthors != null && resolver.isPlatformContext();
+        // Startup sync and platform deploys rewrite blueprint rules with no caller at all; authors then come from
+        // the blueprint provenance below, so there is no caller whose edit rights could be checked. A live
+        // ispf:system principal is a caller (tenant-capped) and is checked like any other.
+        boolean platformMaterialization = resolver != null && customRuleAuthors != null
+                && resolver.currentAuthentication() == null;
         AuthorPrincipalResolver guard = platformMaterialization ? null : resolver;
         if (guard != null) {
             for (BindingRule existing : existingRules) {
