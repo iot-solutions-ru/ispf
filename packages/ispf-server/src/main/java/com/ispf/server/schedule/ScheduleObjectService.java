@@ -253,6 +253,29 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * Direct variable write. Create and update already reject a zone that is not IANA.
+     * A blank zone stays allowed and means UTC.
+     */
+    public static void validateExternalTimeZone(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.SCHEDULE
+                || !"timeZone".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        ScheduleDueChecker.resolveZone(text);
+    }
+
     private static void requirePositiveInterval(Long intervalMs) {
         if (intervalMs != null && intervalMs <= 0) {
             throw new IllegalArgumentException("intervalMs must be positive");

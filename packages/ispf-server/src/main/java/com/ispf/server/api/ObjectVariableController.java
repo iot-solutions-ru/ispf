@@ -17,6 +17,7 @@ import com.ispf.server.federation.FederationProxyService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableService;
+import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -247,6 +248,7 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             eventCorrelatorService.validateExternalSourceEvent(node, name, value);
+            ScheduleObjectService.validateExternalTimeZone(node, name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
             WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
