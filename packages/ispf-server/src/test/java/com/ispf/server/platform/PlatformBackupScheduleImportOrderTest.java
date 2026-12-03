@@ -102,6 +102,11 @@ class PlatformBackupScheduleImportOrderTest {
             DataSchema schema = DataSchema.builder("value").field("value", FieldType.STRING).build();
             return DataRecord.single(schema, Map.of("value", invocation.getArgument(0)));
         });
+        lenient().doAnswer(invocation -> {
+            Runnable body = invocation.getArgument(1);
+            body.run();
+            return null;
+        }).when(objectManager).runWithScheduleActionLocks(anyString(), any());
         ScheduleObjectService schedules = new ScheduleObjectService(objectManager, null, new ObjectMapper());
         backup = new PlatformBackupService(
                 objectManager,

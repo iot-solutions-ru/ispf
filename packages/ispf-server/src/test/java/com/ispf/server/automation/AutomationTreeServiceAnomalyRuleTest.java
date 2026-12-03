@@ -13,6 +13,7 @@ import com.ispf.server.alert.AlertRuleRuntimeStore;
 import com.ispf.server.correlator.CorrelatorWindowStore;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectManagerLockAnswers;
 import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.persistence.AlertRuleRepository;
 import com.ispf.server.persistence.EventCorrelatorRepository;
@@ -71,6 +72,7 @@ class AutomationTreeServiceAnomalyRuleTest {
     @BeforeEach
     void setUp() {
         tree = new ObjectTree();
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService variableService = new ObjectVariableService(
                 objectManager, null, mapper, null, null, null, null, null,
                 expressionEngine, formalVerificationService

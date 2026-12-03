@@ -39,6 +39,7 @@ class ObjectVariableServiceReportMaxRowsTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require(REPORT)).thenReturn(report);
         when(report.type()).thenReturn(ObjectType.REPORT);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );
@@ -63,6 +64,7 @@ class ObjectVariableServiceReportMaxRowsTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require(REPORT)).thenReturn(report);
         when(report.type()).thenReturn(ObjectType.REPORT);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );

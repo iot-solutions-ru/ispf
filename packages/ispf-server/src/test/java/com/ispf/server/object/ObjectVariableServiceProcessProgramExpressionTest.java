@@ -59,6 +59,7 @@ class ObjectVariableServiceProcessProgramExpressionTest {
         tree.register(other);
         when(objectManager.tree()).thenReturn(tree);
         lenient().when(mapper.auditDiff(any(), any())).thenReturn("{}");
+        ObjectManagerLockAnswers.install(objectManager);
         variableService = new ObjectVariableService(
                 objectManager,
                 null,

@@ -442,7 +442,8 @@ public class ScheduleObjectService {
     @Transactional
     public void storeActionPair(String path, String actionType, String actionJson) {
         requireSchedule(path);
-        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true), false);
+        objectManager.runWithScheduleActionLocks(path, () ->
+                storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true), false));
     }
 
     /**
@@ -453,7 +454,8 @@ public class ScheduleObjectService {
     @Transactional
     public void storeActionPairDeferringTarget(String path, String actionType, String actionJson) {
         requireSchedule(path);
-        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false), true);
+        objectManager.runWithScheduleActionLocks(path, () ->
+                storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false), true));
     }
 
     /**
@@ -461,6 +463,10 @@ public class ScheduleObjectService {
      * A blank action and {@code write_point} do not require the device to exist.
      */
     public void requireStoredActionTarget(String path) {
+        objectManager.runWithScheduleActionLocks(path, () -> requireStoredActionTargetUnderLock(path));
+    }
+
+    private void requireStoredActionTargetUnderLock(String path) {
         PlatformObject node = objectManager.require(path);
         if (node.type() != ObjectType.SCHEDULE) {
             return;

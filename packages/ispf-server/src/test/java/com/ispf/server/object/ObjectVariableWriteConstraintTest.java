@@ -40,6 +40,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -94,6 +95,12 @@ class ObjectVariableWriteConstraintTest {
         ));
         objectTree.register(schedule);
         lenient().when(objectManager.tree()).thenReturn(objectTree);
+        ObjectManagerLockAnswers.install(objectManager);
+        lenient().doAnswer(invocation -> {
+            Runnable body = invocation.getArgument(1);
+            body.run();
+            return null;
+        }).when(objectManager).runWithScheduleActionLocks(any(), any());
         variableService = new ObjectVariableService(
                 objectManager,
                 variableRepository,
@@ -720,6 +727,155 @@ class ObjectVariableWriteConstraintTest {
         assertThat(schedule.revision()).isEqualTo(8);
         verify(variableRepository, never()).saveAll(any());
         verify(variableRepository, never()).flush();
+    }
+
+    @Test
+    void concurrentSingleFieldWritesCannotStoreAnInconsistentActionPair() throws Exception {
+        schedule.addVariable(textVariable("actionType", ""));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        CountDownLatch typeEntered = new CountDownLatch(1);
+        CountDownLatch releaseType = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            typeEntered.countDown();
+            try {
+                if (!releaseType.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("actionType write was not released");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("actionType write interrupted", interrupted);
+            }
+            return null;
+        }).when(objectManager).persistVariable(eq(PATH), any());
+        doAnswer(invocation -> {
+            PlatformObject updated = invocation.getArgument(0);
+            updated.setRevision(updated.revision() + 1);
+            return null;
+        }).when(objectManager).bumpRevision(any());
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+        AtomicReference<Throwable> typeError = new AtomicReference<>();
+        Thread typeWrite = new Thread(() -> {
+            try {
+                variableService.setVariableValue(
+                        PATH,
+                        "actionType",
+                        DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT))
+                );
+            } catch (Throwable error) {
+                typeError.set(error);
+            }
+        });
+        typeWrite.start();
+        if (!typeEntered.await(5, TimeUnit.SECONDS)) {
+            releaseType.countDown();
+            typeWrite.join(1000);
+            throw new AssertionError("actionType write did not reach persist", typeError.get());
+        }
+        AtomicReference<Throwable> jsonError = new AtomicReference<>();
+        Thread jsonWrite = new Thread(() -> {
+            try {
+                variableService.setVariableValue(
+                        PATH,
+                        "actionJson",
+                        DataRecord.single(schema, Map.of(
+                                "value",
+                                "{\"objectPath\":\"root.platform.devices.demo\",\"functionName\":\"tick\"}"
+                        ))
+                );
+            } catch (Throwable error) {
+                jsonError.set(error);
+            }
+        });
+        jsonWrite.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (jsonWrite.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(jsonWrite.getState()).isEqualTo(Thread.State.BLOCKED);
+        releaseType.countDown();
+        typeWrite.join(5000);
+        jsonWrite.join(5000);
+        assertThat(typeWrite.isAlive()).isFalse();
+        assertThat(jsonWrite.isAlive()).isFalse();
+        assertThat(typeError.get()).isNull();
+        assertThat(jsonError.get())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("actionJson does not match actionType write_point");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_WRITE_POINT);
+        assertThat(stored("actionJson")).isEqualTo("{}");
+    }
+
+    @Test
+    void aSystemActionWriteAndAUserPairWriteSerialize() throws Exception {
+        schedule.addVariable(textVariable("actionType", ""));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        CountDownLatch systemEntered = new CountDownLatch(1);
+        CountDownLatch releaseSystem = new CountDownLatch(1);
+        when(variableRepository.findByObjectPathAndName(eq(PATH), any())).thenAnswer(invocation -> {
+            ObjectVariableEntity entity = new ObjectVariableEntity();
+            entity.setId(1L);
+            entity.setName(invocation.getArgument(1));
+            return Optional.of(entity);
+        });
+        when(variableRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        doAnswer(invocation -> {
+            systemEntered.countDown();
+            try {
+                if (!releaseSystem.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("system write was not released");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("system write interrupted", interrupted);
+            }
+            return null;
+        }).when(objectManager).persistVariable(eq(PATH), any());
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+        AtomicReference<Throwable> systemError = new AtomicReference<>();
+        Thread systemWrite = new Thread(() -> {
+            try {
+                variableService.setSystemVariableValue(
+                        PATH,
+                        "actionType",
+                        DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT))
+                );
+            } catch (Throwable error) {
+                systemError.set(error);
+            }
+        });
+        systemWrite.start();
+        if (!systemEntered.await(5, TimeUnit.SECONDS)) {
+            releaseSystem.countDown();
+            systemWrite.join(1000);
+            throw new AssertionError("system write did not reach persist", systemError.get());
+        }
+        AtomicReference<Throwable> pairError = new AtomicReference<>();
+        Thread pairWrite = new Thread(() -> {
+            try {
+                variableService.applyPreparedVariableValues(PATH, Map.of(
+                        "actionType", DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_INVOKE_FUNCTION)),
+                        "actionJson", DataRecord.single(schema, Map.of("value", "{}"))
+                ), false);
+            } catch (Throwable error) {
+                pairError.set(error);
+            }
+        });
+        pairWrite.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (pairWrite.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(pairWrite.getState()).isEqualTo(Thread.State.BLOCKED);
+        releaseSystem.countDown();
+        systemWrite.join(5000);
+        pairWrite.join(5000);
+        assertThat(systemWrite.isAlive()).isFalse();
+        assertThat(pairWrite.isAlive()).isFalse();
+        assertThat(systemError.get()).isNull();
+        assertThat(pairError.get()).isNull();
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(stored("actionJson")).isEqualTo("{}");
     }
 
     private ObjectVariableService writer(ObjectEntityMapper realMapper) {

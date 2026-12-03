@@ -37,6 +37,7 @@ class ObjectVariableServiceMimicRefreshTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require("root.platform.mimics.refresh-proof")).thenReturn(mimic);
         when(mimic.type()).thenReturn(ObjectType.MIMIC);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );

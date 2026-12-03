@@ -37,7 +37,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +60,11 @@ class ScheduleObjectServiceTest {
     @BeforeEach
     void setUp() {
         service = new ScheduleObjectService(objectManager, structureService, new ObjectMapper());
+        lenient().doAnswer(invocation -> {
+            Runnable body = invocation.getArgument(1);
+            body.run();
+            return null;
+        }).when(objectManager).runWithScheduleActionLocks(anyString(), any());
     }
 
     @Test

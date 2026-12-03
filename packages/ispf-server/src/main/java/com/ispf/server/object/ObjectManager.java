@@ -310,6 +310,13 @@ public class ObjectManager {
     }
 
     private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
+        Variable[] written = new Variable[1];
+        variableService.runWithWriteLocks(node.path(), node, name, () ->
+                written[0] = applyRuntimeVariableValueUnderLock(node, name, value, publishEvent));
+        return written[0];
+    }
+
+    private Variable applyRuntimeVariableValueUnderLock(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
         String canonicalPath = node.path();
         DataRecord normalized = value == null ? null : variableService.normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name).orElseGet(() -> {
@@ -516,6 +523,14 @@ public class ObjectManager {
     @Transactional
     public void applyPreparedVariableValues(String path, Map<String, DataRecord> values, boolean stampOwner) {
         variableService.applyPreparedVariableValues(path, values, stampOwner);
+    }
+
+    /**
+     * Holds both schedule action locks, in the same order as a single-field write of either field.
+     * The pair consistency check belongs inside {@code body}.
+     */
+    public void runWithScheduleActionLocks(String path, Runnable body) {
+        variableService.runWithScheduleActionLocks(path, body);
     }
 
     @Transactional

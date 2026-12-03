@@ -142,6 +142,7 @@ class ObjectVariableServiceInvalidTriggerMessageTest {
     }
 
     private ObjectVariableController controller() {
+        ObjectManagerLockAnswers.install(objectManager);
         return new ObjectVariableController(
                 objectManager,
                 platformUserService,

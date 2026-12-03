@@ -36,6 +36,7 @@ class ObjectVariableServiceProcessProgramIntervalTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require("root.platform.process-programs.pp-proof")).thenReturn(program);
         when(program.type()).thenReturn(ObjectType.PROCESS_PROGRAM);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );

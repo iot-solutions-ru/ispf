@@ -298,16 +298,10 @@ public class ObjectVariableService {
             return guardWorkflowWrite(node, name, value, () -> setVariableValue(path, name, value, observedAt));
         }
         String canonicalPath = canonicalPathOf(node, path);
-        // Same lock the pair write holds from the revision check through the revision bump.
-        // persistVariable locks only for the database save, so without this a single-field write
-        // can pass the same expected revision and persist one side of the pair afterwards.
-        Object lock = objectManager.lockForVariable(canonicalPath, name);
-        if (lock == null) {
-            return setVariableValueUnderLock(path, name, value, observedAt);
-        }
-        synchronized (lock) {
-            return setVariableValueUnderLock(path, name, value, observedAt);
-        }
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = setVariableValueUnderLock(path, name, value, observedAt));
+        return written[0];
     }
 
     private Variable setVariableValueUnderLock(String path, String name, DataRecord value, Instant observedAt) {
@@ -364,6 +358,12 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Cannot delete catalog variable: " + name);
         }
         assertUserVariable(name);
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        runWithWriteLocks(canonicalPath, node, name, () -> deleteVariableUnderLock(path, name));
+    }
+
+    private void deleteVariableUnderLock(String path, String name) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
@@ -447,6 +447,28 @@ public class ObjectVariableService {
                     path, name, schema, readable, writable, initialValue, historyEnabled, historyRetentionDays,
                     readRoles, writeRoles));
         }
+        String canonicalPath = canonicalPathOf(node, path);
+        Variable[] created = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                created[0] = createVariableUnderLock(
+                        path, name, schema, readable, writable, initialValue, historyEnabled, historyRetentionDays,
+                        readRoles, writeRoles));
+        return created[0];
+    }
+
+    private Variable createVariableUnderLock(
+            String path,
+            String name,
+            DataSchema schema,
+            boolean readable,
+            boolean writable,
+            DataRecord initialValue,
+            boolean historyEnabled,
+            Integer historyRetentionDays,
+            List<String> readRoles,
+            List<String> writeRoles
+    ) {
+        PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
@@ -984,6 +1006,15 @@ public class ObjectVariableService {
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = setSystemVariableValueUnderLock(path, name, value));
+        return written[0];
+    }
+
+    private Variable setSystemVariableValueUnderLock(String path, String name, DataRecord value) {
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
         DataRecord normalized = normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
@@ -1013,25 +1044,26 @@ public class ObjectVariableService {
         }
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
-        LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
+        LinkedHashMap<String, DataRecord> requested = new LinkedHashMap<>();
         for (Map.Entry<String, DataRecord> entry : values.entrySet()) {
             if (!SCHEDULE_ACTION_PAIR.contains(entry.getKey())) {
                 throw new IllegalArgumentException(
                         "Prepared write only accepts a schedule action pair: " + entry.getKey());
             }
             guardPreparedVariable(node, canonicalPath, entry.getKey(), entry.getValue());
-            normalized.put(entry.getKey(), normalizeExternalValue(node, entry.getKey(), entry.getValue()));
+            requested.put(entry.getKey(), entry.getValue());
         }
-        DataRecord ownerRecord = stampOwner ? ownerStampRecord(node) : null;
-        if (ownerRecord != null) {
-            normalized.putIfAbsent("owner", ownerRecord);
-        }
-        withVariableLocks(canonicalPath, new ArrayList<>(normalized.keySet()), () -> applyPreparedUnderLock(
-                node,
-                canonicalPath,
-                normalized,
-                ownerRecord != null
-        ));
+        withVariableLocks(canonicalPath, scheduleActionLockNames(stampOwner), () -> {
+            LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
+            for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
+                normalized.put(entry.getKey(), normalizeExternalValue(node, entry.getKey(), entry.getValue()));
+            }
+            DataRecord ownerRecord = stampOwner ? ownerStampRecord(node) : null;
+            if (ownerRecord != null) {
+                normalized.putIfAbsent("owner", ownerRecord);
+            }
+            applyPreparedUnderLock(node, canonicalPath, normalized, ownerRecord != null);
+        });
     }
 
     private void applyPreparedUnderLock(
@@ -1151,9 +1183,20 @@ public class ObjectVariableService {
     ) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
-        synchronized (objectManager.lockForVariable(canonicalPath, name)) {
-            node = objectManager.tree().require(canonicalPath);
-            if (node.getVariable(name).isPresent()) {
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = upsertSystemVariableUnderLock(canonicalPath, name, schema, value));
+        return written[0];
+    }
+
+    private Variable upsertSystemVariableUnderLock(
+            String canonicalPath,
+            String name,
+            DataSchema schema,
+            DataRecord value
+    ) {
+        PlatformObject node = objectManager.tree().require(canonicalPath);
+        if (node.getVariable(name).isPresent()) {
                 return setSystemVariableValue(canonicalPath, name, value);
             }
             Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
@@ -1170,7 +1213,6 @@ public class ObjectVariableService {
             objectManager.persistVariable(canonicalPath, created);
             objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
             return created;
-        }
     }
 
     private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
@@ -1736,6 +1778,34 @@ public class ObjectVariableService {
         );
     }
 
+    /**
+     * Both schedule action fields, in sorted order, so a write of either field waits for the other.
+     * {@code owner} is last when the pair write stamps it, matching a single-field write that stamps
+     * {@code owner} only after it already holds the action locks.
+     */
+    void runWithScheduleActionLocks(String path, Runnable body) {
+        withVariableLocks(path, scheduleActionLockNames(false), body);
+    }
+
+    void runWithWriteLocks(String path, PlatformObject node, String name, Runnable body) {
+        withVariableLocks(path, lockNames(node, name), body);
+    }
+
+    private static List<String> scheduleActionLockNames(boolean includeOwner) {
+        List<String> names = new ArrayList<>(SCHEDULE_ACTION_PAIR);
+        if (includeOwner) {
+            names.add("owner");
+        }
+        return names;
+    }
+
+    private static List<String> lockNames(PlatformObject node, String name) {
+        if (node != null && node.type() == ObjectType.SCHEDULE && SCHEDULE_ACTION_PAIR.contains(name)) {
+            return scheduleActionLockNames(false);
+        }
+        return List.of(name);
+    }
+
     private void withVariableLocks(String path, List<String> names, Runnable body) {
         List<String> ordered = new ArrayList<>(new LinkedHashSet<>(names));
         ordered.sort(String::compareTo);
@@ -1748,10 +1818,6 @@ public class ObjectVariableService {
             return;
         }
         Object lock = objectManager.lockForVariable(path, names.get(index));
-        if (lock == null) {
-            runLocked(path, names, index + 1, body);
-            return;
-        }
         synchronized (lock) {
             runLocked(path, names, index + 1, body);
         }
