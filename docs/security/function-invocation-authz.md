@@ -64,7 +64,7 @@ ISPF enforces an **explicit-elevation, author-scoped execution model** ("owner's
 - **`DeployedFunction`** and `application_functions` (`Flyway V104`) gain `owner VARCHAR(255)` and `run_as BOOLEAN NOT NULL DEFAULT FALSE`.
 - **`platform_schedules`** (`Flyway V104`) gains `owner VARCHAR(255)` to track the creating/last-editing principal for legacy/application schedules.
 - **Tree automation objects** (`SCHEDULE`, `WORKFLOW`, `CORRELATOR`, `PROCESS_PROGRAM`) store `owner` as a system variable; **`BindingRule`** gains an `author` field.
-- All `owner` / `author` fields are server-assigned from the authenticated caller on create/modify and cannot be forged by non-admins via request payloads or direct variable writes (`PUT`/`PATCH /api/v1/objects/by-path/variables`).
+- All `owner` / `author` fields are server-assigned and cannot be forged via request payloads (see §3.5). Non-admins cannot change them through direct variable writes (`PUT`/`PATCH /api/v1/objects/by-path/variables`) either.
 
 ### 3.2 `FunctionInvocationScope` & Unified Enforcement in `FunctionService`
 
@@ -72,13 +72,23 @@ ISPF enforces an **explicit-elevation, author-scoped execution model** ("owner's
   - Each frame records the effective `Authentication` (`caller`), whether the current frame is `nested`, whether elevation came from an explicit `runAs` function (`runAsElevated`), and the `runAs` owner name.
   - `isNested()` **no longer** grants privilege bypasses.
 - **Unified invocation path**:
-  - `ApplicationFunctionRuntime` routes nested `ScriptExecutionContext.invokeFunction` and `ScriptFunctionHandler.nestedContext` through `FunctionService.invoke(...)` with propagated call depth (`<= MAX_CALL_DEPTH`).
+  - `ApplicationFunctionRuntime` routes nested `ScriptExecutionContext.invokeFunction` and `ScriptFunctionHandler.nestedContext` through `FunctionService.invoke(...)` with propagated call depth. Every path uses the same limit (`ScriptExecutionContext.requireCallDepthWithinLimit`): depth `MAX_CALL_DEPTH` (8) is allowed, one more fails.
   - `FunctionService.invoke(objectPath, functionName, input)` checks authorization for **every** call (direct, nested, expression, schedule, workflow, correlator, webhook):
     1. Resolve the active principal (explicit `FunctionInvocationScope` principal -> `SecurityContextHolder` -> fail closed when RBAC is enabled or a principal exists, except legitimate `systemTrusted`).
     2. Enforce tenant isolation (`ObjectTreeTenantContext` / `TenantScopeService`).
     3. Enforce `ObjectAccessService.requireMemberInvoke(objectPath, invokeRoles, principal)` (covering object `INVOKE` ACL + `invokeRoles`) and `FunctionInvokeAccessService.guardScriptOnlyFunction(...)` (`executeQuery`).
-    4. If the resolved target function has `runAs == true` (and `owner` is valid/admin-eligible), bind `VariableAclRequestContext.callAsMember` and the inner `FunctionInvocationScope` elevation frame to a **resolved admin `Authentication` for `owner`** (validated via `PlatformUserStore` as enabled and still holding `admin`, or an immutable `admin` synthetic principal when `owner` is `"admin"`/`ROLE_ADMIN` in local-header/test mode), strictly constrained within the current tenant/object scope.
+    4. If the resolved target function has `runAs == true`, bind `VariableAclRequestContext.callAsMember` and the inner `FunctionInvocationScope` elevation frame to the **live principal of `owner`**: an account in `PlatformUserStore` that is enabled and still holds `admin`, or the server-only owner `ispf:system` (§3.5). A missing owner, an owner not in the store, a disabled owner, or a demoted owner is refused with `403`. A name alone never grants anything: an owner called `admin` or `system` that is not a stored admin account is refused. In tenant scope the elevation is capped to `tenant-admin` inside that tenant.
     5. Otherwise (`runAs == false`), run the function body (including nested variable reads/writes, `PulseVariableFunctionHandler`, `PlatformScriptBridge`, `PlatformRefExecutor`, and nested function invokes) strictly under `VariableAclRequestContext.callAsMember(caller, ...)` with **no** elevation.
+- **Deployed rows are authoritative.** When an `application_functions` row executes, its own `owner` / `run_as` decide; a row without an owner never borrows the owner of the tree descriptor at the same path, so a `run_as` row without an owner is refused.
+- **Nested calls from inside a `runAs` function: one principal for the check and the execution.** The invoke check (tenant scope, `INVOKE` ACL, `invokeRoles`) and the execution of a nested call always use the same principal:
+
+  | Nested target | Checked as | Executes as |
+  |---------------|-----------|-------------|
+  | `runAs = true` | the origin caller | the target's owner (step 4) |
+  | script-only function (`executeQuery` etc.) | the elevated principal | the elevated principal |
+  | any other function | the origin caller | the origin caller |
+
+  So elevation reaches only what the admin-owned `runAs` function does itself and the script-only helpers it calls; an ordinary function it calls cannot be used to reach anything the origin caller could not reach directly, and a nested `runAs` function must be invocable by the origin caller.
 
 ### 3.3 Author-Time & Deploy-Time Protections
 
@@ -101,7 +111,24 @@ ISPF enforces an **explicit-elevation, author-scoped execution model** ("owner's
 - **Schedules**: `PlatformScheduleController` and `ScheduleObjectController` enforce tenant/object ACLs and record `owner` from the authenticated caller (rejecting non-admin edits to admin-owned schedules or `owner` spoofing). `PlatformSchedulerService` runs scheduled functions **as the stored `owner`** (`VariableAclRequestContext.callAsMember` + `FunctionInvocationScope`), never `systemTrusted`.
 - **Binding rules**: Tighten `PUT/DELETE /api/v1/objects/by-path/binding-rules` from `ROLES_READ` to `ROLES_CONFIG` (`IspfAuthorizationRules`); enforce `tenantVirtualRootService` & `tenantScopeService` in `BindingRulesController`; store `author` on each `BindingRule` (preventing non-admin modification/deletion of an unprivileged-inaccessible or admin-authored rule without re-authoring/rejecting); evaluate expressions, `call(...)`, `fire(...)`, and variable writes in `BindingRuleEngine`, `BindingPeriodicScheduler`, and `MqttGatewayIngressDispatchService` **as the rule author**.
 - **Workflows**: Enforce `TenantScopeService` & `ObjectAccessService` in `WorkflowController`; record workflow `owner` on creation/BPMN/trigger edits; remove `FunctionInvocationScope.runSystemTrusted`/`callSystemTrusted` from `WorkflowTaskExecutor`; run service tasks, cron/event/webhook/retry/timer triggers as the workflow `owner`, and user task actions as the completing user (falling back to workflow `owner` only for system-driven steps).
-- **Event correlators & process programs**: Record `owner` on creation/edits; execute `EventCorrelatorService` actions and `ProcessProgramRunner` evaluations/`writeOutput` as the stored `owner` (with legacy `null`-owner artifacts running unprivileged/empty-role `operator`-less or failing closed when RBAC is active).
+- **Event correlators & process programs**: Record `owner` on creation/edits; execute `EventCorrelatorService` actions and `ProcessProgramRunner` evaluations/`writeOutput` as the stored `owner`.
+- **Unknown owners fail closed.** With RBAC enabled, an artifact with no owner and an artifact whose owner is not in `PlatformUserStore` (deleted account, or an account known only to an external identity provider) run as `ispf:unowned` with **no roles**: every access-checked action is denied, and a rate-limited WARN names the artifact. There is no fallback to `operator` or any other role. A disabled owner is refused with `403`. With RBAC disabled nothing is enforced, as before.
+- Running a workflow never claims ownership of it: the `owner` variable is created blank when missing and is only written by an edit.
+
+### 3.5 Owner identity and the system owner
+
+- The server writes every `owner` / `author`: the authenticated caller on create or edit; on writes without a caller (platform bootstrap, startup sync, built-in blueprint materialization) the existing owner, or `ispf:system` when there is none and RBAC is enabled. Values in request payloads are ignored on every path: tree function `PUT`, bundle deploy and package import (function descriptors and blueprint functions), blueprint create/update, legacy and tree schedule upserts, and binding rules.
+- `ispf:system` is a reserved, server-only owner. It cannot be a local username (usernames match `[a-z0-9._-]`), payloads cannot set it, and even a global admin's write records the admin's own name. Principals whose name starts with `ispf:` (for example a JWT subject) are never recorded as authors. The execution principal for `ispf:system` is a dedicated token type (`SystemOwnerAuthenticationToken`), not a name check. It runs as `admin`, capped to `tenant-admin` inside the artifact's tenant.
+- Binding rules materialized from a custom (non-built-in) blueprint without a caller keep no author unless the existing author is a non-admin user, so they fail closed instead of becoming system-owned.
+- Admin-only platform backup restore (`/api/v1/platform/backup/import`, `/import-node`) restores the recorded owners as they are. Restoring a backup is an admin action, and the restored `runAs` owners are re-checked against the user store on every call.
+
+### 3.6 Upgrade backfill (V104)
+
+Before V104 these artifacts had no owner and ran as trusted system code. Leaving them owner-less would make them run with no roles after the upgrade, so:
+
+- `V104` sets `platform_schedules.owner = 'ispf:system'` on every existing row (platform rows keep running as admin, tenant rows stay capped to their tenant), and sets `application_functions.owner` to the app's latest human deployer recorded by `V102` (`deployed_by`, not `actor_kind = 'system'`). Every existing deployed row has `run_as = FALSE`, so no function gains elevation.
+- `AutomationOwnerBackfill` runs once, on the first start with RBAC enabled, before schedulers tick: each owner-less `SCHEDULE`, `WORKFLOW`, `CORRELATOR`, `PROCESS_PROGRAM` and each binding rule without an author gets its node's last editor when that is an enabled local account, otherwise `ispf:system`. Existing owners are never changed. A WARN log summarises the assignments. The `platform_upgrade_tasks` marker row is then deleted, so artifacts that lose their owner later stay owner-less.
+- Operator steps: [release-upgrade](../en/release-upgrade.md#platform-upgrade-automation-owners-v104).
 
 ---
 
@@ -111,3 +138,6 @@ ISPF enforces an **explicit-elevation, author-scoped execution model** ("owner's
 - `packages/ispf-server/src/test/java/com/ispf/server/function/FunctionAuthorizationAndRunAsApiTest.java` — tree/deployed `runAs` and `invokeRoles` edit/shadowing guards, `runAs` elevation and drop-back on nested non-`runAs` calls, owner demotion fail-closed, bundle/rollback/blueprint/apply/instantiate `runAs` rejection, and `MqttGatewayIngressDispatchService` author-scoped execution.
 - `packages/ispf-server/src/test/java/com/ispf/server/function/TenantFunctionRunAsIsolationApiTest.java` — isolated multi-tenant test confirming `tenant-admin` cannot create `runAs` functions and global admin `runAs` elevation inside a tenant caps to `ROLE_tenant-admin` within that tenant's scope.
 - `packages/ispf-server/src/test/java/com/ispf/server/security/AuthorScopedAutomationAuthzApiTest.java` — binding-rule `ROLES_CONFIG` + author stamping + runtime author ACL enforcement, schedule `owner` stamping + scheduler author execution, `PROCESS_PROGRAM` author-scoped execution, and event correlator / BPMN workflow author/caller ACL enforcement.
+- `packages/ispf-server/src/test/java/com/ispf/server/security/AutomationOwnerIntegrityApiTest.java` — spoofed `owner: "admin"` / `"ispf:system"` in a bundle, a blueprint and a tree function is replaced by the caller; a deleted or unknown author resolves to zero roles (no `operator` fallback) and its schedule is denied; names `system` / `root` are not admin owners; a deployed `runAs` row without a stored admin owner is denied instead of borrowing the tree owner; the one-shot owner backfill; reserved `ispf:` principal names.
+- `packages/ispf-server/src/test/java/com/ispf/server/relational/V104OwnerBackfillMigrationTest.java` — V104 SQL backfill on a database migrated to V103 with legacy rows.
+- `packages/ispf-server/src/test/java/com/ispf/server/application/script/ScriptCallDepthLimitTest.java` — the single call-depth rule.

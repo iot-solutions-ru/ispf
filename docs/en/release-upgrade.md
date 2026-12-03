@@ -126,6 +126,27 @@ Migration `V103` adds a nullable `tenant_id` to `platform_schedules` and `platfo
 | `GET /api/v1/operator-apps/{appId}/ui` | An unknown or invisible app answers `404` instead of `500`. | — |
 | `/ws/federation/tunnel` | A handshake without peer credentials answers `401` (`400` for a registration without a site name) instead of `200` without upgrade. | — |
 
+## Platform upgrade: automation owners (V104)
+
+Schedules, workflows, correlators, process programs, binding rules and MQTT ingress dispatch now run with the live roles of their owner instead of as trusted system code. With RBAC enabled, an artifact without an owner, or owned by an account that is not in the ISPF user store, runs with no roles and every access-checked action it attempts is denied. The upgrade assigns owners to existing artifacts so they keep working:
+
+| Item | Owner after the upgrade | When |
+|------|-------------------------|------|
+| Legacy schedules (`platform_schedules`) | `ispf:system` | Migration `V104` |
+| Deployed application functions (`application_functions`) | The app's latest human deployer (`deployed_by` from `V102`); empty when none is recorded. Every existing row keeps `run_as = FALSE`. | Migration `V104` |
+| Tree schedules, workflows, correlators, process programs; binding rules | The node's last editor when that is an enabled local account, otherwise `ispf:system` | Once, on the first start with `ispf.security.rbac-enabled=true`, before schedulers tick |
+
+`ispf:system` is a reserved owner that only the server assigns. It runs as `admin`, capped to `tenant-admin` inside the artifact's tenant, which is what these artifacts could do before the upgrade. The one-time backfill logs a WARN with the number of objects and rules per owner (`V104 owner backfill assigned owners ...`). In a cluster it runs on the bootstrap node. It runs only once: an artifact that loses its owner later is not backfilled again.
+
+After the upgrade:
+
+1. Review what was assigned to `ispf:system`. To narrow an artifact to a person's rights, have that person re-save it (the owner becomes the account that saves it; an admin-owned artifact can only be changed by an admin).
+2. Watch for WARN lines `Automation at <path> has no owner` and `... is owned by '<name>', who is not in the user store`. Such an artifact does nothing that needs a permission until an appropriate account re-saves it.
+3. Before deleting a user account, re-save the automations that user owns under another account: once the account is gone they run with no roles. A disabled owner is refused outright.
+4. Accounts that exist only in an external identity provider (OIDC/Keycloak) and not in the ISPF user store count as unknown owners. Re-save their automations under a local account.
+5. Operators who edited binding rules through `PUT` / `DELETE /api/v1/objects/by-path/binding-rules` now get `403`; the endpoints require `developer`, `tenant-admin` or `admin`. The Web Console already shows the rule editor only to these roles.
+6. With RBAC disabled nothing is enforced and the backfill waits until the first start with RBAC enabled.
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)
