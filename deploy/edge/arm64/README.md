@@ -10,8 +10,10 @@ See also [DEMOSTANDS.md](../../../docs/en/demostands.md) — edge column and [FE
 
 ## Hardware baseline
 
-| Item | Minimum | Recommended |
-|------|---------|-------------|
+This compose is the edge profile that runs on a Raspberry Pi 4 with 4 GB RAM. The first column is the baseline for this stack (PostgreSQL, Redis, JVM, nginx). It is not a product-wide floor: **4 vCPU and 8 GB** on an x86 server is a recommended plant config, described in [demostands](../../../docs/en/demostands.md).
+
+| Item | This stack (Pi 4, 4 GB) | Comfortable |
+|------|-------------------------|-------------|
 | CPU | 4× ARM64 cores @ 1.5 GHz | Pi 5 / Ampere Altra edge |
 | RAM | 4 GB | 8 GB |
 | Storage | 16 GB SD / eMMC | 64 GB SSD |

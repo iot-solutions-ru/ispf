@@ -153,16 +153,17 @@ Table for class **09.04** — fill "Yes" + link to documentation section:
 
 | SCADA / industrial control function | ISPF | Source in repository |
 |-------------------------------------|:----:|----------------------|
-| Field equipment data acquisition | ✓ | [drivers](drivers.md) — 58 drivers |
+| Field equipment data acquisition | ✓ | [drivers](drivers.md) — 160+ protocol packs |
 | History storage (historian) | ✓ | [variable-history](variable-history.md) |
 | Operator HMI / mimic diagrams | ✓ | [scada](scada.md), [dashboards](dashboards.md) |
+| Camera picture on the operator screen | ✓ | Browser shows the camera or gateway page or stream (MJPEG, HLS, WebRTC) in an `html-snippet` iframe or a ui-pack. `onvif` / `rtsp` / `camera-ai` describe and control the camera; they do not draw the picture — [scada](scada.md), [widgets](widgets.md) |
 | Control (write to devices) | ✓ | Driver write, object functions |
 | Alarm signaling | ✓ | [automation](automation.md), work queue |
 | Event journal | ✓ | Event journal API |
 | Reports | ✓ | [reports](reports.md) — PDF, XLSX, HTML |
 | Automation / workflow | ✓ | [workflows](workflows.md) |
 | Access control | ✓ | [security](security.md) |
-| Scaling / cluster | ✓ | [cluster](cluster.md) |
+| Scaling / cluster (hot standby 1+1 and multi-replica active-active, confirmed on the lab stand) | ✓ | [cluster](cluster.md) — runbook, failover test, smoke and soak scripts |
 | Application solutions without core fork | ✓ | [solution-developer-guide](solution-developer-guide.md) |
 
 ### 6.2. Mapping: sources → PDF for tech pack
@@ -224,9 +225,11 @@ See [air-gap-deployment](air-gap-deployment.md) — single tar with images, JAR,
 
 ### System requirements (for system-requirements.pdf)
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| API server | 4 vCPU, 8 GB RAM, 50 GB disk | 8 vCPU, 16 GB RAM, SSD |
+ISPF runs on modest hardware. The edge ARM profile is a Raspberry Pi 4 with 4 GB RAM (`deploy/edge/arm64/`). **4 vCPU and 8 GB RAM** is a recommended server for the expert VM, not a minimum. A denser historian host is 8 vCPU, 16 GB RAM, and an SSD. FSTEC certification of the product is arranged on the customer's request; this memo does not quote a certificate number.
+
+| Component | Runs on | Recommended for the review VM |
+|-----------|---------|-------------------------------|
+| API server | Edge ARM profile: Raspberry Pi 4, 4 GB RAM | 4 vCPU, 8 GB RAM, 50 GB disk. Denser archive: 8 vCPU, 16 GB RAM, SSD |
 | Server OS | Linux x86_64 (Ubuntu 22.04+, Astra, РЕД ОС — per matrix §8) | Ubuntu 24.04 LTS |
 | JRE | JDK/JRE 25 (in Docker image) | 25 |
 | DBMS | PostgreSQL 16 + TimescaleDB | Separate PG cluster |

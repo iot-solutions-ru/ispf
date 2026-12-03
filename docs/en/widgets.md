@@ -711,6 +711,8 @@ The widget editor edits nested widgets, slides, wizard steps, map path lists, po
 
 ### `html-snippet` — HTML snippet
 
+A single external iframe is rendered as the widget. For a camera, the browser shows the camera or gateway page or stream (MJPEG, HLS, or WebRTC) here, or in a ui-pack. The `onvif`, `rtsp`, and `camera-ai` drivers describe and control the camera; they do not draw the picture. The `rtsp` driver does not decode an RTP stream — see [drivers](drivers.md).
+
 | Field | Description |
 |-------|-------------|
 | `htmlJson` | HTML (XSS caution — trusted content only) |

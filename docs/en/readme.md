@@ -37,7 +37,7 @@ If you are opening ISPF for the first time, read these four pages in order:
 | **Deploy to a server, cluster, or offline site** | [Deployment](deployment.md) · [Air-gap (offline) install](air-gap-deployment.md) · [Security & RBAC](security.md) · [Observability](observability.md) |
 | **Contribute to the platform core** | [Local dev & QA](getting-started.md#contribute-local-dev--qa) · [Testing](testing.md) · [Architecture](architecture.md) · [ADRs](decisions/readme.md) |
 
-Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are explained in [doc-status.md](doc-status.md). What we do **not** claim yet: [Known limitations](known-limitations.md) · [Parked backlog](parked-backlog.md). Release notes: [CHANGELOG.md](../../CHANGELOG.md).
+Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are explained in [doc-status.md](doc-status.md). Engineering boundaries (protocol limits, items on the plan, work that waits for a customer request): [Known limitations](known-limitations.md) · [Parked backlog](parked-backlog.md). Release notes: [CHANGELOG.md](../../CHANGELOG.md).
 
 ---
 
@@ -154,7 +154,7 @@ Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are ex
 | [Security & access control](security.md) | Stable | Authentication, OAuth2/Keycloak, TOTP MFA, roles, object/variable permissions |
 | [Multi-tenancy](multi-tenant.md) | Stable | Isolating multiple organizations or sites |
 | [Observability](observability.md) | Stable | Health checks, Prometheus metrics, logs, and diagnostics |
-| [Cluster (HA)](cluster.md) | Beta | Multi-node active-active setup, driver ownership, failover |
+| [Cluster (HA)](cluster.md) | Stable | Hot standby 1+1 and multi-replica active-active, confirmed on the lab stand (artifacts on that page) |
 | [Federation](federation.md) | Beta | Connecting edge ISPF instances to a central hub |
 | [Release & upgrade](release-upgrade.md) | Stable | Upgrading servers and checking bundle compatibility |
 | [Testing](testing.md) | Stable | Running unit, integration, and fast pre-PR checks |
@@ -178,7 +178,7 @@ Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are ex
 | [Symbol marketplace](symbol-marketplace.md) | Stable | Installing additional SVG symbol libraries for SCADA |
 | [Certification](certification.md) | Stable | Training tracks and exam topics for engineers and administrators |
 | [Competitive scorecard](competitive-scorecard.md) | Stable | Code-verified comparison with commercial SCADA/IIoT/MES platforms |
-| [Known limitations](known-limitations.md) | Stable | Non-claims, parked items, and deferred features |
+| [Known limitations](known-limitations.md) | Stable | Engineering boundaries: protocol limits, items on the plan, work on request |
 | [Parked backlog](parked-backlog.md) | Charter | Unpark criteria board |
 | [Roadmap](roadmap.md) | Charter | Engineering backlog and historical phases |
 | [Architecture decisions (ADRs)](decisions/readme.md) | Stable | Index of Architecture Decision Records |

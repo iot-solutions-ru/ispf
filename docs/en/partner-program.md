@@ -2,11 +2,11 @@
 
 # Partner program (BL-184)
 
-> **Status: In-server persistence Done (BL-184); Partner Portal external / not GA.** Curriculum and tiers below remain the design target. Platform APIs persist directory + enrollments (`PartnerProgramService`, `"source": "db"`, Flyway `V83__partner_program.sql`). There is no shipping Partner Portal in this repository yet. See [competitive-scorecard](competitive-scorecard.md) dimension 12.
+> **Status:** Draft — the in-server directory is in place (BL-184). The external Partner Portal is set up separately, on request. Tiers and tracks below are the program as written. Platform APIs keep the directory and enrollments (`PartnerProgramService`, `"source": "db"`, Flyway `V83__partner_program.sql`). See [competitive-scorecard](competitive-scorecard.md) dimension 12.
 
-ISPF certified integrator and solution partner program. Design notes:
+ISPF integrator and solution partner program.
 
-- External Partner Portal — **not in this repo** (configure separately when available)
+- External Partner Portal — configured separately, on request
 - Planned API surface: `GET /api/v1/tiers`, applications, directory, training progress
 - Today: demo partners seeded into DB on first list; enrollments persisted pending portal sync
 

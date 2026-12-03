@@ -2,9 +2,11 @@
 
 # Кластер высокой доступности ISPF (несколько реплик)
 
-> **Статус:** Beta — горизонтальное масштабирование `ispf-server`: распределение драйверов между узлами, синхронизация структуры и живых значений через NATS и выделенные профили реплик. Метки зрелости: [doc-status.md](doc-status.md).
+> **Статус:** Stable — горячий резерв 1+1 и active-active на нескольких узлах. Кластер подтверждён на стенде. Метки зрелости: [doc-status.md](doc-status.md).
 
-Это руководство описывает, как запустить несколько серверных узлов (`ispf-server`) поверх одной базы данных PostgreSQL для обеспечения отказоустойчивости и распределения нагрузки между опросом оборудования, экранами операторов и фоновой аналитикой.
+Стендовые артефакты в репозитории: [регламент испытаний кластера](cluster-chaos-soak-runbook.md), `ClusterFailoverIntegrationTest` (`packages/ispf-server/src/test/java/com/ispf/server/driver/ClusterFailoverIntegrationTest.java`), [`deploy/cluster-smoke-test.sh`](../../deploy/cluster-smoke-test.sh), [`deploy/cluster-soak-lab.sh`](../../deploy/cluster-soak-lab.sh). Скрипт длительного прогона пишет отчёт в `deploy/journals/`; датированного отчёта в репозитории нет.
+
+Это руководство описывает, как запустить несколько серверных узлов (`ispf-server`) поверх одной базы данных PostgreSQL для отказоустойчивости и распределения нагрузки между опросом оборудования, экранами операторов и фоновой аналитикой. Опрос устройства ведёт один узел. В CI это проверяет аренда JDBC (`DriverOwnershipServiceTest`, `ClusterFailoverIntegrationTest`). [ADR-0069](decisions/0069-cluster-consistency.md) фиксирует: проверка на уровне аренды, а не трасса двойного ввода-вывода на нескольких узлах.
 
 **Связанные разделы:** [Развёртывание и конфигурация](deployment.md) · [Профили развёртывания](demostands.md) · [Шины сообщений](messaging.md) · [Регламент испытаний кластера под нагрузкой](cluster-chaos-soak-runbook.md) · [ADR-0028](decisions/0028-horizontal-active-active-cluster.md) · [ADR-0029](decisions/0029-cluster-live-variable-replica-sync.md) · [ADR-0032](decisions/0032-replica-profiles-and-capabilities.md).
 

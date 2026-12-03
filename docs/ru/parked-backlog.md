@@ -10,7 +10,7 @@
 |-----|-------------|-------------------|-----------------------------|
 | `P-ENT-L` | Enterprise L (50k history + 1B CH + multi-tag SLO) | **Учтено** в scorecard Historian **9.5** (2026-09-09) | — |
 | `P-HMI-8H` | HMI offline **8 h** (lab CDP) | **Учтено** в scorecard HMI **8.0**; для 9+ нужен `P-HMI-FIELD` | — |
-| `P-OT` | Полевая сертификация драйверов уровня `FIELD` на заводах | Lab soak остановлен 14.09.2026; **не** field Done; **не** в активной очереди roadmap (24.11.2026) | Конкретная площадка заказчика и 7-дневный прогон по [регламенту полевых испытаний](field-pilot-playbook.md) |
+| `P-OT` | Площадочная проверка драйверов уровня `FIELD` | Лабораторный прогон остановлен 14.09.2026. Площадочная сдача — по запросу заказчика. С 24.11.2026 не в активной очереди roadmap | Конкретная площадка заказчика и 7-дневный прогон по [регламенту полевых испытаний](field-pilot-playbook.md) |
 | `P-HMI-FIELD` | Полевые испытания автономного режима PWA на планшетах в цеху | **Отложено** — не в активной очереди roadmap (24.11.2026); lab 8ч выполнен | Опытная эксплуатация на планшетах конкретной площадки ([hmi-offline-field-soak.md](hmi-offline-field-soak.md)) |
 | `P-AI-FIELD` | Полевой soak AI Autopilot / soft &lt;15 min, multi-day journal | **Отложено** (24.11.2026); lab harness Готово (БЛ-177…180) | Именованная площадка + live LLM + journal ([ai-field-soak-playbook.md](ai-field-soak-playbook.md)) |
 | `P-MES-FIELD` | Полевой пилот MES на `mes-platform` (не lab smoke) | **Отложено** (24.11.2026); marketplace lab Готово | Именованный цех + journal интегратора ([mes-field-pilot-playbook.md](mes-field-pilot-playbook.md)) |

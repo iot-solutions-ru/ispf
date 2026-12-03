@@ -21,6 +21,7 @@ SCADA mimic in ISPF covers typical operator HMI tasks:
 | Control from the mimic | `actions` (setVariable / toggle / invokeFunction) |
 | Reuse one diagram on multiple dashboards | `MIMIC` object in `root.platform.mimics.*` |
 | Tie-in to dashboard context | `selectionKey` in binding (same as widgets) |
+| Camera picture on the operator screen | The browser shows the camera or gateway page or stream (MJPEG, HLS, or WebRTC) in an `html-snippet` iframe or a ui-pack. `onvif`, `rtsp`, and `camera-ai` describe and control the camera; they do not draw the picture |
 
 Logic stays in the **object tree** (devices, bindings, functions). The mimic is a **view**, not a separate runtime.
 

@@ -91,9 +91,9 @@ ISPF is **not** a full ERP (SAP/1C) and **not** “Opcenter in the core”. Leve
 | Sprint S01–S30 | 30 | 30 | 0 | 0 | — |
 | Sprint S31–S46 | 16 | 0 | 16 | 0 | — |
 
-**How to read Summary.** Phase 25–33 rows stay **Partial** until field/customer close-out ([parked-backlog](parked-backlog.md)). Many **BL inside those phases are Done in lab** — see [Phases 25–33 at a glance](#phases-2533-at-a-glance). Summary Done=0 for phases is **not** “nothing shipped”. Prefer the [maturity registry](#bl-140225--full-registry) for item-level truth. Non-claims: [known-limitations](known-limitations.md).
+**How to read Summary.** Phase 25–33 rows stay **Partial** until a named customer site closes them ([parked-backlog](parked-backlog.md)). Many **BL inside those phases are Done in the lab** — see [Phases 25–33 at a glance](#phases-2533-at-a-glance). Summary Done=0 for phases means the phase close-out waits for that site. Prefer the [maturity registry](#bl-140225--full-registry) for item-level truth. Engineering boundaries: [known-limitations](known-limitations.md).
 
-**Current focus:** **quality over features** — harden what shipped when a bug, honesty gap, or named customer blocker appears; no new capability surface by default. **No active field-soak / pilot campaign.** AI Autopilot harness is Done (BL-177…180; live smoke opt-in `ISPF_LLM_SMOKE`). Post-S33 field tracks (AI soak, MES plant, HMI tablet, OT plant sign-off) are **parked** — [parked-backlog](parked-backlog.md). Also parked: live ERP (BL-169), BPMN/DMN beyond [ADR-0047](decisions/0047-custom-bpmn-subset-engine.md), WebAuthn (BL-194 / ADR-0056).
+**Current focus:** **quality over features** — harden what shipped when a bug, an honesty gap, or a named customer blocker appears. A field soak starts when a customer names a site. AI Autopilot harness is Done (BL-177…180; live smoke opt-in `ISPF_LLM_SMOKE`). Post-S33 tracks (AI soak, MES plant, HMI tablet, OT plant) wait for that request — [parked-backlog](parked-backlog.md). On request as well: live ERP (BL-169), BPMN/DMN beyond [ADR-0047](decisions/0047-custom-bpmn-subset-engine.md), WebAuthn (BL-194 / ADR-0056).
 
 **Closed:** BL-01…139 (BL-112 Cancelled); Phases 0–24. **Active backlog:** BL-140…225 (new rows only for named customer blockers or honesty/hardening).
 
@@ -802,11 +802,11 @@ One **driver pack per channel** (`email`, `sms`, `webhook`), each with its own D
 
 #### Phase 25 — OT Trust
 
-> **Lab catalog closed (2026-09-06):** Waves 1–11 → **162/162** matrix entries, **0** protocol stubs (#144). **Field trust still open** (BL-140 plant pilots). Do not claim OT **10/10** from lab codecs alone. Evidence: [`docs/evidence/ot-trust/`](../evidence/ot-trust/).
+> **Lab catalog closed (2026-09-06):** Waves 1–11 → **162/162** matrix entries, **0** protocol stubs (#144). A plant run (BL-140) is arranged on a named site. The lab catalog is not an OT **10/10** score by itself. Evidence: [`docs/evidence/ot-trust/`](../evidence/ot-trust/).
 
 **Goal:** OT/IT connectivity **10/10** — production-grade drivers, interop lab, edge agents, DDK.
 
-**Gap today:** lab/matrix **READY_LAB** for most packs (incl. clean-room gateway subsets); TOP-20 still has `opc-da`/`opc-bridge` **BETA**; docker interop fixtures cover **14/20** compose peers (intentional gaps: in-process / server-is-driver / SHELL_BETA); **BL-140 field** — Pilot #1 named lab site `lab-ot-vlan-192.168.100`, [day 1](../evidence/ot-trust/2026-09-06-bl140-pilot1-lab-day1.md) §1 green, soak days 2–7 open. See [post-merge inventory](../evidence/ot-trust/2026-09-06-post-merge-lab-vs-field.md).
+**Lab picture:** lab/matrix **READY_LAB** for most packs (incl. clean-room gateway subsets); TOP-20 still has `opc-da`/`opc-bridge` **BETA**; docker interop fixtures cover **14/20** compose peers (intentional gaps: in-process / server-is-driver / SHELL_BETA); **BL-140 field** — Pilot #1 named lab site `lab-ot-vlan-192.168.100`, [day 1](../evidence/ot-trust/2026-09-06-bl140-pilot1-lab-day1.md) §1 green, soak days 2–7 open. See [post-merge inventory](../evidence/ot-trust/2026-09-06-post-merge-lab-vs-field.md).
 
 | ID | Task | Priority | Acceptance |
 | -- | ------ | --------- | ---------- |

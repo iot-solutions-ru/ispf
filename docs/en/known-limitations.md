@@ -4,7 +4,7 @@
 
 > **Status:** Stable — Honesty hub. Tags: [doc-status.md](doc-status.md).
 
-Single page for what ISPF does not claim yet, what is parked, and what stays deferred on purpose. If the server will not start, sign-in fails, or the demo sensor is silent, use [Troubleshooting](troubleshooting.md) first. Use this page with [competitive-scorecard](competitive-scorecard.md) and [parked-backlog](parked-backlog.md).
+Engineering boundaries: what is configured on a site, what is on the plan, and what waits for a customer request. If the server will not start, sign-in fails, or the demo sensor is silent, use [Troubleshooting](troubleshooting.md) first. Use this page with [competitive-scorecard](competitive-scorecard.md) and [parked-backlog](parked-backlog.md).
 
 Policy: [roadmap — quality over features](roadmap.md#execution-policy--quality-over-features).
 
@@ -72,7 +72,7 @@ Resume only with a **named** plant, customer, or vendor task:
 
 | ID | Item |
 |----|------|
-| **P-OT** | OT Trust field pilots (lab soak stopped; not field Done) |
+| **P-OT** | OT Trust plant runs: the lab soak stopped on 2026-09-14; a plant run is arranged on request |
 | **P-HMI-FIELD** | On-site tablet / offline soak |
 | **P-ERP** | Live ERP connector — a simulate catalog may exist |
 | **P-BPMN** | BPMN/DMN depth beyond [ADR-0047](decisions/0047-custom-bpmn-subset-engine.md) freeze |
@@ -111,8 +111,8 @@ Board: [parked-backlog](parked-backlog.md).
 
 | Topic | Reality |
 |-------|---------|
-| Backup / DR tiers | Documented in [ADR-0068](decisions/0068-backup-and-dr.md). Lab T2 dump/restore drill exists (`deploy/tools/dr-restore-drill.sh`, [evidence](../evidence/dr-restore/README.md)); site/customer DR + dated field transcripts are still what remain missing — do not oversell |
-| Cluster dual-owner / federation load | JDBC lease exclusivity CI shipped (`DriverOwnershipServiceTest`); multi-node dual-I/O and federation 10+ peer load remain open — [ADR-0069](decisions/0069-cluster-consistency.md) · lab ≠ field |
+| Backup / DR tiers | Documented in [ADR-0068](decisions/0068-backup-and-dr.md). A lab T2 dump/restore drill exists (`deploy/tools/dr-restore-drill.sh`, [evidence](../evidence/dr-restore/README.md)). A customer-site DR drill is arranged on request |
+| Cluster dual-owner / federation load | The cluster (hot standby 1+1 and multi-replica active-active) is Stable. Lab artifacts are listed on [cluster](cluster.md). CI checks JDBC lease exclusivity (`DriverOwnershipServiceTest`, `ClusterFailoverIntegrationTest`). [ADR-0069](decisions/0069-cluster-consistency.md) keeps a separate note: that check is the lease, not a multi-node trace of two replicas polling one device. A federation load run of 10+ peers is on the plan |
 
 ---
 
