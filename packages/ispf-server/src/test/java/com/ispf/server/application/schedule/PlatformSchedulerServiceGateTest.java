@@ -220,9 +220,9 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
-    void platformLegacyScheduleRunsInGlobalPlatformScopeAsSystem() {
+    void platformLegacyScheduleRunsInGlobalPlatformScopeWithoutSystemTrust() {
         AtomicReference<ObjectTreeTenantContext.Scope> scope = new AtomicReference<>();
-        AtomicBoolean trusted = new AtomicBoolean(false);
+        AtomicBoolean trusted = new AtomicBoolean(true);
         captureInvocationContext(scope, trusted);
         when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
                 .thenReturn(List.of(dueLegacyRow("platform-tick", null)));
@@ -230,7 +230,7 @@ class PlatformSchedulerServiceGateTest {
         scheduler.tickSchedules();
 
         assertThat(scope.get()).isEqualTo(ObjectTreeTenantContext.Scope.globalPlatform());
-        assertThat(trusted).isTrue();
+        assertThat(trusted).isFalse();
     }
 
     private void captureInvocationContext(

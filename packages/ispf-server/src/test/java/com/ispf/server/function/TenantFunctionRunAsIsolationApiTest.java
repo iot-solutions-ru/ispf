@@ -1,0 +1,302 @@
+package com.ispf.server.function;
+
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@TestPropertySource(properties = {
+        "ispf.security.rbac-enabled=true",
+        "ispf.security.token-auth-enabled=true",
+        "ispf.test.isolation-key=tenant-function-runas-api"
+})
+class TenantFunctionRunAsIsolationApiTest {
+
+    private static final DataSchema STRING_SCHEMA = DataSchema.builder("stringValue")
+            .field("value", FieldType.STRING)
+            .build();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectManager objectManager;
+
+    @Autowired
+    private AuthorPrincipalResolver authorPrincipalResolver;
+
+    @Test
+    void tenantAdminCannotUseRunAsAndAdminRunAsCapsToTenantScope() throws Exception {
+        String admin = login("admin", "admin");
+        String acmeId = "acme" + suffix();
+        String betaId = "beta" + suffix();
+
+        mockMvc.perform(post("/api/v1/tenants")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "tenantId": "%s", "displayName": "Acme", "enabled": true }
+                                """.formatted(acmeId)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tenants")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "tenantId": "%s", "displayName": "Beta", "enabled": true }
+                                """.formatted(betaId)))
+                .andExpect(status().isOk());
+
+        String tAdmin = "tadmin_" + suffix();
+        mockMvc.perform(post("/api/v1/security/users")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "Password123!",
+                                  "displayName": "Tenant Admin",
+                                  "roles": ["tenant-admin"],
+                                  "enabled": true
+                                }
+                                """.formatted(tAdmin)))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/tenants/" + acmeId + "/users/" + tAdmin)
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk());
+        String tAdminToken = login(tAdmin, "Password123!");
+
+        String acmeDevName = "acme_dev_" + suffix();
+        String acmeCanonicalDev = "root.tenant." + acmeId + ".platform.devices." + acmeDevName;
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.tenant.%s.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(acmeId, acmeDevName, acmeDevName)))
+                .andExpect(status().isOk());
+
+        String betaDevName = "beta_dev_" + suffix();
+        String betaCanonicalDev = "root.tenant." + betaId + ".platform.devices." + betaDevName;
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.tenant.%s.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(betaId, betaDevName, betaDevName)))
+                .andExpect(status().isOk());
+        objectManager.createVariable(betaCanonicalDev, "secretVar", STRING_SCHEMA, true, true,
+                com.ispf.core.model.DataRecord.single(STRING_SCHEMA, java.util.Map.of("value", "beta-secret")),
+                false, null, List.of(), List.of("admin"));
+
+        // tenant-admin cannot create a runAs=true function.
+        mockMvc.perform(put("/api/v1/objects/by-path/functions")
+                        .header("Authorization", "Bearer " + tAdminToken)
+                        .param("path", "root.platform.devices." + acmeDevName)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "tAdminElev",
+                                  "description": "forbidden",
+                                  "sourceType": "expression",
+                                  "sourceBody": "'x'",
+                                  "runAs": true
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        // Global admin attaches a runAs=true function inside acme targeting betaCanonicalDev;
+        // when invoked by tAdmin or acmeOp, runAs caps to ROLE_tenant-admin in acme and CANNOT cross-read beta.
+        String acmeOp = "acme_op_" + suffix();
+        mockMvc.perform(post("/api/v1/security/users")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "Password123!",
+                                  "displayName": "Acme Operator",
+                                  "roles": ["operator"],
+                                  "enabled": true
+                                }
+                                """.formatted(acmeOp)))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/tenants/" + acmeId + "/users/" + acmeOp)
+                        .header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk());
+        String acmeOpToken = login(acmeOp, "Password123!");
+
+        mockMvc.perform(put("/api/v1/objects/by-path/functions")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("path", acmeCanonicalDev)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "crossTenantTry",
+                                  "description": "capped to acme tenant",
+                                  "inputSchema": {"name":"in","fields":[]},
+                                  "outputSchema": {"name":"out","fields":[{"name":"value","type":"STRING"}]},
+                                  "sourceType": "expression",
+                                  "sourceBody": %s,
+                                  "runAs": true,
+                                  "invokeRoles": ["operator", "tenant-admin", "admin"]
+                                }
+                                """.formatted(jsonQuote("read(\"" + betaCanonicalDev + "/secretVar/value\")"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/objects/by-path/functions/invoke")
+                        .header("Authorization", "Bearer " + acmeOpToken)
+                        .param("path", "root.platform.devices." + acmeDevName)
+                        .param("name", "crossTenantTry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().is4xxClientError());
+
+        // Within acme, admin's runAs=true caps to ROLE_tenant-admin inside acme:
+        // acmeOp (only ROLE_operator) cannot read tenant-admin secretVar directly,
+        // but CAN invoke withinAcmeOk (runAs=true, owner=admin) which reads it under capped tenant-admin!
+        String acmeSecretDevName = "acme_secret_" + suffix();
+        String acmeSecretCanonical = "root.tenant." + acmeId + ".platform.devices." + acmeSecretDevName;
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.tenant.%s.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(acmeId, acmeSecretDevName, acmeSecretDevName)))
+                .andExpect(status().isOk());
+        objectManager.createVariable(acmeSecretCanonical, "tenantSecret", STRING_SCHEMA, true, true,
+                com.ispf.core.model.DataRecord.single(STRING_SCHEMA, java.util.Map.of("value", "acme-tenant-secret")),
+                false, null, List.of("tenant-admin"), List.of("tenant-admin"));
+
+        mockMvc.perform(put("/api/v1/objects/by-path/functions")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("path", acmeCanonicalDev)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "withinAcmeNoElev",
+                                  "description": "non-runAs read fails for operator",
+                                  "inputSchema": {"name":"in","fields":[]},
+                                  "outputSchema": {"name":"out","fields":[{"name":"value","type":"STRING"}]},
+                                  "sourceType": "expression",
+                                  "sourceBody": %s,
+                                  "runAs": false,
+                                  "invokeRoles": ["operator", "tenant-admin", "admin"]
+                                }
+                                """.formatted(jsonQuote("read(\"" + acmeSecretCanonical + "/tenantSecret/value\")"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/objects/by-path/functions/invoke")
+                        .header("Authorization", "Bearer " + acmeOpToken)
+                        .param("path", "root.platform.devices." + acmeDevName)
+                        .param("name", "withinAcmeNoElev")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().is4xxClientError());
+
+        mockMvc.perform(put("/api/v1/objects/by-path/functions")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("path", acmeCanonicalDev)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "withinAcmeOk",
+                                  "description": "tenant-admin capped runAs",
+                                  "inputSchema": {"name":"in","fields":[]},
+                                  "outputSchema": {"name":"out","fields":[{"name":"value","type":"STRING"}]},
+                                  "sourceType": "expression",
+                                  "sourceBody": %s,
+                                  "runAs": true,
+                                  "invokeRoles": ["operator", "tenant-admin", "admin"]
+                                }
+                                """.formatted(jsonQuote("read(\"" + acmeSecretCanonical + "/tenantSecret/value\")"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/objects/by-path/functions/invoke")
+                        .header("Authorization", "Bearer " + acmeOpToken)
+                        .param("path", "root.platform.devices." + acmeDevName)
+                        .param("name", "withinAcmeOk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].value").value("acme-tenant-secret"));
+
+        Authentication capped = authorPrincipalResolver.resolveRunAsPrincipal(
+                "admin",
+                acmeCanonicalDev,
+                new UsernamePasswordAuthenticationToken(
+                        acmeOp,
+                        "n/a",
+                        List.of(new SimpleGrantedAuthority("ROLE_operator"))
+                )
+        );
+        assertThat(capped.getAuthorities().stream().map(GrantedAuthority::getAuthority))
+                .contains("ROLE_tenant-admin")
+                .doesNotContain("ROLE_admin");
+    }
+
+    private String login(String username, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "username": "%s", "password": "%s" }
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return result.getResponse().getContentAsString()
+                .replaceAll("(?s).*\"token\"\\s*:\\s*\"([^\"]+)\".*", "$1");
+    }
+
+    private static String jsonQuote(String raw) {
+        return "\"" + raw
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "") + "\"";
+    }
+
+    private static String suffix() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+}
