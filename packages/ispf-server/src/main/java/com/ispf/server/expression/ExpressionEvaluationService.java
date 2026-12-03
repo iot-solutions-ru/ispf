@@ -8,10 +8,13 @@ import com.ispf.core.object.Variable;
 import com.ispf.expression.BindingExpressionEvaluator;
 import com.ispf.expression.BindingExpressionValidator;
 import com.ispf.expression.ExpressionEngine;
+import com.ispf.expression.PlatformBinding;
 import com.ispf.expression.PlatformBindingRegistry;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ServerBindingEvaluationContext;
 import com.ispf.server.security.acl.VariableMemberAccessService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +32,12 @@ public class ExpressionEvaluationService {
     private static final DataSchema GENERIC_RESULT_SCHEMA = DataSchema.builder("_expr")
             .field("value", FieldType.STRING)
             .build();
+
+    private static final Logger log = LoggerFactory.getLogger(ExpressionEvaluationService.class);
+
+    // Only the request's own stack is affected and it is unwound by the time the catch runs.
+    private static final String STACK_OVERFLOW_ERROR = "Expression is too complex to evaluate (stack overflow)";
+    private static final int LOG_PREVIEW_CHARS = 80;
 
     private final ObjectManager objectManager;
     private final ServerBindingEvaluationContext bindingContext;
@@ -88,9 +97,8 @@ public class ExpressionEvaluationService {
         try {
             BindingExpressionValidator.validateOrThrow(trimmed);
             steps.add(new EvaluateStep("validate", "ok", Map.of("expression", trimmed)));
-        } catch (Exception e) {
-            steps.add(new EvaluateStep("validate", "error", e.getMessage()));
-            return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+        } catch (Exception | StackOverflowError e) {
+            return failed("validate", objectPath, trimmed, steps, e);
         }
 
         if (pauseIfNeeded("load-object", breakpointSet, ignorePauseOn, steps)) {
@@ -103,19 +111,28 @@ public class ExpressionEvaluationService {
                 node = readableVariablesOnly(node, authentication);
             }
             steps.add(new EvaluateStep("load-object", "ok", objectPath));
-        } catch (Exception e) {
-            steps.add(new EvaluateStep("load-object", "error", e.getMessage()));
-            return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+        } catch (Exception | StackOverflowError e) {
+            return failed("load-object", objectPath, trimmed, steps, e);
         }
 
         if (pauseIfNeeded("variable-context", breakpointSet, ignorePauseOn, steps)) {
             return paused(trimmed, steps, "variable-context");
         }
-        Map<String, Object> variableContext = buildVariableContext(node);
+        Map<String, Object> variableContext;
+        try {
+            variableContext = buildVariableContext(node);
+        } catch (StackOverflowError e) {
+            return failed("variable-context", objectPath, trimmed, steps, e);
+        }
         steps.add(new EvaluateStep("variable-context", "ok", variableContext));
 
-        boolean platformBinding = PlatformBindingRegistry.matches(trimmed);
-        if (platformBinding) {
+        Optional<PlatformBinding> platformBinding;
+        try {
+            platformBinding = PlatformBindingRegistry.find(trimmed);
+        } catch (StackOverflowError e) {
+            return failed("compile", objectPath, trimmed, steps, e);
+        }
+        if (platformBinding.isPresent()) {
             if (pauseIfNeeded("compile", breakpointSet, ignorePauseOn, steps)) {
                 return paused(trimmed, steps, "compile");
             }
@@ -123,10 +140,8 @@ public class ExpressionEvaluationService {
             if (pauseIfNeeded("platform-binding", breakpointSet, ignorePauseOn, steps)) {
                 return paused(trimmed, steps, "platform-binding");
             }
-            PlatformBindingRegistry.find(trimmed).ifPresent(binding ->
-                    steps.add(new EvaluateStep("platform-binding", "ok", Map.of(
-                            "binding", binding.getClass().getSimpleName())))
-            );
+            steps.add(new EvaluateStep("platform-binding", "ok", Map.of(
+                    "binding", platformBinding.get().getClass().getSimpleName())));
         } else {
             if (pauseIfNeeded("compile-cel", breakpointSet, ignorePauseOn, steps)) {
                 return paused(trimmed, steps, "compile-cel");
@@ -134,14 +149,18 @@ public class ExpressionEvaluationService {
             try {
                 expressionEngine.validateCelCompile(trimmed);
                 steps.add(new EvaluateStep("compile-cel", "ok", Map.of("engine", "cel", "expression", trimmed)));
-            } catch (Exception e) {
-                steps.add(new EvaluateStep("compile-cel", "error", e.getMessage()));
-                return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+            } catch (Exception | StackOverflowError e) {
+                return failed("compile-cel", objectPath, trimmed, steps, e);
             }
             if (pauseIfNeeded("cel-bindings", breakpointSet, ignorePauseOn, steps)) {
                 return paused(trimmed, steps, "cel-bindings");
             }
-            Map<String, Object> celBindings = expressionEngine.buildEvaluationBindings(node, Map.of());
+            Map<String, Object> celBindings;
+            try {
+                celBindings = expressionEngine.buildEvaluationBindings(node, Map.of());
+            } catch (StackOverflowError e) {
+                return failed("cel-bindings", objectPath, trimmed, steps, e);
+            }
             steps.add(new EvaluateStep("cel-bindings", "ok", celBindings));
         }
 
@@ -162,10 +181,33 @@ public class ExpressionEvaluationService {
                 )));
             }
             return new EvaluateResult(true, trimmed, rawResult, resultType, null, steps, false, null);
-        } catch (Exception e) {
-            steps.add(new EvaluateStep("evaluate", "error", e.getMessage()));
-            return new EvaluateResult(false, trimmed, null, null, e.getMessage(), steps, false, null);
+        } catch (Exception | StackOverflowError e) {
+            return failed("evaluate", objectPath, trimmed, steps, e);
         }
+    }
+
+    private static EvaluateResult failed(
+            String phase,
+            String objectPath,
+            String expression,
+            List<EvaluateStep> steps,
+            Throwable e
+    ) {
+        String error = e.getMessage();
+        if (e instanceof StackOverflowError) {
+            log.warn("Stack overflow in expression step {} on {} (length {}, starts with \"{}\")",
+                    phase, logPreview(String.valueOf(objectPath)), expression.length(), logPreview(expression));
+            error = STACK_OVERFLOW_ERROR;
+        }
+        steps.add(new EvaluateStep(phase, "error", error));
+        return new EvaluateResult(false, expression, null, null, error, steps, false, null);
+    }
+
+    static String logPreview(String expression) {
+        String head = expression.length() > LOG_PREVIEW_CHARS
+                ? expression.substring(0, LOG_PREVIEW_CHARS) + "..."
+                : expression;
+        return head.replaceAll("[\\r\\n]", " ").replaceAll("\\p{Cntrl}", "?");
     }
 
     private static Set<String> normalizeBreakpoints(List<String> breakpoints) {

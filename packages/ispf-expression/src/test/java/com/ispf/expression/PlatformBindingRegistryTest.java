@@ -3,10 +3,14 @@ package com.ispf.expression;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -103,14 +107,115 @@ class PlatformBindingRegistryTest {
     }
 
     @Test
+    void callBlankSecondArgMatchesButEmptyDoesNot() {
+        Matcher blank = CallRefBinding.PATTERN.matcher("call(@/fn/myFunc, )");
+        assertTrue(blank.matches());
+        assertEquals("@/fn/myFunc", blank.group(1).trim());
+        assertTrue(blank.group(2).isBlank());
+
+        Matcher noInput = CallRefBinding.PATTERN.matcher("call(@/fn/myFunc)");
+        assertTrue(noInput.matches());
+        assertEquals("@/fn/myFunc", noInput.group(1).trim());
+        assertNull(noInput.group(2));
+
+        assertFalse(CallRefBinding.PATTERN.matcher("call(@/fn/myFunc,)").matches());
+        assertFalse(CallRefBinding.INSTANCE.matches("call(@/fn/myFunc,)"));
+    }
+
+    @Test
+    void queryBindingsCaptureNormalPaddedAndQuotedForms() {
+        Matcher rows = QueryRowsBinding.PATTERN.matcher("queryRows(@/spec)");
+        assertTrue(rows.matches());
+        assertEquals("@/spec", rows.group(1).trim());
+
+        Matcher execute = QueryRowsBinding.PATTERN.matcher("executeQuery( @/spec )");
+        assertTrue(execute.matches());
+        assertEquals("@/spec", execute.group(1).trim());
+
+        Matcher blankRows = QueryRowsBinding.PATTERN.matcher("queryRows( )");
+        assertTrue(blankRows.matches());
+        assertTrue(blankRows.group(1).isBlank());
+
+        Matcher quotedRows = QueryRowsBinding.PATTERN.matcher("queryRows( 'it\\'s, (a), b' )");
+        assertTrue(quotedRows.matches());
+        assertEquals("'it\\'s, (a), b'", quotedRows.group(1).trim());
+
+        Matcher scalar = QueryScalarBinding.PATTERN.matcher("queryScalar(@/spec, \"count\")");
+        assertTrue(scalar.matches());
+        assertEquals("@/spec", scalar.group(1).trim());
+        assertEquals("count", scalar.group(2));
+        assertNull(scalar.group(3));
+
+        Matcher quotedScalar = QueryScalarBinding.PATTERN.matcher(
+                "queryScalar( '{\"a\":\"x\\'y\",\"b\":2}' ,  sum ,  \"value\"  )");
+        assertTrue(quotedScalar.matches());
+        assertEquals("'{\"a\":\"x\\'y\",\"b\":2}'", quotedScalar.group(1).trim());
+        assertEquals("sum", quotedScalar.group(2));
+        assertEquals("value", quotedScalar.group(3));
+
+        Matcher blankScalar = QueryScalarBinding.PATTERN.matcher("queryScalar( , count)");
+        assertTrue(blankScalar.matches());
+        assertTrue(blankScalar.group(1).isBlank());
+        assertEquals("count", blankScalar.group(2));
+    }
+
+    @Test
     void unsuccessfulCallFireQueryStayLinear() {
-        String spaces = " ".repeat(10_000);
-        assertTimeoutPreemptively(Duration.ofMillis(200), () -> {
-            assertFalse(CallRefBinding.INSTANCE.matches("call(a" + spaces));
-            assertFalse(FireRefBinding.INSTANCE.matches("fire(a" + spaces));
-            assertFalse(QueryRowsBinding.INSTANCE.matches("queryRows(@/a" + spaces));
-            assertFalse(QueryScalarBinding.INSTANCE.matches("queryScalar(@/a" + spaces));
-            assertFalse(QueryRowsBinding.INSTANCE.matches("queryRows('" + "\\'".repeat(64) + spaces));
+        // Every input ends in a non-space character so matches()' trim() keeps the long run.
+        String spaces = " ".repeat(30_000);
+        String escapedQuotes = "'" + "\\'".repeat(10_000) + " ".repeat(10_000) + "x";
+        List<String> failing = List.of(
+                "call(a" + spaces + "x",
+                "call(@/fn/myFunc," + spaces + "x",
+                "call(@/fn/myFunc, @/in" + spaces + "x",
+                "fire(a" + spaces + "x",
+                "queryRows(@/a" + spaces + "x",
+                "queryRows(a" + spaces + "x",
+                "queryRows(" + escapedQuotes,
+                "executeQuery(@/a" + spaces + "x",
+                "queryScalar(@/a" + spaces + "x",
+                "queryScalar(a" + spaces + "x",
+                "queryScalar(@/a, count" + spaces + "x",
+                "queryScalar(" + escapedQuotes
+        );
+        List<PlatformBinding> bindings = List.of(
+                CallRefBinding.INSTANCE,
+                FireRefBinding.INSTANCE,
+                QueryRowsBinding.INSTANCE,
+                QueryScalarBinding.INSTANCE
+        );
+        List<Pattern> patterns = List.of(
+                CallRefBinding.PATTERN,
+                FireRefBinding.PATTERN,
+                QueryRowsBinding.PATTERN,
+                QueryScalarBinding.PATTERN
+        );
+        for (String input : failing) {
+            String label = input.substring(0, 16) + "... (" + input.length() + " chars)";
+            assertTimeoutPreemptively(Duration.ofMillis(500), () -> {
+                for (Pattern pattern : patterns) {
+                    assertFalse(pattern.matcher(input).matches(), label);
+                    assertFalse(pattern.matcher(input + "   ").matches(), label);
+                }
+                for (PlatformBinding binding : bindings) {
+                    assertFalse(binding.matches(input), label);
+                }
+                assertFalse(PlatformBindingRegistry.matches(input), label);
+            }, label);
+        }
+    }
+
+    @Test
+    void quotedSpecWithManyEscapesDoesNotOverflowStack() {
+        String fewEscapes = "\\'".repeat(18) + " ".repeat(2_000) + "x";
+        String manyEscapes = "\\'".repeat(50_000) + "x";
+        assertDoesNotThrow(() -> {
+            assertFalse(QueryRowsBinding.INSTANCE.matches("queryRows('" + fewEscapes));
+            assertFalse(QueryScalarBinding.INSTANCE.matches("queryScalar('" + fewEscapes));
+            assertFalse(QueryRowsBinding.INSTANCE.matches("queryRows('" + manyEscapes));
+            assertFalse(QueryScalarBinding.INSTANCE.matches("queryScalar('" + manyEscapes));
+            assertTrue(QueryRowsBinding.INSTANCE.matches("queryRows('" + manyEscapes + "')"));
+            assertTrue(QueryScalarBinding.INSTANCE.matches("queryScalar('" + manyEscapes + "', count)"));
         });
     }
 }
