@@ -998,7 +998,6 @@ public class ObjectVariableService {
         }
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
-        objectManager.assertExpectedRevision(canonicalPath);
         LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
         for (Map.Entry<String, DataRecord> entry : values.entrySet()) {
             if (!SCHEDULE_ACTION_PAIR.contains(entry.getKey())) {
@@ -1026,6 +1025,8 @@ public class ObjectVariableService {
             Map<String, DataRecord> normalized,
             boolean stampOwner
     ) {
+        // After the variable locks: a concurrent edit that landed while we waited is visible here.
+        objectManager.assertExpectedRevision(canonicalPath);
         Map<String, DataRecord> before = new LinkedHashMap<>();
         List<Variable> detached = new ArrayList<>();
         for (Map.Entry<String, DataRecord> entry : normalized.entrySet()) {
@@ -1124,11 +1125,6 @@ public class ObjectVariableService {
         rejectMissingProcessProgramTarget(node, name, value);
         rejectInvalidReportQuery(node, name, value);
         rejectNonPositiveReportMaxRows(node, name, value);
-        node.getVariable(name).ifPresent(variable -> {
-            if (!variable.writable()) {
-                throw new IllegalStateException("Variable is read-only: " + name);
-            }
-        });
     }
 
     @Transactional

@@ -561,6 +561,63 @@ class ObjectVariableWriteConstraintTest {
         verify(objectManager, never()).publish(any());
     }
 
+    @Test
+    void aStaleExpectedRevisionConflictsAfterAConcurrentEdit() {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.setRevision(7);
+        schedule.setLastChangedBy("earlier");
+        Object lock = new Object();
+        boolean[] bumped = {false};
+        when(objectManager.lockForVariable(eq(PATH), any())).thenAnswer(invocation -> {
+            if (!bumped[0]) {
+                bumped[0] = true;
+                schedule.setRevision(8);
+                schedule.setLastChangedBy("other-editor");
+            }
+            return lock;
+        });
+        doAnswer(invocation -> {
+            ObjectRevisionContext.RevisionExpectation expectation = ObjectRevisionContext.expectation();
+            if (expectation == null || expectation.forceOverwrite() || expectation.expectedRevision() == null) {
+                return null;
+            }
+            if (schedule.revision() != expectation.expectedRevision()) {
+                throw new ObjectRevisionConflictException(
+                        schedule.path(),
+                        expectation.expectedRevision(),
+                        schedule.revision(),
+                        schedule.lastChangedBy(),
+                        schedule.lastChangedAt()
+                );
+            }
+            return null;
+        }).when(objectManager).assertExpectedRevision(PATH);
+        ObjectVariableService writer = writer(new ObjectEntityMapper(new ObjectMapper()));
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+        Map<String, DataRecord> values = Map.of(
+                "actionType", DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT)),
+                "actionJson", DataRecord.single(schema, Map.of("value", "{\"pointId\":\"cmd\"}"))
+        );
+        ObjectRevisionContext.setExpectation(7L, false);
+        try {
+            assertThatThrownBy(() -> writer.applyPreparedVariableValues(PATH, values, false))
+                    .isInstanceOf(ObjectRevisionConflictException.class)
+                    .hasMessage("Object revision conflict for " + PATH + ": expected 7, current 8");
+        } finally {
+            ObjectRevisionContext.clear();
+        }
+
+        assertThat(bumped[0]).isTrue();
+        assertThat(schedule.revision()).isEqualTo(8);
+        assertThat(schedule.lastChangedBy()).isEqualTo("other-editor");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(stored("actionJson")).isEqualTo("{}");
+        verify(variableRepository, never()).saveAll(any());
+        verify(variableRepository, never()).flush();
+        verify(objectManager, never()).publish(any());
+    }
+
     private ObjectVariableService writer(ObjectEntityMapper realMapper) {
         return new ObjectVariableService(
                 objectManager,
