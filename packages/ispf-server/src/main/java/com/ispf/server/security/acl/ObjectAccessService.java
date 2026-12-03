@@ -141,6 +141,22 @@ public class ObjectAccessService {
         }
     }
 
+    public boolean canMemberInvoke(
+            String objectPath,
+            List<String> invokeRoles,
+            Authentication authentication
+    ) {
+        return canInvoke(objectPath, authentication) && hasVariableRole(objectPath, invokeRoles, authentication);
+    }
+
+    public boolean hasMemberInvokeRole(
+            String objectPath,
+            List<String> invokeRoles,
+            Authentication authentication
+    ) {
+        return hasVariableRole(objectPath, invokeRoles, authentication);
+    }
+
     public boolean canVariableRead(
             String objectPath,
             String variableName,

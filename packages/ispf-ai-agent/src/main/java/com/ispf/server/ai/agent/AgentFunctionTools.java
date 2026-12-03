@@ -2,6 +2,7 @@ package com.ispf.server.ai.agent;
 
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.FunctionDescriptor;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.tenant.TenantScopeService;
@@ -115,7 +116,12 @@ final class AgentFunctionTools {
                             dataSourcePath,
                             version
                     );
-                    FunctionDescriptor saved = objectTreePort.upsertFunction(path, descriptor);
+                    FunctionDescriptor saved = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            path,
+                            functionName,
+                            () -> objectTreePort.upsertFunction(path, descriptor)
+                    );
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("status", "OK");
                     response.put("path", path);

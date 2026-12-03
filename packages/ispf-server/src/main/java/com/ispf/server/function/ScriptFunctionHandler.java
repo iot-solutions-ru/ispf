@@ -3,6 +3,7 @@ package com.ispf.server.function;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.application.budget.ApplicationExecutionBudgets;
 import com.ispf.server.application.data.ApplicationSchemaSession;
 import com.ispf.server.application.function.ApplicationFunctionStore;
@@ -21,7 +22,9 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -137,17 +140,17 @@ public class ScriptFunctionHandler implements FunctionHandler {
 
             @Override
             public DataRecord invokeFunction(String nestedPath, String nestedName, Map<String, Object> nestedInput) {
-                if (depth >= ScriptExecutionContext.MAX_CALL_DEPTH) {
+                if (depth >= ScriptExecutionContext.MAX_CALL_DEPTH
+                        || FunctionInvocationScope.currentCallDepth() >= ScriptExecutionContext.MAX_CALL_DEPTH) {
                     throw new IllegalStateException("Script function call depth exceeded");
                 }
-                DataRecord nestedRecord = nestedInput != null
-                        ? schemaSession.callWithPlatformCatalog(() -> DataRecord.single(
-                                objectManager.require(nestedPath).functions().get(nestedName).inputSchema(),
-                                nestedInput
-                        ))
+                DataRecordPayloadRequest payload = nestedInput != null
+                        ? new DataRecordPayloadRequest(null, List.of(nestedInput))
                         : null;
-                return FunctionInvocationScope.callNested(
-                        () -> functionService.invoke(nestedPath, nestedName, nestedRecord));
+                boolean inTx = TransactionSynchronizationManager.isActualTransactionActive();
+                return FunctionInvocationScope.callNested(nestedPath, nestedName, () -> inTx
+                        ? functionService.invokeInCurrentTransaction(nestedPath, nestedName, payload)
+                        : functionService.invoke(nestedPath, nestedName, payload));
             }
         };
     }

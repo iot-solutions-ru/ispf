@@ -70,6 +70,16 @@ public class VariableMemberAccessService {
         );
     }
 
+    public boolean canWrite(Variable variable, String objectPath, Authentication authentication) {
+        Objects.requireNonNull(variable, "variable");
+        return objectAccessService.canVariableWrite(
+                objectPath,
+                variable.name(),
+                variable.writeRoles(),
+                authentication
+        );
+    }
+
     public List<Variable> filterReadable(
             String objectPath,
             Collection<Variable> variables,

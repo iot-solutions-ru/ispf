@@ -35,6 +35,9 @@ import com.ispf.server.driver.DeviceProvisioningService;
 import com.ispf.server.driver.DriverRuntimeService;
 import com.ispf.server.audit.AuditEventService;
 import com.ispf.server.automation.AutomationTreeService;
+import com.ispf.server.config.IspfRoles;
+import com.ispf.server.function.FunctionInvocationScope;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.PlatformRoleService;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
@@ -107,6 +110,14 @@ public class ObjectController {
     private final AuditEventService auditEventService;
     private final SystemObjectStructureService systemObjectStructureService;
     private final ObjectSearchService objectSearchService;
+    private org.springframework.beans.factory.ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+
+    private static final java.util.Set<ObjectType> OWNED_AUTOMATION_TYPES = java.util.Set.of(
+            ObjectType.WORKFLOW,
+            ObjectType.CORRELATOR,
+            ObjectType.SCHEDULE,
+            ObjectType.PROCESS_PROGRAM
+    );
 
     public ObjectController(
             ObjectManager objectManager,
@@ -166,6 +177,13 @@ public class ObjectController {
         this.auditEventService = auditEventService;
         this.systemObjectStructureService = systemObjectStructureService;
         this.objectSearchService = objectSearchService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAuthorPrincipalResolver(
+            org.springframework.beans.factory.ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     private void requireObjectTreeReady() {
@@ -421,59 +439,62 @@ public class ObjectController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Object exists: " + fullPath);
         }
         objectTemplateService.requireUsableTemplate(request.templateId());
-        PlatformObject node = objectManager.create(
-                parentPath,
-                request.name(),
-                request.type(),
-                request.displayName(),
-                request.description(),
-                request.templateId()
-        );
-        objectTemplateService.applyTemplate(node.path(), request.templateId());
-        boolean autoApplyMixin = request.autoApplyMixinBlueprints() == null
-                || Boolean.TRUE.equals(request.autoApplyMixinBlueprints());
-        if (autoApplyMixin) {
-            blueprintApplicationService.applyMixinBlueprintsWithRules(node.path());
-        }
-        if (request.type() == ObjectType.DASHBOARD) {
-            dashboardService.ensureDashboardStructure(node.path());
-        }
-        if (request.type() == ObjectType.MIMIC) {
-            mimicService.ensureMimicStructure(node.path());
-        }
-        if (request.type() == ObjectType.REPORT) {
-            reportService.ensureReportStructure(node.path());
-        }
-        if (request.type() == ObjectType.WORKFLOW) {
-            workflowService.ensureWorkflowStructure(node.path());
-        }
-        if (request.type() == ObjectType.ALERT) {
-            automationTreeService.ensureAlertRuleStructure(node.path());
-        }
-        if (request.type() == ObjectType.CORRELATOR) {
-            automationTreeService.ensureCorrelatorStructure(node.path());
-        }
-        ensurePhase30CatalogStructure(node);
-        if (request.type() == ObjectType.DEVICE && request.driverId() != null && !request.driverId().isBlank()) {
-            try {
-                deviceProvisioningService.provisionDriver(
-                        node.path(),
-                        request.driverId(),
-                        request.driverPollIntervalMs(),
-                        Boolean.TRUE.equals(request.autoStartDriver())
-                                || request.autoStartDriver() == null,
-                        request.driverConfiguration()
-                );
-            } catch (RuntimeException provisioningFailure) {
-                try {
-                    objectManager.delete(node.path());
-                } catch (RuntimeException deleteFailure) {
-                    provisioningFailure.addSuppressed(deleteFailure);
-                }
-                throw provisioningFailure;
+        PlatformObject node = FunctionInvocationScope.callWithPrincipal(authentication, parentPath, null, () -> {
+            PlatformObject created = objectManager.create(
+                    parentPath,
+                    request.name(),
+                    request.type(),
+                    request.displayName(),
+                    request.description(),
+                    request.templateId()
+            );
+            objectTemplateService.applyTemplate(created.path(), request.templateId());
+            boolean autoApplyMixin = request.autoApplyMixinBlueprints() == null
+                    || Boolean.TRUE.equals(request.autoApplyMixinBlueprints());
+            if (autoApplyMixin) {
+                blueprintApplicationService.applyMixinBlueprintsWithRules(created.path());
             }
-            objectManager.persistNodeTree(node.path());
-        }
+            if (request.type() == ObjectType.DASHBOARD) {
+                dashboardService.ensureDashboardStructure(created.path());
+            }
+            if (request.type() == ObjectType.MIMIC) {
+                mimicService.ensureMimicStructure(created.path());
+            }
+            if (request.type() == ObjectType.REPORT) {
+                reportService.ensureReportStructure(created.path());
+            }
+            if (request.type() == ObjectType.WORKFLOW) {
+                workflowService.ensureWorkflowStructure(created.path());
+            }
+            if (request.type() == ObjectType.ALERT) {
+                automationTreeService.ensureAlertRuleStructure(created.path());
+            }
+            if (request.type() == ObjectType.CORRELATOR) {
+                automationTreeService.ensureCorrelatorStructure(created.path());
+            }
+            ensurePhase30CatalogStructure(created);
+            if (request.type() == ObjectType.DEVICE && request.driverId() != null && !request.driverId().isBlank()) {
+                try {
+                    deviceProvisioningService.provisionDriver(
+                            created.path(),
+                            request.driverId(),
+                            request.driverPollIntervalMs(),
+                            Boolean.TRUE.equals(request.autoStartDriver())
+                                    || request.autoStartDriver() == null,
+                            request.driverConfiguration()
+                    );
+                } catch (RuntimeException provisioningFailure) {
+                    try {
+                        objectManager.delete(created.path());
+                    } catch (RuntimeException deleteFailure) {
+                        provisioningFailure.addSuppressed(deleteFailure);
+                    }
+                    throw provisioningFailure;
+                }
+                objectManager.persistNodeTree(created.path());
+            }
+            return created;
+        });
         return virtualizeDto(toDto(node), authentication);
     }
 
@@ -484,30 +505,34 @@ public class ObjectController {
             Authentication authentication,
             @org.springframework.web.bind.annotation.RequestHeader HttpHeaders headers
     ) {
-        path = canonicalPath(path, authentication);
-        beginWrite(path, authentication, headers);
+        String targetPath = canonicalPath(path, authentication);
+        beginWrite(targetPath, authentication, headers);
         try {
-            if (request.iconId() != null) {
-                objectUiIconService.setIconId(path, request.iconId());
-            }
-            PlatformObject node = objectManager.require(path);
-            if (request.displayName() != null || request.description() != null) {
-                node = objectManager.updateInfo(
-                        path,
-                        request.displayName() != null ? request.displayName() : node.displayName(),
-                        request.description() != null ? request.description() : node.description()
-                );
-            }
-            if (request.bindingAuditEnabled() != null) {
-                node = objectManager.updateBindingAuditEnabled(path, request.bindingAuditEnabled());
-            }
-            if (request.functionAuditEnabled() != null) {
-                node = objectManager.updateFunctionAuditEnabled(path, request.functionAuditEnabled());
-            }
-            if (request.eventJournalEnabled() != null) {
-                node = objectManager.updateEventJournalEnabled(path, request.eventJournalEnabled());
-            }
-            return virtualizeDto(toDto(node), authentication);
+            return FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () -> {
+                PlatformObject existing = objectManager.require(targetPath);
+                guardNonAdminOwnedObjectPatch(existing, targetPath, authentication);
+                if (request.iconId() != null) {
+                    objectUiIconService.setIconId(targetPath, request.iconId());
+                }
+                PlatformObject node = objectManager.require(targetPath);
+                if (request.displayName() != null || request.description() != null) {
+                    node = objectManager.updateInfo(
+                            targetPath,
+                            request.displayName() != null ? request.displayName() : node.displayName(),
+                            request.description() != null ? request.description() : node.description()
+                    );
+                }
+                if (request.bindingAuditEnabled() != null) {
+                    node = objectManager.updateBindingAuditEnabled(targetPath, request.bindingAuditEnabled());
+                }
+                if (request.functionAuditEnabled() != null) {
+                    node = objectManager.updateFunctionAuditEnabled(targetPath, request.functionAuditEnabled());
+                }
+                if (request.eventJournalEnabled() != null) {
+                    node = objectManager.updateEventJournalEnabled(targetPath, request.eventJournalEnabled());
+                }
+                return virtualizeDto(toDto(node), authentication);
+            });
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {
@@ -532,7 +557,12 @@ public class ObjectController {
                 canonicalPaths.add(canonical);
             }
         }
-        return objectBulkDeleteService.deleteAll(canonicalPaths);
+        return FunctionInvocationScope.callWithPrincipal(
+                authentication,
+                null,
+                null,
+                () -> objectBulkDeleteService.deleteAll(canonicalPaths)
+        );
     }
 
     public record BulkDeleteRequest(@NotEmpty List<@NotBlank String> paths) {
@@ -563,34 +593,71 @@ public class ObjectController {
 
     @DeleteMapping("/by-path")
     public void delete(@RequestParam String path, Authentication authentication) {
-        path = canonicalPath(path, authentication);
-        tenantScopeService.requirePathInScope(path, authentication);
-        objectAccessService.requireWrite(path, authentication);
+        String targetPath = canonicalPath(path, authentication);
+        tenantScopeService.requirePathInScope(targetPath, authentication);
+        objectAccessService.requireWrite(targetPath, authentication);
         String actor = authentication != null ? authentication.getName() : "system";
         try {
-            if (platformUserService.isSecurityUserPath(path)) {
-                platformUserService.deleteUser(platformUserService.usernameFromPath(path), authentication);
-                auditEventService.logObjectDeleted(actor, path);
-                return;
-            }
-            if (platformRoleService.isSecurityRolePath(path)) {
-                platformRoleService.deleteRole(platformRoleService.roleNameFromPath(path), authentication);
-                auditEventService.logObjectDeleted(actor, path);
-                return;
-            }
-            if (objectManager.tree().findByPath(path)
-                    .filter(node -> node.type() == ObjectType.CORRELATOR)
-                    .isPresent()) {
-                automationTreeService.deleteCorrelator(path);
-                auditEventService.logObjectDeleted(actor, path);
-                return;
-            }
-            objectManager.delete(path);
-            auditEventService.logObjectDeleted(actor, path);
+            FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () -> {
+                if (platformUserService.isSecurityUserPath(targetPath)) {
+                    platformUserService.deleteUser(platformUserService.usernameFromPath(targetPath), authentication);
+                    auditEventService.logObjectDeleted(actor, targetPath);
+                    return null;
+                }
+                if (platformRoleService.isSecurityRolePath(targetPath)) {
+                    platformRoleService.deleteRole(platformRoleService.roleNameFromPath(targetPath), authentication);
+                    auditEventService.logObjectDeleted(actor, targetPath);
+                    return null;
+                }
+                if (objectManager.tree().findByPath(targetPath)
+                        .filter(node -> node.type() == ObjectType.CORRELATOR)
+                        .isPresent()) {
+                    automationTreeService.deleteCorrelator(targetPath);
+                    auditEventService.logObjectDeleted(actor, targetPath);
+                    return null;
+                }
+                objectManager.delete(targetPath);
+                auditEventService.logObjectDeleted(actor, targetPath);
+                return null;
+            });
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (ObjectNotFoundException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        }
+    }
+
+    private void guardNonAdminOwnedObjectPatch(
+            PlatformObject node,
+            String path,
+            Authentication authentication
+    ) {
+        if (node.type() == null || !OWNED_AUTOMATION_TYPES.contains(node.type())) {
+            return;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (authentication == null
+                || (resolver != null && !resolver.isCallerAuthEnforced(authentication))
+                || IspfRoles.isGlobalAdmin(authentication)) {
+            return;
+        }
+        String owner = node.getVariable("owner")
+                .flatMap(v -> v.value())
+                .map(r -> r.firstRow().get("value"))
+                .map(Object::toString)
+                .filter(v -> !v.isBlank())
+                .orElse(null);
+        boolean adminOwner = resolver != null
+                ? resolver.isAdminOwner(owner)
+                : ("admin".equalsIgnoreCase(owner) || "system".equalsIgnoreCase(owner));
+        if (adminOwner) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Non-admin cannot modify admin-owned "
+                            + node.type().name().toLowerCase(java.util.Locale.ROOT) + ": " + path
+            );
         }
     }
 
@@ -689,6 +756,7 @@ public class ObjectController {
                 systemObjectStructureService.ensureProcessProgramStructure(path);
                 setStringVariable(path, "programId", leafId, stringSchema);
             }
+            case SCHEDULE -> systemObjectStructureService.ensureScheduleStructure(path);
             case ANALYTICS_TEMPLATE -> {
                 systemObjectStructureService.ensureAnalyticsTemplateStructure(path);
                 setStringVariable(path, "templateId", leafId, stringSchema);

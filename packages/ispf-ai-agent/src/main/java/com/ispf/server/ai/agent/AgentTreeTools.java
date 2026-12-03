@@ -17,6 +17,7 @@ import com.ispf.server.driver.DeviceProvisioningService;
 import com.ispf.server.driver.DriverBinding;
 import com.ispf.server.driver.DriverRuntimeService;
 import com.ispf.server.federation.FederationBindService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectTemplateService;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.object.ObjectUiIconService;
@@ -266,40 +267,44 @@ final class AgentTreeTools {
                     return Map.of("status", "ERROR", "error", "Unknown templateId: " + templateId);
                 }
                 String description = optionalString(arguments, "description");
-                PlatformObject node = objectTreePort.create(
-                        parentPath,
-                        name,
-                        type,
-                        displayName,
-                        description,
-                        templateId
-                );
-                objectTemplateService.applyTemplate(node.path(), templateId);
-                if (type == ObjectType.DASHBOARD) {
-                    dashboardService.ensureDashboardStructure(node.path());
-                }
-                if (type == ObjectType.REPORT) {
-                    reportService.ensureReportStructure(node.path());
-                }
-                if (type == ObjectType.WORKFLOW) {
-                    workflowService.ensureWorkflowStructure(node.path());
-                }
-                if (type == ObjectType.ALERT) {
-                    automationTreeService.ensureAlertRuleStructure(node.path());
-                }
-                if (type == ObjectType.CORRELATOR) {
-                    automationTreeService.ensureCorrelatorStructure(node.path());
-                }
-                String driverId = optionalString(arguments, "driverId");
-                if (type == ObjectType.DEVICE && driverId != null && !driverId.isBlank()) {
-                    deviceProvisioningService.provisionDriver(
-                            node.path(),
-                            driverId,
-                            intArg(arguments, "driverPollIntervalMs", 5000),
-                            boolArg(arguments, "autoStartDriver", true)
+                PlatformObject node = FunctionInvocationScope.callWithPrincipal(auth, parentPath, null, () -> {
+                    PlatformObject created = objectTreePort.create(
+                            parentPath,
+                            name,
+                            type,
+                            displayName,
+                            description,
+                            templateId
                     );
-                    objectTreePort.persistNodeTree(node.path());
-                }
+                    objectTemplateService.applyTemplate(created.path(), templateId);
+                    if (type == ObjectType.DASHBOARD) {
+                        dashboardService.ensureDashboardStructure(created.path());
+                    }
+                    if (type == ObjectType.REPORT) {
+                        reportService.ensureReportStructure(created.path());
+                    }
+                    if (type == ObjectType.WORKFLOW) {
+                        workflowService.ensureWorkflowStructure(created.path());
+                    }
+                    if (type == ObjectType.ALERT) {
+                        automationTreeService.ensureAlertRuleStructure(created.path());
+                    }
+                    if (type == ObjectType.CORRELATOR) {
+                        automationTreeService.ensureCorrelatorStructure(created.path());
+                    }
+                    String driverId = optionalString(arguments, "driverId");
+                    if (type == ObjectType.DEVICE && driverId != null && !driverId.isBlank()) {
+                        deviceProvisioningService.provisionDriver(
+                                created.path(),
+                                driverId,
+                                intArg(arguments, "driverPollIntervalMs", 5000),
+                                boolArg(arguments, "autoStartDriver", true)
+                        );
+                        objectTreePort.persistNodeTree(created.path());
+                    }
+                    return created;
+                });
+                String driverId = optionalString(arguments, "driverId");
                 PlatformObject saved = objectTreePort.require(node.path());
                 ObjectDto created = ObjectDto.from(saved, objectUiIconService.readIconId(saved).orElse(null));
                 Map<String, Object> response = new LinkedHashMap<>();
@@ -357,28 +362,30 @@ final class AgentTreeTools {
                 }
                 objectAccessService.requireWrite(path, auth);
                 try {
-                    if (objectTreePort.tree().findByPath(path).isEmpty()) {
-                        return Map.of("status", "ERROR", "error", "Object not found: " + path);
-                    }
-                    if (platformUserService.isSecurityUserPath(path)) {
-                        platformUserService.deleteUser(platformUserService.usernameFromPath(path));
+                    return FunctionInvocationScope.callWithPrincipal(auth, path, null, () -> {
+                        if (objectTreePort.tree().findByPath(path).isEmpty()) {
+                            return Map.of("status", "ERROR", "error", "Object not found: " + path);
+                        }
+                        if (platformUserService.isSecurityUserPath(path)) {
+                            platformUserService.deleteUser(platformUserService.usernameFromPath(path));
+                            return Map.of("status", "OK", "path", path, "deleted", true);
+                        }
+                        if (platformRoleService.isSecurityRolePath(path)) {
+                            platformRoleService.deleteRole(platformRoleService.roleNameFromPath(path));
+                            return Map.of("status", "OK", "path", path, "deleted", true);
+                        }
+                        if (objectTreePort.tree().findByPath(path)
+                                .filter(node -> node.type() == ObjectType.CORRELATOR)
+                                .isPresent()) {
+                            automationTreeService.deleteCorrelator(path);
+                            return Map.of("status", "OK", "path", path, "deleted", true);
+                        }
+                        objectTreePort.tree().findByPath(path)
+                                .filter(node -> node.type() == ObjectType.DEVICE)
+                                .ifPresent(node -> driverRuntimeService.stopIfRunning(path));
+                        objectTreePort.delete(path);
                         return Map.of("status", "OK", "path", path, "deleted", true);
-                    }
-                    if (platformRoleService.isSecurityRolePath(path)) {
-                        platformRoleService.deleteRole(platformRoleService.roleNameFromPath(path));
-                        return Map.of("status", "OK", "path", path, "deleted", true);
-                    }
-                    if (objectTreePort.tree().findByPath(path)
-                            .filter(node -> node.type() == ObjectType.CORRELATOR)
-                            .isPresent()) {
-                        automationTreeService.deleteCorrelator(path);
-                        return Map.of("status", "OK", "path", path, "deleted", true);
-                    }
-                    objectTreePort.tree().findByPath(path)
-                            .filter(node -> node.type() == ObjectType.DEVICE)
-                            .ifPresent(node -> driverRuntimeService.stopIfRunning(path));
-                    objectTreePort.delete(path);
-                    return Map.of("status", "OK", "path", path, "deleted", true);
+                    });
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());
                 }
@@ -712,7 +719,12 @@ final class AgentTreeTools {
                 }
                 try {
                     DataRecord record = toDataRecord(objectMapper, existing, rawValue);
-                    Variable updated = objectTreePort.setVariableValue(path, resolvedName, record);
+                    Variable updated = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            path,
+                            null,
+                            () -> objectTreePort.setVariableValue(path, resolvedName, record)
+                    );
                     Map<String, Object> ok = new LinkedHashMap<>();
                     ok.put("status", "OK");
                     ok.put("path", path);

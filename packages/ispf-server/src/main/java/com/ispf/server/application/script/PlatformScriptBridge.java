@@ -17,9 +17,11 @@ import com.ispf.server.query.ObjectQueryService;
 import com.ispf.server.query.oq.ObjectQueryResult;
 import com.ispf.server.query.oq.ObjectQuerySpec;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
+import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.security.acl.VariableMemberAccessService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -42,6 +44,7 @@ public class PlatformScriptBridge {
     private final ObjectQueryService objectQueryService;
     private final ObjectQueryPatchService objectQueryPatchService;
     private final VariableMemberAccessService variableMemberAccessService;
+    private final ObjectAccessService objectAccessService;
 
     public PlatformScriptBridge(
             ObjectMapper objectMapper,
@@ -53,6 +56,31 @@ public class PlatformScriptBridge {
             @Lazy ObjectQueryPatchService objectQueryPatchService,
             VariableMemberAccessService variableMemberAccessService
     ) {
+        this(
+                objectMapper,
+                objectManager,
+                blueprintRegistry,
+                blueprintApplicationService,
+                platformReferenceBlueprintBootstrap,
+                objectQueryService,
+                objectQueryPatchService,
+                variableMemberAccessService,
+                null
+        );
+    }
+
+    @Autowired
+    public PlatformScriptBridge(
+            ObjectMapper objectMapper,
+            ObjectManager objectManager,
+            BlueprintRegistry blueprintRegistry,
+            BlueprintApplicationService blueprintApplicationService,
+            ObjectProvider<PlatformReferenceBlueprintBootstrap> platformReferenceBlueprintBootstrap,
+            @Lazy ObjectQueryService objectQueryService,
+            @Lazy ObjectQueryPatchService objectQueryPatchService,
+            VariableMemberAccessService variableMemberAccessService,
+            ObjectAccessService objectAccessService
+    ) {
         this.objectMapper = objectMapper;
         this.objectManager = objectManager;
         this.blueprintRegistry = blueprintRegistry;
@@ -62,6 +90,7 @@ public class PlatformScriptBridge {
         this.objectQueryService = objectQueryService;
         this.objectQueryPatchService = objectQueryPatchService;
         this.variableMemberAccessService = variableMemberAccessService;
+        this.objectAccessService = objectAccessService;
     }
 
     public List<Map<String, Object>> queryRows(String specJson, String callerObjectPath) {
@@ -161,6 +190,9 @@ public class PlatformScriptBridge {
         platformReferenceBlueprintBootstrap.ifAvailable(PlatformReferenceBlueprintBootstrap::ensureReferenceModels);
         BlueprintDefinition model = blueprintRegistry.findByName(blueprintName)
                 .orElseThrow(() -> new IllegalArgumentException("Blueprint not found: " + blueprintName));
+        if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null) {
+            objectAccessService.requireWrite(parentPath, VariableAclRequestContext.requireAuthentication());
+        }
         try {
             blueprintApplicationService.instantiateWithRules(model.id(), parentPath, instanceName, Map.of());
             objectManager.syncPathFromDatabase(fullPath);
@@ -175,6 +207,13 @@ public class PlatformScriptBridge {
         }
     }
 
+    public void requireWorkflowCancelAccess(String workflowPath) {
+        if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null
+                && workflowPath != null && !workflowPath.isBlank()) {
+            objectAccessService.requireWrite(workflowPath, VariableAclRequestContext.requireAuthentication());
+        }
+    }
+
     public void setDriverTelemetry(String objectPath, String variableName, Map<String, Object> fields) {
         if (objectPath == null || objectPath.isBlank()) {
             throw new IllegalArgumentException("setDriverTelemetry objectPath is required");
@@ -185,6 +224,13 @@ public class PlatformScriptBridge {
         PlatformObject node = objectManager.require(objectPath);
         Variable variable = node.getVariable(variableName)
                 .orElseThrow(() -> new IllegalArgumentException("Variable not found: " + variableName));
+        if (VariableAclRequestContext.isMemberEnforced() && variableMemberAccessService != null) {
+            variableMemberAccessService.requireWrite(
+                    variable,
+                    objectPath,
+                    VariableAclRequestContext.requireAuthentication()
+            );
+        }
         objectManager.setDriverTelemetryValue(objectPath, variableName, recordFromFields(variable, fields));
     }
 
@@ -198,6 +244,13 @@ public class PlatformScriptBridge {
         PlatformObject node = objectManager.require(objectPath);
         com.ispf.core.object.Variable variable = node.getVariable(variableName)
                 .orElseThrow(() -> new IllegalArgumentException("Variable not found: " + variableName));
+        if (VariableAclRequestContext.isMemberEnforced() && variableMemberAccessService != null) {
+            variableMemberAccessService.requireWrite(
+                    variable,
+                    objectPath,
+                    VariableAclRequestContext.requireAuthentication()
+            );
+        }
         if (!variable.writable()) {
             throw new IllegalArgumentException("Variable is not writable: " + variableName);
         }

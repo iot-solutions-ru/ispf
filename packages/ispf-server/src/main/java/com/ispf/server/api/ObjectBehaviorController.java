@@ -3,6 +3,7 @@ package com.ispf.server.api;
 import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.server.api.support.ObjectWriteGuard;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectManager;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -44,8 +45,14 @@ public class ObjectBehaviorController {
     ) {
         path = writeGuard.canonicalPath(path, authentication);
         writeGuard.beginWrite(path, authentication, headers);
+        String targetPath = path;
         try {
-            return objectManager.upsertFunction(path, function);
+            return FunctionInvocationScope.callWithPrincipal(
+                    authentication,
+                    targetPath,
+                    function != null ? function.name() : null,
+                    () -> objectManager.upsertFunction(targetPath, function)
+            );
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {
@@ -63,8 +70,17 @@ public class ObjectBehaviorController {
     ) {
         path = writeGuard.canonicalPath(path, authentication);
         writeGuard.beginWrite(path, authentication, headers);
+        String targetPath = path;
         try {
-            objectManager.deleteFunction(path, name);
+            FunctionInvocationScope.callWithPrincipal(
+                    authentication,
+                    targetPath,
+                    name,
+                    () -> {
+                        objectManager.deleteFunction(targetPath, name);
+                        return null;
+                    }
+            );
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {

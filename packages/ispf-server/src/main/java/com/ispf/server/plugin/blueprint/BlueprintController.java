@@ -17,6 +17,7 @@ import com.ispf.plugin.blueprint.BlueprintSqlBindingTemplate;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.server.api.dto.ObjectDto;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.analytics.formula.AnalyticsFormula;
 import com.ispf.server.platform.analytics.formula.AnalyticsFormulaService;
@@ -24,6 +25,8 @@ import com.ispf.server.plugin.blueprint.dto.BlueprintAttachmentDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -60,6 +63,7 @@ public class BlueprintController {
     private final BlueprintAnalyticsFormulaSupport blueprintAnalyticsFormulaSupport;
     private final BlueprintBindingRulesMerger blueprintBindingRulesMerger;
     private final BlueprintTenantOwnership ownership;
+    private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
 
     public BlueprintController(
             BlueprintRegistry blueprintRegistry,
@@ -83,6 +87,11 @@ public class BlueprintController {
         this.blueprintAnalyticsFormulaSupport = blueprintAnalyticsFormulaSupport;
         this.blueprintBindingRulesMerger = blueprintBindingRulesMerger;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
+    }
+
+    @Autowired(required = false)
+    void setFunctionDeployAuthzService(ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService) {
+        this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
     /**
@@ -145,6 +154,15 @@ public class BlueprintController {
                 request.bindings(),
                 request.parameters()
         ), null);
+        String contextPath = request.type() == BlueprintType.SINGLETON
+                ? "root.platform.singleton-blueprints." + request.name()
+                : null;
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        List<FunctionDescriptor> functions = deployAuthz != null
+                ? deployAuthz.prepareBlueprintFunctionsForSave(request.functions(), null, contextPath)
+                : request.functions();
         BlueprintDefinition model = new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 request.name(),
@@ -154,7 +172,7 @@ public class BlueprintController {
                 request.suitabilityExpression(),
                 request.variables(),
                 request.events(),
-                request.functions(),
+                functions,
                 request.bindings(),
                 request.sqlBindings(),
                 request.alertRules(),
@@ -180,6 +198,21 @@ public class BlueprintController {
     public BlueprintDto update(@PathVariable String id, @Valid @RequestBody UpdateModelRequest request) {
         requireGlobalCatalogScope();
         BlueprintDefinition existing = requireModifiableBlueprint(id);
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        BlueprintType effectiveType = request.type() != null ? request.type() : existing.type();
+        String effectiveName = request.name() != null ? request.name() : existing.name();
+        String contextPath = effectiveType == BlueprintType.SINGLETON
+                ? "root.platform.singleton-blueprints." + effectiveName
+                : null;
+        List<FunctionDescriptor> functions = deployAuthz != null
+                ? deployAuthz.prepareBlueprintFunctionsForSave(
+                        request.functions() != null ? request.functions() : existing.functions(),
+                        existing,
+                        contextPath
+                )
+                : (request.functions() != null ? request.functions() : existing.functions());
         List<BlueprintBindingRule> bindings = request.bindings() != null ? request.bindings() : existing.bindings();
         Map<String, String> baseParameters = request.parameters() != null ? request.parameters() : existing.parameters();
         Map<String, String> parameters = ownership.withOwner(
@@ -188,14 +221,14 @@ public class BlueprintController {
         );
         BlueprintDefinition updated = new BlueprintDefinition(
                 existing.id(),
-                request.name() != null ? request.name() : existing.name(),
+                effectiveName,
                 request.description() != null ? request.description() : existing.description(),
-                request.type() != null ? request.type() : existing.type(),
+                effectiveType,
                 request.targetObjectType() != null ? request.targetObjectType() : existing.targetObjectType(),
                 request.suitabilityExpression() != null ? request.suitabilityExpression() : existing.suitabilityExpression(),
                 request.variables() != null ? request.variables() : existing.variables(),
                 request.events() != null ? request.events() : existing.events(),
-                request.functions() != null ? request.functions() : existing.functions(),
+                functions,
                 bindings,
                 request.sqlBindings() != null ? request.sqlBindings() : existing.sqlBindings(),
                 request.alertRules() != null ? request.alertRules() : existing.alertRules(),
@@ -220,7 +253,13 @@ public class BlueprintController {
     @DeleteMapping("/{id}")
     public void delete(@PathVariable String id) {
         requireGlobalCatalogScope();
-        requireModifiableBlueprint(id);
+        BlueprintDefinition existing = requireModifiableBlueprint(id);
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        if (deployAuthz != null) {
+            deployAuthz.assertCanDeleteBlueprint(existing);
+        }
         blueprintEngine.deleteBlueprint(id);
         blueprintPersistence.delete(id);
     }
@@ -273,6 +312,13 @@ public class BlueprintController {
     public BlueprintDto createFromObject(@Valid @RequestBody CreateFromObjectRequest request) {
         requireGlobalCatalogScope();
         try {
+            PlatformObject sourceObject = objectManager.require(request.sourcePath());
+            FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                    ? functionDeployAuthzService.getIfAvailable()
+                    : null;
+            if (deployAuthz != null) {
+                deployAuthz.assertCanCreateBlueprintFromObject(sourceObject);
+            }
             BlueprintDefinition model = blueprintEngine.createFromObject(
                     request.sourcePath(),
                     request.blueprintName(),
@@ -281,6 +327,17 @@ public class BlueprintController {
             );
             model = blueprintBindingRulesMerger.captureFromObject(request.sourcePath(), model);
             model = withParameters(model, ownership.withOwner(model.parameters(), null));
+            if (deployAuthz != null) {
+                List<FunctionDescriptor> prepared = deployAuthz.prepareBlueprintFunctionsForSave(
+                        model.functions(), null, request.sourcePath());
+                model = new BlueprintDefinition(
+                        model.id(), model.name(), model.description(), model.type(),
+                        model.targetObjectType(), model.suitabilityExpression(),
+                        model.variables(), model.events(), prepared,
+                        model.bindingRules(), model.sqlBindings(), model.alertRules(),
+                        model.parameters(), model.createdAt(), model.updatedAt()
+                );
+            }
             model = blueprintEngine.updateBlueprint(model);
             blueprintPersistence.persist(model, false);
             objectManager.persistNodeTree(model.catalogObjectPath());

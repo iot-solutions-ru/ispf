@@ -27,9 +27,15 @@ import com.ispf.server.persistence.ObjectEntityMapper;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.server.object.pubsub.ObjectChangePublicationService;
 import com.ispf.server.plugin.blueprint.UnresolvedBindingPlaceholders;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.security.acl.VariableMemberAccessService;
 import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -72,6 +78,9 @@ public class BindingRuleEngine {
     private final ObjectMapper objectMapper;
     private final EventService eventService;
     private final BindingStatePort bindingStatePort;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+    private ObjectProvider<VariableMemberAccessService> variableMemberAccessService;
+    private ObjectProvider<ObjectAccessService> objectAccessService;
 
     public BindingRuleEngine(
             ObjectManager objectManager,
@@ -99,6 +108,17 @@ public class BindingRuleEngine {
         this.objectMapper = objectMapper;
         this.eventService = eventService;
         this.bindingStatePort = bindingStatePort;
+    }
+
+    @Autowired(required = false)
+    void setSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver,
+            ObjectProvider<VariableMemberAccessService> variableMemberAccessService,
+            ObjectProvider<ObjectAccessService> objectAccessService
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+        this.variableMemberAccessService = variableMemberAccessService;
+        this.objectAccessService = objectAccessService;
     }
 
     public void onStartup(String objectPath) {
@@ -289,6 +309,23 @@ public class BindingRuleEngine {
             Set<String> firedEventRules,
             Trigger trigger
     ) {
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            return resolver.supplyAsAuthor(rule.author(), object.path(), () ->
+                    evaluateRuleInternal(object, rule, changedVariables, firedEventRules, trigger));
+        }
+        return evaluateRuleInternal(object, rule, changedVariables, firedEventRules, trigger);
+    }
+
+    private boolean evaluateRuleInternal(
+            PlatformObject object,
+            BindingRule rule,
+            Set<String> changedVariables,
+            Set<String> firedEventRules,
+            Trigger trigger
+    ) {
         BindingTarget target = rule.target();
         if (target.isContext()) {
             return evaluateContextRule(object, rule, changedVariables, trigger);
@@ -390,6 +427,16 @@ public class BindingRuleEngine {
             DataRecord nextValue,
             Set<String> changedVariables
     ) {
+        if (VariableAclRequestContext.isMemberEnforced() && variableMemberAccessService != null) {
+            VariableMemberAccessService memberAccess = variableMemberAccessService.getIfAvailable();
+            if (memberAccess != null) {
+                memberAccess.requireWrite(
+                        target.variable(),
+                        target.objectPath(),
+                        VariableAclRequestContext.requireAuthentication()
+                );
+            }
+        }
         if (target.objectPath().equals(object.path())) {
             target.variable().setComputedValue(nextValue);
             objectManager.persistBindingRuleTarget(object.path(), target.variable());
@@ -461,6 +508,12 @@ public class BindingRuleEngine {
         try {
             if (!conditionPasses(object, rule.condition())) {
                 return false;
+            }
+            if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null) {
+                ObjectAccessService access = objectAccessService.getIfAvailable();
+                if (access != null) {
+                    access.requireWrite(object.path(), VariableAclRequestContext.requireAuthentication());
+                }
             }
             Object computed = expressionEngine.evaluate(rule.expression(), object, readContextMap(object));
             String currentJson = readContextJson(object);
@@ -575,6 +628,18 @@ public class BindingRuleEngine {
                 error = "Unknown event: " + target.eventName() + " on " + target.objectPath();
                 log.warn("Binding rule {} on {}: {}", rule.id(), object.path(), error);
                 return false;
+            }
+            if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null) {
+                ObjectAccessService access = objectAccessService.getIfAvailable();
+                if (access != null) {
+                    access.requireMemberInvoke(
+                            target.objectPath(),
+                            "event",
+                            target.eventName(),
+                            targetObject.events().get(target.eventName()).invokeRoles(),
+                            VariableAclRequestContext.requireAuthentication()
+                    );
+                }
             }
             Object computed = expressionEngine.evaluate(rule.expression(), object, readContextMap(object));
             DataRecord payload = payloadFromExpressionResult(computed);

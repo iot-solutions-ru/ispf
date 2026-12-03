@@ -16,6 +16,7 @@ import com.ispf.expression.FormalVerificationReport;
 import com.ispf.server.alert.AlertRule;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.correlator.CorrelatorActionType;
 import com.ispf.server.correlator.CorrelatorPatternType;
 import com.ispf.server.correlator.EventCorrelator;
@@ -279,92 +280,94 @@ final class AgentAutomationTools {
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 var auth = context.authentication();
-                try {
-                    String path = stringArg(arguments, "path");
-                    String name = stringArg(arguments, "name");
-                    if (path.isBlank() && name.isBlank()) {
-                        return Map.of("status", "ERROR", "error", "path or name is required");
-                    }
-                    automationTreeService.ensurePlatformFolders();
-                    if (path.isBlank()) {
-                        path = AutomationTreeService.correlatorPathForName(name);
-                    }
-                    if (objectTreePort.tree().findByPath(path).isEmpty()
-                            && path.startsWith(AutomationTreeService.CORRELATORS_ROOT + ".")) {
-                        objectAccessService.requireWrite(AutomationTreeService.CORRELATORS_ROOT, auth);
-                        String nodeName = path.substring(AutomationTreeService.CORRELATORS_ROOT.length() + 1);
-                        String display = !name.isBlank() ? name : nodeName;
-                        objectTreePort.create(
-                                AutomationTreeService.CORRELATORS_ROOT,
-                                nodeName,
-                                ObjectType.CORRELATOR,
-                                display,
-                                "",
-                                null
-                        );
+                return FunctionInvocationScope.callWithPrincipal(auth, null, null, () -> {
+                    try {
+                        String path = stringArg(arguments, "path");
+                        String name = stringArg(arguments, "name");
+                        if (path.isBlank() && name.isBlank()) {
+                            return Map.of("status", "ERROR", "error", "path or name is required");
+                        }
+                        automationTreeService.ensurePlatformFolders();
+                        if (path.isBlank()) {
+                            path = AutomationTreeService.correlatorPathForName(name);
+                        }
+                        if (objectTreePort.tree().findByPath(path).isEmpty()
+                                && path.startsWith(AutomationTreeService.CORRELATORS_ROOT + ".")) {
+                            objectAccessService.requireWrite(AutomationTreeService.CORRELATORS_ROOT, auth);
+                            String nodeName = path.substring(AutomationTreeService.CORRELATORS_ROOT.length() + 1);
+                            String display = !name.isBlank() ? name : nodeName;
+                            objectTreePort.create(
+                                    AutomationTreeService.CORRELATORS_ROOT,
+                                    nodeName,
+                                    ObjectType.CORRELATOR,
+                                    display,
+                                    "",
+                                    null
+                            );
+                            automationTreeService.ensureCorrelatorStructure(path);
+                        }
+                        if (!tenantScopeService.isPathVisible(path, auth)) {
+                            return Map.of("status", "ERROR", "error", "Tenant scope denied for " + path);
+                        }
+                        objectAccessService.requireWrite(path, auth);
                         automationTreeService.ensureCorrelatorStructure(path);
-                    }
-                    if (!tenantScopeService.isPathVisible(path, auth)) {
-                        return Map.of("status", "ERROR", "error", "Tenant scope denied for " + path);
-                    }
-                    objectAccessService.requireWrite(path, auth);
-                    automationTreeService.ensureCorrelatorStructure(path);
 
-                    String targetObjectPath = optionalString(arguments, "targetObjectPath");
-                    String patternTypeRaw = optionalString(arguments, "patternType");
-                    String eventName = optionalString(arguments, "eventName");
-                    if (targetObjectPath == null || patternTypeRaw == null || eventName == null) {
-                        EventCorrelator current = automationTreeService.getCorrelator(path);
-                        return Map.of(
-                                "status", "OK",
-                                "path", path,
-                                "correlator", correlatorPreview(current),
-                                "hint", "Provide targetObjectPath, patternType, eventName to update"
+                        String targetObjectPath = optionalString(arguments, "targetObjectPath");
+                        String patternTypeRaw = optionalString(arguments, "patternType");
+                        String eventName = optionalString(arguments, "eventName");
+                        if (targetObjectPath == null || patternTypeRaw == null || eventName == null) {
+                            EventCorrelator current = automationTreeService.getCorrelator(path);
+                            return Map.of(
+                                    "status", "OK",
+                                    "path", path,
+                                    "correlator", correlatorPreview(current),
+                                    "hint", "Provide targetObjectPath, patternType, eventName to update"
+                            );
+                        }
+
+                        CorrelatorPatternType patternType = CorrelatorPatternType.valueOf(
+                                patternTypeRaw.trim().toUpperCase(Locale.ROOT)
                         );
-                    }
+                        String secondEventName = optionalString(arguments, "secondEventName");
+                        int windowSeconds = intArg(arguments, "windowSeconds", 60);
+                        int minOccurrences = intArg(arguments, "minOccurrences", 3);
+                        int cooldownSeconds = intArg(arguments, "cooldownSeconds", 30);
+                        int sequenceGapSeconds = intArg(arguments, "sequenceGapSeconds", 0);
+                        String actionTypeRaw = stringArg(arguments, "actionType");
+                        if (actionTypeRaw.isBlank()) {
+                            actionTypeRaw = "FIRE_EVENT";
+                        }
+                        CorrelatorActionType actionType = CorrelatorActionType.valueOf(
+                                actionTypeRaw.trim().toUpperCase(Locale.ROOT)
+                        );
+                        String actionTarget = optionalString(arguments, "actionTarget");
+                        String payloadFilterExpr = optionalString(arguments, "payloadFilterExpr");
+                        Boolean enabled = boolArg(arguments, "enabled", null);
 
-                    CorrelatorPatternType patternType = CorrelatorPatternType.valueOf(
-                            patternTypeRaw.trim().toUpperCase(Locale.ROOT)
-                    );
-                    String secondEventName = optionalString(arguments, "secondEventName");
-                    int windowSeconds = intArg(arguments, "windowSeconds", 60);
-                    int minOccurrences = intArg(arguments, "minOccurrences", 3);
-                    int cooldownSeconds = intArg(arguments, "cooldownSeconds", 30);
-                    int sequenceGapSeconds = intArg(arguments, "sequenceGapSeconds", 0);
-                    String actionTypeRaw = stringArg(arguments, "actionType");
-                    if (actionTypeRaw.isBlank()) {
-                        actionTypeRaw = "FIRE_EVENT";
+                        String displayName = name.isBlank()
+                                ? objectTreePort.require(path).displayName()
+                                : name;
+                        EventCorrelator updated = automationTreeService.updateCorrelator(
+                                path,
+                                displayName,
+                                targetObjectPath,
+                                patternType,
+                                eventName,
+                                secondEventName,
+                                windowSeconds,
+                                minOccurrences,
+                                cooldownSeconds,
+                                sequenceGapSeconds,
+                                actionType,
+                                actionTarget != null ? actionTarget : "",
+                                payloadFilterExpr != null ? payloadFilterExpr : "",
+                                enabled != null ? enabled : true
+                        );
+                        return Map.of("status", "OK", "path", path, "correlator", correlatorPreview(updated));
+                    } catch (Exception ex) {
+                        return Map.of("status", "ERROR", "error", ex.getMessage());
                     }
-                    CorrelatorActionType actionType = CorrelatorActionType.valueOf(
-                            actionTypeRaw.trim().toUpperCase(Locale.ROOT)
-                    );
-                    String actionTarget = optionalString(arguments, "actionTarget");
-                    String payloadFilterExpr = optionalString(arguments, "payloadFilterExpr");
-                    Boolean enabled = boolArg(arguments, "enabled", null);
-
-                    String displayName = name.isBlank()
-                            ? objectTreePort.require(path).displayName()
-                            : name;
-                    EventCorrelator updated = automationTreeService.updateCorrelator(
-                            path,
-                            displayName,
-                            targetObjectPath,
-                            patternType,
-                            eventName,
-                            secondEventName,
-                            windowSeconds,
-                            minOccurrences,
-                            cooldownSeconds,
-                            sequenceGapSeconds,
-                            actionType,
-                            actionTarget != null ? actionTarget : "",
-                            payloadFilterExpr != null ? payloadFilterExpr : "",
-                            enabled != null ? enabled : true
-                    );
-                    return Map.of("status", "OK", "path", path, "correlator", correlatorPreview(updated));
-                } catch (Exception ex) {
-                    return Map.of("status", "ERROR", "error", ex.getMessage());
-                }
+                });
             }
         };
     }
@@ -815,9 +818,12 @@ final class AgentAutomationTools {
                             windowBucket,
                             null
                     );
-                    BindingRule saved = bindingRulesService.upsertRule(path, rule);
-                    bindingDependencyIndex.rebuild(path);
-                    bindingRuleEngine.runRulesForObject(path);
+                    BindingRule saved = FunctionInvocationScope.callWithPrincipal(auth, path, null, () -> {
+                        BindingRule upserted = bindingRulesService.upsertRule(path, rule);
+                        bindingDependencyIndex.rebuild(path);
+                        bindingRuleEngine.runRulesForObject(path);
+                        return upserted;
+                    });
                     Map<String, Object> ok = new LinkedHashMap<>();
                     ok.put("status", "OK");
                     ok.put("path", path);

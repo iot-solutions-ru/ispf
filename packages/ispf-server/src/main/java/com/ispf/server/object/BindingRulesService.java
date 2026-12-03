@@ -36,10 +36,14 @@ import com.ispf.core.ref.PlatformRefKind;
 import com.ispf.core.ref.PlatformRefParser;
 import com.ispf.server.ref.PlatformRefResolver;
 import com.ispf.server.platform.analytics.pack.AnalyticsExtensionRegistry;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -70,6 +74,7 @@ public class BindingRulesService {
     private final AnalyticsExtensionRegistry extensionRegistry;
     private final BindingFormulaResolver bindingFormulaResolver;
     private final AnalyticsTagCatalogService tagCatalogService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
     private final ConcurrentHashMap<String, Object> rulesLocks = new ConcurrentHashMap<>();
     /** Parsed rules cache — invalidated on every {@link #saveRules}. */
     private final ConcurrentHashMap<String, List<BindingRule>> rulesCache = new ConcurrentHashMap<>();
@@ -94,6 +99,11 @@ public class BindingRulesService {
         this.extensionRegistry = extensionRegistry;
         this.bindingFormulaResolver = bindingFormulaResolver;
         this.tagCatalogService = tagCatalogService;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     public List<BindingRule> listRules(String objectPath) {
@@ -153,6 +163,7 @@ public class BindingRulesService {
                             ? rule
                             : bindingFormulaResolver.resolve(rule))
                     .toList();
+            normalized = enforceRuleAuthorship(canonicalPath, normalized);
             for (BindingRule rule : normalized) {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
@@ -199,11 +210,78 @@ public class BindingRulesService {
 
     public void deleteRule(String objectPath, String ruleId) {
         String canonicalPath = resolveCanonicalPath(objectPath);
-        BlueprintOwnedMember.assertDeletableBindingRule(objectManager.require(canonicalPath), ruleId);
+        PlatformObject node = objectManager.require(canonicalPath);
+        BlueprintOwnedMember.assertDeletableBindingRule(node, ruleId);
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            for (BindingRule existing : readRules(node)) {
+                if (Objects.equals(existing.id(), ruleId)) {
+                    resolver.requireCanModifyOwned(existing.author(), "binding rule", canonicalPath + "#" + ruleId);
+                }
+            }
+        }
         List<BindingRule> rules = listRules(canonicalPath).stream()
                 .filter(rule -> !rule.id().equals(ruleId))
                 .toList();
         saveRules(canonicalPath, rules);
+    }
+
+    private List<BindingRule> enforceRuleAuthorship(String canonicalPath, List<BindingRule> normalized) {
+        PlatformObject node = objectManager.require(canonicalPath);
+        List<BindingRule> existingRules = readRules(node);
+        Map<String, BindingRule> existingById = new LinkedHashMap<>();
+        for (BindingRule existing : existingRules) {
+            if (existing.id() != null) {
+                existingById.put(existing.id(), existing);
+            }
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        String callerName = resolver != null ? resolver.currentAuthorName() : null;
+        Set<String> incomingIds = normalized.stream()
+                .map(BindingRule::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (resolver != null) {
+            for (BindingRule existing : existingRules) {
+                if (existing.id() != null && !incomingIds.contains(existing.id())) {
+                    resolver.requireCanModifyOwned(
+                            existing.author(),
+                            "binding rule",
+                            canonicalPath + "#" + existing.id()
+                    );
+                }
+            }
+        }
+        List<BindingRule> result = new ArrayList<>(normalized.size());
+        for (BindingRule rule : normalized) {
+            BindingRule existing = rule.id() != null ? existingById.get(rule.id()) : null;
+            if (existing != null) {
+                boolean unchanged = Objects.equals(rule.withAuthor(existing.author()), existing);
+                if (unchanged) {
+                    result.add(existing);
+                    continue;
+                }
+                if (resolver != null) {
+                    resolver.requireCanModifyOwned(
+                            existing.author(),
+                            "binding rule",
+                            canonicalPath + "#" + existing.id()
+                    );
+                }
+                String effectiveAuthor = callerName != null
+                        ? callerName
+                        : (rule.author() != null ? rule.author() : existing.author());
+                result.add(rule.withAuthor(effectiveAuthor));
+            } else {
+                String effectiveAuthor = callerName != null ? callerName : rule.author();
+                result.add(rule.withAuthor(effectiveAuthor));
+            }
+        }
+        return result;
     }
 
     private String resolveCanonicalPath(String objectPath) {
@@ -456,7 +534,7 @@ public class BindingRulesService {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    private List<BindingRule> readRules(PlatformObject object) {
+    List<BindingRule> readRules(PlatformObject object) {
         return object.getVariable(BindingRulesConstants.RULES_VARIABLE)
                 .flatMap(Variable::value)
                 .map(record -> record.firstRow().get("value"))
@@ -510,7 +588,8 @@ public class BindingRulesService {
                     rule.formulaRef(),
                     rule.formulaParams(),
                     rule.formulaScope(),
-                    rule.formulaAppId()
+                    rule.formulaAppId(),
+                    rule.author()
             ));
         }
         normalized.sort((left, right) -> Integer.compare(left.order(), right.order()));
@@ -618,7 +697,8 @@ public class BindingRulesService {
             String formulaRef,
             Map<String, String> formulaParams,
             String formulaScope,
-            String formulaAppId
+            String formulaAppId,
+            String author
     ) {
         static BindingRuleDto from(BindingRule rule) {
             return new BindingRuleDto(
@@ -643,7 +723,8 @@ public class BindingRulesService {
                     rule.formulaRef(),
                     rule.formulaParams(),
                     rule.formulaScope(),
-                    rule.formulaAppId()
+                    rule.formulaAppId(),
+                    rule.author()
             );
         }
 
@@ -674,7 +755,8 @@ public class BindingRulesService {
                     formulaRef,
                     formulaParams,
                     formulaScope,
-                    formulaAppId
+                    formulaAppId,
+                    author
             );
         }
     }

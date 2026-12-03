@@ -13,10 +13,12 @@ import com.ispf.plugin.blueprint.BlueprintSqlBindingTemplate;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.server.api.dto.ObjectDto;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.dto.BlueprintAttachmentDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDetachResultDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -39,6 +41,7 @@ public class TypedBlueprintFacade {
     private final ObjectManager objectManager;
     private final WatchMixinIndex watchMixinIndex;
     private final BlueprintTenantOwnership ownership;
+    private final ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
 
     public TypedBlueprintFacade(
             BlueprintType blueprintType,
@@ -75,6 +78,30 @@ public class TypedBlueprintFacade {
             WatchMixinIndex watchMixinIndex,
             BlueprintTenantOwnership ownership
     ) {
+        this(
+                blueprintType,
+                blueprintRegistry,
+                blueprintEngine,
+                blueprintPersistence,
+                blueprintApplicationService,
+                objectManager,
+                watchMixinIndex,
+                ownership,
+                null
+        );
+    }
+
+    public TypedBlueprintFacade(
+            BlueprintType blueprintType,
+            BlueprintRegistry blueprintRegistry,
+            BlueprintEngine blueprintEngine,
+            BlueprintPersistenceService blueprintPersistence,
+            BlueprintApplicationService blueprintApplicationService,
+            ObjectManager objectManager,
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership ownership,
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
+    ) {
         this.blueprintType = blueprintType;
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
@@ -83,6 +110,7 @@ public class TypedBlueprintFacade {
         this.objectManager = objectManager;
         this.watchMixinIndex = watchMixinIndex;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
+        this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
     public List<BlueprintDto> list() {
@@ -129,6 +157,15 @@ public class TypedBlueprintFacade {
                 mergeReevaluation(request.parameters(), request.reevaluation()),
                 null
         );
+        String contextPath = blueprintType == BlueprintType.SINGLETON
+                ? "root.platform.singleton-blueprints." + request.name()
+                : null;
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        List<FunctionDescriptor> functions = deployAuthz != null
+                ? deployAuthz.prepareBlueprintFunctionsForSave(request.functions(), null, contextPath)
+                : request.functions();
         BlueprintDefinition model = new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 request.name(),
@@ -138,7 +175,7 @@ public class TypedBlueprintFacade {
                 request.suitabilityExpression(),
                 request.variables(),
                 request.events(),
-                request.functions(),
+                functions,
                 request.bindings(),
                 request.sqlBindings(),
                 request.alertRules(),
@@ -163,6 +200,20 @@ public class TypedBlueprintFacade {
 
     public BlueprintDto update(String id, UpdatePayload request) {
         BlueprintDefinition existing = ownership.requireModifiable(requireTyped(id), id);
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        String effectiveName = request.name() != null ? request.name() : existing.name();
+        String contextPath = blueprintType == BlueprintType.SINGLETON
+                ? "root.platform.singleton-blueprints." + effectiveName
+                : null;
+        List<FunctionDescriptor> functions = deployAuthz != null
+                ? deployAuthz.prepareBlueprintFunctionsForSave(
+                        request.functions() != null ? request.functions() : existing.functions(),
+                        existing,
+                        contextPath
+                )
+                : (request.functions() != null ? request.functions() : existing.functions());
         Map<String, String> parameters = request.parameters() != null
                 ? request.parameters()
                 : existing.parameters();
@@ -172,14 +223,14 @@ public class TypedBlueprintFacade {
         parameters = ownership.withOwner(parameters, BlueprintTenantOwnership.ownerTenantId(existing));
         BlueprintDefinition updated = new BlueprintDefinition(
                 existing.id(),
-                request.name() != null ? request.name() : existing.name(),
+                effectiveName,
                 request.description() != null ? request.description() : existing.description(),
                 blueprintType,
                 request.targetObjectType() != null ? request.targetObjectType() : existing.targetObjectType(),
                 request.suitabilityExpression() != null ? request.suitabilityExpression() : existing.suitabilityExpression(),
                 request.variables() != null ? request.variables() : existing.variables(),
                 request.events() != null ? request.events() : existing.events(),
-                request.functions() != null ? request.functions() : existing.functions(),
+                functions,
                 request.bindings() != null ? request.bindings() : existing.bindings(),
                 request.sqlBindings() != null ? request.sqlBindings() : existing.sqlBindings(),
                 request.alertRules() != null ? request.alertRules() : existing.alertRules(),
@@ -205,7 +256,13 @@ public class TypedBlueprintFacade {
     }
 
     public void delete(String id) {
-        ownership.requireModifiable(requireTyped(id), id);
+        BlueprintDefinition existing = ownership.requireModifiable(requireTyped(id), id);
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        if (deployAuthz != null) {
+            deployAuthz.assertCanDeleteBlueprint(existing);
+        }
         blueprintEngine.deleteBlueprint(id);
         blueprintPersistence.delete(id);
         rebuildWatchIndex();

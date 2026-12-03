@@ -24,11 +24,13 @@ import com.ispf.server.application.bundle.BundleDependencyException;
 import com.ispf.server.application.catalog.ApplicationEventCatalogService;
 import com.ispf.server.application.bundle.BundleManifestValidator;
 import com.ispf.server.application.bundle.BundleValidationResult;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.license.CommercialLicenseException;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -70,6 +72,7 @@ public class ApplicationController {
     private final ApplicationGitService applicationGitService;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final BundleChangeAudit changeAudit;
+    private FunctionDeployAuthzService functionDeployAuthzService;
 
     public ApplicationController(
             ApplicationDataService dataService,
@@ -103,6 +106,11 @@ public class ApplicationController {
         this.applicationGitService = applicationGitService;
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
         this.changeAudit = changeAudit;
+    }
+
+    @Autowired(required = false)
+    void setFunctionDeployAuthzService(FunctionDeployAuthzService functionDeployAuthzService) {
+        this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
     /**
@@ -409,8 +417,18 @@ public class ApplicationController {
     @PostMapping("/{appId}/functions/rollback")
     public Map<String, Object> rollbackFunction(
             @PathVariable String appId,
-            @RequestBody RollbackFunctionRequest request
+            @RequestBody RollbackFunctionRequest request,
+            Authentication authentication
     ) {
+        if (functionDeployAuthzService != null) {
+            functionDeployAuthzService.assertCanRollbackFunction(
+                    appId,
+                    request.objectPath(),
+                    request.functionName(),
+                    request.version(),
+                    authentication
+            );
+        }
         functionStore.activateVersion(appId, request.objectPath(), request.functionName(), request.version());
         return Map.of(
                 "appId", appId,
@@ -522,12 +540,24 @@ public class ApplicationController {
     @PostMapping("/{appId}/functions/deploy")
     public Map<String, Object> deployFunction(
             @PathVariable String appId,
-            @RequestBody DeployFunctionRequest request
+            @RequestBody DeployFunctionRequest request,
+            Authentication authentication
     ) throws Exception {
+        boolean requestedRunAs = request.descriptor() != null && Boolean.TRUE.equals(request.descriptor().runAs());
+        if (functionDeployAuthzService != null) {
+            functionDeployAuthzService.assertCanDeploySingleFunction(
+                    request.objectPath(),
+                    request.functionName(),
+                    requestedRunAs,
+                    request.source() != null ? request.source().type() : null,
+                    request.source() != null ? request.source().body() : null,
+                    authentication
+            );
+        }
         String version = request.version() != null ? request.version() : "1";
         String inputSchemaJson = objectMapper.writeValueAsString(request.descriptor().inputSchema());
         String outputSchemaJson = objectMapper.writeValueAsString(request.descriptor().outputSchema());
-        return deployFunctionRecord(appId, request, version, inputSchemaJson, outputSchemaJson);
+        return deployFunctionRecord(appId, request, version, inputSchemaJson, outputSchemaJson, authentication);
     }
 
     private ApplicationFunctionHandler.DeployedFunction toDeployedFunction(
@@ -535,8 +565,16 @@ public class ApplicationController {
             DeployFunctionRequest request,
             String version,
             String inputSchemaJson,
-            String outputSchemaJson
+            String outputSchemaJson,
+            Authentication authentication
     ) {
+        boolean requestedRunAs = request.descriptor() != null && Boolean.TRUE.equals(request.descriptor().runAs());
+        String owner = functionDeployAuthzService != null
+                ? functionDeployAuthzService.resolveEffectiveDeployOwner(authentication, requestedRunAs)
+                : (requestedRunAs ? "admin" : null);
+        boolean effectiveRunAs = functionDeployAuthzService != null
+                ? functionDeployAuthzService.resolveEffectiveDeployRunAs(authentication, requestedRunAs)
+                : requestedRunAs;
         return new ApplicationFunctionHandler.DeployedFunction(
                 UUID.randomUUID(),
                 appId,
@@ -546,7 +584,9 @@ public class ApplicationController {
                 request.source().type(),
                 request.source().body(),
                 inputSchemaJson,
-                outputSchemaJson
+                outputSchemaJson,
+                owner,
+                effectiveRunAs
         );
     }
 
@@ -555,10 +595,12 @@ public class ApplicationController {
             DeployFunctionRequest request,
             String version,
             String inputSchemaJson,
-            String outputSchemaJson
+            String outputSchemaJson,
+            Authentication authentication
     ) {
         try {
-            functionStore.deploy(toDeployedFunction(appId, request, version, inputSchemaJson, outputSchemaJson));
+            functionStore.deploy(toDeployedFunction(
+                    appId, request, version, inputSchemaJson, outputSchemaJson, authentication));
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (RuntimeException ex) {
@@ -645,7 +687,15 @@ public class ApplicationController {
     ) {
     }
 
-    public record FunctionDescriptorDto(DataSchema inputSchema, DataSchema outputSchema) {
+    public record FunctionDescriptorDto(
+            DataSchema inputSchema,
+            DataSchema outputSchema,
+            Boolean runAs,
+            List<String> invokeRoles
+    ) {
+        public FunctionDescriptorDto(DataSchema inputSchema, DataSchema outputSchema) {
+            this(inputSchema, outputSchema, null, null);
+        }
     }
 
     public record FunctionSourceDto(String type, String body) {

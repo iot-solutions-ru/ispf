@@ -430,7 +430,26 @@ public class McpToolAdapter {
                 }
             });
         }
-        return workflowService.invokeWorkflowTool(published.path(), input);
+        final Exception[] failure = new Exception[1];
+        Map<String, Object> result = com.ispf.server.function.FunctionInvocationScope.callWithPrincipal(
+                authentication,
+                published.path(),
+                null,
+                () -> {
+                    try {
+                        return workflowService.invokeWorkflowTool(published.path(), input);
+                    } catch (RuntimeException ex) {
+                        throw ex;
+                    } catch (Exception ex) {
+                        failure[0] = ex;
+                        return Map.of();
+                    }
+                }
+        );
+        if (failure[0] != null) {
+            throw failure[0];
+        }
+        return result;
     }
 
     private Object parseInputSchema(String inputSchemaJson) {

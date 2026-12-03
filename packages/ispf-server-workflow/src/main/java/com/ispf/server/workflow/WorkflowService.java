@@ -20,14 +20,17 @@ import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.plugin.workflow.WorkflowInstance;
 import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
 import jakarta.annotation.PostConstruct;
+import com.ispf.server.spi.AuthorInvocationScope;
 import com.ispf.server.spi.WorkflowConditionCheck;
 import com.ispf.server.spi.WorkflowMetrics;
 import com.ispf.server.spi.WorkflowStartTrigger;
 import com.ispf.server.persistence.WorkflowInstanceRepository;
 import com.ispf.server.persistence.entity.WorkflowDeadLetterEntity;
+import com.ispf.server.persistence.entity.WorkflowInstanceEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +51,7 @@ public class WorkflowService {
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
 
     private static final DataSchema STRING_VALUE = WorkflowTaskExecutor.STRING_VALUE;
+    private static final ThreadLocal<Boolean> FORCE_WORKFLOW_AUTHOR = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private final WorkflowObjectAccess objects;
     private final WorkflowEngine workflowEngine;
@@ -56,6 +60,7 @@ public class WorkflowService {
     private final WorkflowConditionFactory conditionFactory;
     private final WorkflowTaskExecutor taskExecutor;
     private final WorkflowInstanceStatePublisher statePublisher;
+    private final WorkflowInstanceRepository instanceRepository;
     private final WorkflowEventTriggerIndex eventTriggerIndex;
     private final WorkflowMetrics automationMetricsRecorder;
     private final WorkflowTriggerIndexRefresh triggerIndexRefresh;
@@ -65,6 +70,7 @@ public class WorkflowService {
     private final WorkflowRetryService retryService;
     private final WorkflowConditionCheck formalVerificationService;
     private final WorkflowInstanceControl instanceControl;
+    private ObjectProvider<AuthorInvocationScope> authorScope;
 
     public WorkflowService(
             WorkflowObjectAccess objects,
@@ -91,6 +97,7 @@ public class WorkflowService {
         this.conditionFactory = conditionFactory;
         this.taskExecutor = taskExecutor;
         this.statePublisher = statePublisher;
+        this.instanceRepository = instanceRepository;
         this.eventTriggerIndex = eventTriggerIndex;
         this.automationMetricsRecorder = automationMetricsRecorder;
         this.triggerIndexRefresh = triggerIndexRefresh;
@@ -110,6 +117,11 @@ public class WorkflowService {
         );
     }
 
+    @Autowired(required = false)
+    void setAuthorScope(ObjectProvider<AuthorInvocationScope> authorScope) {
+        this.authorScope = authorScope;
+    }
+
     @PostConstruct
     void wireCallActivityExecutor() {
         workflowEngine.setCallActivityExecutor(taskExecutor::executeCallActivity);
@@ -123,6 +135,7 @@ public class WorkflowService {
         }
         String canonical = node.path() != null ? node.path() : path;
         objects.ensureWorkflowStructure(canonical);
+        stampInitialOwnerIfAuthenticated(canonical);
     }
 
     public WorkflowView getWorkflow(String path) {
@@ -165,6 +178,7 @@ public class WorkflowService {
     public WorkflowView saveBpmn(String path, String bpmnXml) throws WorkflowException {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
+        guardAndStampOwner(canonical, node);
         BpmnProcess process = workflowEngine.parse(bpmnXml);
         verifySequenceFlowConditions(process);
         objects.setVariableValue(
@@ -179,6 +193,7 @@ public class WorkflowService {
     public WorkflowView updateStatus(String path, WorkflowLifecycleStatus status) {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
+        guardAndStampOwner(canonical, node);
         if (status == WorkflowLifecycleStatus.ACTIVE) {
             String bpmnXml = readString(node, "bpmnXml").orElse("");
             if (!bpmnXml.isBlank()) {
@@ -233,6 +248,7 @@ public class WorkflowService {
     public WorkflowView updateOperatorAppId(String path, String operatorAppId) {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
+        guardAndStampOwner(canonical, node);
         String normalized = operatorAppId != null ? operatorAppId.trim() : "";
         objects.setVariableValue(
                 canonical,
@@ -258,6 +274,7 @@ public class WorkflowService {
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
         ensureWorkflowStructure(canonical);
+        guardAndStampOwner(canonical, node);
         setStringVarIfPresent(canonical, "title", title);
         setStringVarIfPresent(canonical, "inputSchemaJson", inputSchemaJson);
         setStringVarIfPresent(canonical, "outputSchemaJson", outputSchemaJson);
@@ -352,6 +369,26 @@ public class WorkflowService {
         return getWorkflow(path);
     }
 
+    @Transactional
+    public WorkflowView runWorkflowAsOwner(
+            String path,
+            String triggerObjectPath,
+            WorkflowStartTrigger trigger,
+            Map<String, String> input
+    ) throws WorkflowException {
+        Boolean previous = FORCE_WORKFLOW_AUTHOR.get();
+        FORCE_WORKFLOW_AUTHOR.set(Boolean.TRUE);
+        try {
+            return runWorkflow(path, triggerObjectPath, trigger, input);
+        } finally {
+            if (Boolean.TRUE.equals(previous)) {
+                FORCE_WORKFLOW_AUTHOR.set(Boolean.TRUE);
+            } else {
+                FORCE_WORKFLOW_AUTHOR.remove();
+            }
+        }
+    }
+
     /**
      * Starts a workflow and returns the runtime instance (used by callActivity and tests).
      */
@@ -365,7 +402,10 @@ public class WorkflowService {
         automationMetricsRecorder.recordWorkflowStart(trigger);
         PlatformObject node = objects.require(path);
         String canonical = node.path() != null ? node.path() : path;
-        return callInWorkflowOwnerScope(canonical, () -> {
+        boolean forceOwner = Boolean.TRUE.equals(FORCE_WORKFLOW_AUTHOR.get());
+        FORCE_WORKFLOW_AUTHOR.remove();
+        String owner = readString(node, "owner").orElse(null);
+        return callInWorkflowAuthScope(canonical, owner, trigger, forceOwner, () -> {
             String effectiveTriggerPath = triggerObjectPath;
             if (effectiveTriggerPath != null && !effectiveTriggerPath.isBlank()) {
                 if (!ObjectTreeTenantContext.current().isUnscoped()) {
@@ -420,7 +460,8 @@ public class WorkflowService {
             throw new WorkflowException("Not a workflow: " + path);
         }
         String canonical = node.path() != null ? node.path() : path;
-        return callInWorkflowOwnerScope(canonical, () -> {
+        String owner = readString(node, "owner").orElse(null);
+        return callInWorkflowAuthScope(canonical, owner, WorkflowStartTrigger.MANUAL, false, () -> {
             objects.ensureWorkflowStructure(canonical);
             if (readLifecycleStatus(node) != WorkflowLifecycleStatus.ACTIVE) {
                 throw new WorkflowException("Workflow tool requires ACTIVE status: " + canonical);
@@ -564,6 +605,22 @@ public class WorkflowService {
         }
         PlatformObject node = objects.require(path);
         return node.path() != null ? node.path() : path;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> findWorkflowPathForInstance(String instanceId) {
+        if (instanceId == null || instanceId.isBlank() || instanceRepository == null) {
+            return Optional.empty();
+        }
+        return instanceRepository.findById(instanceId).map(WorkflowInstanceEntity::getWorkflowPath);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> findDeadLetterWorkflowPath(String id) {
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
+        return deadLetterService.findById(id).map(WorkflowDeadLetterEntity::getWorkflowPath);
     }
 
     @Transactional
@@ -789,7 +846,17 @@ public class WorkflowService {
             String sourcePath,
             WorkflowStartTrigger trigger
     ) throws WorkflowException {
-        runWorkflow(workflowPath, sourcePath, trigger);
+        Boolean previous = FORCE_WORKFLOW_AUTHOR.get();
+        FORCE_WORKFLOW_AUTHOR.set(Boolean.TRUE);
+        try {
+            runWorkflow(workflowPath, sourcePath, trigger);
+        } finally {
+            if (Boolean.TRUE.equals(previous)) {
+                FORCE_WORKFLOW_AUTHOR.set(Boolean.TRUE);
+            } else {
+                FORCE_WORKFLOW_AUTHOR.remove();
+            }
+        }
     }
 
     private void startTriggeredWorkflow(
@@ -982,14 +1049,92 @@ public class WorkflowService {
                 .filter(value -> !value.isBlank());
     }
 
-    private static <T> T callInWorkflowOwnerScope(String ownerPath, WorkflowCallable<T> action)
-            throws WorkflowException {
+    private void stampInitialOwnerIfAuthenticated(String canonical) {
+        AuthorInvocationScope scope = authorScope != null ? authorScope.getIfAvailable() : null;
+        if (scope == null) {
+            return;
+        }
+        String caller = scope.currentAuthorName();
+        if (caller == null || caller.isBlank()) {
+            return;
+        }
+        PlatformObject node = objects.require(canonical);
+        if (readString(node, "owner").isEmpty()) {
+            objects.ensureWorkflowStructure(canonical);
+            objects.setSystemVariableValue(
+                    canonical,
+                    "owner",
+                    DataRecord.single(STRING_VALUE, Map.of("value", caller))
+            );
+        }
+    }
+
+    private void guardAndStampOwner(String canonical, PlatformObject node) {
+        AuthorInvocationScope scope = authorScope != null ? authorScope.getIfAvailable() : null;
+        if (scope == null) {
+            return;
+        }
+        String existingOwner = readString(node, "owner").orElse(null);
+        scope.requireCanModifyOwned(existingOwner, "workflow", canonical);
+        String caller = scope.currentAuthorName();
+        if (caller != null && !caller.isBlank()) {
+            objects.ensureWorkflowStructure(canonical);
+            objects.setSystemVariableValue(
+                    canonical,
+                    "owner",
+                    DataRecord.single(STRING_VALUE, Map.of("value", caller))
+            );
+        }
+    }
+
+    <T> T callInWorkflowScope(
+            String workflowPath,
+            WorkflowStartTrigger trigger,
+            WorkflowCallable<T> action
+    ) throws WorkflowException {
+        String owner = null;
+        String canonical = workflowPath;
+        try {
+            PlatformObject node = objects.require(workflowPath);
+            canonical = node.path() != null ? node.path() : workflowPath;
+            owner = readString(node, "owner").orElse(null);
+        } catch (RuntimeException ignored) {
+            // Missing workflow is reported by action / downstream checks.
+        }
+        return callInWorkflowAuthScope(canonical, owner, trigger, false, action);
+    }
+
+    private <T> T callInWorkflowAuthScope(
+            String ownerPath,
+            String owner,
+            WorkflowStartTrigger trigger,
+            boolean forceOwner,
+            WorkflowCallable<T> action
+    ) throws WorkflowException {
+        AuthorInvocationScope scope = authorScope != null ? authorScope.getIfAvailable() : null;
         try {
             return ObjectTreeTenantContext.callForOwnerPath(ownerPath, () -> {
                 try {
-                    return action.call();
-                } catch (WorkflowException ex) {
-                    throw new UncheckedWorkflowException(ex);
+                    if (scope == null) {
+                        return action.call();
+                    }
+                    boolean useAuthorOnly = forceOwner
+                            || (trigger != WorkflowStartTrigger.MANUAL
+                            && owner != null
+                            && !owner.isBlank()
+                            && scope.isGlobalAdminCaller()
+                            && !scope.isAdminOwner(owner));
+                    if (useAuthorOnly) {
+                        return scope.callAsAuthor(owner, ownerPath, action::call);
+                    }
+                    return scope.callAsCallerOrAuthor(owner, ownerPath, action::call);
+                } catch (WorkflowException | RuntimeException ex) {
+                    if (ex instanceof WorkflowException wfEx) {
+                        throw new UncheckedWorkflowException(wfEx);
+                    }
+                    throw (RuntimeException) ex;
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
                 }
             });
         } catch (UncheckedWorkflowException ex) {
@@ -998,7 +1143,7 @@ public class WorkflowService {
     }
 
     @FunctionalInterface
-    private interface WorkflowCallable<T> {
+    interface WorkflowCallable<T> {
         T call() throws WorkflowException;
     }
 

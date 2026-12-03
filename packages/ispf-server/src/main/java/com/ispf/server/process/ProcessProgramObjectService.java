@@ -114,7 +114,8 @@ public class ProcessProgramObjectService {
                 readBoolean(node, "enabled").orElse(false),
                 readInstant(node, "lastCycleAt").orElse(null),
                 readString(node, "lastError").orElse(""),
-                readString(node, "lastOutput").orElse("")
+                readString(node, "lastOutput").orElse(""),
+                readString(node, "owner").filter(v -> !v.isBlank()).orElse(null)
         ));
     }
 
@@ -160,7 +161,36 @@ public class ProcessProgramObjectService {
             boolean enabled,
             Instant lastCycleAt,
             String lastError,
-            String lastOutput
+            String lastOutput,
+            String owner
     ) {
+        public ProcessProgramDefinition(
+                String path,
+                String programId,
+                long cycleIntervalMs,
+                String controlExpression,
+                String targetObjectPath,
+                String outputVariable,
+                String interlockExpression,
+                boolean enabled,
+                Instant lastCycleAt,
+                String lastError,
+                String lastOutput
+        ) {
+            this(
+                    path,
+                    programId,
+                    cycleIntervalMs,
+                    controlExpression,
+                    targetObjectPath,
+                    outputVariable,
+                    interlockExpression,
+                    enabled,
+                    lastCycleAt,
+                    lastError,
+                    lastOutput,
+                    null
+            );
+        }
     }
 }

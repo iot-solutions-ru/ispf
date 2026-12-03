@@ -6,6 +6,9 @@ import com.ispf.core.model.FieldType;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.security.acl.VariableMemberAccessService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -29,10 +32,21 @@ public class PulseVariableFunctionHandler implements FunctionHandler {
 
     private final ObjectManager objectManager;
     private final ObjectMapper objectMapper;
+    private final VariableMemberAccessService variableMemberAccessService;
 
     public PulseVariableFunctionHandler(ObjectManager objectManager, ObjectMapper objectMapper) {
+        this(objectManager, objectMapper, null);
+    }
+
+    @Autowired
+    public PulseVariableFunctionHandler(
+            ObjectManager objectManager,
+            ObjectMapper objectMapper,
+            VariableMemberAccessService variableMemberAccessService
+    ) {
         this.objectManager = objectManager;
         this.objectMapper = objectMapper;
+        this.variableMemberAccessService = variableMemberAccessService;
     }
 
     @Override
@@ -56,6 +70,13 @@ public class PulseVariableFunctionHandler implements FunctionHandler {
         String targetPath = config.objectPath() != null && !config.objectPath().isBlank()
                 ? config.objectPath()
                 : objectPath;
+        if (VariableAclRequestContext.isMemberEnforced() && variableMemberAccessService != null) {
+            variableMemberAccessService.requireWrite(
+                    targetPath,
+                    config.variable(),
+                    VariableAclRequestContext.requireAuthentication()
+            );
+        }
         objectManager.setVariableValue(
                 targetPath,
                 config.variable(),

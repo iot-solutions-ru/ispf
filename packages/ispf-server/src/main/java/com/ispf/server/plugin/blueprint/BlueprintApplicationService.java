@@ -13,8 +13,10 @@ import com.ispf.plugin.blueprint.BlueprintSqlBindingTemplate;
 import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.binding.SqlBindingObjectService;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.function.java.JavaFunctionRuntimeService;
 import com.ispf.server.object.ObjectManager;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +40,7 @@ public class BlueprintApplicationService {
     private final SqlBindingObjectService sqlBindingObjectService;
     private final AlertRuleService alertRuleService;
     private final JavaFunctionRuntimeService javaFunctionRuntimeService;
+    private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
 
     public BlueprintApplicationService(
             BlueprintEngine blueprintEngine,
@@ -81,6 +84,11 @@ public class BlueprintApplicationService {
         this.javaFunctionRuntimeService = javaFunctionRuntimeService;
     }
 
+    @Autowired(required = false)
+    void setFunctionDeployAuthzService(ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService) {
+        this.functionDeployAuthzService = functionDeployAuthzService;
+    }
+
     @Transactional
     public BlueprintApplyResult applyBlueprintWithRules(String blueprintId, String objectPath) {
         return applyBlueprintWithRules(blueprintRegistry.requireById(blueprintId), objectPath, Map.of());
@@ -88,6 +96,12 @@ public class BlueprintApplicationService {
 
     @Transactional
     public BlueprintApplyResult applyBlueprintWithRules(BlueprintDefinition model, String objectPath, Map<String, String> parameters) {
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        if (deployAuthz != null) {
+            deployAuthz.assertCanApplyBlueprintToTarget(model, objectPath);
+        }
         try {
             if (com.ispf.plugin.blueprint.SystemIntrinsicBlueprints.isIntrinsic(model)) {
                 BlueprintApplyResult result = blueprintEngine.applyIntrinsicStructure(model, objectPath);
@@ -114,11 +128,17 @@ public class BlueprintApplicationService {
             Map<String, String> parameters
     ) {
         try {
+            String instancePath = objectManager.tree().resolveChildPath(parentPath, instanceName);
+            BlueprintDefinition model = blueprintRegistry.requireById(blueprintId);
+            FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                    ? functionDeployAuthzService.getIfAvailable()
+                    : null;
+            if (deployAuthz != null) {
+                deployAuthz.assertCanApplyBlueprintToTarget(model, instancePath);
+            }
             BlueprintApplyResult result = blueprintEngine.instantiateBlueprint(blueprintId, parentPath, instanceName, parameters);
             // Use in-memory tree only: object is not persisted yet; cluster require() evicts RAM-only nodes.
-            String instancePath = objectManager.tree().resolveChildPath(parentPath, instanceName);
             PlatformObject instance = objectManager.tree().require(instancePath);
-            BlueprintDefinition model = blueprintRegistry.requireById(blueprintId);
             objectManager.persistNodeTree(instance.path());
             applyParameterizedContributions(instance, model, parameters);
             List<BlueprintApplyResult> mixinResults = blueprintEngine.applyMixinBlueprints(instance.path());
@@ -180,6 +200,12 @@ public class BlueprintApplicationService {
     public PlatformObject ensureSingletonInstanceWithRules(String blueprintId) {
         try {
             BlueprintDefinition model = blueprintRegistry.requireById(blueprintId);
+            FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                    ? functionDeployAuthzService.getIfAvailable()
+                    : null;
+            if (deployAuthz != null) {
+                deployAuthz.assertCanApplyBlueprintToTarget(model, BlueprintEngine.singletonInstancePath(model));
+            }
             PlatformObject instance = blueprintEngine.ensureSingletonInstance(model);
             applyParameterizedContributions(instance, model, model.parameters());
             objectManager.persistNodeTree(instance.path());

@@ -5,13 +5,17 @@ import com.ispf.expression.BindingExpressionValidator;
 import com.ispf.expression.ExpressionException;
 import com.ispf.server.api.support.ObjectCollaborationSupport;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.BindingDependencyIndex;
 import com.ispf.server.object.BindingRuleEngine;
 import com.ispf.server.object.BindingRulesService;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -39,6 +43,8 @@ public class BindingRulesController {
     private final BindingDependencyIndex dependencyIndex;
     private final BindingRuleEngine bindingRuleEngine;
     private final ExpressionFormalVerificationService formalVerificationService;
+    private final TenantScopeService tenantScopeService;
+    private final TenantVirtualRootService tenantVirtualRootService;
 
     public BindingRulesController(
             ObjectManager objectManager,
@@ -49,6 +55,31 @@ public class BindingRulesController {
             BindingRuleEngine bindingRuleEngine,
             ExpressionFormalVerificationService formalVerificationService
     ) {
+        this(
+                objectManager,
+                objectAccessService,
+                editLeaseService,
+                bindingRulesService,
+                dependencyIndex,
+                bindingRuleEngine,
+                formalVerificationService,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public BindingRulesController(
+            ObjectManager objectManager,
+            ObjectAccessService objectAccessService,
+            ObjectEditLeaseService editLeaseService,
+            BindingRulesService bindingRulesService,
+            BindingDependencyIndex dependencyIndex,
+            BindingRuleEngine bindingRuleEngine,
+            ExpressionFormalVerificationService formalVerificationService,
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
         this.objectManager = objectManager;
         this.objectAccessService = objectAccessService;
         this.editLeaseService = editLeaseService;
@@ -56,13 +87,19 @@ public class BindingRulesController {
         this.dependencyIndex = dependencyIndex;
         this.bindingRuleEngine = bindingRuleEngine;
         this.formalVerificationService = formalVerificationService;
+        this.tenantScopeService = tenantScopeService;
+        this.tenantVirtualRootService = tenantVirtualRootService;
     }
 
     @GetMapping("/by-path/binding-rules")
     public List<BindingRule> listRules(@RequestParam String path, Authentication authentication) {
-        objectAccessService.requireRead(path, authentication);
-        objectManager.require(path);
-        return bindingRulesService.listRules(path);
+        String canonical = canonicalPath(path, authentication);
+        if (tenantScopeService != null) {
+            tenantScopeService.requirePathInScope(canonical, authentication);
+        }
+        objectAccessService.requireRead(canonical, authentication);
+        objectManager.require(canonical);
+        return bindingRulesService.listRules(canonical);
     }
 
     @PutMapping("/by-path/binding-rules")
@@ -72,7 +109,8 @@ public class BindingRulesController {
             Authentication authentication,
             @RequestHeader HttpHeaders headers
     ) {
-        beginWrite(path, authentication, headers);
+        String canonical = canonicalPath(path, authentication);
+        beginWrite(canonical, authentication, headers);
         try {
             for (BindingRule rule : rules) {
                 if (!rule.isHistorian()) {
@@ -82,10 +120,12 @@ public class BindingRulesController {
                     formalVerificationService.requireSafeConditionForApply(rule.condition());
                 }
             }
-            List<BindingRule> saved = bindingRulesService.saveRules(path, rules);
-            dependencyIndex.rebuild(path);
-            bindingRuleEngine.runRulesForObject(path);
-            return saved;
+            return FunctionInvocationScope.callWithPrincipal(authentication, canonical, null, () -> {
+                List<BindingRule> saved = bindingRulesService.saveRules(canonical, rules);
+                dependencyIndex.rebuild(canonical);
+                bindingRuleEngine.runRulesForObject(canonical);
+                return saved;
+            });
         } catch (IllegalArgumentException | IllegalStateException | ExpressionException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {
@@ -100,11 +140,14 @@ public class BindingRulesController {
             Authentication authentication,
             @RequestHeader HttpHeaders headers
     ) {
-        beginWrite(path, authentication, headers);
+        String canonical = canonicalPath(path, authentication);
+        beginWrite(canonical, authentication, headers);
         try {
-            bindingRulesService.deleteRule(path, ruleId);
-            dependencyIndex.rebuild(path);
-            return bindingRulesService.listRules(path);
+            return FunctionInvocationScope.callWithPrincipal(authentication, canonical, null, () -> {
+                bindingRulesService.deleteRule(canonical, ruleId);
+                dependencyIndex.rebuild(canonical);
+                return bindingRulesService.listRules(canonical);
+            });
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {
@@ -113,9 +156,18 @@ public class BindingRulesController {
     }
 
     private void beginWrite(String path, Authentication authentication, HttpHeaders headers) {
+        if (tenantScopeService != null) {
+            tenantScopeService.requirePathInScope(path, authentication);
+        }
         objectAccessService.requireWrite(path, authentication);
         editLeaseService.assertWritable(path, authentication != null ? authentication.getName() : "system");
         ObjectCollaborationSupport.bindWriteContext(authentication, headers);
+    }
+
+    private String canonicalPath(String path, Authentication authentication) {
+        return tenantVirtualRootService != null
+                ? tenantVirtualRootService.toCanonical(path, authentication)
+                : path;
     }
 
     private void endWrite() {

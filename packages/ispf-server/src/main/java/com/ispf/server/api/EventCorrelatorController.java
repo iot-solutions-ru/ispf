@@ -3,6 +3,7 @@ package com.ispf.server.api;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.correlator.EventCorrelator;
 import com.ispf.server.correlator.EventCorrelatorService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
@@ -57,7 +58,12 @@ public class EventCorrelatorController {
             Authentication authentication
     ) {
         requirePathWrite(AutomationTreeService.CORRELATORS_ROOT, authentication);
-        return correlatorService.create(request);
+        return FunctionInvocationScope.callWithPrincipal(
+                authentication,
+                AutomationTreeService.CORRELATORS_ROOT,
+                null,
+                () -> correlatorService.create(request)
+        );
     }
 
     @PutMapping("/by-path")
@@ -66,12 +72,22 @@ public class EventCorrelatorController {
             @RequestBody EventCorrelatorService.UpdateCorrelatorRequest request,
             Authentication authentication
     ) {
-        return correlatorService.update(requirePathWrite(path, authentication), request);
+        String canonical = requirePathWrite(path, authentication);
+        return FunctionInvocationScope.callWithPrincipal(
+                authentication,
+                canonical,
+                null,
+                () -> correlatorService.update(canonical, request)
+        );
     }
 
     @DeleteMapping("/by-path")
     public void delete(@RequestParam String path, Authentication authentication) {
-        correlatorService.delete(requirePathWrite(path, authentication));
+        String canonical = requirePathWrite(path, authentication);
+        FunctionInvocationScope.callWithPrincipal(authentication, canonical, null, () -> {
+            correlatorService.delete(canonical);
+            return null;
+        });
     }
 
     private boolean canReadPath(String path, Authentication authentication) {

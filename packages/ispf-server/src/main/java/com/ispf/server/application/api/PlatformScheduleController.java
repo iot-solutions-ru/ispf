@@ -1,6 +1,8 @@
 package com.ispf.server.application.api;
 
 import com.ispf.server.application.schedule.PlatformSchedulerService;
+import com.ispf.server.function.FunctionInvocationScope;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,15 +28,20 @@ public class PlatformScheduleController {
     }
 
     @PostMapping
-    public Map<String, Object> upsert(@RequestBody ScheduleRequest request) {
-        schedulerService.upsert(new PlatformSchedulerService.PlatformSchedule(
-                request.scheduleId(),
-                request.appId(),
-                request.enabled(),
-                request.intervalMs(),
-                request.action().type(),
-                request.action().json()
-        ));
+    public Map<String, Object> upsert(@RequestBody ScheduleRequest request, Authentication authentication) {
+        String author = authentication != null && authentication.isAuthenticated() ? authentication.getName() : null;
+        FunctionInvocationScope.callWithPrincipal(authentication, null, null, () -> {
+            schedulerService.upsert(new PlatformSchedulerService.PlatformSchedule(
+                    request.scheduleId(),
+                    request.appId(),
+                    request.enabled(),
+                    request.intervalMs(),
+                    request.action().type(),
+                    request.action().json(),
+                    author
+            ));
+            return null;
+        });
         return Map.of("scheduleId", request.scheduleId(), "status", "saved");
     }
 

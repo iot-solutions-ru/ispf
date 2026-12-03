@@ -10,6 +10,7 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.BindingDependencyIndex;
 import com.ispf.expression.BindingExpressionValidator;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.BindingRuleEngine;
 import com.ispf.server.object.BindingRulesService;
 import com.ispf.server.object.ObjectTreePort;
@@ -139,38 +140,43 @@ final class AgentPlatformTools {
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 String path = stringArg(arguments, "path");
+                var auth = context.authentication();
                 try {
-                    ScheduleObjectService.ScheduleView saved;
-                    if (!path.isBlank()) {
-                        var auth = context.authentication();
-                        if (!tenantScopeService.isPathVisible(path, auth)) {
-                            return Map.of("status", "ERROR", "error", "Tenant scope denied for " + path);
-                        }
-                        objectAccessService.requireWrite(path, auth);
-                        saved = scheduleObjectService.update(
-                                path,
-                                optionalString(arguments, "displayName"),
-                                optionalString(arguments, "description"),
-                                boolArg(arguments, "enabled", null),
-                                longArg(arguments, "intervalMs"),
-                                optionalString(arguments, "objectPath"),
-                                optionalString(arguments, "functionName")
-                        );
-                    } else {
-                        String scheduleId = stringArg(arguments, "scheduleId");
-                        if (scheduleId.isBlank()) {
-                            return Map.of("status", "ERROR", "error", "scheduleId or path is required");
-                        }
-                        saved = scheduleObjectService.create(
-                                scheduleId,
-                                stringArg(arguments, "displayName"),
-                                stringArg(arguments, "description"),
-                                boolArg(arguments, "enabled", true),
-                                longArg(arguments, "intervalMs"),
-                                stringArg(arguments, "objectPath"),
-                                stringArg(arguments, "functionName")
-                        );
-                    }
+                    ScheduleObjectService.ScheduleView saved = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            path.isBlank() ? null : path,
+                            null,
+                            () -> {
+                                if (!path.isBlank()) {
+                                    if (!tenantScopeService.isPathVisible(path, auth)) {
+                                        throw new IllegalArgumentException("Tenant scope denied for " + path);
+                                    }
+                                    objectAccessService.requireWrite(path, auth);
+                                    return scheduleObjectService.update(
+                                            path,
+                                            optionalString(arguments, "displayName"),
+                                            optionalString(arguments, "description"),
+                                            boolArg(arguments, "enabled", null),
+                                            longArg(arguments, "intervalMs"),
+                                            optionalString(arguments, "objectPath"),
+                                            optionalString(arguments, "functionName")
+                                    );
+                                }
+                                String scheduleId = stringArg(arguments, "scheduleId");
+                                if (scheduleId.isBlank()) {
+                                    throw new IllegalArgumentException("scheduleId or path is required");
+                                }
+                                return scheduleObjectService.create(
+                                        scheduleId,
+                                        stringArg(arguments, "displayName"),
+                                        stringArg(arguments, "description"),
+                                        boolArg(arguments, "enabled", true),
+                                        longArg(arguments, "intervalMs"),
+                                        stringArg(arguments, "objectPath"),
+                                        stringArg(arguments, "functionName")
+                                );
+                            }
+                    );
                     return Map.of("status", "OK", "schedule", scheduleRow(saved));
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());
@@ -315,9 +321,12 @@ final class AgentPlatformTools {
                             expression,
                             target
                     );
-                    BindingRule saved = bindingRulesService.upsertRule(path, rule);
-                    bindingDependencyIndex.rebuild(path);
-                    bindingRuleEngine.runRulesForObject(path);
+                    BindingRule saved = FunctionInvocationScope.callWithPrincipal(auth, path, null, () -> {
+                        BindingRule upserted = bindingRulesService.upsertRule(path, rule);
+                        bindingDependencyIndex.rebuild(path);
+                        bindingRuleEngine.runRulesForObject(path);
+                        return upserted;
+                    });
                     return Map.of("status", "OK", "path", path, "rule", ruleRow(saved));
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());

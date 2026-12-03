@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.object.HistorySampleMode;
 import com.ispf.core.object.ObjectNotFoundException;
+import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.UnknownObjectReferenceException;
 import com.ispf.core.object.Variable;
@@ -14,9 +15,11 @@ import com.ispf.server.config.IspfRoles;
 import com.ispf.server.correlator.EventCorrelatorService;
 import com.ispf.server.eventfilter.EventFilterObjectService;
 import com.ispf.server.federation.FederationProxyService;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableService;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
@@ -73,6 +76,14 @@ public class ObjectVariableController {
     private final ObjectVariableService objectVariableService;
     private final EventCorrelatorService eventCorrelatorService;
     private ObjectProvider<WorkflowService> workflowService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+
+    private static final java.util.Set<ObjectType> OWNED_AUTOMATION_TYPES = java.util.Set.of(
+            ObjectType.WORKFLOW,
+            ObjectType.CORRELATOR,
+            ObjectType.SCHEDULE,
+            ObjectType.PROCESS_PROGRAM
+    );
 
     public ObjectVariableController(
             ObjectManager objectManager,
@@ -111,6 +122,11 @@ public class ObjectVariableController {
     @org.springframework.beans.factory.annotation.Autowired
     void setWorkflowService(ObjectProvider<WorkflowService> workflowService) {
         this.workflowService = workflowService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @GetMapping("/by-path/variables")
@@ -237,6 +253,7 @@ public class ObjectVariableController {
             PlatformObject node = objectManager.require(path);
             Variable existing = node.getVariable(name)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variable: " + name));
+            guardDirectHttpOwnedVariableWrite(node, path, name, authentication);
             variableMemberAccessService.requireWrite(existing, path, authentication);
             eventFilterObjectService.validateExternalVariable(node, name, value);
             objectVariableService.validateExternalAlertVariable(node, name, value);
@@ -248,17 +265,18 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             eventCorrelatorService.validateExternalSourceEvent(node, name, value);
             String writePath = path;
-            Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
-            WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
-            Variable variable;
-            if (workflows != null) {
-                variable = workflows.applyExternalVariableWrite(node, name, value, write);
-            } else if (WorkflowService.guardsExternalVariableWrite(node, name)) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                        "Workflow service unavailable; cannot validate " + name);
-            } else {
-                variable = write.get();
-            }
+            Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, writePath, null, () -> {
+                Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
+                WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
+                if (workflows != null) {
+                    return workflows.applyExternalVariableWrite(node, name, value, write);
+                } else if (WorkflowService.guardsExternalVariableWrite(node, name)) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Workflow service unavailable; cannot validate " + name);
+                } else {
+                    return write.get();
+                }
+            });
             if (platformUserService.isSecurityUserPath(path)) {
                 platformUserService.syncVariableFromObject(path, name, value);
             }
@@ -281,22 +299,24 @@ public class ObjectVariableController {
             @RequestHeader HttpHeaders headers
     ) {
         path = canonicalPath(path, authentication);
-        beginWrite(path, authentication, headers);
+        String targetPath = path;
+        beginWrite(targetPath, authentication, headers);
         try {
-            Variable variable = objectManager.updateVariableHistory(
-                    path,
-                    name,
-                    request.historyEnabled(),
-                    request.historyRetentionDays(),
-                    request.telemetryPublishMode(),
-                    request.historySampleMode() != null
-                            ? HistorySampleMode.parse(request.historySampleMode())
-                            : null,
-                    request.includePreviousValueInEvent(),
-                    request.storageMode() != null
-                            ? VariableStorageMode.parse(request.storageMode())
-                            : null
-            );
+            Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () ->
+                    objectManager.updateVariableHistory(
+                            targetPath,
+                            name,
+                            request.historyEnabled(),
+                            request.historyRetentionDays(),
+                            request.telemetryPublishMode(),
+                            request.historySampleMode() != null
+                                    ? HistorySampleMode.parse(request.historySampleMode())
+                                    : null,
+                            request.includePreviousValueInEvent(),
+                            request.storageMode() != null
+                                    ? VariableStorageMode.parse(request.storageMode())
+                                    : null
+                    ));
             return VariableDto.from(variable);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
@@ -313,21 +333,23 @@ public class ObjectVariableController {
             @RequestHeader HttpHeaders headers
     ) {
         path = canonicalPath(path, authentication);
-        beginWrite(path, authentication, headers);
+        String targetPath = path;
+        beginWrite(targetPath, authentication, headers);
         try {
-            assertNotFederationBound(path);
-            Variable variable = objectManager.createVariable(
-                    path,
-                    request.name(),
-                    request.schema(),
-                    request.readable(),
-                    request.writable(),
-                    request.initialValue(),
-                    request.historyEnabled(),
-                    request.historyRetentionDays(),
-                    request.readRoles() != null ? request.readRoles() : List.of(),
-                    request.writeRoles() != null ? request.writeRoles() : List.of()
-            );
+            assertNotFederationBound(targetPath);
+            Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () ->
+                    objectManager.createVariable(
+                            targetPath,
+                            request.name(),
+                            request.schema(),
+                            request.readable(),
+                            request.writable(),
+                            request.initialValue(),
+                            request.historyEnabled(),
+                            request.historyRetentionDays(),
+                            request.readRoles() != null ? request.readRoles() : List.of(),
+                            request.writeRoles() != null ? request.writeRoles() : List.of()
+                    ));
             return VariableDto.from(variable);
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
@@ -345,21 +367,23 @@ public class ObjectVariableController {
             @RequestHeader HttpHeaders headers
     ) {
         path = canonicalPath(path, authentication);
-        beginWrite(path, authentication, headers);
+        String targetPath = path;
+        beginWrite(targetPath, authentication, headers);
         try {
-            Variable variable = objectManager.updateVariableDefinition(
-                    path,
-                    name,
-                    request.readable(),
-                    request.writable(),
-                    request.readRoles(),
-                    request.writeRoles(),
-                    request.schema()
-            );
+            Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () ->
+                    objectManager.updateVariableDefinition(
+                            targetPath,
+                            name,
+                            request.readable(),
+                            request.writable(),
+                            request.readRoles(),
+                            request.writeRoles(),
+                            request.schema()
+                    ));
             if (request.readRoles() != null || request.writeRoles() != null) {
                 auditEventService.logVariableAclChange(
                         authentication != null ? authentication.getName() : "system",
-                        path,
+                        targetPath,
                         name,
                         request.readRoles(),
                         request.writeRoles()
@@ -382,9 +406,13 @@ public class ObjectVariableController {
             @RequestHeader HttpHeaders headers
     ) {
         path = canonicalPath(path, authentication);
-        beginWrite(path, authentication, headers);
+        String targetPath = path;
+        beginWrite(targetPath, authentication, headers);
         try {
-            objectManager.deleteVariable(path, name);
+            FunctionInvocationScope.callWithPrincipal(authentication, targetPath, null, () -> {
+                objectManager.deleteVariable(targetPath, name);
+                return null;
+            });
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         } finally {
@@ -454,6 +482,44 @@ public class ObjectVariableController {
                         ))
                         .orElse(false))
                 .toList();
+    }
+
+    private void guardDirectHttpOwnedVariableWrite(
+            PlatformObject node,
+            String path,
+            String name,
+            Authentication authentication
+    ) {
+        if (node.type() == null || !OWNED_AUTOMATION_TYPES.contains(node.type())) {
+            return;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (authentication == null
+                || (resolver != null && !resolver.isCallerAuthEnforced(authentication))
+                || IspfRoles.isGlobalAdmin(authentication)) {
+            return;
+        }
+        if ("owner".equals(name)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Non-admin cannot modify owner on " + path);
+        }
+        String owner = node.getVariable("owner")
+                .flatMap(Variable::value)
+                .map(r -> r.firstRow().get("value"))
+                .map(Object::toString)
+                .filter(v -> !v.isBlank())
+                .orElse(null);
+        boolean adminOwner = resolver != null
+                ? resolver.isAdminOwner(owner)
+                : ("admin".equalsIgnoreCase(owner) || "system".equalsIgnoreCase(owner));
+        if (adminOwner) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Non-admin cannot write variable '" + name + "' on admin-owned "
+                            + node.type().name().toLowerCase(java.util.Locale.ROOT) + ": " + path
+            );
+        }
     }
 
     private void beginWrite(String path, Authentication authentication, HttpHeaders headers) {

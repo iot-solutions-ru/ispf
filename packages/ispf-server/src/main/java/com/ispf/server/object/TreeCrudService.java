@@ -1,25 +1,35 @@
 package com.ispf.server.object;
 
+import com.ispf.core.binding.BindingRule;
 import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
+import com.ispf.server.application.function.ApplicationFunctionHandler;
+import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.bootstrap.PlatformCatalogSortOrder;
 import com.ispf.server.bootstrap.SystemObjectDescriptions;
+import com.ispf.server.config.IspfRoles;
 import com.ispf.server.driver.DriverRuntimeService;
+import com.ispf.server.function.FunctionInvokeAccessService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
 import com.ispf.server.persistence.entity.ObjectNodeEntity;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -42,6 +52,17 @@ public class TreeCrudService {
     private final ObjectEntityMapper mapper;
     private final ObjectProvider<VisualGroupService> visualGroupService;
     private final ObjectProvider<DriverRuntimeService> driverRuntimeService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+    private ObjectProvider<FunctionInvokeAccessService> invokeAccessService;
+    private ObjectProvider<ApplicationFunctionStore> applicationFunctionStore;
+    private ObjectProvider<BindingRulesService> bindingRulesService;
+
+    private static final Set<ObjectType> OWNED_AUTOMATION_TYPES = Set.of(
+            ObjectType.WORKFLOW,
+            ObjectType.CORRELATOR,
+            ObjectType.SCHEDULE,
+            ObjectType.PROCESS_PROGRAM
+    );
 
     public TreeCrudService(
             @Lazy ObjectManager objectManager,
@@ -57,6 +78,19 @@ public class TreeCrudService {
         this.mapper = mapper;
         this.visualGroupService = visualGroupService;
         this.driverRuntimeService = driverRuntimeService;
+    }
+
+    @Autowired(required = false)
+    void setSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver,
+            ObjectProvider<FunctionInvokeAccessService> invokeAccessService,
+            ObjectProvider<ApplicationFunctionStore> applicationFunctionStore,
+            ObjectProvider<BindingRulesService> bindingRulesService
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+        this.invokeAccessService = invokeAccessService;
+        this.applicationFunctionStore = applicationFunctionStore;
+        this.bindingRulesService = bindingRulesService;
     }
 
     @Transactional
@@ -244,6 +278,7 @@ public class TreeCrudService {
         if (toDelete.isEmpty() && objectManager.tree().findByPath(canonical).isEmpty()) {
             throw new ObjectNotFoundException(path);
         }
+        guardSubtreeDelete(canonical, toDelete);
         stopDriversUnder(canonical);
         objectManager.removePathFromMemoryIfPresent(canonical);
         for (ObjectNodeEntity entity : toDelete) {
@@ -251,6 +286,107 @@ public class TreeCrudService {
             nodeRepository.deleteById(entity.getId());
         }
         objectManager.publish(ObjectChangeEvent.of(ObjectChangeType.DELETED, canonical));
+    }
+
+    private void guardSubtreeDelete(String canonicalRoot, List<ObjectNodeEntity> toDelete) {
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver == null) {
+            return;
+        }
+        Authentication caller = resolver.currentAuthentication();
+        if (!resolver.isCallerAuthEnforced(caller)
+                || !resolver.isAuthenticated(caller)
+                || IspfRoles.isGlobalAdmin(caller)) {
+            return;
+        }
+        Set<String> candidatePaths = new LinkedHashSet<>();
+        candidatePaths.add(canonicalRoot);
+        String prefix = canonicalRoot + ".";
+        for (PlatformObject live : objectManager.tree().all()) {
+            if (live.path().equals(canonicalRoot) || live.path().startsWith(prefix)) {
+                candidatePaths.add(live.path());
+            }
+        }
+        for (ObjectNodeEntity entity : toDelete) {
+            candidatePaths.add(entity.getPath());
+        }
+        FunctionInvokeAccessService invokeAccess = invokeAccessService != null
+                ? invokeAccessService.getIfAvailable()
+                : null;
+        ApplicationFunctionStore appStore = applicationFunctionStore != null
+                ? applicationFunctionStore.getIfAvailable()
+                : null;
+        BindingRulesService rulesService = bindingRulesService != null
+                ? bindingRulesService.getIfAvailable()
+                : null;
+        for (String candidatePath : candidatePaths) {
+            PlatformObject node = objectManager.tree().findByPath(candidatePath).orElse(null);
+            if (node != null) {
+                if (node.type() != null && OWNED_AUTOMATION_TYPES.contains(node.type())) {
+                    String owner = node.getVariable("owner")
+                            .flatMap(Variable::value)
+                            .map(r -> r.firstRow().get("value"))
+                            .map(Object::toString)
+                            .filter(v -> !v.isBlank())
+                            .orElse(null);
+                    if (resolver.isAdminOwner(owner)) {
+                        throw new ResponseStatusException(
+                                HttpStatus.FORBIDDEN,
+                                "Non-admin cannot delete admin-owned "
+                                        + node.type().name().toLowerCase(java.util.Locale.ROOT) + ": " + candidatePath
+                        );
+                    }
+                }
+                for (FunctionDescriptor fn : node.functions().values()) {
+                    if (fn.runAs()) {
+                        throw new ResponseStatusException(
+                                HttpStatus.FORBIDDEN,
+                                "Non-admin cannot delete object holding runAs function " + fn.name() + " on " + candidatePath
+                        );
+                    }
+                    if (invokeAccess != null && !invokeAccess.canInvoke(candidatePath, fn.name(), fn.invokeRoles(), caller)) {
+                        throw new ResponseStatusException(
+                                HttpStatus.FORBIDDEN,
+                                "Non-admin cannot delete object holding protected function " + fn.name() + " on " + candidatePath
+                        );
+                    }
+                }
+                if (rulesService != null) {
+                    for (BindingRule rule : rulesService.readRules(node)) {
+                        if (resolver.isAdminOwner(rule.author())) {
+                            throw new ResponseStatusException(
+                                    HttpStatus.FORBIDDEN,
+                                    "Non-admin cannot delete object holding admin-authored binding rule "
+                                            + rule.id() + " on " + candidatePath
+                            );
+                        }
+                    }
+                }
+            }
+            if (appStore != null) {
+                for (ApplicationFunctionHandler.DeployedFunction df : appStore.listLatestByObjectPath(candidatePath)) {
+                    if (df.runAs()) {
+                        throw new ResponseStatusException(
+                                HttpStatus.FORBIDDEN,
+                                "Non-admin cannot delete object holding deployed runAs function "
+                                        + df.functionName() + " on " + candidatePath
+                        );
+                    }
+                    List<String> invokeRoles = node != null && node.functions().get(df.functionName()) != null
+                            ? node.functions().get(df.functionName()).invokeRoles()
+                            : List.of();
+                    if (invokeAccess != null && !invokeAccess.canInvoke(candidatePath, df.functionName(), invokeRoles, caller)) {
+                        throw new ResponseStatusException(
+                                HttpStatus.FORBIDDEN,
+                                "Non-admin cannot delete object holding protected deployed function "
+                                        + df.functionName() + " on " + candidatePath
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /**

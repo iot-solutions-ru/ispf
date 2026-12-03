@@ -5,7 +5,9 @@ import com.ispf.core.object.ObjectTree;
 import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.BlueprintType;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -39,7 +41,8 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.MIXIN,
@@ -49,7 +52,8 @@ public class BlueprintPluginConfig {
                 blueprintApplicationService,
                 objectManager,
                 watchMixinIndex,
-                blueprintTenantOwnership
+                blueprintTenantOwnership,
+                functionDeployAuthzService
         );
     }
 
@@ -61,7 +65,8 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.INSTANCE,
@@ -71,7 +76,8 @@ public class BlueprintPluginConfig {
                 blueprintApplicationService,
                 objectManager,
                 watchMixinIndex,
-                blueprintTenantOwnership
+                blueprintTenantOwnership,
+                functionDeployAuthzService
         );
     }
 
@@ -83,7 +89,8 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
     ) {
         return new TypedBlueprintFacade(
                 BlueprintType.SINGLETON,
@@ -93,7 +100,8 @@ public class BlueprintPluginConfig {
                 blueprintApplicationService,
                 objectManager,
                 watchMixinIndex,
-                blueprintTenantOwnership
+                blueprintTenantOwnership,
+                functionDeployAuthzService
         );
     }
 }

@@ -294,8 +294,10 @@ public class FunctionScriptEngine {
                 } catch (Exception ex) {
                     throw new IllegalStateException("Failed to serialize cancel detail", ex);
                 }
+                String workflowPath = step.path("workflowPath").asText();
+                platformScriptBridge.requireWorkflowCancelAccess(workflowPath);
                 int cancelled = workflowCancelService.cancelByWorkflowPath(
-                        step.path("workflowPath").asText(),
+                        workflowPath,
                         statusIn,
                         step.path("reason").asText("cancelled"),
                         detailJson,

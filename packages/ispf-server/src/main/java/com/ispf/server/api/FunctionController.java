@@ -4,7 +4,11 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.function.FunctionInvokeAccessService;
 import com.ispf.server.function.FunctionService;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +29,9 @@ public class FunctionController {
 
     private final FunctionService functionService;
     private final FunctionInvokeAccessService invokeAccessService;
+    private TenantVirtualRootService tenantVirtualRootService;
+    private TenantScopeService tenantScopeService;
+    private AuthorPrincipalResolver authorPrincipalResolver;
 
     public FunctionController(
             FunctionService functionService,
@@ -34,6 +41,20 @@ public class FunctionController {
         this.invokeAccessService = invokeAccessService;
     }
 
+    @Autowired(required = false)
+    void setTenantServices(
+            TenantVirtualRootService tenantVirtualRootService,
+            TenantScopeService tenantScopeService
+    ) {
+        this.tenantVirtualRootService = tenantVirtualRootService;
+        this.tenantScopeService = tenantScopeService;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(AuthorPrincipalResolver authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+    }
+
     @PostMapping("/invoke")
     public DataRecord invoke(
             @RequestParam String path,
@@ -41,11 +62,15 @@ public class FunctionController {
             @RequestBody(required = false) DataRecordPayloadRequest input,
             Authentication authentication
     ) {
-        invokeAccessService.requireDirectInvoke(path, name, authentication);
-        return VariableAclRequestContext.callAsMember(
-                authentication,
-                () -> functionService.invoke(path, name, input)
-        );
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        invokeAccessService.requireDirectInvoke(canonical, name, authentication);
+        return shouldEnforceMemberAcl(authentication)
+                ? VariableAclRequestContext.callAsMember(
+                        authentication,
+                        () -> functionService.invoke(canonical, name, input)
+                )
+                : functionService.invoke(canonical, name, input);
     }
 
     /**
@@ -74,11 +99,15 @@ public class FunctionController {
                 continue;
             }
             try {
-                invokeAccessService.requireDirectInvoke(path, name, authentication);
-                DataRecord result = VariableAclRequestContext.callAsMember(
-                        authentication,
-                        () -> functionService.invoke(path, name, item.input())
-                );
+                String canonical = canonicalPath(path, authentication);
+                requireScope(canonical, authentication);
+                invokeAccessService.requireDirectInvoke(canonical, name, authentication);
+                DataRecord result = shouldEnforceMemberAcl(authentication)
+                        ? VariableAclRequestContext.callAsMember(
+                                authentication,
+                                () -> functionService.invoke(canonical, name, item.input())
+                        )
+                        : functionService.invoke(canonical, name, item.input());
                 results.add(BatchInvokeResult.success(path, name, result));
             } catch (ResponseStatusException e) {
                 int status = e.getStatusCode() != null ? e.getStatusCode().value() : HttpStatus.FORBIDDEN.value();
@@ -88,6 +117,22 @@ public class FunctionController {
             }
         }
         return new BatchInvokeResponse(results);
+    }
+
+    private String canonicalPath(String path, Authentication authentication) {
+        return tenantVirtualRootService != null
+                ? tenantVirtualRootService.toCanonical(path, authentication)
+                : path;
+    }
+
+    private void requireScope(String canonicalPath, Authentication authentication) {
+        if (tenantScopeService != null) {
+            tenantScopeService.requirePathInScope(canonicalPath, authentication);
+        }
+    }
+
+    private boolean shouldEnforceMemberAcl(Authentication authentication) {
+        return authorPrincipalResolver == null || authorPrincipalResolver.isCallerAuthEnforced(authentication);
     }
 
     public record BatchInvokeRequest(List<BatchInvokeItem> items) {

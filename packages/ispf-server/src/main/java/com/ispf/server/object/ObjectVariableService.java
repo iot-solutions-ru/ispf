@@ -19,13 +19,19 @@ import com.ispf.expression.ExpressionEngine;
 import com.ispf.expression.ExpressionException;
 import com.ispf.server.alert.AlertRuleService;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
+import com.ispf.server.application.function.ApplicationFunctionHandler;
+import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.application.script.FunctionScriptValidator;
+import com.ispf.server.config.IspfRoles;
 import com.ispf.server.function.FunctionExpressionBody;
+import com.ispf.server.function.FunctionInvokeAccessService;
 import com.ispf.server.function.PulseVariableFunctionHandler;
 import com.ispf.server.ml.AnomalyAlertRuleEvaluator;
 import com.ispf.server.report.ReportService;
 import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import com.ispf.server.history.VariableHistoryService;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import com.ispf.server.security.acl.VariableMemberAccessService;
 import com.ispf.server.workflow.WorkflowCronDue;
 import com.ispf.server.workflow.WorkflowStoredJson;
 import com.ispf.server.spi.DeviceTelemetryPolicy;
@@ -40,8 +46,11 @@ import com.ispf.server.persistence.entity.ObjectVariableEntity;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -86,6 +95,28 @@ public class ObjectVariableService {
     private final AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
     private ObjectProvider<WorkflowService> workflowService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolverProvider;
+    private ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider;
+    private ObjectProvider<ApplicationFunctionStore> applicationFunctionStoreProvider;
+    private ObjectProvider<VariableMemberAccessService> variableMemberAccessServiceProvider;
+
+    private static final Set<ObjectType> OWNED_AUTOMATION_TYPES = Set.of(
+            ObjectType.WORKFLOW,
+            ObjectType.CORRELATOR,
+            ObjectType.SCHEDULE,
+            ObjectType.PROCESS_PROGRAM
+    );
+
+    private static final Set<String> OWNED_RUNTIME_VARIABLES = Set.of(
+            "instanceState",
+            "lastRunAt",
+            "lastTriggeredAt",
+            "lastActionError",
+            "lastStatus",
+            "lastCycleAt",
+            "lastError",
+            "lastOutput"
+    );
 
     public ObjectVariableService(
             @Lazy ObjectManager objectManager,
@@ -175,6 +206,33 @@ public class ObjectVariableService {
         this.workflowService = workflowService;
     }
 
+    @Autowired(required = false)
+    void setFunctionSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolverProvider,
+            ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider,
+            ObjectProvider<ApplicationFunctionStore> applicationFunctionStoreProvider,
+            ObjectProvider<VariableMemberAccessService> variableMemberAccessServiceProvider
+    ) {
+        this.authorPrincipalResolverProvider = authorPrincipalResolverProvider;
+        this.invokeAccessServiceProvider = invokeAccessServiceProvider;
+        this.applicationFunctionStoreProvider = applicationFunctionStoreProvider;
+        this.variableMemberAccessServiceProvider = variableMemberAccessServiceProvider;
+    }
+
+    // Backwards-compatible setter overload if tests call 3-arg variant directly.
+    void setFunctionSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolverProvider,
+            ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider,
+            ObjectProvider<ApplicationFunctionStore> applicationFunctionStoreProvider
+    ) {
+        setFunctionSecurityProviders(
+                authorPrincipalResolverProvider,
+                invokeAccessServiceProvider,
+                applicationFunctionStoreProvider,
+                null
+        );
+    }
+
     /**
      * Runs {@code write} under the workflow webhook-slug guard when it changes a workflow's {@code webhookSlug} or
      * {@code status}, whatever the caller (REST, agent tools, refs, binding rules, scripts, bundles); any other
@@ -203,6 +261,8 @@ public class ObjectVariableService {
         }
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
+        boolean runtimeOnly = OWNED_RUNTIME_VARIABLES.contains(name);
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, runtimeOnly);
         rejectNonPositiveRefreshInterval(node, name, value);
         rejectNonPositiveCycleInterval(node, name, value);
         WorkflowStoredJson.rejectUnreadable(node, name, value);
@@ -217,6 +277,9 @@ public class ObjectVariableService {
         node.setVariableValue(name, value);
         Variable variable = node.getVariable(name).orElseThrow();
         objectManager.persistVariable(canonicalPath, variable);
+        if (!runtimeOnly && !"owner".equals(name)) {
+            stampOwnedObjectAuthorIfAuthenticated(node, canonicalPath);
+        }
         objectManager.bumpRevision(node);
         objectManager.recordAudit(
                 canonicalPath,
@@ -258,6 +321,8 @@ public class ObjectVariableService {
         if (existing.isEmpty()) {
             return;
         }
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
+        guardVariableAclEdit(canonicalPath, existing.get(), true);
         long revisionBefore = node.revision();
         Map<String, Object> before = variableSnapshot(existing.get());
         node.removeVariable(name);
@@ -333,6 +398,7 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
         objectManager.assertExpectedRevision(canonicalPath);
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
         long revisionBefore = node.revision();
         Variable variable = new Variable(
                 name,
@@ -404,6 +470,8 @@ public class ObjectVariableService {
         if (ObjectUiIconService.UI_ICON_VARIABLE.equals(name) || BindingStateVariables.isReserved(name)) {
             throw new IllegalArgumentException("Cannot modify reserved variable: " + name);
         }
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
+        guardVariableAclEdit(canonicalPath, variable, readRoles != null);
         Map<String, Object> before = variableDefinitionSnapshot(variable);
         boolean nextReadable = readable != null ? readable : variable.readable();
         boolean nextWritable = writable != null ? writable : variable.writable();
@@ -461,6 +529,27 @@ public class ObjectVariableService {
         }
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
+        FunctionDescriptor before = node.functions().get(function.name());
+
+        AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
+                ? authorPrincipalResolverProvider.getIfAvailable()
+                : null;
+        FunctionInvokeAccessService invokeAccess = invokeAccessServiceProvider != null
+                ? invokeAccessServiceProvider.getIfAvailable()
+                : null;
+        Authentication caller = resolver != null ? resolver.currentAuthentication() : null;
+        boolean authenticatedCaller = resolver != null && resolver.isAuthenticated(caller);
+        boolean globalAdmin = authenticatedCaller && IspfRoles.isGlobalAdmin(caller);
+        if (authenticatedCaller && !globalAdmin) {
+            if (function.runAs()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only global admin may set runAs on function " + function.name()
+                );
+            }
+            assertNonAdminCanModifyFunction(canonicalPath, function.name(), before, caller, resolver, invokeAccess, "modify");
+        }
+
         String sourceType;
         try {
             sourceType = canonicalSourceType(function.sourceType());
@@ -477,7 +566,9 @@ public class ObjectVariableService {
                     function.sourceBody(),
                     function.dataSourcePath(),
                     function.version(),
-                    function.invokeRoles()
+                    function.invokeRoles(),
+                    function.owner(),
+                    function.runAs()
             );
         }
         FunctionDescriptor toSave = function;
@@ -494,11 +585,22 @@ public class ObjectVariableService {
                             normalized,
                             function.dataSourcePath(),
                             function.version(),
-                            function.invokeRoles()
+                            function.invokeRoles(),
+                            function.owner(),
+                            function.runAs()
                     );
                 }
                 scriptValidator.validate(toSave.sourceBody());
-                scriptValidator.validateResolvedTargets(toSave.sourceBody(), canonicalPath, objectManager);
+                FunctionScriptValidator.InvokeTargetAccessChecker targetAccessChecker =
+                        (authenticatedCaller && !globalAdmin && invokeAccess != null)
+                                ? (targetPath, targetFn) -> invokeAccess.requireAuthorCanTarget(targetPath, targetFn, caller)
+                                : null;
+                scriptValidator.validateResolvedTargets(
+                        toSave.sourceBody(),
+                        canonicalPath,
+                        objectManager,
+                        targetAccessChecker
+                );
                 if (scriptValidator.containsSqlStep(toSave.sourceBody())) {
                     String canonicalDs = requireSqlDataSource(toSave.dataSourcePath());
                     // Rebuild when trimmed/omitted form differs (incl. whitespace-only → null).
@@ -512,7 +614,9 @@ public class ObjectVariableService {
                                 toSave.sourceBody(),
                                 canonicalDs,
                                 toSave.version(),
-                                toSave.invokeRoles()
+                                toSave.invokeRoles(),
+                                toSave.owner(),
+                                toSave.runAs()
                         );
                     }
                 }
@@ -561,8 +665,16 @@ public class ObjectVariableService {
                         "Function " + function.name() + ": Unknown variable: " + pulseConfig.variable());
             }
         }
+        if (authenticatedCaller) {
+            String callerName = resolver.authorName(caller);
+            if (!globalAdmin) {
+                toSave = toSave.withAuthz(callerName, false);
+            } else {
+                String effectiveOwner = callerName != null ? callerName : toSave.owner();
+                toSave = toSave.withAuthz(effectiveOwner, toSave.runAs());
+            }
+        }
         long revisionBefore = node.revision();
-        FunctionDescriptor before = node.functions().get(toSave.name());
         javaFunctionRuntimeService.syncOnSave(canonicalPath, toSave, before);
         node.addFunction(toSave);
         objectManager.persistNodeConfig(
@@ -631,11 +743,82 @@ public class ObjectVariableService {
         if (before == null) {
             return;
         }
+        AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
+                ? authorPrincipalResolverProvider.getIfAvailable()
+                : null;
+        FunctionInvokeAccessService invokeAccess = invokeAccessServiceProvider != null
+                ? invokeAccessServiceProvider.getIfAvailable()
+                : null;
+        Authentication caller = resolver != null ? resolver.currentAuthentication() : null;
+        if (resolver != null && resolver.isAuthenticated(caller) && !IspfRoles.isGlobalAdmin(caller)) {
+            assertNonAdminCanModifyFunction(canonicalPath, name, before, caller, resolver, invokeAccess, "delete");
+        }
         long revisionBefore = node.revision();
         node.removeFunction(name);
         javaFunctionRuntimeService.unregister(canonicalPath, name);
         objectManager.persistNodeConfig(node, "DELETE_FUNCTION", name, mapper.auditDiff(before, null));
         objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
+    }
+
+    private void assertNonAdminCanModifyFunction(
+            String canonicalPath,
+            String functionName,
+            FunctionDescriptor before,
+            Authentication caller,
+            AuthorPrincipalResolver resolver,
+            FunctionInvokeAccessService invokeAccess,
+            String action
+    ) {
+        if (before != null) {
+            if (before.runAs()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Non-admin cannot " + action + " elevated runAs function: " + functionName
+                );
+            }
+            if (invokeAccess != null
+                    && !invokeAccess.canInvoke(canonicalPath, before.name(), before.invokeRoles(), caller)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Non-admin cannot " + action + " function they cannot invoke: " + functionName
+                );
+            }
+        }
+        ApplicationFunctionStore store = applicationFunctionStoreProvider != null
+                ? applicationFunctionStoreProvider.getIfAvailable()
+                : null;
+        if (store != null) {
+            ApplicationFunctionHandler.DeployedFunction deployed =
+                    store.findLatest(canonicalPath, functionName).orElse(null);
+            if (deployed != null) {
+                if (deployed.runAs()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Non-admin cannot " + action + " elevated runAs deployed function: " + functionName
+                    );
+                }
+                String callerName = resolver != null ? resolver.authorName(caller) : null;
+                boolean adminOwned = resolver != null && resolver.isAdminOwner(deployed.owner());
+                boolean shadowsOtherOwner = before == null
+                        && (deployed.owner() == null
+                                || deployed.owner().isBlank()
+                                || callerName == null
+                                || !deployed.owner().equalsIgnoreCase(callerName));
+                if (adminOwned || shadowsOtherOwner) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Non-admin cannot " + action + " deployed function: " + functionName
+                    );
+                }
+                List<String> effectiveRoles = before != null ? before.invokeRoles() : List.of();
+                if (invokeAccess != null && !invokeAccess.canInvoke(canonicalPath, functionName, effectiveRoles, caller)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Non-admin cannot " + action + " deployed function they cannot invoke: " + functionName
+                    );
+                }
+            }
+        }
     }
 
     @Transactional
@@ -708,6 +891,8 @@ public class ObjectVariableService {
         long revisionBefore = node.revision();
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
+        guardVariableAclEdit(canonicalPath, variable, false);
         Map<String, Object> before = variableHistorySnapshot(variable);
         Variable updated = variable.withPolicySettings(
                 historyEnabled,
@@ -1184,6 +1369,100 @@ public class ObjectVariableService {
         }
         // Do not re-check stored outputVariable against the new target: the console saves
         // targetObjectPath and outputVariable in separate PUTs, so a paired retarget would 400.
+    }
+
+    private void guardOwnedObjectVariableEdit(
+            PlatformObject node,
+            String canonicalPath,
+            String variableName,
+            boolean runtimeOnly
+    ) {
+        if (node.type() == null || !OWNED_AUTOMATION_TYPES.contains(node.type())) {
+            return;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
+                ? authorPrincipalResolverProvider.getIfAvailable()
+                : null;
+        if (resolver == null) {
+            return;
+        }
+        Authentication caller = resolver.currentAuthentication();
+        if (!resolver.isCallerAuthEnforced(caller) || !resolver.isAuthenticated(caller)) {
+            return;
+        }
+        if ("owner".equals(variableName) && !IspfRoles.isGlobalAdmin(caller)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Non-admin cannot modify owner on " + canonicalPath
+            );
+        }
+        if (runtimeOnly) {
+            return;
+        }
+        String existingOwner = node.getVariable("owner")
+                .flatMap(Variable::value)
+                .map(r -> r.firstRow().get("value"))
+                .map(Object::toString)
+                .filter(v -> !v.isBlank())
+                .orElse(null);
+        resolver.requireCanModifyOwned(existingOwner, node.type().name().toLowerCase(java.util.Locale.ROOT), canonicalPath);
+    }
+
+    private void stampOwnedObjectAuthorIfAuthenticated(PlatformObject node, String canonicalPath) {
+        if (node.type() == null || !OWNED_AUTOMATION_TYPES.contains(node.type())) {
+            return;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
+                ? authorPrincipalResolverProvider.getIfAvailable()
+                : null;
+        if (resolver == null) {
+            return;
+        }
+        String callerName = resolver.currentAuthorName();
+        if (callerName == null || callerName.isBlank()) {
+            return;
+        }
+        Variable ownerVar = node.getVariable("owner").orElse(null);
+        if (ownerVar == null) {
+            return;
+        }
+        DataSchema ownerSchema = ownerVar.schema() != null
+                ? ownerVar.schema()
+                : DataSchema.builder("stringValue").field("value", FieldType.STRING).build();
+        objectManager.setSystemVariableValue(
+                canonicalPath,
+                "owner",
+                DataRecord.single(ownerSchema, Map.of("value", callerName))
+        );
+    }
+
+    private void guardVariableAclEdit(String canonicalPath, Variable variable, boolean checkRead) {
+        AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
+                ? authorPrincipalResolverProvider.getIfAvailable()
+                : null;
+        if (resolver == null) {
+            return;
+        }
+        Authentication caller = resolver.currentAuthentication();
+        if (!resolver.isCallerAuthEnforced(caller) || !resolver.isAuthenticated(caller) || IspfRoles.isGlobalAdmin(caller)) {
+            return;
+        }
+        VariableMemberAccessService memberAccess = variableMemberAccessServiceProvider != null
+                ? variableMemberAccessServiceProvider.getIfAvailable()
+                : null;
+        if (memberAccess != null && !memberAccess.canWrite(variable, canonicalPath, caller)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cannot modify or delete protected variable: " + variable.name()
+            );
+        }
+        if (checkRead && !variable.readRoles().isEmpty() && memberAccess != null
+                && !memberAccess.canRead(canonicalPath, variable.name(), caller)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cannot modify readRoles of unreadable variable: " + variable.name()
+            );
+        }
     }
 
     private static void assertUserVariable(String name) {

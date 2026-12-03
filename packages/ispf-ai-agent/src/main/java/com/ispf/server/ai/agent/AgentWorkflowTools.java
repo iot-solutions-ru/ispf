@@ -3,12 +3,14 @@ package com.ispf.server.ai.agent;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.persistence.WorkflowInstanceRepository;
 import com.ispf.server.persistence.entity.WorkflowInstanceEntity;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.workflow.WorkflowInstanceCancelService;
+import com.ispf.server.workflow.WorkflowInstanceNotFoundException;
 import com.ispf.server.workflow.WorkflowService;
 import tools.jackson.databind.ObjectMapper;
 
@@ -50,7 +52,7 @@ final class AgentWorkflowTools {
                         objectMapper
                 ),
                 listWorkflowStepsTool(workflowService, objectAccessService, tenantScopeService),
-                cancelWorkflowInstanceTool(cancelService, objectAccessService, tenantScopeService),
+                cancelWorkflowInstanceTool(workflowService, cancelService, objectAccessService, tenantScopeService),
                 signalWorkflowInstanceTool(workflowService, objectAccessService, tenantScopeService)
         );
     }
@@ -113,7 +115,8 @@ final class AgentWorkflowTools {
                     return Map.of("status", "ERROR", "error", "Not a writable WORKFLOW: " + path);
                 }
                 try {
-                    WorkflowService.WorkflowView saved = workflowService.saveBpmn(path, bpmnXml);
+                    WorkflowService.WorkflowView saved = callCheckedWithPrincipal(auth, path, () ->
+                            workflowService.saveBpmn(path, bpmnXml));
                     return Map.of("status", "OK", "workflow", workflowSummary(saved));
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());
@@ -146,14 +149,15 @@ final class AgentWorkflowTools {
                     return Map.of("status", "ERROR", "error", "path is required");
                 }
                 var auth = context.authentication();
-                if (!requireWorkflowWrite(path, auth, objectTreePort, objectAccessService, tenantScopeService)) {
-                    return Map.of("status", "ERROR", "error", "Not a writable WORKFLOW: " + path);
+                if (!requireWorkflowInvoke(path, auth, objectTreePort, objectAccessService, tenantScopeService)) {
+                    return Map.of("status", "ERROR", "error", "Not an invokable WORKFLOW: " + path);
                 }
                 try {
                     String trigger = stringArg(arguments, "triggerObjectPath");
-                    WorkflowService.WorkflowView result = trigger.isBlank()
-                            ? workflowService.runWorkflow(path)
-                            : workflowService.runWorkflow(path, trigger);
+                    WorkflowService.WorkflowView result = callCheckedWithPrincipal(auth, path, () ->
+                            trigger.isBlank()
+                                    ? workflowService.runWorkflow(path)
+                                    : workflowService.runWorkflow(path, trigger));
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("status", "OK");
                     response.put("workflow", workflowSummary(result));
@@ -191,8 +195,8 @@ final class AgentWorkflowTools {
                     return Map.of("status", "ERROR", "error", "path is required");
                 }
                 var auth = context.authentication();
-                if (!requireWorkflowWrite(path, auth, objectTreePort, objectAccessService, tenantScopeService)) {
-                    return Map.of("status", "ERROR", "error", "Not a writable WORKFLOW: " + path);
+                if (!requireWorkflowInvoke(path, auth, objectTreePort, objectAccessService, tenantScopeService)) {
+                    return Map.of("status", "ERROR", "error", "Not an invokable WORKFLOW: " + path);
                 }
                 try {
                     Map<String, String> input = new LinkedHashMap<>();
@@ -204,7 +208,8 @@ final class AgentWorkflowTools {
                             }
                         });
                     }
-                    return workflowService.invokeWorkflowTool(path, input);
+                    return callCheckedWithPrincipal(auth, path, () ->
+                            workflowService.invokeWorkflowTool(path, input));
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage());
                 }
@@ -234,7 +239,15 @@ final class AgentWorkflowTools {
                 if (instanceId.isBlank()) {
                     return Map.of("status", "ERROR", "error", "instanceId is required");
                 }
+                var auth = context.authentication();
                 try {
+                    String wfPath = workflowService.findWorkflowPathForInstance(instanceId).orElse(null);
+                    if (wfPath != null) {
+                        if (!tenantScopeService.isPathVisible(wfPath, auth)) {
+                            throw new WorkflowInstanceNotFoundException(instanceId);
+                        }
+                        objectAccessService.requireRead(wfPath, auth);
+                    }
                     List<Map<String, Object>> steps = workflowService.listSteps(instanceId);
                     return Map.of("status", "OK", "steps", steps);
                 } catch (Exception ex) {
@@ -274,7 +287,8 @@ final class AgentWorkflowTools {
                 }
                 try {
                     WorkflowLifecycleStatus lifecycle = WorkflowLifecycleStatus.valueOf(status.trim().toUpperCase(Locale.ROOT));
-                    WorkflowService.WorkflowView saved = workflowService.updateStatus(path, lifecycle);
+                    WorkflowService.WorkflowView saved = FunctionInvocationScope.callWithPrincipal(auth, path, null, () ->
+                            workflowService.updateStatus(path, lifecycle));
                     return Map.of("status", "OK", "workflow", workflowSummary(saved));
                 } catch (IllegalArgumentException ex) {
                     return Map.of("status", "ERROR", "error", "Invalid status: " + status);
@@ -354,6 +368,7 @@ final class AgentWorkflowTools {
     }
 
     private static PlatformAgentTool cancelWorkflowInstanceTool(
+            WorkflowService workflowService,
             WorkflowInstanceCancelService cancelService,
             ObjectAccessService objectAccessService,
             TenantScopeService tenantScopeService
@@ -375,13 +390,22 @@ final class AgentWorkflowTools {
                 if (instanceId.isBlank()) {
                     return Map.of("status", "ERROR", "error", "instanceId is required");
                 }
+                var auth = context.authentication();
                 try {
-                    Map<String, Object> result = cancelService.cancel(
-                            instanceId,
-                            stringArg(arguments, "reason"),
-                            stringArg(arguments, "detailJson"),
-                            stringArg(arguments, "cancelledBy")
-                    );
+                    String wfPath = workflowService.findWorkflowPathForInstance(instanceId).orElse(null);
+                    if (wfPath != null) {
+                        if (!tenantScopeService.isPathVisible(wfPath, auth)) {
+                            throw new WorkflowInstanceNotFoundException(instanceId);
+                        }
+                        objectAccessService.requireWrite(wfPath, auth);
+                    }
+                    Map<String, Object> result = callCheckedWithPrincipal(auth, wfPath, () ->
+                            cancelService.cancel(
+                                    instanceId,
+                                    stringArg(arguments, "reason"),
+                                    stringArg(arguments, "detailJson"),
+                                    stringArg(arguments, "cancelledBy")
+                            ));
                     Map<String, Object> response = new LinkedHashMap<>(result);
                     response.put("status", "OK");
                     return response;
@@ -415,12 +439,21 @@ final class AgentWorkflowTools {
                 if (instanceId.isBlank() || signal.isBlank()) {
                     return Map.of("status", "ERROR", "error", "instanceId and signal are required");
                 }
+                var auth = context.authentication();
                 try {
-                    Map<String, Object> result = workflowService.deliverSignal(
-                            instanceId,
-                            signal,
-                            stringArg(arguments, "operatorId")
-                    );
+                    String wfPath = workflowService.findWorkflowPathForInstance(instanceId).orElse(null);
+                    if (wfPath != null) {
+                        if (!tenantScopeService.isPathVisible(wfPath, auth)) {
+                            throw new WorkflowInstanceNotFoundException(instanceId);
+                        }
+                        objectAccessService.requireMemberInvoke(wfPath, "workflow", wfPath, List.of(), auth);
+                    }
+                    Map<String, Object> result = callCheckedWithPrincipal(auth, wfPath, () ->
+                            workflowService.deliverSignal(
+                                    instanceId,
+                                    signal,
+                                    stringArg(arguments, "operatorId")
+                            ));
                     Map<String, Object> response = new LinkedHashMap<>(result);
                     response.put("status", "OK");
                     return response;
@@ -451,6 +484,33 @@ final class AgentWorkflowTools {
         }
     }
 
+    private static <T> T callCheckedWithPrincipal(
+            org.springframework.security.core.Authentication auth,
+            String objectPath,
+            CheckedWorkflowCall<T> action
+    ) throws Exception {
+        final Exception[] failure = new Exception[1];
+        T result = FunctionInvocationScope.callWithPrincipal(auth, objectPath, null, () -> {
+            try {
+                return action.call();
+            } catch (RuntimeException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                failure[0] = ex;
+                return null;
+            }
+        });
+        if (failure[0] != null) {
+            throw failure[0];
+        }
+        return result;
+    }
+
+    @FunctionalInterface
+    private interface CheckedWorkflowCall<T> {
+        T call() throws Exception;
+    }
+
     private static boolean requireWorkflowWrite(
             String path,
             org.springframework.security.core.Authentication auth,
@@ -462,6 +522,21 @@ final class AgentWorkflowTools {
             return false;
         }
         objectAccessService.requireWrite(path, auth);
+        PlatformObject node = objectTreePort.require(path);
+        return node.type() == ObjectType.WORKFLOW;
+    }
+
+    private static boolean requireWorkflowInvoke(
+            String path,
+            org.springframework.security.core.Authentication auth,
+            ObjectTreePort objectTreePort,
+            ObjectAccessService objectAccessService,
+            TenantScopeService tenantScopeService
+    ) {
+        if (!tenantScopeService.isPathVisible(path, auth)) {
+            return false;
+        }
+        objectAccessService.requireMemberInvoke(path, "workflow", path, List.of(), auth);
         PlatformObject node = objectTreePort.require(path);
         return node.type() == ObjectType.WORKFLOW;
     }
