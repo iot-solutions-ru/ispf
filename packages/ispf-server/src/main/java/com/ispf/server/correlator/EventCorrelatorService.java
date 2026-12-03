@@ -930,9 +930,11 @@ public class EventCorrelatorService {
     }
 
     /**
-     * Direct variable write. Correlator create and update already check an SMS or email target
-     * and then store the action themselves. A blank target stays allowed. When notification
-     * checks are not wired, the write is left to the caller instead of failing the request.
+     * Direct variable write. Checks the format of an SMS or email target the same way correlator
+     * create and update do. An empty or blank target is rejected earlier, by
+     * {@code validateExternalCorrelatorFields} with the same {@code actionTarget is required} message as
+     * create. When notification checks are not wired, the format check is skipped instead of failing
+     * the request.
      */
     public void validateExternalActionTarget(PlatformObject node, String name, DataRecord value) {
         if (node == null
@@ -943,9 +945,10 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
+        if (raw == null || ("actionType".equals(name) && !(raw instanceof String))) {
             return;
         }
+        String text = String.valueOf(raw);
         String type = "actionType".equals(name) ? text : storedText(node, "actionType");
         String target = "actionTarget".equals(name) ? text : storedText(node, "actionTarget");
         if (notificationDispatchService == null) {
@@ -1038,7 +1041,9 @@ public class EventCorrelatorService {
      * {@code eventName} and {@code secondEventName} are checked against the stored pattern fields, and
      * {@code actionType}, {@code actionTarget} and {@code targetObjectPath} against each other (webhook URL,
      * fire event, report, workflow, and {@code SET_VARIABLE} assignment with its object path).
-     * {@code SEND_EMAIL} and {@code SEND_SMS} targets are checked by {@code validateExternalActionTarget}.
+     * An empty, blank or {@code null} target is rejected for every action type, including
+     * {@code SEND_EMAIL} and {@code SEND_SMS}; the format of an email or SMS target is checked by
+     * {@code validateExternalActionTarget}.
      * Because each write is checked against the stored value of the other field, the action type and its
      * target cannot be switched to an incompatible pair one variable at a time; correlator update changes
      * them together.
@@ -1054,10 +1059,19 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
-            if ("patternType".equals(name) || "actionType".equals(name)) {
-                throw new IllegalArgumentException("Unknown " + name + ": " + raw);
+        String text;
+        if (raw instanceof String stringValue) {
+            text = stringValue;
+        } else if ("patternType".equals(name) || "actionType".equals(name)) {
+            throw new IllegalArgumentException("Unknown " + name + ": " + raw);
+        } else if ("actionTarget".equals(name)) {
+            if (raw == null) {
+                throw new IllegalArgumentException("actionTarget is required");
             }
+            // Variable.setValue projects a non-string cell onto a declared STRING field with
+            // String.valueOf (Variable.coerceCell), so check the text that would be stored.
+            text = String.valueOf(raw);
+        } else {
             return;
         }
         switch (name) {
@@ -1129,11 +1143,11 @@ public class EventCorrelatorService {
         } catch (IllegalArgumentException ex) {
             return;
         }
-        if (actionType == CorrelatorActionType.SEND_EMAIL || actionType == CorrelatorActionType.SEND_SMS) {
-            return;
-        }
         if (actionTarget.isBlank()) {
             throw new IllegalArgumentException("actionTarget is required");
+        }
+        if (actionType == CorrelatorActionType.SEND_EMAIL || actionType == CorrelatorActionType.SEND_SMS) {
+            return;
         }
         if (actionType == CorrelatorActionType.SET_VARIABLE && !actionTarget.contains("=")) {
             throw new IllegalArgumentException("actionTarget must be variableName=value for SET_VARIABLE");
