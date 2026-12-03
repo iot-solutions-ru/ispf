@@ -210,6 +210,42 @@ class AssembleTest(unittest.TestCase):
         self.assertEqual(assemble.unreleased_body(ru), "")
         self.assertEqual(ru.count("## [1.2.3]"), 1)
 
+    def test_failure_writes_neither_changelog(self) -> None:
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- English fragment.\n",
+            "### Добавлено\n\n- Русский фрагмент.\n",
+        )
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8").replace(
+            "## [1.0.19]",
+            "## [1.2.3] - 2026-12-01\n\n### Добавлено\n\n- Уже собрано.\n\n## [1.0.19]",
+            1,
+        )
+        assemble.RU_CHANGELOG.write_text(ru, encoding="utf-8")
+        before_en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        before_ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        with self.assertRaises(assemble.FragmentError):
+            assemble.assemble("1.2.3", "2026-12-03", dry_run=False)
+        self.assertEqual(assemble.EN_CHANGELOG.read_text(encoding="utf-8"), before_en)
+        self.assertEqual(assemble.RU_CHANGELOG.read_text(encoding="utf-8"), before_ru)
+        self.assertTrue((assemble.EN_DIR / "added-one.md").exists())
+        self.assertTrue((assemble.RU_DIR / "added-one.md").exists())
+
+    def test_empty_category_stub_does_not_create_version_heading(self) -> None:
+        assemble.EN_CHANGELOG.write_text(
+            EN_TEMPLATE.replace("### Added\n\n- already noted\n\n", "### Added\n\n"),
+            encoding="utf-8",
+        )
+        assemble.RU_CHANGELOG.write_text(
+            RU_TEMPLATE.replace("### Добавлено\n\n- уже было\n\n", "### Добавлено\n\n"),
+            encoding="utf-8",
+        )
+        self.assertFalse(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        en = assemble.EN_CHANGELOG.read_text(encoding="utf-8")
+        ru = assemble.RU_CHANGELOG.read_text(encoding="utf-8")
+        self.assertNotIn("## [1.2.3]", en)
+        self.assertNotIn("## [1.2.3]", ru)
+
     def test_dry_run_does_not_print_a_trailing_separator(self) -> None:
         self._write_pair(
             "added-one.md",

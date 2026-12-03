@@ -320,11 +320,16 @@ def _validate() -> list[Path]:
     return en_files
 
 
-def _has_notes(fragment_section: str, pending: str) -> bool:
-    """True when this language has fragment bullets or Unreleased notes to move."""
-    if pending.strip():
-        return True
-    return bool(_body_after_release_heading(fragment_section).strip())
+def _has_notes(fragment_section: str, pending: str, version: str, date: str, lang: str) -> bool:
+    """True when assemble would write more than a ``## [version]`` heading.
+
+    An empty ``### Added`` stub is not a note: parsing drops it, and writing
+    the heading alone would block a later assemble of that version.
+    """
+    if not pending.strip() and not _body_after_release_heading(fragment_section).strip():
+        return False
+    composed = compose_version_section(fragment_section, pending, version, date, lang)
+    return bool(_body_after_release_heading(composed).strip())
 
 
 def assemble(version: str, date: str, *, dry_run: bool) -> bool:
@@ -337,32 +342,37 @@ def assemble(version: str, date: str, *, dry_run: bool) -> bool:
         (EN_CHANGELOG, en_section, en_pending, "en", True),
         (RU_CHANGELOG, ru_section, ru_pending, "ru", False),
     )
-    if not any(_has_notes(section, pending) for _path, section, pending, _lang, _link in sides):
+    def notable(section: str, pending: str, lang: str) -> bool:
+        return _has_notes(section, pending, version, date, lang)
+
+    if not any(notable(section, pending, lang) for _path, section, pending, lang, _link in sides):
         print("No changelog fragments and [Unreleased] is empty.")
         return False
     if dry_run:
         blocks = [
             compose_version_section(section, pending, version, date, lang).rstrip("\n")
             for _path, section, pending, lang, _link in sides
-            if _has_notes(section, pending)
+            if notable(section, pending, lang)
         ]
         if blocks:
             print("\n---\n".join(blocks))
         return False
-    wrote = False
+    # Build every side before writing any file. A failure on the second
+    # language must not leave the first changelog already rewritten.
+    planned: list[tuple[Path, str]] = []
     skipped: list[str] = []
     for path, section, pending, lang, link in sides:
-        # Do not plant a heading-only "## [version]" in the language that has
-        # nothing to move. A later assemble of that same version would then
-        # refuse to accept notes, because the empty heading already exists.
-        if not _has_notes(section, pending):
-            skipped.append("CHANGELOG.md" if lang == "en" else "docs/ru/changelog.md")
+        label = "CHANGELOG.md" if lang == "en" else "docs/ru/changelog.md"
+        if not notable(section, pending, lang):
+            skipped.append(label)
             continue
         updated, previous = insert_release(path.read_text(encoding="utf-8"), section, version, date, lang)
         if link:
             updated = add_compare_link(updated, version, previous)
+        planned.append((path, updated))
+    for path, updated in planned:
         path.write_text(updated, encoding="utf-8")
-        wrote = True
+    wrote = bool(planned)
     if wrote and skipped:
         print(
             "warning: left unchanged (no fragments and no [Unreleased] notes): "
