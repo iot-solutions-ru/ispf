@@ -1040,7 +1040,7 @@ public class EventCorrelatorService {
      * {@code eventName} and {@code secondEventName} are checked against the stored pattern fields, and
      * {@code actionType}, {@code actionTarget} and {@code targetObjectPath} against each other (webhook URL,
      * fire event, report, workflow, and {@code SET_VARIABLE} assignment with its object path).
-     * An empty or blank target is rejected for every action type, including {@code SEND_EMAIL} and {@code SEND_SMS}; the
+     * An empty, blank or {@code null} target is rejected for every action type, including {@code SEND_EMAIL} and {@code SEND_SMS}; the
      * format of an email or SMS target is checked by {@code validateExternalActionTarget}.
      * Because each write is checked against the stored value of the other field, the action type and its
      * target cannot be switched to an incompatible pair one variable at a time; correlator update changes
@@ -1060,6 +1060,9 @@ public class EventCorrelatorService {
         if (!(raw instanceof String text)) {
             if ("patternType".equals(name) || "actionType".equals(name)) {
                 throw new IllegalArgumentException("Unknown " + name + ": " + raw);
+            }
+            if (raw == null && "actionTarget".equals(name)) {
+                throw new IllegalArgumentException("actionTarget is required");
             }
             return;
         }

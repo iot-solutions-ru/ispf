@@ -203,6 +203,12 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
     }
 
     @Test
+    void nullTargetIsRejectedForSmsAndEmail() {
+        assertNullTargetRejected("SEND_SMS", VALID_TARGET);
+        assertNullTargetRejected("SEND_EMAIL", VALID_EMAIL_TARGET);
+    }
+
+    @Test
     void smsActionTypeWithBlankStoredTargetIsRejected() {
         assertActionTypeRejected("SEND_SMS");
     }
@@ -302,6 +308,23 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
                         ADMIN,
                         HttpHeaders.EMPTY
                 )
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("actionTarget is required", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionTarget"), any());
+    }
+
+    private void assertNullTargetRejected(String actionType, String storedTarget) {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(actionType, storedTarget));
+        Map<String, Object> row = new java.util.HashMap<>();
+        row.put("value", null);
+        DataRecord nullValue = DataRecord.single(textSchema("actionTarget"), row);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, "actionTarget", nullValue, ADMIN, HttpHeaders.EMPTY)
         );
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
