@@ -253,6 +253,40 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * Direct variable write. An unparseable action hides the stored invoke target on read.
+     * A blank value stays allowed. A non-blank value must be a JSON object.
+     */
+    public static void validateExternalActionJson(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.SCHEDULE
+                || !"actionJson".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof String text)) {
+            throw new IllegalArgumentException("Invalid schedule actionJson");
+        }
+        if (text.isBlank()) {
+            return;
+        }
+        try {
+            Object parsed = new ObjectMapper().readValue(text, Object.class);
+            if (!(parsed instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException("Invalid schedule actionJson");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid schedule actionJson", ex);
+        }
+    }
+
     private static void requirePositiveInterval(Long intervalMs) {
         if (intervalMs != null && intervalMs <= 0) {
             throw new IllegalArgumentException("intervalMs must be positive");
