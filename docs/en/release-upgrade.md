@@ -140,7 +140,7 @@ Schedules, workflows, correlators, process programs, binding rules and MQTT ingr
 
 After the upgrade:
 
-1. Review what was assigned to `ispf:system`. To narrow an artifact to a person's rights, have that person re-save it (the owner becomes the account that saves it; an admin-owned artifact can only be changed by an admin).
+1. Review what was assigned to `ispf:system`. To narrow an artifact to a person's rights, have that person re-save it (the owner becomes the account that saves it). An admin-owned artifact can only be changed by an admin; an `ispf:system` artifact inside a tenant can also be changed by that tenant's `tenant-admin`.
 2. Watch for WARN lines `Automation at <path> has no owner` and `... is owned by '<name>', who is not in the user store`. Such an artifact does nothing that needs a permission until an appropriate account re-saves it.
 3. Before deleting a user account, re-save the automations that user owns under another account: once the account is gone they run with no roles. A disabled owner is refused outright.
 4. Accounts that exist only in an external identity provider (OIDC/Keycloak) and not in the ISPF user store count as unknown owners. Re-save their automations under a local account.

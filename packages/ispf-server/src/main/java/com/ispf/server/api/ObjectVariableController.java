@@ -511,7 +511,7 @@ public class ObjectVariableController {
                 .filter(v -> !v.isBlank())
                 .orElse(null);
         boolean adminOwner = resolver != null
-                ? resolver.isAdminOwner(owner)
+                ? resolver.isOwnerProtectedFromCaller(owner, node.path())
                 : com.ispf.server.spi.AuthorInvocationScope.isSystemOwner(owner);
         if (adminOwner) {
             throw new ResponseStatusException(

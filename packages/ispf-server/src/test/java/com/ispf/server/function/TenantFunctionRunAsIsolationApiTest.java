@@ -276,6 +276,99 @@ class TenantFunctionRunAsIsolationApiTest {
                 .doesNotContain("ROLE_admin");
     }
 
+    @Test
+    void systemOwnedTenantAutomationIsEditableByThatTenantsAdminOnly() throws Exception {
+        String admin = login("admin", "admin");
+        String tenantId = "sys" + suffix();
+        mockMvc.perform(post("/api/v1/tenants")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "tenantId": "%s", "displayName": "Sys", "enabled": true }
+                                """.formatted(tenantId)))
+                .andExpect(status().isOk());
+        String tenantAdmin = tenantUser(admin, tenantId, "sysadm_" + suffix(), "tenant-admin");
+        String tenantDeveloper = tenantUser(admin, tenantId, "sysdev_" + suffix(), "developer");
+        String tenantAdminToken = login(tenantAdmin, "Password123!");
+        String tenantDeveloperToken = login(tenantDeveloper, "Password123!");
+
+        String deviceName = "sys_dev_" + suffix();
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.tenant.%s.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(tenantId, deviceName, deviceName)))
+                .andExpect(status().isOk());
+
+        String scheduleId = "sys_sched_" + suffix();
+        String scheduleBody = """
+                {
+                  "scheduleId": "%s",
+                  "displayName": "Provisioned",
+                  "enabled": false,
+                  "intervalMs": 60000,
+                  "objectPath": "root.platform.devices.%s",
+                  "functionName": "run"
+                }
+                """.formatted(scheduleId, deviceName);
+        mockMvc.perform(post("/api/v1/platform-schedules")
+                        .header("Authorization", "Bearer " + tenantAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(scheduleBody))
+                .andExpect(status().isOk());
+        String canonicalSchedule = "root.tenant." + tenantId + ".platform.schedules." + scheduleId;
+        com.ispf.core.object.Variable ownerVar = objectManager.require(canonicalSchedule).getVariable("owner")
+                .orElseThrow();
+        objectManager.setSystemVariableValue(canonicalSchedule, "owner", com.ispf.core.model.DataRecord.single(
+                ownerVar.schema(), java.util.Map.of("value", com.ispf.server.spi.AuthorInvocationScope.SYSTEM_OWNER)));
+
+        String virtualSchedule = "root.platform.schedules." + scheduleId;
+        mockMvc.perform(put("/api/v1/platform-schedules/by-path")
+                        .header("Authorization", "Bearer " + tenantDeveloperToken)
+                        .param("path", virtualSchedule)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(scheduleBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("admin-owned schedule")));
+
+        mockMvc.perform(put("/api/v1/platform-schedules/by-path")
+                        .header("Authorization", "Bearer " + tenantAdminToken)
+                        .param("path", virtualSchedule)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(scheduleBody))
+                .andExpect(status().isOk());
+        assertThat(objectManager.require(canonicalSchedule).getVariable("owner")
+                .flatMap(com.ispf.core.object.Variable::value)
+                .map(r -> String.valueOf(r.firstRow().get("value")))
+                .orElse(null)).isEqualTo(tenantAdmin);
+    }
+
+    private String tenantUser(String adminToken, String tenantId, String username, String role) throws Exception {
+        mockMvc.perform(post("/api/v1/security/users")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "Password123!",
+                                  "displayName": "Tenant user",
+                                  "roles": ["%s"],
+                                  "enabled": true
+                                }
+                                """.formatted(username, role)))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/tenants/" + tenantId + "/users/" + username)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        return username;
+    }
+
     private String login(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

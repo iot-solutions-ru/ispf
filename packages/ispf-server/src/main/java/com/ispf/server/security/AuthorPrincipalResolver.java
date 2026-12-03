@@ -185,12 +185,38 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
         if (IspfRoles.isGlobalAdmin(caller)) {
             return;
         }
-        if (isAdminOwner(existingOwner)) {
+        if (isOwnerProtectedFromCaller(existingOwner, targetPath)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Non-admin cannot modify admin-owned " + artifactKind + ": " + targetPath
             );
         }
+    }
+
+    /**
+     * True when the current non-global-admin caller must not modify or delete an artifact owned by
+     * {@code existingOwner} at {@code targetPath}: the owner is an admin, except that inside a tenant partition
+     * {@link #SYSTEM_OWNER} only ever runs as {@code tenant-admin} of that tenant, so that tenant's own
+     * {@code tenant-admin} gains nothing by editing it. Every other non-admin stays blocked.
+     */
+    public boolean isOwnerProtectedFromCaller(String existingOwner, String targetPath) {
+        return isAdminOwner(existingOwner)
+                && !isTenantAdminOfSystemOwnedTenantArtifact(existingOwner, targetPath, currentAuthentication());
+    }
+
+    private boolean isTenantAdminOfSystemOwnedTenantArtifact(String existingOwner, String targetPath, Authentication caller) {
+        if (!AuthorInvocationScope.isSystemOwner(existingOwner) || !IspfRoles.isTenantAdmin(caller)
+                || tenantScopeService == null) {
+            return false;
+        }
+        Optional<String> callerTenant = tenantScopeService.resolveTenantId(caller);
+        if (callerTenant.isEmpty()) {
+            return false;
+        }
+        ObjectTreeTenantContext.Scope ctx = ObjectTreeTenantContext.current();
+        Optional<String> artifactTenant = parseTenantIdFromPath(targetPath)
+                .or(() -> ctx.isTenant() ? Optional.ofNullable(ctx.tenantId()) : Optional.empty());
+        return artifactTenant.isPresent() && artifactTenant.get().equals(callerTenant.get());
     }
 
     /**

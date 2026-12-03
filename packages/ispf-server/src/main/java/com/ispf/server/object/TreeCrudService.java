@@ -331,7 +331,7 @@ public class TreeCrudService {
                             .map(Object::toString)
                             .filter(v -> !v.isBlank())
                             .orElse(null);
-                    if (resolver.isAdminOwner(owner)) {
+                    if (resolver.isOwnerProtectedFromCaller(owner, candidatePath)) {
                         throw new ResponseStatusException(
                                 HttpStatus.FORBIDDEN,
                                 "Non-admin cannot delete admin-owned "
@@ -355,7 +355,7 @@ public class TreeCrudService {
                 }
                 if (rulesService != null) {
                     for (BindingRule rule : rulesService.readRules(node)) {
-                        if (resolver.isAdminOwner(rule.author())) {
+                        if (resolver.isOwnerProtectedFromCaller(rule.author(), candidatePath)) {
                             throw new ResponseStatusException(
                                     HttpStatus.FORBIDDEN,
                                     "Non-admin cannot delete object holding admin-authored binding rule "
