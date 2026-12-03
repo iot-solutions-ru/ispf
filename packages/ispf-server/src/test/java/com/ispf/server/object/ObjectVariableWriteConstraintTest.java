@@ -26,6 +26,7 @@ import com.ispf.server.tenant.TenantScopeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
@@ -153,6 +154,9 @@ class ObjectVariableWriteConstraintTest {
         assertThat(schedule.getVariable("intervalMs").orElseThrow().value().orElseThrow().firstRow().get("value"))
                 .isEqualTo(120_000);
         verify(objectManager).persistVariable(eq(PATH), any());
+        ArgumentCaptor<DataRecord> audited = ArgumentCaptor.forClass(DataRecord.class);
+        verify(mapper).auditDiff(any(), audited.capture());
+        assertThat(audited.getValue().firstRow().get("value")).isEqualTo(120_000);
     }
 
     @Test

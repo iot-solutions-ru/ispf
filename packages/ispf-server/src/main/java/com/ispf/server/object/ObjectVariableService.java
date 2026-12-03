@@ -314,7 +314,7 @@ public class ObjectVariableService {
                 name,
                 revisionBefore,
                 node.revision(),
-                mapper.auditDiff(before, value)
+                mapper.auditDiff(before, normalized)
         );
         objectManager.publishConfigChange(
                 ObjectChangeEvent.variableUpdated(
@@ -323,7 +323,7 @@ public class ObjectVariableService {
                         false,
                         true,
                         observedAt,
-                        value,
+                        normalized,
                         variable.includePreviousValueInEvent() ? before : null
                 ),
                 node
