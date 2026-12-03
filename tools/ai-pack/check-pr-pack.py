@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build as pack_build  # noqa: E402
 
 AUTOMATION_BRANCH = "automation/context-pack"
-AUTOMATION_AUTHOR = "github-actions[bot]"
 
 
 def copies_identical(root: Path) -> str | None:
@@ -55,18 +54,16 @@ def _same_repository(head_repo: str, base_repo: str) -> bool:
 def pack_paths_in_diff(
     changed_paths: list[str],
     head_ref: str,
-    author: str,
     head_repo: str = "",
     base_repo: str = "",
 ) -> list[str]:
     """Paths in ``changed_paths`` that a normal pull request must not touch.
 
-    ``author`` is kept for callers. ``automation/context-pack`` is exempt only
-    when ``head_repo`` is this repository (``base_repo``). A fork can reuse the
-    branch name; ``github.head_ref`` does not include the owner. A missing head
-    repository is not exempt.
+    ``automation/context-pack`` is exempt only when ``head_repo`` is this
+    repository (``base_repo``). A fork can reuse the branch name;
+    ``github.head_ref`` does not include the owner. A missing head repository
+    is not exempt.
     """
-    del author
     banned = set(pack_build.COMMITTED_PACK_RELATIVE)
     hit = [path for path in changed_paths if path in banned]
     if not hit:
@@ -138,7 +135,6 @@ def main(argv: list[str] | None = None) -> int:
     hit = pack_paths_in_diff(
         changed,
         os.environ.get("PR_HEAD_REF", ""),
-        os.environ.get("PR_AUTHOR", ""),
         os.environ.get("PR_HEAD_REPO", ""),
         repo,
     )
