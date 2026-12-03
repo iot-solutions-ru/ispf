@@ -150,7 +150,7 @@ Send it as `Authorization: Bearer <token>`. `ISPF_BASE_URL` must be that same or
 
 ## A schedule `actionType` write returns `Invalid schedule actionJson`
 
-The stored `actionJson` is not valid JSON, so the type cannot be checked against it. Clear `actionJson` first with `PUT /api/v1/objects/by-path/variables` and the value `{}` or a blank string. Then write `actionType`, then the new payload. A `write_point` payload is accepted only after `actionType` is `write_point`. The object editor and a backup import write that pair together.
+The stored `actionJson` is not valid JSON, so the type cannot be checked against it. Clear `actionJson` first with `PUT /api/v1/objects/by-path/variables` and the value `{}` or a blank string. Then write `actionType`, then the new payload. A `write_point` payload is accepted only after `actionType` is `write_point`. The object editor and a backup import write that pair together. A schedule with no action does not record `lastError` on each tick.
 
 ## Related
 

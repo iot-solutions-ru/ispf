@@ -459,16 +459,17 @@ public class ScheduleObjectService {
      * Both fields are then stored together, so the node never keeps a mismatched pair.
      */
     private StoredAction normalizeIncomingActionPair(String actionType, String actionJson) {
-        String type = effectiveActionType(actionType);
+        String requested = actionType == null ? "" : actionType.trim();
+        String type = requested.isEmpty() ? ACTION_INVOKE_FUNCTION : requested;
         if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type)) {
             throw new IllegalArgumentException("Unknown actionType: " + type);
         }
         if (actionJson == null || actionJson.isBlank()) {
-            return new StoredAction(type, "");
+            return new StoredAction(blankTypeStaysBlank(requested, type), "");
         }
         Map<String, Object> action = readActionObject(actionJson);
         if (isBlankAction(action)) {
-            return new StoredAction(type, actionJson);
+            return new StoredAction(blankTypeStaysBlank(requested, type), actionJson);
         }
         if (ACTION_WRITE_POINT.equals(type)) {
             if (!isWritePointShape(action)) {
@@ -491,6 +492,14 @@ public class ScheduleObjectService {
      * object and function): write that, then the new type, then the new payload. Bundle
      * {@link #upsert} does not use this gap; it stores a checked pair in one call.
      */
+    /**
+     * A blank requested type with a blank action stays blank. Storing {@code invoke_function}
+     * would make the tick parse that empty payload and record {@code lastError} on every poll.
+     */
+    private static String blankTypeStaysBlank(String requested, String effective) {
+        return requested.isEmpty() ? "" : effective;
+    }
+
     private static String effectiveActionType(String actionType) {
         String type = actionType == null ? "" : actionType.trim();
         return type.isEmpty() ? ACTION_INVOKE_FUNCTION : type;

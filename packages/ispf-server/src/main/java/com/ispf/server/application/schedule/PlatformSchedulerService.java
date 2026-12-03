@@ -272,12 +272,39 @@ public class PlatformSchedulerService {
 
     private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
             throws Exception {
+        if (hasNoScheduleAction(objectMapper, actionJson)) {
+            return;
+        }
         if (ScheduleObjectService.ACTION_INVOKE_FUNCTION.equals(actionType)) {
             executeInvokeFunction(actionJson, scheduleRef, tickAt);
             return;
         }
         if (ScheduleObjectService.ACTION_WRITE_POINT.equals(actionType)) {
             executeWritePoint(actionJson);
+        }
+    }
+
+    /**
+     * A blank payload, {@code {}}, or an action with no object, function, or point is not a tick.
+     * Unreadable JSON is left for the action runner so the schedule records {@code lastError}.
+     */
+    static boolean hasNoScheduleAction(ObjectMapper objectMapper, String actionJson) {
+        if (actionJson == null || actionJson.isBlank()) {
+            return true;
+        }
+        try {
+            Object parsed = objectMapper.readValue(actionJson, Map.class);
+            if (!(parsed instanceof Map<?, ?> action) || action.isEmpty()) {
+                return true;
+            }
+            String objectPath = action.get("objectPath") instanceof String path ? path.trim() : "";
+            String functionName = action.get("functionName") instanceof String name ? name.trim() : "";
+            String pointId = action.get("pointId") instanceof String point ? point.trim() : "";
+            boolean hasFields = action.get("fields") instanceof Map<?, ?> fields && !fields.isEmpty();
+            return objectPath.isEmpty() && functionName.isEmpty() && pointId.isEmpty()
+                    && !hasFields && action.get("value") == null;
+        } catch (Exception ex) {
+            return false;
         }
     }
 

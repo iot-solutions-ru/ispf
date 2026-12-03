@@ -483,6 +483,28 @@ class ScheduleObjectServiceTest {
     }
 
     @Test
+    void upsertWithABlankActionKeepsABlankTypeSoTheTickStaysIdle() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        when(objectManager.require(anyString())).thenAnswer(invocation ->
+                new PlatformObject("idle", invocation.getArgument(0), ObjectType.SCHEDULE, "idle", "", null));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    return new PlatformObject(name, parent + "." + name, invocation.getArgument(2), name, "", null);
+                });
+
+        service.upsert(new ScheduleObjectService.ScheduleDefinition(
+                "", "idle", true, 60_000L, "", "UTC", "", "{}", null, null));
+
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
+        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
+        assertEquals("", stored(names, records, "", "actionType"));
+        assertEquals("{}", stored(names, records, "", "actionJson"));
+    }
+
+    @Test
     void deployedFunctionWithoutATreeDescriptorIsAccepted() {
         ObjectTree tree = new ObjectTree();
         PlatformObject device = new PlatformObject(

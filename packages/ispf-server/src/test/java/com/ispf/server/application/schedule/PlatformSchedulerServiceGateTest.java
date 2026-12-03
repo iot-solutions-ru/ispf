@@ -282,4 +282,17 @@ class PlatformSchedulerServiceGateTest {
         verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
         verify(jdbcTemplate, never()).update(contains("last_tick_at"), any(), any());
     }
+
+    @Test
+    void blankScheduleActionIsNotATick() {
+        ObjectMapper mapper = new ObjectMapper();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{}")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{\"objectPath\":\"\",\"functionName\":\"\"}")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{")).isFalse();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(
+                mapper,
+                "{\"objectPath\":\"root.demo\",\"functionName\":\"tick\"}"
+        )).isFalse();
+    }
 }
