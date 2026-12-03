@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ public class BlueprintBindingRulesMerger {
     private final BlueprintAnalyticsFormulaSupport blueprintAnalyticsFormulaSupport;
     private final BlueprintParameterResolver parameterResolver;
     private final BlueprintRegistry blueprintRegistry;
+    private BlueprintPersistenceService blueprintPersistence;
 
     public BlueprintBindingRulesMerger(
             BindingRulesService bindingRulesService,
@@ -78,6 +80,11 @@ public class BlueprintBindingRulesMerger {
         this.blueprintRegistry = blueprintRegistry;
     }
 
+    @Autowired(required = false)
+    void setBlueprintPersistence(BlueprintPersistenceService blueprintPersistence) {
+        this.blueprintPersistence = blueprintPersistence;
+    }
+
     public void mergeBlueprintRules(String objectPath, BlueprintDefinition model, Map<String, String> parameters) {
         mergeBlueprintRules(objectPath, model, parameters, true);
     }
@@ -103,7 +110,9 @@ public class BlueprintBindingRulesMerger {
             BindingRule resolved = bindingFormulaResolver.resolve(resolve(modelRule, resolvedParams, parameterResolver));
             byId.put(resolved.id(), resolved);
         }
-        bindingRulesService.saveRules(objectPath, new ArrayList<>(byId.values()));
+        bindingRulesService.saveRulesFromBlueprint(
+                objectPath, new ArrayList<>(byId.values()), false, customRuleAuthors(model, effective)
+        );
         dependencyIndex.rebuild(objectPath);
         if (evaluateRules) {
             bindingRuleEngine.runRulesForObject(objectPath);
@@ -163,7 +172,9 @@ public class BlueprintBindingRulesMerger {
                 byId.put(resolved.id(), resolved);
             }
         }
-        bindingRulesService.saveRulesAllowingUnresolvedPlaceholders(objectPath, new ArrayList<>(byId.values()));
+        bindingRulesService.saveRulesFromBlueprint(
+                objectPath, new ArrayList<>(byId.values()), true, customRuleAuthors(model, effective)
+        );
         dependencyIndex.rebuild(objectPath);
         return problems;
     }
@@ -178,6 +189,39 @@ public class BlueprintBindingRulesMerger {
                 BlueprintStartupRulesHealth.Problem.of(objectPath, model, modelRule.id(), kind);
         log.warn("{}", problem.message());
         return problem;
+    }
+
+    /**
+     * Rule id to the server-recorded rules author of the user-saved or bundle-deployed blueprint that defines it
+     * (null for a row saved before V104). Rules from built-in blueprints are absent. The most derived blueprint
+     * in the inheritance chain wins, matching {@link BlueprintEngine#flattenInheritance}.
+     */
+    private Map<String, String> customRuleAuthors(BlueprintDefinition model, BlueprintDefinition effective) {
+        Map<String, String> authors = new HashMap<>();
+        if (blueprintPersistence == null) {
+            for (BlueprintBindingRule rule : effective.bindingRules()) {
+                authors.put(rule.id(), null);
+            }
+            return authors;
+        }
+        List<BlueprintDefinition> rootToLeaf = blueprintRegistry != null
+                ? BlueprintEngine.resolveInheritanceChain(model, blueprintRegistry)
+                : List.of(model);
+        for (BlueprintDefinition step : rootToLeaf) {
+            if (step == null) {
+                continue;
+            }
+            boolean custom = blueprintPersistence.isCustomBlueprint(step.id());
+            String author = custom ? blueprintPersistence.findRulesAuthor(step.id()).orElse(null) : null;
+            for (BlueprintBindingRule rule : step.bindingRules()) {
+                if (custom) {
+                    authors.put(rule.id(), author);
+                } else {
+                    authors.remove(rule.id());
+                }
+            }
+        }
+        return authors;
     }
 
     public void removeBlueprintRules(String objectPath, List<String> bindingRuleIds) {

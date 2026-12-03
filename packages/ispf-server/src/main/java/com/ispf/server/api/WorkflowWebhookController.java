@@ -58,7 +58,7 @@ public class WorkflowWebhookController {
             }
         }
         input.putIfAbsent("webhookSlug", slug);
-        WorkflowService.WorkflowView result = workflowService.runWorkflow(
+        WorkflowService.WorkflowView result = workflowService.runWorkflowAsOwner(
                 path,
                 null,
                 WorkflowStartTrigger.EVENT,

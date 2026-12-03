@@ -179,7 +179,16 @@ public class FederationTunnelLocalProxyService {
         DataRecordPayloadRequest payload = bodyJson == null || bodyJson.isBlank()
                 ? null
                 : objectMapper.readValue(bodyJson, DataRecordPayloadRequest.class);
-        DataRecord result = functionService.invoke(objectPath, functionName, payload);
+        Authentication authentication = currentAuthentication();
+        DataRecord result = VariableAclRequestContext.callAsMember(
+                authentication,
+                () -> com.ispf.server.function.FunctionInvocationScope.callWithPrincipal(
+                        authentication,
+                        objectPath,
+                        functionName,
+                        () -> functionService.invoke(objectPath, functionName, payload)
+                )
+        );
         return result(200, objectMapper.valueToTree(result));
     }
 

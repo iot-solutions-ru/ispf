@@ -15,11 +15,17 @@ import com.ispf.server.application.script.FunctionSignatureVerifier;
 import com.ispf.server.application.script.ScriptExecutionContext;
 import com.ispf.server.application.script.SignaturePolicy;
 import com.ispf.server.binding.BindingRefreshAfterCommit;
+import com.ispf.server.function.FunctionInvocationScope;
+import com.ispf.server.function.FunctionService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,6 +45,7 @@ public class ApplicationFunctionRuntime {
     private final FunctionSignatureVerifier signatureVerifier;
     private final ApplicationSqlSandbox sqlSandbox;
     private final ApplicationExecutionBudgets executionBudgets;
+    private final ObjectProvider<FunctionService> functionServiceProvider;
 
     public ApplicationFunctionRuntime(
             ApplicationFunctionStore store,
@@ -53,6 +60,37 @@ public class ApplicationFunctionRuntime {
             ApplicationSqlSandbox sqlSandbox,
             ApplicationExecutionBudgets executionBudgets
     ) {
+        this(
+                store,
+                scriptEngine,
+                dataStore,
+                schemaSession,
+                objectManager,
+                objectMapper,
+                bindingRefreshAfterCommit,
+                tenantLocalDataAccessGuard,
+                signatureVerifier,
+                sqlSandbox,
+                executionBudgets,
+                null
+        );
+    }
+
+    @Autowired
+    public ApplicationFunctionRuntime(
+            ApplicationFunctionStore store,
+            FunctionScriptEngine scriptEngine,
+            ApplicationDataStore dataStore,
+            ApplicationSchemaSession schemaSession,
+            ObjectManager objectManager,
+            ObjectMapper objectMapper,
+            BindingRefreshAfterCommit bindingRefreshAfterCommit,
+            TenantLocalDataAccessGuard tenantLocalDataAccessGuard,
+            FunctionSignatureVerifier signatureVerifier,
+            ApplicationSqlSandbox sqlSandbox,
+            ApplicationExecutionBudgets executionBudgets,
+            @Lazy ObjectProvider<FunctionService> functionServiceProvider
+    ) {
         this.executionBudgets = executionBudgets;
         this.store = store;
         this.scriptEngine = scriptEngine;
@@ -64,11 +102,12 @@ public class ApplicationFunctionRuntime {
         this.tenantLocalDataAccessGuard = tenantLocalDataAccessGuard;
         this.signatureVerifier = signatureVerifier;
         this.sqlSandbox = sqlSandbox;
+        this.functionServiceProvider = functionServiceProvider;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DataRecord invoke(String objectPath, String functionName, DataRecord input) {
-        return invokeInternal(objectPath, functionName, input, 0);
+        return invokeInternal(objectPath, functionName, input);
     }
 
     /**
@@ -76,14 +115,11 @@ public class ApplicationFunctionRuntime {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public DataRecord invokeInCurrentTransaction(String objectPath, String functionName, DataRecord input) {
-        return invokeInternal(objectPath, functionName, input, 0);
+        return invokeInternal(objectPath, functionName, input);
     }
 
-    private DataRecord invokeInternal(String objectPath, String functionName, DataRecord input, int depth) {
-        if (depth > ScriptExecutionContext.MAX_CALL_DEPTH) {
-            throw new IllegalStateException("Application function call depth exceeded limit of "
-                    + ScriptExecutionContext.MAX_CALL_DEPTH);
-        }
+    private DataRecord invokeInternal(String objectPath, String functionName, DataRecord input) {
+        ScriptExecutionContext.requireCallDepthWithinLimit(FunctionInvocationScope.currentCallDepth());
 
         // selectMany/exec always run against an internal app schema on the platform DB.
         tenantLocalDataAccessGuard.requireExternalDataAccess();
@@ -96,7 +132,6 @@ public class ApplicationFunctionRuntime {
 
         DataSchema outputSchema = readSchema(deployed.outputSchemaJson());
         String schemaName = resolveSchemaName(deployed.appId());
-        int nextDepth = depth + 1;
         String callerAppId = deployed.appId() == null ? "" : deployed.appId();
         ScriptExecutionContext context = new ScriptExecutionContext() {
             @Override
@@ -106,6 +141,19 @@ public class ApplicationFunctionRuntime {
 
             @Override
             public DataRecord invokeFunction(String nestedPath, String nestedName, Map<String, Object> nestedInput) {
+                FunctionService functions = functionServiceProvider != null
+                        ? functionServiceProvider.getIfAvailable()
+                        : null;
+                if (functions != null) {
+                    var payload = new com.ispf.server.api.dto.DataRecordPayloadRequest(
+                            null,
+                            nestedInput != null ? java.util.List.of(nestedInput) : java.util.List.of()
+                    );
+                    boolean inTx = TransactionSynchronizationManager.isActualTransactionActive();
+                    return FunctionInvocationScope.callNested(nestedPath, nestedName, () -> inTx
+                            ? functions.invokeInCurrentTransaction(nestedPath, nestedName, payload)
+                            : functions.invoke(nestedPath, nestedName, payload));
+                }
                 ApplicationFunctionHandler.DeployedFunction nested = store.findLatest(nestedPath, nestedName)
                         .orElseThrow(() -> new IllegalStateException("Deployed function missing: " + nestedName));
                 DataSchema nestedInputSchema = readSchema(nested.inputSchemaJson());
@@ -113,7 +161,8 @@ public class ApplicationFunctionRuntime {
                         nestedInputSchema,
                         nestedInput != null ? nestedInput : Map.of()
                 );
-                return invokeInternal(nestedPath, nestedName, nestedRecord, nextDepth);
+                return FunctionInvocationScope.callNested(nestedPath, nestedName,
+                        () -> invokeInternal(nestedPath, nestedName, nestedRecord));
             }
         };
 
@@ -151,6 +200,13 @@ public class ApplicationFunctionRuntime {
             DataSchema inputSchema = readSchema(deployed.inputSchemaJson());
             DataSchema outputSchema = readSchema(deployed.outputSchemaJson());
             FunctionDescriptor existing = node.functions().get(functionName);
+            // A tree descriptor with its own body is what FunctionService executes, so the deployed row's
+            // elevation must never be copied onto it; a body-less mirror takes the deployed row's authz exactly.
+            boolean treeBodyExecutes = existing != null
+                    && (existing.hasExpressionBody() || existing.hasScriptBody() || existing.hasJavaBody()
+                    || existing.hasObjectQueryBody() || existing.hasPulseBody());
+            String desiredOwner = treeBodyExecutes ? existing.owner() : deployed.owner();
+            boolean desiredRunAs = treeBodyExecutes ? existing.runAs() : deployed.runAs();
             // Preserve ACL and script metadata from the tree. Replacing with the 4-arg
             // constructor wiped invokeRoles (and source*) whenever store/tree schemas diverged.
             FunctionDescriptor desired = existing == null
@@ -158,7 +214,14 @@ public class ApplicationFunctionRuntime {
                             functionName,
                             "Application function " + functionName,
                             inputSchema,
-                            outputSchema
+                            outputSchema,
+                            null,
+                            null,
+                            null,
+                            null,
+                            java.util.List.of(),
+                            deployed.owner(),
+                            deployed.runAs()
                     )
                     : new FunctionDescriptor(
                             functionName,
@@ -171,10 +234,14 @@ public class ApplicationFunctionRuntime {
                             existing.sourceBody(),
                             existing.dataSourcePath(),
                             existing.version(),
-                            existing.invokeRoles()
+                            existing.invokeRoles(),
+                            desiredOwner,
+                            desiredRunAs
                     );
             if (existing == null || !schemasEqual(existing.inputSchema(), inputSchema)
-                    || !schemasEqual(existing.outputSchema(), outputSchema)) {
+                    || !schemasEqual(existing.outputSchema(), outputSchema)
+                    || !Objects.equals(existing.owner(), desiredOwner)
+                    || existing.runAs() != desiredRunAs) {
                 node.addFunction(desired);
                 objectManager.persistNodeTree(objectPath);
             }

@@ -671,11 +671,21 @@ public class ApplicationBundlePullFromTreeService {
     ) throws Exception {
         DataSchema inputSchema = objectMapper.readValue(function.inputSchemaJson(), DataSchema.class);
         DataSchema outputSchema = objectMapper.readValue(function.outputSchemaJson(), DataSchema.class);
+        List<String> invokeRoles = objectManager.tree().findByPath(function.objectPath())
+                .map(node -> node.functions().get(function.functionName()))
+                .map(com.ispf.core.object.FunctionDescriptor::invokeRoles)
+                .filter(roles -> !roles.isEmpty())
+                .orElse(null);
         return new ApplicationBundleDeployService.BundleFunction(
                 function.objectPath(),
                 function.functionName(),
                 function.version(),
-                new ApplicationController.FunctionDescriptorDto(inputSchema, outputSchema),
+                new ApplicationController.FunctionDescriptorDto(
+                        inputSchema,
+                        outputSchema,
+                        function.runAs() ? Boolean.TRUE : null,
+                        invokeRoles
+                ),
                 new ApplicationController.FunctionSourceDto(function.sourceType(), function.sourceBody())
         );
     }

@@ -12,11 +12,14 @@ import com.ispf.server.driver.DeviceTelemetryPolicyService;
 import com.ispf.server.object.BindingRulesService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.TelemetryIngressCoalesceKey;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.driver.ingress.ElasticWorkerScaler;
 import com.ispf.driver.ingress.IngressElasticSettings;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
@@ -58,6 +61,7 @@ public class MqttGatewayIngressDispatchService {
     private final ObjectManager objectManager;
     private final BindingRulesService bindingRulesService;
     private final DeviceTelemetryPolicyService policyService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
 
     private final ConcurrentHashMap<String, DispatchTask> pendingByKey = new ConcurrentHashMap<>();
     private final AtomicInteger coalescePendingCount = new AtomicInteger();
@@ -81,6 +85,11 @@ public class MqttGatewayIngressDispatchService {
         this.objectManager = objectManager;
         this.bindingRulesService = bindingRulesService;
         this.policyService = policyService;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     public synchronized void ensureWorkersStarted() {
@@ -136,8 +145,8 @@ public class MqttGatewayIngressDispatchService {
             return false;
         }
         ensureWorkersStarted();
-        Optional<String> functionName = resolveIngressFunction(gatewayPath);
-        if (functionName.isEmpty()) {
+        Optional<ResolvedIngressTarget> target = resolveIngressTarget(gatewayPath);
+        if (target.isEmpty()) {
             return false;
         }
         Optional<String> topic = ingressTopic(value);
@@ -147,12 +156,13 @@ public class MqttGatewayIngressDispatchService {
         }
         String resolvedTopic = topic.get();
         String resolvedRaw = raw.get();
-        String resolvedFunction = functionName.get();
-        DispatchTask task = new DispatchTask(gatewayPath, resolvedFunction, resolvedTopic, resolvedRaw);
+        String resolvedFunction = target.get().functionName();
+        String resolvedAuthor = target.get().author();
+        DispatchTask task = new DispatchTask(gatewayPath, resolvedFunction, resolvedAuthor, resolvedTopic, resolvedRaw);
         if (properties.isIngressDispatchCoalesceEnabled()) {
-            return scheduleCoalesced(task, gatewayPath, variableName, value, resolvedFunction, resolvedTopic, resolvedRaw);
+            return scheduleCoalesced(task, gatewayPath, variableName, value, resolvedFunction, resolvedAuthor, resolvedTopic, resolvedRaw);
         }
-        return scheduleFifo(task, gatewayPath, resolvedFunction, resolvedTopic, resolvedRaw);
+        return scheduleFifo(task, gatewayPath, resolvedFunction, resolvedAuthor, resolvedTopic, resolvedRaw);
     }
 
     private boolean scheduleCoalesced(
@@ -161,6 +171,7 @@ public class MqttGatewayIngressDispatchService {
             String variableName,
             DataRecord value,
             String resolvedFunction,
+            String resolvedAuthor,
             String resolvedTopic,
             String resolvedRaw
     ) {
@@ -176,7 +187,7 @@ public class MqttGatewayIngressDispatchService {
             if (size > properties.getIngressDispatchQueueCapacity()) {
                 pendingByKey.remove(key, task);
                 coalescePendingCount.decrementAndGet();
-                dispatchIngress(gatewayPath, resolvedFunction, resolvedTopic, resolvedRaw);
+                dispatchIngress(gatewayPath, resolvedFunction, resolvedAuthor, resolvedTopic, resolvedRaw);
                 return true;
             }
         }
@@ -188,11 +199,12 @@ public class MqttGatewayIngressDispatchService {
             DispatchTask task,
             String gatewayPath,
             String resolvedFunction,
+            String resolvedAuthor,
             String resolvedTopic,
             String resolvedRaw
     ) {
         if (!pendingFifo.offer(task)) {
-            dispatchIngress(gatewayPath, resolvedFunction, resolvedTopic, resolvedRaw);
+            dispatchIngress(gatewayPath, resolvedFunction, resolvedAuthor, resolvedTopic, resolvedRaw);
             return true;
         }
         workers.signalWork();
@@ -213,7 +225,7 @@ public class MqttGatewayIngressDispatchService {
         if (task == null) {
             return false;
         }
-        dispatchIngress(task.gatewayPath(), task.functionName(), task.topic(), task.raw());
+        dispatchIngress(task.gatewayPath(), task.functionName(), task.author(), task.topic(), task.raw());
         return true;
     }
 
@@ -224,7 +236,7 @@ public class MqttGatewayIngressDispatchService {
             DispatchTask task = pendingByKey.remove(entry.getKey());
             if (task != null) {
                 coalescePendingCount.decrementAndGet();
-                dispatchIngress(task.gatewayPath(), task.functionName(), task.topic(), task.raw());
+                dispatchIngress(task.gatewayPath(), task.functionName(), task.author(), task.topic(), task.raw());
                 return true;
             }
         }
@@ -233,14 +245,34 @@ public class MqttGatewayIngressDispatchService {
 
     // package-private for tests
     void dispatchIngress(String gatewayPath, String functionName, String topic, String raw) {
+        dispatchIngress(gatewayPath, functionName, null, topic, raw);
+    }
+
+    void dispatchIngress(String gatewayPath, String functionName, String author, String topic, String raw) {
         ObjectTreeTenantContext.runForOwnerPath(gatewayPath, () -> {
             try {
                 if (MqttGatewayFunctionHandler.FUNCTION_NAME.equals(functionName)) {
-                    gatewayFunctionHandler.dispatchIngress(gatewayPath, topic, raw, true);
+                    AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                            ? authorPrincipalResolver.getIfAvailable()
+                            : null;
+                    if (resolver != null) {
+                        resolver.runAsAuthor(author, gatewayPath, () ->
+                                gatewayFunctionHandler.dispatchIngress(gatewayPath, topic, raw, true));
+                    } else {
+                        gatewayFunctionHandler.dispatchIngress(gatewayPath, topic, raw, true);
+                    }
                     return;
                 }
                 DataRecord ingress = DataRecord.single(INGRESS_SCHEMA, Map.of("topic", topic, "raw", raw));
-                functionService.invoke(gatewayPath, functionName, ingress);
+                AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                        ? authorPrincipalResolver.getIfAvailable()
+                        : null;
+                if (resolver != null) {
+                    resolver.supplyAsAuthor(author, gatewayPath, () ->
+                            functionService.invoke(gatewayPath, functionName, ingress));
+                } else {
+                    functionService.invoke(gatewayPath, functionName, ingress);
+                }
             } catch (Exception ex) {
                 dispatchFailureCount.incrementAndGet();
                 lastDispatchFailure = gatewayPath + " function " + functionName + " topic " + topic + ": " + ex.getMessage();
@@ -249,13 +281,14 @@ public class MqttGatewayIngressDispatchService {
         });
     }
 
-    private Optional<String> resolveIngressFunction(String path) {
+    private Optional<ResolvedIngressTarget> resolveIngressTarget(String path) {
         PlatformObject node = objectManager.tree().findByPath(path).orElse(null);
         if (node == null) {
             return Optional.empty();
         }
         if (node.functions().containsKey(MqttGatewayFunctionHandler.FUNCTION_NAME)) {
-            return Optional.of(MqttGatewayFunctionHandler.FUNCTION_NAME);
+            String owner = node.functions().get(MqttGatewayFunctionHandler.FUNCTION_NAME).owner();
+            return Optional.of(new ResolvedIngressTarget(MqttGatewayFunctionHandler.FUNCTION_NAME, owner));
         }
         for (BindingRule rule : bindingRulesService.listRules(path)) {
             if (!rule.enabled()) {
@@ -268,7 +301,7 @@ public class MqttGatewayIngressDispatchService {
             String functionName = matcher.group(1);
             if (MqttGatewayFunctionHandler.FUNCTION_NAME.equals(functionName)
                     || node.functions().containsKey(functionName)) {
-                return Optional.of(functionName);
+                return Optional.of(new ResolvedIngressTarget(functionName, rule.author()));
             }
         }
         return Optional.empty();
@@ -314,7 +347,7 @@ public class MqttGatewayIngressDispatchService {
     private void drainAllRemaining() {
         DispatchTask task;
         while ((task = pollOne()) != null) {
-            dispatchIngress(task.gatewayPath(), task.functionName(), task.topic(), task.raw());
+            dispatchIngress(task.gatewayPath(), task.functionName(), task.author(), task.topic(), task.raw());
         }
     }
 
@@ -334,5 +367,7 @@ public class MqttGatewayIngressDispatchService {
         return pendingFifo.poll();
     }
 
-    private record DispatchTask(String gatewayPath, String functionName, String topic, String raw) {}
+    private record ResolvedIngressTarget(String functionName, String author) {}
+
+    private record DispatchTask(String gatewayPath, String functionName, String author, String topic, String raw) {}
 }

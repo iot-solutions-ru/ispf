@@ -188,13 +188,26 @@ public class FunctionScriptValidator {
         validateSteps(steps, true);
     }
 
+    @FunctionalInterface
+    public interface InvokeTargetAccessChecker {
+        void checkInvokeAccess(String targetObjectPath, String targetFunctionName);
+    }
+
     /**
      * Pre-save checks that need the object manager: ghost variables, blank SQL,
-     * and object-query specs. Uses {@link ObjectManager#require} so cluster followers
-     * can load paths from the database. Does not resolve function/workflow names
-     * (bundle order / self-invoke would break).
+     * object-query specs, and optional author-invoke checks on {@code invoke_function} steps.
+     * Uses {@link ObjectManager#require} so cluster followers can load paths from the database.
      */
     public void validateResolvedTargets(String sourceBody, String hostPath, ObjectManager objectManager) {
+        validateResolvedTargets(sourceBody, hostPath, objectManager, null);
+    }
+
+    public void validateResolvedTargets(
+            String sourceBody,
+            String hostPath,
+            ObjectManager objectManager,
+            InvokeTargetAccessChecker invokeAccessChecker
+    ) {
         JsonNode root;
         try {
             root = objectMapper.readTree(sourceBody);
@@ -203,17 +216,27 @@ public class FunctionScriptValidator {
         }
         JsonNode steps = root.get("steps");
         if (steps != null && steps.isArray()) {
-            validateResolvedSteps(steps, hostPath, objectManager);
+            validateResolvedSteps(steps, hostPath, objectManager, invokeAccessChecker);
         }
     }
 
-    private void validateResolvedSteps(JsonNode steps, String hostPath, ObjectManager objectManager) {
+    private void validateResolvedSteps(
+            JsonNode steps,
+            String hostPath,
+            ObjectManager objectManager,
+            InvokeTargetAccessChecker invokeAccessChecker
+    ) {
         for (JsonNode step : steps) {
-            validateResolvedStep(step, hostPath, objectManager);
+            validateResolvedStep(step, hostPath, objectManager, invokeAccessChecker);
         }
     }
 
-    private void validateResolvedStep(JsonNode step, String hostPath, ObjectManager objectManager) {
+    private void validateResolvedStep(
+            JsonNode step,
+            String hostPath,
+            ObjectManager objectManager,
+            InvokeTargetAccessChecker invokeAccessChecker
+    ) {
         if (step == null || !step.isObject()) {
             return;
         }
@@ -226,18 +249,60 @@ public class FunctionScriptValidator {
             }
             case "readVariable", "writeVariable" -> requireVariable(step, hostPath, objectManager);
             case "queryRows", "scan_objects" -> requireObjectQuerySpec(step);
+            case "invoke_function", "invoke" -> requireInvokeTarget(step, hostPath, invokeAccessChecker);
             default -> {
             }
         }
-        validateNested(step.get("then"), hostPath, objectManager);
-        validateNested(step.get("else"), hostPath, objectManager);
-        validateNested(step.get("steps"), hostPath, objectManager);
+        validateNested(step.get("then"), hostPath, objectManager, invokeAccessChecker);
+        validateNested(step.get("else"), hostPath, objectManager, invokeAccessChecker);
+        validateNested(step.get("steps"), hostPath, objectManager, invokeAccessChecker);
     }
 
-    private void validateNested(JsonNode node, String hostPath, ObjectManager objectManager) {
+    private void validateNested(
+            JsonNode node,
+            String hostPath,
+            ObjectManager objectManager,
+            InvokeTargetAccessChecker invokeAccessChecker
+    ) {
         if (node != null && node.isArray()) {
-            validateResolvedSteps(node, hostPath, objectManager);
+            validateResolvedSteps(node, hostPath, objectManager, invokeAccessChecker);
         }
+    }
+
+    private static void requireInvokeTarget(
+            JsonNode step,
+            String hostPath,
+            InvokeTargetAccessChecker invokeAccessChecker
+    ) {
+        if (invokeAccessChecker == null) {
+            return;
+        }
+        if (step.hasNonNull("ref") && !step.path("ref").asText("").isBlank()) {
+            return;
+        }
+        String rawFunction = step.path("functionName").asText("");
+        if (rawFunction.isBlank()) {
+            rawFunction = step.path("function").asText("");
+        }
+        if (rawFunction.isBlank() || isTemplate(rawFunction)) {
+            return;
+        }
+        String rawObject = step.path("objectPath").asText("");
+        if (rawObject.isBlank()) {
+            rawObject = step.path("path").asText("");
+        }
+        String targetObjectPath;
+        if (rawObject.isBlank() || "self".equalsIgnoreCase(rawObject.trim())) {
+            targetObjectPath = hostPath;
+        } else if (isTemplate(rawObject)) {
+            return;
+        } else {
+            targetObjectPath = rawObject.trim();
+        }
+        if (targetObjectPath == null || targetObjectPath.isBlank()) {
+            return;
+        }
+        invokeAccessChecker.checkInvokeAccess(targetObjectPath, rawFunction.trim());
     }
 
     private static void requireNonBlankSql(JsonNode step) {

@@ -25,6 +25,9 @@ import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.application.uipack.HostedUiPackLinkEnricher;
 import com.ispf.server.application.test.FunctionTestRunner;
 import com.ispf.server.audit.AuditActor;
+import com.ispf.server.function.FunctionDeployAuthzService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -53,6 +56,7 @@ public class ApplicationBundleDeployService {
     private final HostedUiPackLinkEnricher hostedUiPackLinkEnricher;
     private final FunctionTestRunner functionTestRunner;
     private final BundleChangeAudit changeAudit;
+    private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
 
     public ApplicationBundleDeployService(
             ApplicationDataService dataService,
@@ -86,6 +90,11 @@ public class ApplicationBundleDeployService {
         this.hostedUiPackLinkEnricher = hostedUiPackLinkEnricher;
         this.functionTestRunner = functionTestRunner;
         this.changeAudit = changeAudit;
+    }
+
+    @Autowired(required = false)
+    void setFunctionDeployAuthzService(ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService) {
+        this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
     public Map<String, Object> deploy(String appId, BundleManifest manifest) {
@@ -161,6 +170,12 @@ public class ApplicationBundleDeployService {
             boolean withSeeds,
             List<BundleSeed> seeds
     ) {
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        if (deployAuthz != null) {
+            deployAuthz.assertCanDeployManifest(manifest);
+        }
         dataService.requirePlatformAccount();
         BundleSemverSupport.requireValid(manifest.version());
         if (verifyLicense) {

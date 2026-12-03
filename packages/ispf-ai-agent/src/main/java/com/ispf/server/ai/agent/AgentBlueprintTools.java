@@ -8,6 +8,7 @@ import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.plugin.blueprint.BlueprintApplicationService;
 import com.ispf.server.plugin.blueprint.BlueprintTenantOwnership;
@@ -316,9 +317,12 @@ final class AgentBlueprintTools {
                 }
                 try {
                     int variablesBefore = target.variables().size();
-                    BlueprintApplyResult applyResult = blueprintApplicationService.applyBlueprintWithRules(
-                            model.id(),
-                            objectPath
+                    String targetObjectPath = objectPath;
+                    BlueprintApplyResult applyResult = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            targetObjectPath,
+                            null,
+                            () -> blueprintApplicationService.applyBlueprintWithRules(model.id(), targetObjectPath)
                     );
                     PlatformObject updated = objectTreePort.require(objectPath);
                     int variablesAfter = updated.variables().size();
@@ -416,11 +420,18 @@ final class AgentBlueprintTools {
                 objectAccessService.requireWrite(parentPath, auth);
                 Map<String, String> parameters = stringMapArg(arguments, "parameters");
                 try {
-                    BlueprintApplyResult result = blueprintApplicationService.instantiateWithRules(
-                            model.id(),
-                            parentPath,
-                            instanceName,
-                            parameters
+                    String resolvedParent = parentPath;
+                    String resolvedInstance = instanceName;
+                    BlueprintApplyResult result = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            resolvedParent,
+                            null,
+                            () -> blueprintApplicationService.instantiateWithRules(
+                                    model.id(),
+                                    resolvedParent,
+                                    resolvedInstance,
+                                    parameters
+                            )
                     );
                     String fullPath = objectTreePort.tree().resolveChildPath(parentPath, instanceName);
                     PlatformObject instance = objectTreePort.require(fullPath);
@@ -493,7 +504,12 @@ final class AgentBlueprintTools {
                 }
                 objectAccessService.requireWrite(parentPath, auth);
                 try {
-                    PlatformObject instance = blueprintApplicationService.ensureSingletonInstanceWithRules(model.id());
+                    PlatformObject instance = FunctionInvocationScope.callWithPrincipal(
+                            auth,
+                            parentPath,
+                            null,
+                            () -> blueprintApplicationService.ensureSingletonInstanceWithRules(model.id())
+                    );
                     Map<String, Object> response = new LinkedHashMap<>();
                     response.put("status", "OK");
                     response.put("path", instance.path());

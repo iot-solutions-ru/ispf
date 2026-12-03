@@ -150,6 +150,8 @@ export function normalizeFunctionDescriptor(fn: {
   dataSourcePath?: string | null;
   version?: string | null;
   invokeRoles?: string[];
+  owner?: string | null;
+  runAs?: boolean;
 }) {
   return {
     name: fn.name,
@@ -161,5 +163,7 @@ export function normalizeFunctionDescriptor(fn: {
     dataSourcePath: fn.dataSourcePath?.trim() || null,
     version: fn.version?.trim() || null,
     invokeRoles: fn.invokeRoles ?? [],
+    ...(fn.owner !== undefined ? { owner: fn.owner } : {}),
+    ...(fn.runAs !== undefined ? { runAs: fn.runAs } : {}),
   };
 }

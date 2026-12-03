@@ -5,16 +5,26 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTreeTenantContext;
+import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.expression.ExpressionEvaluationService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.PlatformLeaderLockService;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.security.acl.VariableMemberAccessService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +62,9 @@ public class ProcessProgramRunner {
     private final ObjectManager objectManager;
     private final PlatformLeaderLockService leaderLockService;
     private final ClusterProperties clusterProperties;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+    private ObjectProvider<VariableMemberAccessService> variableMemberAccessService;
+    private ObjectProvider<ObjectAccessService> objectAccessService;
 
     public ProcessProgramRunner(
             ProcessProgramObjectService processProgramObjectService,
@@ -65,6 +78,17 @@ public class ProcessProgramRunner {
         this.objectManager = objectManager;
         this.leaderLockService = leaderLockService;
         this.clusterProperties = clusterProperties;
+    }
+
+    @Autowired(required = false)
+    void setSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver,
+            ObjectProvider<VariableMemberAccessService> variableMemberAccessService,
+            ObjectProvider<ObjectAccessService> objectAccessService
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+        this.variableMemberAccessService = variableMemberAccessService;
+        this.objectAccessService = objectAccessService;
     }
 
     @Scheduled(fixedDelayString = "${ispf.process-program.tick-ms:1000}")
@@ -107,24 +131,15 @@ public class ProcessProgramRunner {
                     ? program.targetObjectPath().trim()
                     : program.path();
             try {
-                if (!interlockAllows(program, contextPath)) {
-                    processProgramObjectService.recordCycle(program.path(), now, "interlock blocked");
-                    return;
+                AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                        ? authorPrincipalResolver.getIfAvailable()
+                        : null;
+                if (resolver != null) {
+                    resolver.runAsAuthor(program.owner(), contextPath, () ->
+                            executeProgramAsAuthor(program, contextPath, now));
+                } else {
+                    executeProgramAsAuthor(program, contextPath, now);
                 }
-                ExpressionEvaluationService.EvaluateResult result = expressionEvaluationService.evaluate(
-                        contextPath,
-                        expression,
-                        null
-                );
-                if (!result.valid()) {
-                    processProgramObjectService.recordCycle(program.path(), now, result.error());
-                    return;
-                }
-                String output = stringify(result.result());
-                if (program.outputVariable() != null && !program.outputVariable().isBlank()) {
-                    writeOutput(contextPath, program.outputVariable().trim(), result.result());
-                }
-                processProgramObjectService.recordCycle(program.path(), now, null, output);
             } catch (ObjectNotFoundException ex) {
                 log.warn("Process program {} missing object: {}", program.path(), ex.getMessage());
                 processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
@@ -132,6 +147,31 @@ public class ProcessProgramRunner {
                 processProgramObjectService.recordCycle(program.path(), now, ex.getMessage());
             }
         });
+    }
+
+    private void executeProgramAsAuthor(
+            ProcessProgramObjectService.ProcessProgramDefinition program,
+            String contextPath,
+            Instant now
+    ) {
+        if (!interlockAllows(program, contextPath)) {
+            processProgramObjectService.recordCycle(program.path(), now, "interlock blocked");
+            return;
+        }
+        ExpressionEvaluationService.EvaluateResult result = expressionEvaluationService.evaluate(
+                contextPath,
+                program.controlExpression(),
+                null
+        );
+        if (!result.valid()) {
+            processProgramObjectService.recordCycle(program.path(), now, result.error());
+            return;
+        }
+        String output = stringify(result.result());
+        if (program.outputVariable() != null && !program.outputVariable().isBlank()) {
+            writeOutput(contextPath, program.outputVariable().trim(), result.result());
+        }
+        processProgramObjectService.recordCycle(program.path(), now, null, output);
     }
 
     private boolean interlockAllows(
@@ -159,6 +199,44 @@ public class ProcessProgramRunner {
 
     private void writeOutput(String objectPath, String variableName, Object rawValue) {
         PlatformObject node = objectManager.require(objectPath);
+        String canonical = node.path() != null ? node.path() : objectPath;
+        if (VariableAclRequestContext.isMemberEnforced()) {
+            if ("@bindingRules".equals(variableName) || "@bindings".equals(variableName)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Process program cannot modify binding rules on " + canonical
+                );
+            }
+            if ("owner".equals(variableName)
+                    && node.type() != null
+                    && (node.type() == ObjectType.WORKFLOW
+                    || node.type() == ObjectType.CORRELATOR
+                    || node.type() == ObjectType.SCHEDULE
+                    || node.type() == ObjectType.PROCESS_PROGRAM)) {
+                AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                        ? authorPrincipalResolver.getIfAvailable()
+                        : null;
+                if (resolver == null || !resolver.isGlobalAdminCaller()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Non-admin cannot modify owner on " + canonical
+                    );
+                }
+            }
+            Authentication auth = VariableAclRequestContext.requireAuthentication();
+            VariableMemberAccessService memberAccess = variableMemberAccessService != null
+                    ? variableMemberAccessService.getIfAvailable()
+                    : null;
+            ObjectAccessService access = objectAccessService != null
+                    ? objectAccessService.getIfAvailable()
+                    : null;
+            var existing = node.getVariable(variableName);
+            if (existing.isPresent() && memberAccess != null) {
+                memberAccess.requireWrite(existing.get(), canonical, auth);
+            } else if (access != null) {
+                access.requireWrite(canonical, auth);
+            }
+        }
         DataSchema schema = node.getVariable(variableName)
                 .map(Variable::schema)
                 .orElse(STRING_VALUE);

@@ -12,6 +12,9 @@ import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.bootstrap.FixtureBlueprintDefinitions;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +27,7 @@ public class SystemObjectStructureService {
     private final ObjectManager objectManager;
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintEngine blueprintEngine;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
 
     public SystemObjectStructureService(
             ObjectManager objectManager,
@@ -33,6 +37,11 @@ public class SystemObjectStructureService {
         this.objectManager = objectManager;
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @Transactional
@@ -60,6 +69,7 @@ public class SystemObjectStructureService {
         }
         ensureStringVariable(path, "cronExpression", "");
         ensureStringVariable(path, "timeZone", "UTC");
+        ensureOwnerVariable(path);
     }
 
     @Transactional
@@ -109,6 +119,7 @@ public class SystemObjectStructureService {
             applyIntrinsic("workflow-v1", path);
         }
         ensureWorkflowExcellenceVariables(path);
+        ensureOwnerVariable(path);
     }
 
     private void ensureWorkflowExcellenceVariables(String path) {
@@ -121,6 +132,50 @@ public class SystemObjectStructureService {
         ensureStringVariable(path, "errorWorkflowPath", "");
         ensureStringVariable(path, "webhookSlug", "");
         ensureStringVariable(path, "cronExpression", "");
+    }
+
+    /**
+     * Creates the {@code owner} variable the first time the structure is ensured (object creation). An existing
+     * value, even blank, is never replaced here: ensure also runs on run/invoke paths, and ownership must not pass
+     * to whoever happens to trigger it.
+     */
+    private void ensureOwnerVariable(String path) {
+        PlatformObject node = objectManager.require(path);
+        if (node.getVariable("owner").isPresent()) {
+            return;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null ? authorPrincipalResolver.getIfAvailable() : null;
+        String owner = resolver != null ? resolver.ownerForWrite(null) : null;
+        DataSchema schema = DataSchema.builder("owner").field("value", FieldType.STRING).build();
+        DataRecord record = DataRecord.single(schema, java.util.Map.of("value", owner != null ? owner : ""));
+        node.addVariable(new Variable("owner", schema, true, false, record));
+        objectManager.persistNodeTree(path);
+    }
+
+    /** Sets {@code owner} when it is missing or blank; used by the one-time upgrade backfill. */
+    @Transactional
+    public boolean assignOwnerIfBlank(String path, String owner) {
+        PlatformObject node = objectManager.require(path);
+        var existing = node.getVariable("owner");
+        if (existing.isEmpty()) {
+            DataSchema schema = DataSchema.builder("owner").field("value", FieldType.STRING).build();
+            node.addVariable(new Variable("owner", schema, true, false,
+                    DataRecord.single(schema, java.util.Map.of("value", owner))));
+            objectManager.persistNodeTree(path);
+            return true;
+        }
+        String current = existing.get().value()
+                .map(r -> r.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
+        if (!current.isBlank()) {
+            return false;
+        }
+        DataSchema schema = existing.get().schema() != null
+                ? existing.get().schema()
+                : DataSchema.builder("owner").field("value", FieldType.STRING).build();
+        objectManager.setSystemVariableValue(path, "owner", DataRecord.single(schema, java.util.Map.of("value", owner)));
+        return true;
     }
 
     private void ensureStringVariable(String path, String name, String defaultValue) {
@@ -144,10 +199,10 @@ public class SystemObjectStructureService {
 
     @Transactional
     public void ensureCorrelatorStructure(String path) {
-        if (objectManager.require(path).getVariable("patternType").isPresent()) {
-            return;
+        if (objectManager.require(path).getVariable("patternType").isEmpty()) {
+            applyIntrinsic("correlator-v1", path);
         }
-        applyIntrinsic("correlator-v1", path);
+        ensureOwnerVariable(path);
     }
 
     @Transactional
@@ -175,6 +230,7 @@ public class SystemObjectStructureService {
         ensureStringVariable(path, "outputVariable", "");
         ensureStringVariable(path, "interlockExpression", "");
         ensureStringVariable(path, "lastOutput", "");
+        ensureOwnerVariable(path);
     }
 
     @Transactional

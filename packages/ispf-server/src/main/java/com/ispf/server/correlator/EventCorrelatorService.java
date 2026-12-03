@@ -21,13 +21,23 @@ import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.entity.EventHistoryEntity;
 import com.ispf.server.notification.NotificationDispatchService;
 import com.ispf.server.platform.AutomationMetricsRecorder;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.OutboundUrlSafety;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
+import com.ispf.server.security.acl.VariableMemberAccessService;
+import com.ispf.server.spi.WorkflowStartTrigger;
 import com.ispf.server.workflow.WorkflowService;
 import com.ispf.server.config.CorrelatorProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +86,9 @@ public class EventCorrelatorService {
     private final CorrelatorProperties correlatorProperties;
     private final CorrelatorActionExecutor actionExecutor;
     private final TransactionTemplate requiresNewTx;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+    private ObjectProvider<VariableMemberAccessService> variableMemberAccessService;
+    private ObjectProvider<ObjectAccessService> objectAccessService;
 
     public EventCorrelatorService(
             AutomationTreeService automationTreeService,
@@ -109,6 +122,17 @@ public class EventCorrelatorService {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.requiresNewTx = tx;
+    }
+
+    @Autowired(required = false)
+    void setSecurityProviders(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver,
+            ObjectProvider<VariableMemberAccessService> variableMemberAccessService,
+            ObjectProvider<ObjectAccessService> objectAccessService
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+        this.variableMemberAccessService = variableMemberAccessService;
+        this.objectAccessService = objectAccessService;
     }
 
     @Transactional(readOnly = true)
@@ -354,11 +378,22 @@ public class EventCorrelatorService {
         if (isAsyncNotification(pending.correlator().actionType()) && correlatorProperties.isAsyncActions()) {
             actionExecutor.execute(() -> ObjectTreeTenantContext.runForOwnerPath(
                     pending.correlator().id(),
-                    () -> executeAction(pending.correlator(), pending.actionPath())
+                    () -> executeActionAsAuthor(pending.correlator(), pending.actionPath())
             ));
             return;
         }
-        executeAction(pending.correlator(), pending.actionPath());
+        executeActionAsAuthor(pending.correlator(), pending.actionPath());
+    }
+
+    private void executeActionAsAuthor(EventCorrelator correlator, String objectPath) {
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.runAsAuthor(correlator.owner(), objectPath, () -> executeAction(correlator, objectPath));
+        } else {
+            executeAction(correlator, objectPath);
+        }
     }
 
     private static boolean isAsyncNotification(CorrelatorActionType actionType) {
@@ -598,14 +633,27 @@ public class EventCorrelatorService {
     private void executeAction(EventCorrelator correlator, String objectPath) {
         try {
             switch (correlator.actionType()) {
-                case RUN_WORKFLOW -> workflowService.runWorkflow(correlator.actionTarget(), objectPath);
-                case FIRE_EVENT -> eventService.fire(objectPath, correlator.actionTarget(), (DataRecord) null);
+                case RUN_WORKFLOW -> {
+                    requireMemberInvokeWorkflow(correlator.actionTarget());
+                    workflowService.runWorkflow(
+                            correlator.actionTarget(),
+                            objectPath,
+                            WorkflowStartTrigger.EVENT
+                    );
+                }
+                case FIRE_EVENT -> {
+                    requireMemberInvokeEvent(objectPath, correlator.actionTarget());
+                    eventService.fire(objectPath, correlator.actionTarget(), (DataRecord) null);
+                }
                 case SET_VARIABLE -> executeSetVariable(objectPath, correlator.actionTarget());
-                case OPEN_OPERATOR_REPORT -> eventService.fire(
-                        objectPath,
-                        "openOperatorReport",
-                        DataRecord.single(REPORT_PATH_PAYLOAD, Map.of("reportPath", correlator.actionTarget()))
-                );
+                case OPEN_OPERATOR_REPORT -> {
+                    requireMemberInvokeEvent(objectPath, "openOperatorReport");
+                    eventService.fire(
+                            objectPath,
+                            "openOperatorReport",
+                            DataRecord.single(REPORT_PATH_PAYLOAD, Map.of("reportPath", correlator.actionTarget()))
+                    );
+                }
                 case SEND_WEBHOOK -> notificationDispatchService.sendWebhook(
                         correlator.actionTarget(),
                         notificationDispatchService.baseContext(
@@ -656,7 +704,88 @@ public class EventCorrelatorService {
         }
         String variableName = actionTarget.substring(0, separator).trim();
         String rawValue = actionTarget.substring(separator + 1).trim();
+        if (VariableAclRequestContext.isMemberEnforced()) {
+            PlatformObject targetNode = objectManager.require(objectPath);
+            String canonical = targetNode.path() != null ? targetNode.path() : objectPath;
+            Authentication auth = VariableAclRequestContext.requireAuthentication();
+            assertNotProtectedOwnershipVariable(targetNode, canonical, variableName);
+            VariableMemberAccessService memberAccess = variableMemberAccessService != null
+                    ? variableMemberAccessService.getIfAvailable()
+                    : null;
+            ObjectAccessService access = objectAccessService != null
+                    ? objectAccessService.getIfAvailable()
+                    : null;
+            Optional<Variable> existing = targetNode.getVariable(variableName);
+            if (existing.isPresent() && memberAccess != null) {
+                memberAccess.requireWrite(existing.get(), canonical, auth);
+            } else if (access != null) {
+                access.requireWrite(canonical, auth);
+            }
+        }
         objectManager.setVariableValue(objectPath, variableName, parseVariableAssignment(rawValue));
+    }
+
+    private void requireMemberInvokeWorkflow(String workflowPath) {
+        if (!VariableAclRequestContext.isMemberEnforced() || objectAccessService == null) {
+            return;
+        }
+        ObjectAccessService access = objectAccessService.getIfAvailable();
+        if (access != null) {
+            access.requireMemberInvoke(
+                    workflowPath,
+                    "workflow",
+                    workflowPath,
+                    List.of(),
+                    VariableAclRequestContext.requireAuthentication()
+            );
+        }
+    }
+
+    private void requireMemberInvokeEvent(String objectPath, String eventName) {
+        if (!VariableAclRequestContext.isMemberEnforced() || objectAccessService == null) {
+            return;
+        }
+        ObjectAccessService access = objectAccessService.getIfAvailable();
+        if (access == null) {
+            return;
+        }
+        PlatformObject targetNode = objectManager.tree().findByPath(objectPath).orElse(null);
+        String canonical = targetNode != null && targetNode.path() != null ? targetNode.path() : objectPath;
+        List<String> invokeRoles = targetNode != null && targetNode.events().get(eventName) != null
+                ? targetNode.events().get(eventName).invokeRoles()
+                : List.of();
+        access.requireMemberInvoke(
+                canonical,
+                "event",
+                eventName,
+                invokeRoles,
+                VariableAclRequestContext.requireAuthentication()
+        );
+    }
+
+    private void assertNotProtectedOwnershipVariable(PlatformObject node, String canonical, String variableName) {
+        if ("@bindingRules".equals(variableName) || "@bindings".equals(variableName)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Correlator cannot modify binding rules on " + canonical
+            );
+        }
+        if ("owner".equals(variableName)
+                && node.type() != null
+                && (node.type() == ObjectType.WORKFLOW
+                || node.type() == ObjectType.CORRELATOR
+                || node.type() == ObjectType.SCHEDULE
+                || node.type() == ObjectType.PROCESS_PROGRAM)) {
+            AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                    ? authorPrincipalResolver.getIfAvailable()
+                    : null;
+            if (resolver == null || !resolver.isGlobalAdminCaller()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Non-admin cannot modify owner on " + canonical
+                );
+            }
+        }
     }
 
     private static DataRecord parseVariableAssignment(String rawValue) {

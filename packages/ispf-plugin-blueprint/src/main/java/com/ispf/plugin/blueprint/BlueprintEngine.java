@@ -791,7 +791,9 @@ public class BlueprintEngine {
                             function.sourceBody(),
                             function.dataSourcePath(),
                             function.version(),
-                            existing.invokeRoles()
+                            existing.invokeRoles(),
+                            function.owner(),
+                            function.runAs()
                     )
                     : function;
             target.addFunction(toAdd);

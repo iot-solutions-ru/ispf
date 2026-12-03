@@ -22,6 +22,9 @@ import com.ispf.server.correlator.CorrelatorWindowStore;
 import com.ispf.server.persistence.EventCorrelatorRepository;
 import com.ispf.server.persistence.entity.AlertRuleEntity;
 import com.ispf.server.persistence.entity.EventCorrelatorEntity;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +76,7 @@ public class AutomationTreeService {
     private final AlertRuleRuntimeStore alertRuleRuntimeStore;
     private final AlertRuleRuntimeFlusher alertRuleRuntimeFlusher;
     private final AutomationCorrelatorCatalog correlators;
+    ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
 
     public AutomationTreeService(
             ObjectManager objectManager,
@@ -95,6 +99,11 @@ public class AutomationTreeService {
         this.alertRuleRuntimeStore = alertRuleRuntimeStore;
         this.alertRuleRuntimeFlusher = alertRuleRuntimeFlusher;
         this.correlators = new AutomationCorrelatorCatalog(this);
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @Transactional

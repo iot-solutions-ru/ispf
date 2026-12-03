@@ -1,6 +1,7 @@
 package com.ispf.server.ref;
 
 import com.ispf.core.model.DataRecord;
+import com.ispf.core.object.EventDescriptor;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -10,10 +11,13 @@ import com.ispf.expression.ExpressionException;
 import com.ispf.server.event.EventService;
 import com.ispf.server.function.FunctionService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.security.acl.VariableMemberAccessService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -26,6 +30,7 @@ public class PlatformRefExecutor {
     private final FunctionService functionService;
     private final EventService eventService;
     private final VariableMemberAccessService variableMemberAccessService;
+    private final ObjectAccessService objectAccessService;
 
     public PlatformRefExecutor(
             ObjectManager objectManager,
@@ -33,10 +38,22 @@ public class PlatformRefExecutor {
             EventService eventService,
             VariableMemberAccessService variableMemberAccessService
     ) {
+        this(objectManager, functionService, eventService, variableMemberAccessService, null);
+    }
+
+    @Autowired
+    public PlatformRefExecutor(
+            ObjectManager objectManager,
+            FunctionService functionService,
+            EventService eventService,
+            VariableMemberAccessService variableMemberAccessService,
+            ObjectAccessService objectAccessService
+    ) {
         this.objectManager = objectManager;
         this.functionService = functionService;
         this.eventService = eventService;
         this.variableMemberAccessService = variableMemberAccessService;
+        this.objectAccessService = objectAccessService;
     }
 
     public Optional<Object> read(PlatformRef ref, String ruleObjectPath) {
@@ -93,6 +110,19 @@ public class PlatformRefExecutor {
             throw new ExpressionException("fire() requires event ref: " + ref);
         }
         try {
+            if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null) {
+                List<String> invokeRoles = objectManager.tree().findByPath(resolved.object())
+                        .map(node -> node.events().get(resolved.name()))
+                        .map(EventDescriptor::invokeRoles)
+                        .orElse(List.of());
+                objectAccessService.requireMemberInvoke(
+                        resolved.object(),
+                        "event",
+                        resolved.name(),
+                        invokeRoles,
+                        VariableAclRequestContext.requireAuthentication()
+                );
+            }
             eventService.fire(resolved.object(), resolved.name(), payload);
             return Optional.ofNullable(payload);
         } catch (RuntimeException ex) {

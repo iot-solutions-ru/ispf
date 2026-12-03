@@ -9,6 +9,7 @@ import com.ispf.plugin.workflow.WorkflowEngine;
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.plugin.workflow.WorkflowInstance;
 import com.ispf.server.spi.WorkflowObjectAccess;
+import com.ispf.server.spi.WorkflowStartTrigger;
 import com.ispf.server.persistence.WorkflowInstanceRepository;
 import com.ispf.server.persistence.entity.WorkflowInstanceEntity;
 
@@ -51,7 +52,7 @@ final class WorkflowInstanceControl {
     void claimInstance(String instanceId, String operatorId) throws WorkflowException {
         WorkflowInstanceStore.StoredWorkflowInstance stored = loadVisible(instanceId);
         String workflowPath = stored.instance().workflowPath();
-        callInWorkflowScope(workflowPath, () -> {
+        callInWorkflowScope(workflowPath, WorkflowStartTrigger.MANUAL, () -> {
             String bpmnXml = WorkflowService.readString(objects.require(workflowPath), "bpmnXml")
                     .orElseThrow(() -> new WorkflowException("BPMN missing"));
             stored.instance().claim(operatorId);
@@ -73,7 +74,7 @@ final class WorkflowInstanceControl {
         }
 
         String workflowPath = instance.workflowPath();
-        return callInWorkflowScope(workflowPath, () -> {
+        return callInWorkflowScope(workflowPath, WorkflowStartTrigger.MANUAL, () -> {
             BpmnProcess process = workflows.parseProcess(workflowPath);
 
             String userTaskId = taskNodeId != null && !taskNodeId.isBlank()
@@ -269,7 +270,7 @@ final class WorkflowInstanceControl {
             return;
         }
 
-        callInWorkflowScope(parent.workflowPath(), () -> {
+        callInWorkflowScope(parent.workflowPath(), WorkflowStartTrigger.EVENT, () -> {
             BpmnProcess process = workflows.parseProcess(parent.workflowPath());
             WorkflowConditionEvaluator evaluator = conditionFactory.forTriggerObjectPath(stored.triggerObjectPath());
             workflowEngine.resumeAfterCallActivityChild(
@@ -298,7 +299,7 @@ final class WorkflowInstanceControl {
         if (instance.status() != InstanceStatus.WAITING) {
             throw new WorkflowException("Instance is not waiting: " + instanceId);
         }
-        return callInWorkflowScope(instance.workflowPath(), () -> {
+        return callInWorkflowScope(instance.workflowPath(), WorkflowStartTrigger.MANUAL, () -> {
             BpmnProcess process = workflows.parseProcess(instance.workflowPath());
             guard.check(instance);
             if (operatorId != null && !operatorId.isBlank()) {
@@ -324,35 +325,12 @@ final class WorkflowInstanceControl {
         return instanceStore.load(instanceId);
     }
 
-    private <T> T callInWorkflowScope(String workflowPath, WorkflowScopedCallable<T> action)
-            throws WorkflowException {
-        try {
-            return ObjectTreeTenantContext.callForOwnerPath(workflowPath, () -> {
-                try {
-                    return action.call();
-                } catch (WorkflowException ex) {
-                    throw new UncheckedWorkflowException(ex);
-                }
-            });
-        } catch (UncheckedWorkflowException ex) {
-            throw ex.getCause();
-        }
-    }
-
-    @FunctionalInterface
-    private interface WorkflowScopedCallable<T> {
-        T call() throws WorkflowException;
-    }
-
-    private static final class UncheckedWorkflowException extends RuntimeException {
-        private UncheckedWorkflowException(WorkflowException cause) {
-            super(cause);
-        }
-
-        @Override
-        public synchronized WorkflowException getCause() {
-            return (WorkflowException) super.getCause();
-        }
+    private <T> T callInWorkflowScope(
+            String workflowPath,
+            WorkflowStartTrigger trigger,
+            WorkflowService.WorkflowCallable<T> action
+    ) throws WorkflowException {
+        return workflows.callInWorkflowScope(workflowPath, trigger, action);
     }
 
     @FunctionalInterface

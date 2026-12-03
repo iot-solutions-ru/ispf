@@ -56,13 +56,15 @@ public class ApplicationFunctionStore {
             jdbcTemplate.update("""
                     UPDATE %s
                     SET source_type = ?, source_body = ?, input_schema_json = ?,
-                        output_schema_json = ?, deployed_at = ?
+                        output_schema_json = ?, owner = ?, run_as = ?, deployed_at = ?
                     WHERE app_id = ? AND object_path = ? AND function_name = ? AND version = ?
                     """.formatted(functionsTable),
                     function.sourceType(),
                     function.sourceBody(),
                     function.inputSchemaJson(),
                     function.outputSchemaJson(),
+                    function.owner(),
+                    function.runAs(),
                     Timestamp.from(Instant.now()),
                     function.appId(),
                     function.objectPath(),
@@ -74,8 +76,9 @@ public class ApplicationFunctionStore {
         jdbcTemplate.update("""
                 INSERT INTO %s (
                     id, app_id, object_path, function_name, version,
-                    source_type, source_body, input_schema_json, output_schema_json, deployed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    source_type, source_body, input_schema_json, output_schema_json,
+                    owner, run_as, deployed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.formatted(functionsTable),
                 function.id(),
                 function.appId(),
@@ -86,6 +89,8 @@ public class ApplicationFunctionStore {
                 function.sourceBody(),
                 function.inputSchemaJson(),
                 function.outputSchemaJson(),
+                function.owner(),
+                function.runAs(),
                 Timestamp.from(Instant.now())
         );
     }
@@ -93,7 +98,7 @@ public class ApplicationFunctionStore {
     public List<ApplicationFunctionHandler.DeployedFunction> listLatestByApp(String appId) {
         List<ApplicationFunctionHandler.DeployedFunction> rows = jdbcTemplate.query("""
                 SELECT id, app_id, object_path, function_name, version,
-                       source_type, source_body, input_schema_json, output_schema_json
+                       source_type, source_body, input_schema_json, output_schema_json, owner, run_as
                 FROM %s
                 WHERE app_id = ?
                 ORDER BY object_path, function_name, deployed_at DESC
@@ -112,7 +117,7 @@ public class ApplicationFunctionStore {
     public List<ApplicationFunctionHandler.DeployedFunction> listLatestByObjectPath(String objectPath) {
         List<ApplicationFunctionHandler.DeployedFunction> rows = jdbcTemplate.query("""
                 SELECT id, app_id, object_path, function_name, version,
-                       source_type, source_body, input_schema_json, output_schema_json
+                       source_type, source_body, input_schema_json, output_schema_json, owner, run_as
                 FROM %s
                 WHERE object_path = ?
                 ORDER BY function_name, deployed_at DESC
@@ -135,7 +140,7 @@ public class ApplicationFunctionStore {
     ) {
         List<ApplicationFunctionHandler.DeployedFunction> rows = jdbcTemplate.query("""
                 SELECT id, app_id, object_path, function_name, version,
-                       source_type, source_body, input_schema_json, output_schema_json
+                       source_type, source_body, input_schema_json, output_schema_json, owner, run_as
                 FROM %s
                 WHERE app_id = ? AND object_path = ? AND function_name = ? AND version = ?
                 """.formatted(functionsTable),
@@ -196,7 +201,7 @@ public class ApplicationFunctionStore {
     private Optional<ApplicationFunctionHandler.DeployedFunction> findLatestDirect(String objectPath, String functionName) {
         List<ApplicationFunctionHandler.DeployedFunction> rows = jdbcTemplate.query("""
                 SELECT id, app_id, object_path, function_name, version,
-                       source_type, source_body, input_schema_json, output_schema_json
+                       source_type, source_body, input_schema_json, output_schema_json, owner, run_as
                 FROM %s
                 WHERE object_path = ? AND function_name = ?
                 ORDER BY deployed_at DESC
@@ -216,7 +221,7 @@ public class ApplicationFunctionStore {
         }
         List<ApplicationFunctionHandler.DeployedFunction> rows = jdbcTemplate.query("""
                 SELECT id, app_id, object_path, function_name, version,
-                       source_type, source_body, input_schema_json, output_schema_json
+                       source_type, source_body, input_schema_json, output_schema_json, owner, run_as
                 FROM %s
                 WHERE app_id = ? AND function_name = ?
                 ORDER BY deployed_at DESC
@@ -280,7 +285,9 @@ public class ApplicationFunctionStore {
                 rs.getString("source_type"),
                 rs.getString("source_body"),
                 rs.getString("input_schema_json"),
-                rs.getString("output_schema_json")
+                rs.getString("output_schema_json"),
+                rs.getString("owner"),
+                rs.getBoolean("run_as")
         );
     }
 }

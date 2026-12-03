@@ -30,6 +30,26 @@ public interface WorkflowObjectAccess {
 
     void setVariableValue(String path, String name, DataRecord value);
 
+    default void setSystemVariableValue(String path, String name, DataRecord value) {
+        setVariableValue(path, name, value);
+    }
+
+    default void setAuthorizedVariableValue(String path, String name, DataRecord value) {
+        setVariableValue(path, name, value);
+    }
+
+    default void requireAuthorizedVariableRead(String path, String name) {
+        // Default no-op for unit test stubs; server implementation enforces VariableAclRequestContext.
+    }
+
+    default void requireMemberInvokeEvent(String objectPath, String eventName) {
+        // Default no-op for unit test stubs; server implementation enforces ObjectAccessService.
+    }
+
+    default void requireMemberInvokeWorkflow(String workflowPath) {
+        // Default no-op for unit test stubs; server implementation enforces ObjectAccessService.
+    }
+
     void persistNodeTree(String path);
 
     void ensureWorkflowStructure(String path);

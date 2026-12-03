@@ -19,7 +19,9 @@ public class ClusterPlatformBootstrapService {
 
     private static final Logger log = LoggerFactory.getLogger(ClusterPlatformBootstrapService.class);
     static final String FIXTURE_BOOTSTRAP_LOCK = "platform_fixture_bootstrap";
+    static final String OWNER_BACKFILL_LOCK = "platform_owner_backfill";
     private static final Duration FIXTURE_LOCK_TTL = Duration.ofMinutes(45);
+    private static final Duration OWNER_BACKFILL_LOCK_TTL = Duration.ofMinutes(10);
     private static final String DEVICE_PATH_PREFIX = "root.platform.devices.";
 
     private final ClusterProperties clusterProperties;
@@ -66,6 +68,32 @@ public class ClusterPlatformBootstrapService {
 
     public boolean isClusterActive() {
         return clusterProperties.enabled();
+    }
+
+    /**
+     * Runs the one-time upgrade owner backfill. Independent of demo fixtures: a single node, or in a cluster the
+     * replica holding the {@value #OWNER_BACKFILL_LOCK} lease, which is renewed in the background for as long as
+     * {@code task} runs. The task receives a check that turns false when this replica lost the lease, so a long
+     * pass stops instead of overlapping with another replica.
+     *
+     * @return false when another replica holds the lease and the task did not run
+     */
+    public boolean runOwnerBackfill(java.util.function.Consumer<java.util.function.BooleanSupplier> task) {
+        if (!clusterProperties.enabled()) {
+            task.accept(() -> true);
+            return true;
+        }
+        boolean[] ran = {false};
+        try {
+            return leaderLockService.runIfLeader(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL, () -> {
+                ran[0] = true;
+                task.accept(() -> leaderLockService.isHeld(OWNER_BACKFILL_LOCK));
+            });
+        } finally {
+            if (ran[0]) {
+                leaderLockService.release(OWNER_BACKFILL_LOCK);
+            }
+        }
     }
 
     public boolean shouldRunFixtureBootstrap() {

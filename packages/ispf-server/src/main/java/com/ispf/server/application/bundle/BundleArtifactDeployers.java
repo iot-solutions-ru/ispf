@@ -15,11 +15,14 @@ import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.automation.AutomationTreeService;
 import com.ispf.server.correlator.CorrelatorActionType;
 import com.ispf.server.correlator.CorrelatorPatternType;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.analytics.formula.AnalyticsFormula;
 import com.ispf.server.platform.analytics.formula.AnalyticsFormulaParameter;
 import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
 import com.ispf.plugin.blueprint.BlueprintType;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -44,6 +47,7 @@ public class BundleArtifactDeployers {
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintPersistenceService blueprintPersistence;
     private final ObjectMapper objectMapper;
+    private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
 
     public BundleArtifactDeployers(
             ObjectManager objectManager,
@@ -61,6 +65,11 @@ public class BundleArtifactDeployers {
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintPersistence = blueprintPersistence;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    void setFunctionDeployAuthzService(ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService) {
+        this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
     public void deployAlertRule(BundleAlertRule rule) {
@@ -154,6 +163,27 @@ public class BundleArtifactDeployers {
 
     /** Stores the versioned function source and mirrors it as a tree function on the target object. */
     public void deployFunction(String appId, String dataSourcePath, BundleFunction function) throws Exception {
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        boolean requestedRunAs = function.descriptor() != null && Boolean.TRUE.equals(function.descriptor().runAs());
+        if (deployAuthz != null) {
+            deployAuthz.assertCanDeploySingleFunction(
+                    function.objectPath(),
+                    function.functionName(),
+                    requestedRunAs,
+                    function.source() != null ? function.source().type() : null,
+                    function.source() != null ? function.source().body() : null,
+                    null
+            );
+        }
+        String effectiveOwner = deployAuthz != null
+                ? deployAuthz.resolveEffectiveDeployOwner(null, requestedRunAs)
+                : (requestedRunAs ? com.ispf.server.spi.AuthorInvocationScope.SYSTEM_OWNER : null);
+        boolean effectiveRunAs = deployAuthz != null
+                ? deployAuthz.resolveEffectiveDeployRunAs(null, requestedRunAs)
+                : requestedRunAs;
+
         String version = function.version() != null ? function.version() : "1";
         String inputSchemaJson = objectMapper.writeValueAsString(function.descriptor().inputSchema());
         String outputSchemaJson = objectMapper.writeValueAsString(function.descriptor().outputSchema());
@@ -167,14 +197,20 @@ public class BundleArtifactDeployers {
                 function.source().type(),
                 function.source().body(),
                 inputSchemaJson,
-                outputSchemaJson
+                outputSchemaJson,
+                effectiveOwner,
+                effectiveRunAs
         );
         functionStore.deploy(deployed);
 
-        List<String> invokeRoles = objectManager.tree().findByPath(function.objectPath())
+        List<String> requestedRoles = function.descriptor() != null && function.descriptor().invokeRoles() != null
+                ? function.descriptor().invokeRoles()
+                : List.of();
+        List<String> existingRoles = objectManager.tree().findByPath(function.objectPath())
                 .map(node -> node.functions().get(function.functionName()))
                 .map(FunctionDescriptor::invokeRoles)
                 .orElse(List.of());
+        List<String> invokeRoles = !requestedRoles.isEmpty() ? requestedRoles : existingRoles;
         FunctionDescriptor treeFunction = new FunctionDescriptor(
                 function.functionName(),
                 "Script function " + function.functionName(),
@@ -184,7 +220,9 @@ public class BundleArtifactDeployers {
                 function.source().body(),
                 dataSourcePath,
                 version,
-                invokeRoles
+                invokeRoles,
+                effectiveOwner,
+                effectiveRunAs
         );
         objectManager.upsertFunction(function.objectPath(), treeFunction);
     }
@@ -207,6 +245,23 @@ public class BundleArtifactDeployers {
                 .or(() -> blueprintPersistence.findIdByName(blueprint.name()))
                 .orElseGet(() -> UUID.randomUUID().toString());
         Instant createdAt = existingReg.map(BlueprintDefinition::createdAt).orElse(now);
+        BlueprintType effectiveType = existingReg.map(existing ->
+                blueprint.type() != null ? blueprint.type() : existing.type()).orElse(blueprint.type());
+        String singletonContext = effectiveType == BlueprintType.SINGLETON
+                ? "root.platform.singleton-blueprints." + blueprint.name()
+                : null;
+        List<FunctionDescriptor> incomingFunctions = blueprint.functions();
+        FunctionDeployAuthzService deployAuthz = functionDeployAuthzService != null
+                ? functionDeployAuthzService.getIfAvailable()
+                : null;
+        if (deployAuthz != null && incomingFunctions != null) {
+            incomingFunctions = deployAuthz.prepareBlueprintFunctionsForSave(
+                    incomingFunctions,
+                    existingReg.orElse(null),
+                    singletonContext
+            );
+        }
+        List<FunctionDescriptor> resolvedFunctions = incomingFunctions;
         BlueprintDefinition definition = existingReg
                 .map(existing -> new BlueprintDefinition(
                         id,
@@ -219,7 +274,7 @@ public class BundleArtifactDeployers {
                                 : existing.suitabilityExpression(),
                         blueprint.variables() != null ? blueprint.variables() : existing.variables(),
                         blueprint.events() != null ? blueprint.events() : existing.events(),
-                        blueprint.functions() != null ? blueprint.functions() : existing.functions(),
+                        resolvedFunctions != null ? resolvedFunctions : existing.functions(),
                         blueprint.bindings() != null ? blueprint.bindings() : existing.bindings(),
                         blueprint.sqlBindings() != null ? blueprint.sqlBindings() : existing.sqlBindings(),
                         blueprint.alertRules() != null ? blueprint.alertRules() : existing.alertRules(),
@@ -236,7 +291,7 @@ public class BundleArtifactDeployers {
                         blueprint.suitabilityExpression(),
                         blueprint.variables() != null ? blueprint.variables() : List.of(),
                         blueprint.events() != null ? blueprint.events() : List.of(),
-                        blueprint.functions() != null ? blueprint.functions() : List.of(),
+                        resolvedFunctions != null ? resolvedFunctions : List.of(),
                         blueprint.bindings() != null ? blueprint.bindings() : List.of(),
                         blueprint.sqlBindings() != null ? blueprint.sqlBindings() : List.of(),
                         blueprint.alertRules() != null ? blueprint.alertRules() : List.of(),

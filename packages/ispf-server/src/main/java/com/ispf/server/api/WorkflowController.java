@@ -2,9 +2,13 @@ package com.ispf.server.api;
 
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
+import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
 import com.ispf.server.workflow.WorkflowService;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,39 +28,68 @@ public class WorkflowController {
 
     private final WorkflowService workflowService;
     private final ObjectAccessService objectAccessService;
+    private TenantScopeService tenantScopeService;
+    private TenantVirtualRootService tenantVirtualRootService;
 
     public WorkflowController(WorkflowService workflowService, ObjectAccessService objectAccessService) {
         this.workflowService = workflowService;
         this.objectAccessService = objectAccessService;
     }
 
+    @Autowired(required = false)
+    void setTenantServices(
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
+        this.tenantScopeService = tenantScopeService;
+        this.tenantVirtualRootService = tenantVirtualRootService;
+    }
+
     @GetMapping("/by-path")
-    public WorkflowService.WorkflowView get(@RequestParam String path) {
-        return workflowService.getWorkflow(path);
+    public WorkflowService.WorkflowView get(@RequestParam String path, Authentication authentication) {
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
+        return workflowService.getWorkflow(canonical);
     }
 
     @PutMapping("/by-path/bpmn")
     public WorkflowService.WorkflowView saveBpmn(
             @RequestParam String path,
-            @RequestBody SaveBpmnRequest request
+            @RequestBody SaveBpmnRequest request,
+            Authentication authentication
     ) throws WorkflowException {
-        return workflowService.saveBpmn(path, request.bpmnXml());
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        return callCheckedWithPrincipal(authentication, canonical, () ->
+                workflowService.saveBpmn(canonical, request.bpmnXml()));
     }
 
     @PutMapping("/by-path/status")
     public WorkflowService.WorkflowView updateStatus(
             @RequestParam String path,
-            @RequestBody UpdateStatusRequest request
+            @RequestBody UpdateStatusRequest request,
+            Authentication authentication
     ) {
-        return workflowService.updateStatus(path, request.status());
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        return FunctionInvocationScope.callWithPrincipal(authentication, canonical, null, () ->
+                workflowService.updateStatus(canonical, request.status()));
     }
 
     @PutMapping("/by-path/operator-app")
     public WorkflowService.WorkflowView updateOperatorApp(
             @RequestParam String path,
-            @RequestBody UpdateOperatorAppRequest request
+            @RequestBody UpdateOperatorAppRequest request,
+            Authentication authentication
     ) {
-        return workflowService.updateOperatorAppId(path, request.operatorAppId());
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        return FunctionInvocationScope.callWithPrincipal(authentication, canonical, null, () ->
+                workflowService.updateOperatorAppId(canonical, request.operatorAppId()));
     }
 
     @PostMapping("/by-path/run")
@@ -66,29 +99,35 @@ public class WorkflowController {
             @RequestBody(required = false) RunWorkflowRequest request,
             Authentication authentication
     ) throws WorkflowException {
+        String canonical = canonicalPath(path, authentication);
+        String canonicalTrigger = triggerObjectPath != null && !triggerObjectPath.isBlank()
+                ? canonicalPath(triggerObjectPath.trim(), authentication)
+                : null;
+        requireScope(canonical, authentication);
         // Gate before BPMN: object INVOKE ACL + ACTIVE lifecycle (same bar as invoke-tool).
-        // Nested INVOKE_FUNCTION steps keep callSystemTrusted only after this check passes.
-        objectAccessService.requireMemberInvoke(path, "workflow", path, List.of(), authentication);
-        if (triggerObjectPath != null && !triggerObjectPath.isBlank()) {
+        // Nested INVOKE_FUNCTION steps run under the caller's rights (no systemTrusted bypass).
+        objectAccessService.requireMemberInvoke(canonical, "workflow", canonical, List.of(), authentication);
+        if (canonicalTrigger != null) {
+            requireScope(canonicalTrigger, authentication);
             objectAccessService.requireMemberInvoke(
-                    triggerObjectPath.trim(),
+                    canonicalTrigger,
                     "workflow-trigger",
-                    triggerObjectPath.trim(),
+                    canonicalTrigger,
                     List.of(),
                     authentication
             );
         }
-        WorkflowService.WorkflowView current = workflowService.getWorkflow(path);
+        WorkflowService.WorkflowView current = workflowService.getWorkflow(canonical);
         if (current.status() != WorkflowLifecycleStatus.ACTIVE) {
-            throw new WorkflowException("Manual workflow run requires ACTIVE status: " + path);
+            throw new WorkflowException("Manual workflow run requires ACTIVE status: " + canonical);
         }
         Map<String, String> input = request == null || request.input() == null ? Map.of() : request.input();
-        return workflowService.runWorkflow(
-                path,
-                triggerObjectPath,
+        return callCheckedWithPrincipal(authentication, canonical, () -> workflowService.runWorkflow(
+                canonical,
+                canonicalTrigger,
                 com.ispf.server.spi.WorkflowStartTrigger.MANUAL,
                 input
-        );
+        ));
     }
 
     @PostMapping("/by-path/invoke-tool")
@@ -97,38 +136,111 @@ public class WorkflowController {
             @RequestBody(required = false) RunWorkflowRequest request,
             Authentication authentication
     ) throws WorkflowException {
-        objectAccessService.requireMemberInvoke(path, "workflow", path, List.of(), authentication);
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireMemberInvoke(canonical, "workflow", canonical, List.of(), authentication);
         Map<String, String> input = request == null || request.input() == null ? Map.of() : request.input();
-        return workflowService.invokeWorkflowTool(path, input);
+        return callCheckedWithPrincipal(authentication, canonical, () ->
+                workflowService.invokeWorkflowTool(canonical, input));
+    }
+
+    public List<Map<String, Object>> runs(String path) {
+        return runs(path, null);
     }
 
     @GetMapping("/by-path/runs")
-    public List<Map<String, Object>> runs(@RequestParam String path) {
-        workflowService.getWorkflow(path);
-        return workflowService.listRuns(path);
+    public List<Map<String, Object>> runs(@RequestParam String path, Authentication authentication) {
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
+        workflowService.getWorkflow(canonical);
+        return workflowService.listRuns(canonical);
+    }
+
+    public List<Map<String, Object>> deadLetters(String path, boolean unresolvedOnly) {
+        return deadLetters(path, unresolvedOnly, null);
     }
 
     @GetMapping("/by-path/dead-letters")
     public List<Map<String, Object>> deadLetters(
             @RequestParam String path,
-            @RequestParam(defaultValue = "true") boolean unresolvedOnly
+            @RequestParam(defaultValue = "true") boolean unresolvedOnly,
+            Authentication authentication
     ) {
-        workflowService.getWorkflow(path);
-        return workflowService.listDeadLetters(path, unresolvedOnly);
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
+        workflowService.getWorkflow(canonical);
+        return workflowService.listDeadLetters(canonical, unresolvedOnly);
     }
 
     @PostMapping("/dead-letters/{id}/resolve")
-    public Map<String, Object> resolveDeadLetter(@PathVariable String id) {
-        return workflowService.resolveDeadLetter(id);
+    public Map<String, Object> resolveDeadLetter(@PathVariable String id, Authentication authentication) {
+        String workflowPath = workflowService.findDeadLetterWorkflowPath(id).orElse(null);
+        if (workflowPath != null) {
+            if (tenantScopeService != null && !tenantScopeService.isPathVisible(workflowPath, authentication)) {
+                throw new IllegalArgumentException("Dead letter not found: " + id);
+            }
+            objectAccessService.requireWrite(workflowPath, authentication);
+        }
+        return FunctionInvocationScope.callWithPrincipal(authentication, workflowPath, null, () ->
+                workflowService.resolveDeadLetter(id));
     }
 
     @PostMapping("/signal")
-    public Map<String, Object> signal(@RequestBody SignalBroadcastRequest request) throws WorkflowException {
-        return workflowService.deliverSignalByWorkflowPath(
-                request.workflowPath(),
-                request.signal(),
-                request.operatorId()
-        );
+    public Map<String, Object> signal(
+            @RequestBody SignalBroadcastRequest request,
+            Authentication authentication
+    ) throws WorkflowException {
+        String canonical = canonicalPath(request.workflowPath(), authentication);
+        if (canonical != null && !canonical.isBlank()) {
+            requireScope(canonical, authentication);
+            objectAccessService.requireMemberInvoke(canonical, "workflow", canonical, List.of(), authentication);
+        }
+        return callCheckedWithPrincipal(authentication, canonical, () ->
+                workflowService.deliverSignalByWorkflowPath(
+                        canonical,
+                        request.signal(),
+                        request.operatorId()
+                ));
+    }
+
+    private String canonicalPath(String path, Authentication authentication) {
+        if (path == null || tenantVirtualRootService == null) {
+            return path;
+        }
+        return tenantVirtualRootService.toCanonical(path, authentication);
+    }
+
+    private void requireScope(String path, Authentication authentication) {
+        if (tenantScopeService != null && path != null && !path.isBlank()) {
+            tenantScopeService.requirePathInScope(path, authentication);
+        }
+    }
+
+    private static <T> T callCheckedWithPrincipal(
+            Authentication authentication,
+            String objectPath,
+            CheckedAction<T> action
+    ) throws WorkflowException {
+        final WorkflowException[] failure = new WorkflowException[1];
+        T result = FunctionInvocationScope.callWithPrincipal(authentication, objectPath, null, () -> {
+            try {
+                return action.call();
+            } catch (WorkflowException ex) {
+                failure[0] = ex;
+                return null;
+            }
+        });
+        if (failure[0] != null) {
+            throw failure[0];
+        }
+        return result;
+    }
+
+    @FunctionalInterface
+    private interface CheckedAction<T> {
+        T call() throws WorkflowException;
     }
 
     public record SaveBpmnRequest(@NotBlank String bpmnXml) {

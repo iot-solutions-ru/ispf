@@ -33,6 +33,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -121,7 +122,8 @@ class BlueprintContractAndRuleResolutionTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRules(eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture());
+        verify(rulesService).saveRulesFromBlueprint(
+                eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture(), eq(false), anyMap());
         assertThat(savedCaptor.getValue()).hasSize(1);
         BindingRule saved = savedCaptor.getValue().getFirst();
         assertThat(saved.id()).isEqualTo("limit-${code}");
@@ -204,7 +206,8 @@ class BlueprintContractAndRuleResolutionTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRules(eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture());
+        verify(rulesService).saveRulesFromBlueprint(
+                eq("root.platform.instances.hub.chamber-1"), savedCaptor.capture(), eq(false), anyMap());
         BindingRule saved = savedCaptor.getValue().getFirst();
         assertThat(saved.activators().onVariableChange()).hasSize(1);
         assertThat(saved.activators().onVariableChange().getFirst().ref())

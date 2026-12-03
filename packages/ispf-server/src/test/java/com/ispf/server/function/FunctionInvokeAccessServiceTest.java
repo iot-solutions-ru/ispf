@@ -100,14 +100,33 @@ class FunctionInvokeAccessServiceTest {
     }
 
     @Test
-    void nestedInvokeAllowsOperatorContext() {
+    void nestedInvokeWithoutRunAsStillDeniesOperatorContext() {
         SecurityContextHolder.getContext().setAuthentication(operatorAuth());
         FunctionInvocationScope.runNested(() ->
-                accessService.guardScriptOnlyFunction(
+                assertThatThrownBy(() -> accessService.guardScriptOnlyFunction(
                         DATA_SOURCE,
                         DataSourceFunctionSupport.EXECUTE_QUERY_FUNCTION_NAME,
                         null
-                ));
+                )).isInstanceOf(ResponseStatusException.class)
+                        .hasMessageContaining("trusted script"));
+    }
+
+    @Test
+    void explicitRunAsAllowsScriptOnlyFunctionAndTracksOrigin() {
+        var operator = operatorAuth();
+        var admin = adminAuth();
+        SecurityContextHolder.getContext().setAuthentication(operator);
+        FunctionInvocationScope.callWithPrincipal(operator, DATA_SOURCE, "fn", () ->
+                FunctionInvocationScope.callRunAs(admin, operator, "admin", DATA_SOURCE, "adminFn", () -> {
+                    assertThatCode(() -> accessService.guardScriptOnlyFunction(
+                            DATA_SOURCE,
+                            DataSourceFunctionSupport.EXECUTE_QUERY_FUNCTION_NAME,
+                            null
+                    )).doesNotThrowAnyException();
+                    org.assertj.core.api.Assertions.assertThat(FunctionInvocationScope.originPrincipal()).isSameAs(operator);
+                    org.assertj.core.api.Assertions.assertThat(FunctionInvocationScope.isRunAsElevated()).isTrue();
+                    return null;
+                }));
     }
 
     private static UsernamePasswordAuthenticationToken operatorAuth() {

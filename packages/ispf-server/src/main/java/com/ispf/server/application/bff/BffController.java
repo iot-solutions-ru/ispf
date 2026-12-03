@@ -7,8 +7,10 @@ import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.function.FunctionInvokeAccessService;
 import com.ispf.server.function.FunctionService;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.UiPackScopedAccessFilter;
 import com.ispf.server.security.acl.VariableAclRequestContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +29,7 @@ public class BffController {
     private final ApplicationFunctionStore functionStore;
     private final ObjectMapper objectMapper;
     private final FunctionInvokeAccessService invokeAccessService;
+    private AuthorPrincipalResolver authorPrincipalResolver;
 
     public BffController(
             FunctionService functionService,
@@ -38,6 +41,11 @@ public class BffController {
         this.functionStore = functionStore;
         this.objectMapper = objectMapper;
         this.invokeAccessService = invokeAccessService;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(AuthorPrincipalResolver authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @PostMapping("/invoke")
@@ -57,18 +65,28 @@ public class BffController {
         }
         invokeAccessService.requireDirectInvoke(request.objectPath(), request.functionName(), authentication);
         requireUiPackOwnsFunction(request.objectPath(), request.functionName(), authentication);
-        DataRecord output = VariableAclRequestContext.callAsMember(
-                authentication,
-                () -> functionService.invoke(
+        DataRecord output = shouldEnforceMemberAcl(authentication)
+                ? VariableAclRequestContext.callAsMember(
+                        authentication,
+                        () -> functionService.invoke(
+                                request.objectPath(),
+                                request.functionName(),
+                                request.input()
+                        )
+                )
+                : functionService.invoke(
                         request.objectPath(),
                         request.functionName(),
                         request.input()
-                )
-        );
+                );
         return BffWireMapper.toWire(output, request.wireProfile(), resolveOutputSchema(
                 request.objectPath(),
                 request.functionName()
         ));
+    }
+
+    private boolean shouldEnforceMemberAcl(Authentication authentication) {
+        return authorPrincipalResolver == null || authorPrincipalResolver.isCallerAuthEnforced(authentication);
     }
 
     /**

@@ -94,7 +94,7 @@ class WorkflowTaskExecutorTest {
         );
 
         ArgumentCaptor<DataRecord> record = ArgumentCaptor.forClass(DataRecord.class);
-        verify(objects).setVariableValue(eq(TARGET), eq("mode"), record.capture());
+        verify(objects).setAuthorizedVariableValue(eq(TARGET), eq("mode"), record.capture());
         assertEquals("auto", record.getValue().firstRow().get("value"));
     }
 
@@ -234,7 +234,7 @@ class WorkflowTaskExecutorTest {
                 instance()
         ));
         assertTrue(ex.getMessage().contains("targetObject"));
-        verify(objects, never()).setVariableValue(anyString(), anyString(), any());
+        verify(objects, never()).setAuthorizedVariableValue(anyString(), anyString(), any());
     }
 
     @Test

@@ -8,15 +8,19 @@ import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.api.dto.DataRecordPayloadRequest;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.driver.DriverRuntimeService;
-import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.function.FunctionService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.schedule.ScheduleDueChecker;
 import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.platform.PlatformLeaderLockService;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.tenant.TenantOwnedRows;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,6 +55,8 @@ public class PlatformSchedulerService {
     private final ScheduleObjectService scheduleObjectService;
     private final ClusterProperties clusterProperties;
     private final ObjectManager objectManager;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
+    private ObjectProvider<ObjectAccessService> objectAccessService;
 
     public PlatformSchedulerService(
             JdbcTemplate jdbcTemplate,
@@ -72,23 +78,41 @@ public class PlatformSchedulerService {
         this.objectManager = objectManager;
     }
 
+    @Autowired(required = false)
+    void setSecurityServices(
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver,
+            ObjectProvider<ObjectAccessService> objectAccessService
+    ) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
+        this.objectAccessService = objectAccessService;
+    }
+
     /**
      * Rows belong to the tenant of the caller's scope ({@code tenant_id}, {@code NULL} = platform). An existing
      * {@code schedule_id} owned by someone the caller cannot see is refused; an update keeps the row's owner.
      */
     public void upsert(PlatformSchedule schedule) {
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
         List<Map<String, Object>> existing = jdbcTemplate.queryForList(
-                "SELECT tenant_id FROM platform_schedules WHERE schedule_id = ?",
+                "SELECT tenant_id, owner FROM platform_schedules WHERE schedule_id = ?",
                 schedule.scheduleId()
         );
         if (!existing.isEmpty()) {
-            Object owner = existing.get(0).get("tenant_id");
-            if (!TenantOwnedRows.isVisible(owner != null ? String.valueOf(owner) : null)) {
+            Object tenantOwner = existing.get(0).get("tenant_id");
+            if (!TenantOwnedRows.isVisible(tenantOwner != null ? String.valueOf(tenantOwner) : null)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "scheduleId is already in use");
             }
+            Object rawRowOwner = existing.get(0).get("owner");
+            String existingOwner = rawRowOwner != null ? String.valueOf(rawRowOwner) : null;
+            if (resolver != null) {
+                resolver.requireCanModifyOwned(existingOwner, "schedule", schedule.scheduleId());
+            }
+            String effectiveOwner = resolver != null ? resolver.ownerForWrite(existingOwner) : existingOwner;
             jdbcTemplate.update("""
                     UPDATE platform_schedules
-                    SET app_id = ?, enabled = ?, interval_ms = ?, action_type = ?, action_json = ?
+                    SET app_id = ?, enabled = ?, interval_ms = ?, action_type = ?, action_json = ?, owner = ?
                     WHERE schedule_id = ?
                     """,
                     schedule.appId(),
@@ -96,14 +120,16 @@ public class PlatformSchedulerService {
                     schedule.intervalMs(),
                     schedule.actionType(),
                     schedule.actionJson(),
+                    effectiveOwner,
                     schedule.scheduleId()
             );
             return;
         }
+        String effectiveOwner = resolver != null ? resolver.ownerForWrite(null) : null;
         jdbcTemplate.update("""
                 INSERT INTO platform_schedules (
-                    schedule_id, app_id, enabled, interval_ms, action_type, action_json, created_at, tenant_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    schedule_id, app_id, enabled, interval_ms, action_type, action_json, owner, created_at, tenant_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 schedule.scheduleId(),
                 schedule.appId(),
@@ -111,6 +137,7 @@ public class PlatformSchedulerService {
                 schedule.intervalMs(),
                 schedule.actionType(),
                 schedule.actionJson(),
+                effectiveOwner,
                 Timestamp.from(Instant.now()),
                 TenantOwnedRows.ownerTenantId()
         );
@@ -120,7 +147,7 @@ public class PlatformSchedulerService {
         TenantOwnedRows.Filter owner = TenantOwnedRows.filter("tenant_id");
         return jdbcTemplate.queryForList("""
                 SELECT schedule_id, app_id, enabled, interval_ms, action_type, action_json,
-                       last_tick_at, last_error
+                       owner, last_tick_at, last_error
                 FROM platform_schedules
                 WHERE %s
                 ORDER BY schedule_id
@@ -157,7 +184,8 @@ public class PlatformSchedulerService {
             }
             ObjectTreeTenantContext.runForOwnerPath(schedule.path(), () -> {
                 try {
-                    executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now);
+                    runAsAuthor(schedule.owner(), schedule.path(), () ->
+                            executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now));
                     scheduleObjectService.recordTick(schedule.path(), now, null);
                 } catch (Exception ex) {
                     log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
@@ -183,26 +211,27 @@ public class PlatformSchedulerService {
             if (treeOwnsSchedule(scheduleId)) {
                 continue;
             }
-            Object ownerValue = schedule.get("tenant_id");
-            String owner = ownerValue != null ? String.valueOf(ownerValue) : null;
+            Object tenantOwnerValue = schedule.get("tenant_id");
+            String tenantOwner = tenantOwnerValue != null ? String.valueOf(tenantOwnerValue) : null;
+            Object rowOwnerValue = schedule.get("owner");
+            String rowOwner = rowOwnerValue != null ? String.valueOf(rowOwnerValue) : null;
             try {
-                // A tenant row acts with that tenant's own rights: tenant scope, no system trust.
-                TenantOwnedRows.runAsOwner(owner, () -> runLegacyAction(schedule, scheduleId, owner == null, now));
+                // Legacy schedules always execute with their stored author's rights (never systemTrusted).
+                TenantOwnedRows.runAsOwner(tenantOwner, () -> runLegacyAction(schedule, scheduleId, rowOwner, now));
             } catch (RuntimeException ex) {
                 recordLegacyError(scheduleId, ex);
             }
         }
     }
 
-    private void runLegacyAction(Map<String, Object> schedule, String scheduleId, boolean systemTrusted, Instant now) {
+    private void runLegacyAction(Map<String, Object> schedule, String scheduleId, String rowOwner, Instant now) {
         try {
-            executeAction(
+            runAsAuthor(rowOwner, null, () -> executeAction(
                     String.valueOf(schedule.get("action_type")),
                     String.valueOf(schedule.get("action_json")),
                     scheduleId,
-                    now,
-                    systemTrusted
-            );
+                    now
+            ));
             jdbcTemplate.update(
                     "UPDATE platform_schedules SET last_tick_at = ?, last_error = NULL WHERE schedule_id = ?",
                     Timestamp.from(now),
@@ -222,20 +251,29 @@ public class PlatformSchedulerService {
         );
     }
 
-    private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
-            throws Exception {
-        executeAction(actionType, actionJson, scheduleRef, tickAt, true);
+    @FunctionalInterface
+    private interface ThrowingAction {
+        void run() throws Exception;
     }
 
-    private void executeAction(
-            String actionType,
-            String actionJson,
-            String scheduleRef,
-            Instant tickAt,
-            boolean systemTrusted
-    ) throws Exception {
+    private void runAsAuthor(String author, String contextObjectPath, ThrowingAction action) throws Exception {
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver == null) {
+            action.run();
+            return;
+        }
+        resolver.callAsAuthor(author, contextObjectPath, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
+            throws Exception {
         if ("invoke_function".equals(actionType)) {
-            executeInvokeFunction(actionJson, scheduleRef, tickAt, systemTrusted);
+            executeInvokeFunction(actionJson, scheduleRef, tickAt);
             return;
         }
         if ("write_point".equals(actionType)) {
@@ -243,7 +281,7 @@ public class PlatformSchedulerService {
         }
     }
 
-    private void executeInvokeFunction(String actionJson, String scheduleRef, Instant tickAt, boolean systemTrusted)
+    private void executeInvokeFunction(String actionJson, String scheduleRef, Instant tickAt)
             throws Exception {
         Map<?, ?> action = objectMapper.readValue(actionJson, Map.class);
         String objectPath = String.valueOf(action.get("objectPath"));
@@ -257,12 +295,7 @@ public class PlatformSchedulerService {
         // Per-tick key so invoke_function schedules with required idempotencyKey advance each due.
         row.put("idempotencyKey", perTickIdempotencyKey(scheduleRef, tickAt));
         DataRecordPayloadRequest payload = new DataRecordPayloadRequest(null, List.of(row));
-        if (systemTrusted) {
-            FunctionInvocationScope.runSystemTrusted(() ->
-                    functionService.invoke(objectPath, functionName, payload));
-        } else {
-            functionService.invoke(objectPath, functionName, payload);
-        }
+        functionService.invoke(objectPath, functionName, payload);
     }
 
     /**
@@ -311,6 +344,12 @@ public class PlatformSchedulerService {
             schemaBuilder.field(entry.getKey(), FieldType.STRING);
             row.put(entry.getKey(), entry.getValue() == null ? "" : String.valueOf(entry.getValue()));
         }
+        if (VariableAclRequestContext.isMemberEnforced() && objectAccessService != null) {
+            ObjectAccessService accessService = objectAccessService.getIfAvailable();
+            if (accessService != null) {
+                accessService.requireWrite(objectPath, VariableAclRequestContext.requireAuthentication());
+            }
+        }
         driverRuntimeService.writePoint(objectPath, pointId, DataRecord.single(schemaBuilder.build(), row));
     }
 
@@ -344,7 +383,18 @@ public class PlatformSchedulerService {
             boolean enabled,
             long intervalMs,
             String actionType,
-            String actionJson
+            String actionJson,
+            String owner
     ) {
+        public PlatformSchedule(
+                String scheduleId,
+                String appId,
+                boolean enabled,
+                long intervalMs,
+                String actionType,
+                String actionJson
+        ) {
+            this(scheduleId, appId, enabled, intervalMs, actionType, actionJson, null);
+        }
     }
 }

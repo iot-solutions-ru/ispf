@@ -193,6 +193,7 @@ export interface BindingRule {
   formulaParams?: Record<string, string> | null;
   formulaScope?: string | null;
   formulaAppId?: string | null;
+  author?: string | null;
 }
 
 export interface FunctionDescriptor {
@@ -206,6 +207,8 @@ export interface FunctionDescriptor {
   version?: string | null;
   /** Empty = object INVOKE ACL only. */
   invokeRoles?: string[];
+  owner?: string | null;
+  runAs?: boolean;
 }
 
 export interface EventDescriptor {

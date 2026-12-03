@@ -36,10 +36,14 @@ import com.ispf.core.ref.PlatformRefKind;
 import com.ispf.core.ref.PlatformRefParser;
 import com.ispf.server.ref.PlatformRefResolver;
 import com.ispf.server.platform.analytics.pack.AnalyticsExtensionRegistry;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -70,6 +74,7 @@ public class BindingRulesService {
     private final AnalyticsExtensionRegistry extensionRegistry;
     private final BindingFormulaResolver bindingFormulaResolver;
     private final AnalyticsTagCatalogService tagCatalogService;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
     private final ConcurrentHashMap<String, Object> rulesLocks = new ConcurrentHashMap<>();
     /** Parsed rules cache — invalidated on every {@link #saveRules}. */
     private final ConcurrentHashMap<String, List<BindingRule>> rulesCache = new ConcurrentHashMap<>();
@@ -94,6 +99,11 @@ public class BindingRulesService {
         this.extensionRegistry = extensionRegistry;
         this.bindingFormulaResolver = bindingFormulaResolver;
         this.tagCatalogService = tagCatalogService;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     public List<BindingRule> listRules(String objectPath) {
@@ -132,7 +142,28 @@ public class BindingRulesService {
     }
 
     public List<BindingRule> saveRules(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, false);
+        return saveRules(objectPath, rules, false, null);
+    }
+
+    /**
+     * Saves rules materialized from a blueprint. {@code customRuleAuthors} maps each rule that comes from a
+     * user-saved or bundle-deployed blueprint to the rules author the server recorded when that blueprint was
+     * saved (null for a row saved before V104); rules absent from the map come from built-in blueprints. With no
+     * authenticated caller (startup sync, platform deploys), a changed custom rule takes the recorded author, so
+     * whoever last saved the blueprint stays accountable for its content across restarts.
+     */
+    public List<BindingRule> saveRulesFromBlueprint(
+            String objectPath,
+            List<BindingRule> rules,
+            boolean allowUnresolved,
+            Map<String, String> customRuleAuthors
+    ) {
+        return saveRules(
+                objectPath,
+                rules,
+                allowUnresolved,
+                customRuleAuthors != null ? customRuleAuthors : Map.of()
+        );
     }
 
     /**
@@ -141,10 +172,16 @@ public class BindingRulesService {
      * Unresolved rules are written as-is (no formula resolve / validate); evaluation skips them.
      */
     public List<BindingRule> saveRulesAllowingUnresolvedPlaceholders(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, true);
+        return saveRules(objectPath, rules, true, null);
     }
 
-    private List<BindingRule> saveRules(String objectPath, List<BindingRule> rules, boolean allowUnresolved) {
+    /** @param customRuleAuthors null for direct writes; see {@link #saveRulesFromBlueprint}. */
+    private List<BindingRule> saveRules(
+            String objectPath,
+            List<BindingRule> rules,
+            boolean allowUnresolved,
+            Map<String, String> customRuleAuthors
+    ) {
         String canonicalPath = resolveCanonicalPath(objectPath);
         synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
             assertOwnedRulesRetained(canonicalPath, rules);
@@ -153,6 +190,7 @@ public class BindingRulesService {
                             ? rule
                             : bindingFormulaResolver.resolve(rule))
                     .toList();
+            normalized = enforceRuleAuthorship(canonicalPath, normalized, customRuleAuthors);
             for (BindingRule rule : normalized) {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
@@ -185,6 +223,32 @@ public class BindingRulesService {
         }
     }
 
+    /**
+     * Upgrade backfill: gives {@code author} to every rule on the object that has none and leaves other rules
+     * untouched. Returns the number of rules changed.
+     */
+    public int assignMissingAuthors(String objectPath, String author) {
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
+            List<BindingRule> rules = readRules(objectManager.require(canonicalPath));
+            int changed = 0;
+            List<BindingRule> updated = new ArrayList<>(rules.size());
+            for (BindingRule rule : rules) {
+                if (rule.author() == null || rule.author().isBlank()) {
+                    updated.add(rule.withAuthor(author));
+                    changed++;
+                } else {
+                    updated.add(rule);
+                }
+            }
+            if (changed > 0) {
+                writeRules(canonicalPath, updated);
+                rulesCache.put(canonicalPath, List.copyOf(updated));
+            }
+            return changed;
+        }
+    }
+
     public BindingRule upsertRule(String objectPath, BindingRule rule) {
         String canonicalPath = resolveCanonicalPath(objectPath);
         validateRule(canonicalPath, rule, false);
@@ -199,11 +263,108 @@ public class BindingRulesService {
 
     public void deleteRule(String objectPath, String ruleId) {
         String canonicalPath = resolveCanonicalPath(objectPath);
-        BlueprintOwnedMember.assertDeletableBindingRule(objectManager.require(canonicalPath), ruleId);
+        PlatformObject node = objectManager.require(canonicalPath);
+        BlueprintOwnedMember.assertDeletableBindingRule(node, ruleId);
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            for (BindingRule existing : readRules(node)) {
+                if (Objects.equals(existing.id(), ruleId)) {
+                    resolver.requireCanModifyOwned(existing.author(), "binding rule", canonicalPath + "#" + ruleId);
+                }
+            }
+        }
         List<BindingRule> rules = listRules(canonicalPath).stream()
                 .filter(rule -> !rule.id().equals(ruleId))
                 .toList();
         saveRules(canonicalPath, rules);
+    }
+
+    private List<BindingRule> enforceRuleAuthorship(
+            String canonicalPath,
+            List<BindingRule> normalized,
+            Map<String, String> customRuleAuthors
+    ) {
+        PlatformObject node = objectManager.require(canonicalPath);
+        List<BindingRule> existingRules = readRules(node);
+        Map<String, BindingRule> existingById = new LinkedHashMap<>();
+        for (BindingRule existing : existingRules) {
+            if (existing.id() != null) {
+                existingById.put(existing.id(), existing);
+            }
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        String callerName = resolver != null ? resolver.currentAuthorName() : null;
+        Set<String> incomingIds = normalized.stream()
+                .map(BindingRule::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        // Startup sync and platform deploys rewrite blueprint rules with no caller at all; authors then come from
+        // the blueprint provenance below, so there is no caller whose edit rights could be checked. A live
+        // ispf:system principal is a caller (tenant-capped) and is checked like any other.
+        boolean platformMaterialization = resolver != null && customRuleAuthors != null
+                && resolver.currentAuthentication() == null;
+        AuthorPrincipalResolver guard = platformMaterialization ? null : resolver;
+        if (guard != null) {
+            for (BindingRule existing : existingRules) {
+                if (existing.id() != null && !incomingIds.contains(existing.id())) {
+                    guard.requireCanModifyOwned(
+                            existing.author(),
+                            "binding rule",
+                            canonicalPath + "#" + existing.id()
+                    );
+                }
+            }
+        }
+        List<BindingRule> result = new ArrayList<>(normalized.size());
+        for (BindingRule rule : normalized) {
+            BindingRule existing = rule.id() != null ? existingById.get(rule.id()) : null;
+            if (existing != null) {
+                boolean unchanged = Objects.equals(rule.withAuthor(existing.author()), existing);
+                if (unchanged) {
+                    result.add(existing);
+                    continue;
+                }
+                if (guard != null) {
+                    guard.requireCanModifyOwned(
+                            existing.author(),
+                            "binding rule",
+                            canonicalPath + "#" + existing.id()
+                    );
+                }
+                result.add(rule.withAuthor(
+                        authorForWrite(resolver, callerName, existing.author(), rule.id(), customRuleAuthors)));
+            } else {
+                result.add(rule.withAuthor(authorForWrite(resolver, callerName, null, rule.id(), customRuleAuthors)));
+            }
+        }
+        return result;
+    }
+
+    /** The incoming rule's {@code author} is never used: it comes from a request, bundle or blueprint payload. */
+    private static String authorForWrite(
+            AuthorPrincipalResolver resolver,
+            String callerName,
+            String existingAuthor,
+            String ruleId,
+            Map<String, String> customRuleAuthors
+    ) {
+        if (callerName != null) {
+            return callerName;
+        }
+        if (resolver == null) {
+            return existingAuthor;
+        }
+        if (customRuleAuthors != null && ruleId != null && customRuleAuthors.containsKey(ruleId)) {
+            String recorded = customRuleAuthors.get(ruleId);
+            // A pre-V104 blueprint row has no recorded author and has not been saved since the upgrade, so the
+            // rule's content is still what the owner backfill attributed.
+            return recorded != null ? recorded : existingAuthor;
+        }
+        return resolver.ownerForWrite(existingAuthor);
     }
 
     private String resolveCanonicalPath(String objectPath) {
@@ -456,7 +617,7 @@ public class BindingRulesService {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    private List<BindingRule> readRules(PlatformObject object) {
+    List<BindingRule> readRules(PlatformObject object) {
         return object.getVariable(BindingRulesConstants.RULES_VARIABLE)
                 .flatMap(Variable::value)
                 .map(record -> record.firstRow().get("value"))
@@ -510,7 +671,8 @@ public class BindingRulesService {
                     rule.formulaRef(),
                     rule.formulaParams(),
                     rule.formulaScope(),
-                    rule.formulaAppId()
+                    rule.formulaAppId(),
+                    rule.author()
             ));
         }
         normalized.sort((left, right) -> Integer.compare(left.order(), right.order()));
@@ -618,7 +780,8 @@ public class BindingRulesService {
             String formulaRef,
             Map<String, String> formulaParams,
             String formulaScope,
-            String formulaAppId
+            String formulaAppId,
+            String author
     ) {
         static BindingRuleDto from(BindingRule rule) {
             return new BindingRuleDto(
@@ -643,7 +806,8 @@ public class BindingRulesService {
                     rule.formulaRef(),
                     rule.formulaParams(),
                     rule.formulaScope(),
-                    rule.formulaAppId()
+                    rule.formulaAppId(),
+                    rule.author()
             );
         }
 
@@ -674,7 +838,8 @@ public class BindingRulesService {
                     formulaRef,
                     formulaParams,
                     formulaScope,
-                    formulaAppId
+                    formulaAppId,
+                    author
             );
         }
     }

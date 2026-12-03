@@ -6,10 +6,13 @@ import com.ispf.server.application.bundle.ApplicationBundlePullFromTreeService;
 import com.ispf.server.application.data.ApplicationDataService;
 import com.ispf.server.application.function.ApplicationFunctionHandler;
 import com.ispf.server.application.function.ApplicationFunctionStore;
+import com.ispf.server.config.IspfRoles;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.core.model.DataSchema;
 import com.ispf.server.object.ObjectTreePort;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.tenant.TenantScopeService;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
@@ -37,6 +40,32 @@ final class AgentApplicationTools {
             TenantScopeService tenantScopeService,
             ObjectTreePort objectTreePort
     ) {
+        return all(
+                dataService,
+                sqlBindingService,
+                bundleDeployService,
+                pullFromTreeService,
+                functionStore,
+                objectMapper,
+                objectAccessService,
+                tenantScopeService,
+                objectTreePort,
+                null
+        );
+    }
+
+    static List<PlatformAgentTool> all(
+            ApplicationDataService dataService,
+            ApplicationSqlBindingService sqlBindingService,
+            ApplicationBundleDeployService bundleDeployService,
+            ApplicationBundlePullFromTreeService pullFromTreeService,
+            ApplicationFunctionStore functionStore,
+            ObjectMapper objectMapper,
+            ObjectAccessService objectAccessService,
+            TenantScopeService tenantScopeService,
+            ObjectTreePort objectTreePort,
+            ObjectProvider<FunctionDeployAuthzService> deployAuthzProvider
+    ) {
         return platformCallersOnly(tenantScopeService, List.of(
                 registerApplicationTool(dataService),
                 applicationDataStatusTool(dataService),
@@ -47,7 +76,7 @@ final class AgentApplicationTools {
                 exportApplicationBundleTool(bundleDeployService),
                 rollbackApplicationDeployTool(bundleDeployService),
                 pullApplicationFromTreeTool(pullFromTreeService),
-                deployAppFunctionTool(functionStore, objectMapper, objectTreePort)
+                deployAppFunctionTool(functionStore, objectMapper, objectTreePort, objectAccessService, deployAuthzProvider)
         ));
     }
 
@@ -415,7 +444,9 @@ final class AgentApplicationTools {
     private static PlatformAgentTool deployAppFunctionTool(
             ApplicationFunctionStore functionStore,
             ObjectMapper objectMapper,
-            ObjectTreePort objectTreePort
+            ObjectTreePort objectTreePort,
+            ObjectAccessService objectAccessService,
+            ObjectProvider<FunctionDeployAuthzService> deployAuthzProvider
     ) {
         return new PlatformAgentTool() {
             @Override
@@ -474,6 +505,32 @@ final class AgentApplicationTools {
                     return hostError;
                 }
                 try {
+                    var auth = context != null ? context.authentication() : null;
+                    if (objectAccessService != null && auth != null) {
+                        objectAccessService.requireWrite(objectPath, auth);
+                    }
+                    FunctionDeployAuthzService deployAuthz = deployAuthzProvider != null
+                            ? deployAuthzProvider.getIfAvailable()
+                            : null;
+                    boolean requestedRunAs = boolArg(arguments, "runAs", false);
+                    if (deployAuthz != null) {
+                        deployAuthz.assertCanDeploySingleFunction(
+                                objectPath,
+                                functionName,
+                                requestedRunAs,
+                                sourceType,
+                                sourceBody,
+                                auth
+                        );
+                    } else if (requestedRunAs && !IspfRoles.isGlobalAdmin(auth)) {
+                        return Map.of("status", "ERROR", "error", "Only global admin may set runAs");
+                    }
+                    String owner = deployAuthz != null
+                            ? deployAuthz.resolveEffectiveDeployOwner(auth, requestedRunAs)
+                            : (auth != null ? auth.getName() : null);
+                    boolean effectiveRunAs = deployAuthz != null
+                            ? deployAuthz.resolveEffectiveDeployRunAs(auth, requestedRunAs)
+                            : requestedRunAs;
                     String version = stringArg(arguments, "version");
                     if (version.isBlank()) {
                         version = "1";
@@ -491,7 +548,9 @@ final class AgentApplicationTools {
                             sourceType,
                             sourceBody,
                             inputSchemaJson,
-                            outputSchemaJson
+                            outputSchemaJson,
+                            owner,
+                            effectiveRunAs
                     );
                     functionStore.deploy(deployed);
                     return Map.of(

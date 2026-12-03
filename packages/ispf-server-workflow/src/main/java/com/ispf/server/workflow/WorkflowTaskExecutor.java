@@ -12,7 +12,6 @@ import com.ispf.plugin.workflow.ServiceTaskDefinition;
 import com.ispf.plugin.workflow.UserTaskDefinition;
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.plugin.workflow.WorkflowInstance;
-import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.spi.WorkflowBindingRefresh;
 import com.ispf.server.spi.WorkflowEventPublish;
 import com.ispf.server.spi.WorkflowFunctionCalls;
@@ -86,8 +85,7 @@ public class WorkflowTaskExecutor {
             return;
         }
         try {
-            FunctionInvocationScope.runSystemTrusted(() ->
-                    functionService.invoke(targetObject, functionName));
+            functionService.invoke(targetObject, functionName);
         } catch (RuntimeException e) {
             throw new WorkflowException(
                     "User task function " + functionName + " on " + targetObject + " failed: " + e.getMessage(),
@@ -129,6 +127,7 @@ public class WorkflowTaskExecutor {
         if (trigger == null || trigger.isBlank()) {
             trigger = parent.variables().get("triggerObjectPath");
         }
+        objects.requireMemberInvokeWorkflow(call.workflowPath());
         WorkflowInstance child = workflows.getObject().runWorkflowInstance(
                 call.workflowPath(),
                 trigger,
@@ -151,7 +150,7 @@ public class WorkflowTaskExecutor {
                 String target = required(params, "targetObject");
                 String variable = required(params, "variable");
                 String value = params.getOrDefault("value", "");
-                objects.setVariableValue(
+                objects.setAuthorizedVariableValue(
                         target,
                         variable,
                         DataRecord.single(STRING_VALUE, Map.of("value", value))
@@ -165,6 +164,7 @@ public class WorkflowTaskExecutor {
             case FIRE_EVENT -> {
                 String target = params.getOrDefault("objectPath", params.getOrDefault("targetObject", ""));
                 String eventName = required(params, "eventName");
+                objects.requireMemberInvokeEvent(target, eventName);
                 DataRecord payload = resolveEventPayload(target, params);
                 eventService.publishFired(target, eventName, payload);
             }
@@ -185,6 +185,7 @@ public class WorkflowTaskExecutor {
                 if (trigger == null || trigger.isBlank()) {
                     trigger = params.get("targetObject");
                 }
+                objects.requireMemberInvokeWorkflow(childPath);
                 workflows.getObject().runWorkflow(
                         childPath,
                         trigger,
@@ -221,6 +222,7 @@ public class WorkflowTaskExecutor {
     private DataRecord resolveEventPayload(String objectPath, Map<String, String> params) throws WorkflowException {
         String payloadVariable = params.get("payloadVariable");
         if (payloadVariable != null && !payloadVariable.isBlank()) {
+            objects.requireAuthorizedVariableRead(objectPath, payloadVariable);
             PlatformObject node = objects.require(objectPath);
             return node.getVariable(payloadVariable)
                     .flatMap(Variable::value)
@@ -279,6 +281,7 @@ public class WorkflowTaskExecutor {
     }
 
     private String readObjectVariableField(String objectPath, String variableName, String valueField) {
+        objects.requireAuthorizedVariableRead(objectPath, variableName);
         PlatformObject node = objects.require(objectPath);
         return node.getVariable(variableName)
                 .flatMap(Variable::value)
@@ -294,8 +297,7 @@ public class WorkflowTaskExecutor {
         String functionName = required(params, "functionName");
         String inputMap = params.getOrDefault("inputMap", "");
         DataRecord input = buildWorkflowFunctionInput(inputMap, instance);
-        DataRecord output = FunctionInvocationScope.callSystemTrusted(() ->
-                functionService.invoke(objectPath, functionName, input));
+        DataRecord output = functionService.invoke(objectPath, functionName, input);
         applyWorkflowFunctionOutput(params.get("outputMap"), output, instance);
         bindingRefreshAfterCommit.refreshNow(objectPath, functionName);
         if (output != null && output.rowCount() > 0) {

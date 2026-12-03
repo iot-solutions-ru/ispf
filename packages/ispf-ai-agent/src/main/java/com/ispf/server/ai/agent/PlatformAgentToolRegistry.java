@@ -23,6 +23,7 @@ import com.ispf.server.driver.DriverCatalog;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.event.EventService;
 import com.ispf.server.federation.FederationBindService;
+import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.function.FunctionInvokeAccessService;
 import com.ispf.server.function.FunctionService;
 import com.ispf.server.operator.OperatorAgentMemoryService;
@@ -57,6 +58,8 @@ import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.workflow.WorkQueueService;
 import com.ispf.server.workflow.WorkflowInstanceCancelService;
 import com.ispf.server.workflow.WorkflowService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -156,6 +159,137 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore
     ) {
+        this(
+                contextPackSearchService,
+                driverCatalog,
+                applicationDataStore,
+                bundleSnapshotStore,
+                functionService,
+                functionInvokeAccessService,
+                applicationFunctionStore,
+                eventCatalogService,
+                eventService,
+                blueprintRegistry,
+                blueprintApplicationService,
+                labBlueprintBootstrap,
+                objectTreePort,
+                objectAccessService,
+                variableMemberAccessService,
+                tenantScopeService,
+                objectUiIconService,
+                objectTemplateService,
+                dashboardService,
+                reportService,
+                workflowService,
+                automationTreeService,
+                deviceProvisioningService,
+                federationBindService,
+                driverRuntimeService,
+                platformUserService,
+                platformRoleService,
+                aiToolRegistry,
+                bundleDeployService,
+                operatorAppUiService,
+                bindingRulesService,
+                bindingDependencyIndex,
+                bindingRuleEngine,
+                agentRecipeCatalog,
+                objectMapper,
+                variableHistoryService,
+                workQueueService,
+                operatorAgentMemoryService,
+                operatorAppDocumentService,
+                agentSessionDocumentService,
+                haystackExportService,
+                mimicService,
+                workflowInstanceCancelService,
+                workflowInstanceRepository,
+                applicationDataService,
+                applicationSqlBindingService,
+                applicationBundlePullFromTreeService,
+                scheduleObjectService,
+                platformTimeZoneResolver,
+                operatorAgentToolPolicy,
+                analyticsCatalogRegistry,
+                analyticsAnalysisService,
+                workflowAiActionService,
+                analyticsTagCatalogService,
+                analyticsQueryService,
+                analyticsExpressionService,
+                formalVerificationService,
+                functionTestRunner,
+                platformScriptBridge,
+                alertRuleService,
+                eventJournalStore,
+                null
+        );
+    }
+
+    @Autowired
+    public PlatformAgentToolRegistry(
+            ContextPackSearchService contextPackSearchService,
+            DriverCatalog driverCatalog,
+            ApplicationDataStore applicationDataStore,
+            ApplicationBundleSnapshotStore bundleSnapshotStore,
+            FunctionService functionService,
+            FunctionInvokeAccessService functionInvokeAccessService,
+            ApplicationFunctionStore applicationFunctionStore,
+            ApplicationEventCatalogService eventCatalogService,
+            EventService eventService,
+            BlueprintRegistry blueprintRegistry,
+            BlueprintApplicationService blueprintApplicationService,
+            LabBlueprintBootstrap labBlueprintBootstrap,
+            ObjectTreePort objectTreePort,
+            ObjectAccessService objectAccessService,
+            VariableMemberAccessService variableMemberAccessService,
+            TenantScopeService tenantScopeService,
+            ObjectUiIconService objectUiIconService,
+            ObjectTemplateService objectTemplateService,
+            DashboardService dashboardService,
+            ReportService reportService,
+            WorkflowService workflowService,
+            AutomationTreeService automationTreeService,
+            DeviceProvisioningService deviceProvisioningService,
+            FederationBindService federationBindService,
+            DriverRuntimeService driverRuntimeService,
+            PlatformUserService platformUserService,
+            PlatformRoleService platformRoleService,
+            AiToolRegistry aiToolRegistry,
+            ApplicationBundleDeployService bundleDeployService,
+            OperatorAppUiService operatorAppUiService,
+            BindingRulesService bindingRulesService,
+            BindingDependencyIndex bindingDependencyIndex,
+            BindingRuleEngine bindingRuleEngine,
+            AgentRecipeCatalog agentRecipeCatalog,
+            ObjectMapper objectMapper,
+            VariableHistoryService variableHistoryService,
+            WorkQueueService workQueueService,
+            OperatorAgentMemoryService operatorAgentMemoryService,
+            OperatorAppDocumentService operatorAppDocumentService,
+            AgentSessionDocumentService agentSessionDocumentService,
+            HaystackExportService haystackExportService,
+            MimicService mimicService,
+            WorkflowInstanceCancelService workflowInstanceCancelService,
+            WorkflowInstanceRepository workflowInstanceRepository,
+            ApplicationDataService applicationDataService,
+            ApplicationSqlBindingService applicationSqlBindingService,
+            ApplicationBundlePullFromTreeService applicationBundlePullFromTreeService,
+            ScheduleObjectService scheduleObjectService,
+            PlatformTimeZoneResolver platformTimeZoneResolver,
+            OperatorAgentToolPolicy operatorAgentToolPolicy,
+            AnalyticsCatalogRegistry analyticsCatalogRegistry,
+            AnalyticsAnalysisService analyticsAnalysisService,
+            WorkflowAiActionService workflowAiActionService,
+            com.ispf.server.platform.analytics.engine.AnalyticsTagCatalogService analyticsTagCatalogService,
+            com.ispf.server.platform.analytics.AnalyticsQueryService analyticsQueryService,
+            com.ispf.server.platform.analytics.AnalyticsExpressionService analyticsExpressionService,
+            com.ispf.server.expression.ExpressionFormalVerificationService formalVerificationService,
+            FunctionTestRunner functionTestRunner,
+            PlatformScriptBridge platformScriptBridge,
+            AlertRuleService alertRuleService,
+            EventJournalStore eventJournalStore,
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzServiceProvider
+    ) {
         this.operatorAgentToolPolicy = operatorAgentToolPolicy;
         this.workflowService = workflowService;
         List<PlatformAgentTool> tools = new ArrayList<>();
@@ -209,7 +343,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 objectMapper,
                 objectAccessService,
                 tenantScopeService,
-                objectTreePort
+                objectTreePort,
+                functionDeployAuthzServiceProvider
         ));
         tools.addAll(AgentPlatformTools.all(
                 scheduleObjectService,

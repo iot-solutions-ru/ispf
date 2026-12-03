@@ -11,6 +11,9 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.bootstrap.SystemObjectCatalogSupport;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -45,6 +48,7 @@ public class ScheduleObjectService {
     private final ObjectManager objectManager;
     private final SystemObjectStructureService structureService;
     private final ObjectMapper objectMapper;
+    private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
 
     public ScheduleObjectService(
             ObjectManager objectManager,
@@ -54,6 +58,11 @@ public class ScheduleObjectService {
         this.objectManager = objectManager;
         this.structureService = structureService;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    void setAuthorPrincipalResolver(ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver) {
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @Transactional
@@ -108,6 +117,15 @@ public class ScheduleObjectService {
         }
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
+        PlatformObject ensured = objectManager.require(canonicalPath);
+        String existingOwner = readString(ensured, "owner").filter(s -> !s.isBlank()).orElse(null);
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null && existingOwner != null) {
+            resolver.requireCanModifyOwned(existingOwner, "schedule", canonicalPath);
+        }
+        String effectiveOwner = resolver != null ? resolver.ownerForWrite(existingOwner) : existingOwner;
         setString(canonicalPath, "scheduleId", definition.scheduleId());
         setBoolean(canonicalPath, "enabled", definition.enabled());
         setInteger(canonicalPath, "intervalMs", definition.intervalMs());
@@ -117,6 +135,9 @@ public class ScheduleObjectService {
                 ? definition.timeZone() : "UTC");
         setString(canonicalPath, "actionType", definition.actionType());
         setString(canonicalPath, "actionJson", definition.actionJson());
+        if (effectiveOwner != null) {
+            setSystemString(canonicalPath, "owner", effectiveOwner);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -193,6 +214,13 @@ public class ScheduleObjectService {
         String canonicalPath = created != null && created.path() != null ? created.path() : path;
         applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
                 objectPath, functionName);
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        String callerName = resolver != null ? resolver.currentAuthorName() : null;
+        if (callerName != null) {
+            setSystemString(canonicalPath, "owner", callerName);
+        }
         if (displayName != null && !displayName.isBlank()) {
             objectManager.updateInfo(canonicalPath, displayName, description != null ? description : "");
         }
@@ -230,6 +258,15 @@ public class ScheduleObjectService {
             throw new IllegalArgumentException("Not a schedule object: " + path);
         }
         String canonicalPath = node.path() != null ? node.path() : path;
+        ensureStructure(canonicalPath);
+        node = objectManager.require(canonicalPath);
+        String existingOwner = readString(node, "owner").filter(s -> !s.isBlank()).orElse(null);
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null
+                ? authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.requireCanModifyOwned(existingOwner, "schedule", canonicalPath);
+        }
         String scheduleId = readString(node, "scheduleId").orElse(canonicalPath.substring(canonicalPath.lastIndexOf('.') + 1));
         requireValidScheduleInputs(cronExpression, timeZone);
         String nextDisplayName = displayName != null && !displayName.isBlank() ? displayName : node.displayName();
@@ -237,6 +274,10 @@ public class ScheduleObjectService {
         objectManager.updateInfo(canonicalPath, nextDisplayName, nextDescription);
         applyScheduleFields(canonicalPath, scheduleId, enabled, intervalMs, cronExpression, timeZone,
                 objectPath, functionName);
+        String callerName = resolver != null ? resolver.currentAuthorName() : null;
+        if (callerName != null) {
+            setSystemString(canonicalPath, "owner", callerName);
+        }
         return getByPath(canonicalPath);
     }
 
@@ -386,7 +427,8 @@ public class ScheduleObjectService {
                 readString(node, "actionType").orElse("invoke_function"),
                 readString(node, "actionJson").orElse("{}"),
                 readInstant(node, "lastTickAt"),
-                readString(node, "lastError").orElse(null)
+                readString(node, "lastError").orElse(null),
+                readString(node, "owner").filter(s -> !s.isBlank()).orElse(null)
         ));
     }
 
@@ -400,6 +442,10 @@ public class ScheduleObjectService {
 
     private void setString(String path, String variable, String value) {
         objectManager.setVariableValue(path, variable, DataRecord.single(STRING_SCHEMA, java.util.Map.of("value", value != null ? value : "")));
+    }
+
+    private void setSystemString(String path, String variable, String value) {
+        objectManager.setSystemVariableValue(path, variable, DataRecord.single(STRING_SCHEMA, java.util.Map.of("value", value)));
     }
 
     private void setInteger(String path, String variable, long value) {
@@ -451,8 +497,25 @@ public class ScheduleObjectService {
             String actionType,
             String actionJson,
             Instant lastTickAt,
-            String lastError
+            String lastError,
+            String owner
     ) {
+        public ScheduleDefinition(
+                String path,
+                String scheduleId,
+                boolean enabled,
+                long intervalMs,
+                String cronExpression,
+                String timeZone,
+                String actionType,
+                String actionJson,
+                Instant lastTickAt,
+                String lastError
+        ) {
+            this(path, scheduleId, enabled, intervalMs, cronExpression, timeZone, actionType, actionJson,
+                    lastTickAt, lastError, null);
+        }
+
         public ScheduleDefinition(
                 String path,
                 String scheduleId,
@@ -463,7 +526,7 @@ public class ScheduleObjectService {
                 Instant lastTickAt,
                 String lastError
         ) {
-            this(path, scheduleId, enabled, intervalMs, "", "UTC", actionType, actionJson, lastTickAt, lastError);
+            this(path, scheduleId, enabled, intervalMs, "", "UTC", actionType, actionJson, lastTickAt, lastError, null);
         }
     }
 

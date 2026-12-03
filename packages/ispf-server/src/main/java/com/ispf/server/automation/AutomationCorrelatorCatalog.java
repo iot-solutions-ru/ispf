@@ -5,6 +5,7 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.server.correlator.CorrelatorActionType;
 import com.ispf.server.correlator.CorrelatorPatternType;
 import com.ispf.server.correlator.EventCorrelator;
+import com.ispf.server.security.AuthorPrincipalResolver;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -95,6 +96,12 @@ final class AutomationCorrelatorCatalog {
         PlatformObject node = requireCorrelator(path);
         String canonicalPath = node.path() != null ? node.path() : path;
         EventCorrelator previous = toCorrelator(node);
+        AuthorPrincipalResolver resolver = tree.authorPrincipalResolver != null
+                ? tree.authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.requireCanModifyOwned(previous.owner(), "correlator", canonicalPath);
+        }
         if (name != null && !name.isBlank()) {
             tree.objectManager.updateInfo(canonicalPath, name, node.description());
         }
@@ -134,6 +141,13 @@ final class AutomationCorrelatorCatalog {
         if (enabled != null) {
             tree.setBoolean(canonicalPath, "enabled", enabled);
         }
+        if (resolver != null) {
+            String caller = resolver.currentAuthorName();
+            if (caller != null && !caller.isBlank()) {
+                tree.ensureCorrelatorStructureInternal(canonicalPath);
+                tree.setRuntimeString(canonicalPath, "owner", caller);
+            }
+        }
         tree.objectManager.persistNodeTree(canonicalPath);
         EventCorrelator correlator = getCorrelator(canonicalPath);
         tree.indexRefresh.afterCorrelatorUpdated(previous, correlator);
@@ -152,6 +166,12 @@ final class AutomationCorrelatorCatalog {
 
     void deleteCorrelator(String path) {
         EventCorrelator correlator = getCorrelator(path);
+        AuthorPrincipalResolver resolver = tree.authorPrincipalResolver != null
+                ? tree.authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.requireCanModifyOwned(correlator.owner(), "correlator", correlator.id());
+        }
         tree.correlatorWindowStore.clearCorrelator(correlator.id());
         tree.objectManager.delete(correlator.id());
         tree.indexRefresh.afterCorrelatorDeleted(correlator);
@@ -252,6 +272,15 @@ final class AutomationCorrelatorCatalog {
         tree.setString(canonicalPath, "actionTarget", actionTarget);
         tree.setString(canonicalPath, "payloadFilterExpr", payloadFilterExpr != null ? payloadFilterExpr : "");
         tree.setBoolean(canonicalPath, "enabled", enabled);
+        AuthorPrincipalResolver resolver = tree.authorPrincipalResolver != null
+                ? tree.authorPrincipalResolver.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            String caller = resolver.currentAuthorName();
+            if (caller != null && !caller.isBlank()) {
+                tree.setRuntimeString(canonicalPath, "owner", caller);
+            }
+        }
         if (lastTriggeredAt != null) {
             tree.setRuntimeString(canonicalPath, "lastTriggeredAt", lastTriggeredAt.toString());
         }
@@ -286,7 +315,8 @@ final class AutomationCorrelatorCatalog {
                 lastTriggered,
                 lastActionError,
                 createdAt,
-                createdAt
+                createdAt,
+                AutomationTreeService.blankToNull(AutomationTreeService.readString(node, "owner").orElse(null))
         );
     }
 
