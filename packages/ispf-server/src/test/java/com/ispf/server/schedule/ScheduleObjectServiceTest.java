@@ -1,21 +1,41 @@
 package com.ispf.server.schedule;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.core.object.FunctionDescriptor;
+import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
+import com.ispf.server.application.function.ApplicationFunctionHandler;
+import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -101,5 +121,324 @@ class ScheduleObjectServiceTest {
             assertEquals("cronExpression every: minutes must be positive", ex.getMessage());
         }
         verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void missingObjectAndFunctionAreRejectedBeforeCreate() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        when(objectManager.require(anyString())).thenThrow(new ObjectNotFoundException("root.platform.devices.missing"));
+
+        IllegalArgumentException missingObject = assertThrows(IllegalArgumentException.class, () ->
+                service.create("sched", null, null, false, 60_000L, null, null, "root.platform.devices.missing", "doWork"));
+        IllegalArgumentException missingFunction = assertThrows(IllegalArgumentException.class, () ->
+                service.create("sched", null, null, false, 60_000L, null, null, "", "doWork"));
+
+        assertEquals("Unknown object: root.platform.devices.missing", missingObject.getMessage());
+        assertEquals("Unknown function: doWork", missingFunction.getMessage());
+        verify(objectManager, never()).create(any(), any(), any(), any(), any(), nullable(String.class));
+    }
+
+    @Test
+    void blankActionAndTrimmedFunctionAreStored() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = new PlatformObject(
+                "demo",
+                "root.platform.devices.demo",
+                ObjectType.DEVICE,
+                "demo",
+                "",
+                null
+        );
+        device.addFunction(new FunctionDescriptor("doWork", "work", null, null));
+        tree.register(device);
+        when(objectManager.tree()).thenReturn(tree);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    PlatformObject created = new PlatformObject(
+                            name,
+                            parent + "." + name,
+                            invocation.getArgument(2),
+                            name,
+                            "",
+                            null
+                    );
+                    tree.register(created);
+                    return created;
+                });
+
+        service.create("blank-action", null, null, false, 60_000L, null, null, "  ", "  ");
+        service.create("trimmed", null, null, false, 60_000L, "every: 5M", "  ", "root.platform.devices.demo", " doWork ");
+
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
+        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
+        assertEquals("every:5m", stored(names, records, "root.platform.schedules.trimmed", "cronExpression"));
+        assertEquals("UTC", stored(names, records, "root.platform.schedules.trimmed", "timeZone"));
+        assertEquals(60_000, stored(names, records, "root.platform.schedules.trimmed", "intervalMs"));
+        String actionJson = (String) stored(names, records, "root.platform.schedules.trimmed", "actionJson");
+        assertTrue(actionJson.contains("\"functionName\":\"doWork\""));
+        assertTrue(actionJson.contains("root.platform.devices.demo"));
+        assertFalse(actionJson.contains(" doWork "));
+    }
+
+    @Test
+    void directWriteMatchesCreateForTheSameInput() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        PlatformObject schedule = scheduleNode();
+        DataRecord cron = service.validateAndNormalizeExternalScheduleField(
+                schedule, "cronExpression", text("cronExpression", "every: 5M"));
+        DataRecord zone = service.validateAndNormalizeExternalScheduleField(
+                schedule, "timeZone", text("timeZone", "  "));
+        DataRecord interval = service.validateAndNormalizeExternalScheduleField(
+                schedule, "intervalMs", text("intervalMs", "60000"));
+        IllegalArgumentException cronError = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "cronExpression", text("cronExpression", "every:0m")));
+        IllegalArgumentException zoneError = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "timeZone", text("timeZone", "Not/AZone")));
+        IllegalArgumentException intervalError = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", number("intervalMs", 0)));
+
+        assertEquals("every:5m", cron.firstRow().get("value"));
+        assertEquals("UTC", zone.firstRow().get("value"));
+        assertEquals(60_000, interval.firstRow().get("value"));
+        assertEquals("cronExpression every: minutes must be positive", cronError.getMessage());
+        assertEquals("Invalid schedule timeZone: Not/AZone", zoneError.getMessage());
+        assertEquals("intervalMs must be positive", intervalError.getMessage());
+
+        IllegalArgumentException createdCron = assertThrows(IllegalArgumentException.class, () ->
+                service.create("sched", null, null, false, 60_000L, "every:0m", null, null, null));
+        IllegalArgumentException createdZone = assertThrows(IllegalArgumentException.class, () ->
+                service.create("sched", null, null, false, 60_000L, null, "Not/AZone", null, null));
+        IllegalArgumentException createdInterval = assertThrows(IllegalArgumentException.class, () ->
+                service.create("sched", null, null, false, 0L, null, null, null, null));
+        assertEquals(cronError.getMessage(), createdCron.getMessage());
+        assertEquals(zoneError.getMessage(), createdZone.getMessage());
+        assertEquals(intervalError.getMessage(), createdInterval.getMessage());
+    }
+
+    @Test
+    void intervalStringsFractionsAndOverflowUseTheCreateMessages() {
+        PlatformObject schedule = scheduleNode();
+        assertEquals(60_000, service.validateAndNormalizeExternalScheduleField(
+                schedule, "intervalMs", text("intervalMs", " 60000 ")).firstRow().get("value"));
+        assertEquals(1, service.validateAndNormalizeExternalScheduleField(
+                schedule, "intervalMs", number("intervalMs", 1.0d)).firstRow().get("value"));
+
+        IllegalArgumentException fraction = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", number("intervalMs", 1.9d)));
+        IllegalArgumentException text = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", text("intervalMs", "abc")));
+        IllegalArgumentException flag = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", number("intervalMs", true)));
+        IllegalArgumentException huge = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", number("intervalMs", 3_000_000_000L)));
+        IllegalArgumentException hugeText = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "intervalMs", text("intervalMs", "3000000000")));
+
+        assertEquals("intervalMs must be an integer", fraction.getMessage());
+        assertEquals("intervalMs must be an integer", text.getMessage());
+        assertEquals("intervalMs must be an integer", flag.getMessage());
+        assertEquals("intervalMs must not exceed " + Integer.MAX_VALUE, huge.getMessage());
+        assertEquals(huge.getMessage(), hugeText.getMessage());
+    }
+
+    @Test
+    void cronAndActionJsonRejectTheReviewCasesAndLeaveOtherObjectsAlone() {
+        PlatformObject schedule = scheduleNode();
+        PlatformObject device = new PlatformObject("dev", "root.dev", ObjectType.DEVICE, "dev", "", null);
+
+        assertEquals("", service.validateAndNormalizeExternalScheduleField(
+                schedule, "cronExpression", text("cronExpression", "  ")).firstRow().get("value"));
+        IllegalArgumentException zero = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "cronExpression", text("cronExpression", "every:0m")));
+        IllegalArgumentException garbage = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "cronExpression", text("cronExpression", "not a cron")));
+        IllegalArgumentException notString = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "cronExpression", number("cronExpression", 5)));
+        DataRecord deviceCron = text("cronExpression", "not a cron");
+        assertEquals(deviceCron, service.validateAndNormalizeExternalScheduleField(device, "cronExpression", deviceCron));
+        assertEquals("cronExpression every: minutes must be positive", zero.getMessage());
+        assertTrue(garbage.getMessage().startsWith("Invalid schedule cronExpression"));
+        assertEquals("cronExpression must be a string", notString.getMessage());
+
+        assertEquals("", service.validateAndNormalizeExternalScheduleField(
+                schedule, "actionJson", text("actionJson", "  ")).firstRow().get("value"));
+        IllegalArgumentException broken = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{")));
+        IllegalArgumentException array = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "[]")));
+        IllegalArgumentException emptyObject = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{}")));
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", text("actionJson", "{\"foo\":1}")));
+        IllegalArgumentException nonStringField = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(
+                        schedule, "actionJson", text("actionJson", "{\"objectPath\":1,\"functionName\":\"ok\"}")));
+        IllegalArgumentException nonStringJson = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(schedule, "actionJson", number("actionJson", 1)));
+        DataRecord deviceJson = text("actionJson", "{");
+        assertEquals(deviceJson, service.validateAndNormalizeExternalScheduleField(device, "actionJson", deviceJson));
+        assertEquals("Invalid schedule actionJson", broken.getMessage());
+        assertEquals("Invalid schedule actionJson", array.getMessage());
+        assertEquals("actionJson requires string objectPath and functionName", emptyObject.getMessage());
+        assertEquals("actionJson requires string objectPath and functionName", missing.getMessage());
+        assertEquals("actionJson requires string objectPath and functionName", nonStringField.getMessage());
+        assertEquals("actionJson must be a string", nonStringJson.getMessage());
+    }
+
+    @Test
+    void writePointActionJsonIsCheckedAndInvokeTargetMustExist() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = new PlatformObject(
+                "demo", "root.platform.devices.demo", ObjectType.DEVICE, "demo", "", null);
+        device.addFunction(new FunctionDescriptor("ok", "ok", null, null));
+        tree.register(device);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+        PlatformObject schedule = scheduleNode();
+        schedule.addVariable(new Variable(
+                "actionType",
+                textSchema("actionType"),
+                true,
+                true,
+                text("actionType", ScheduleObjectService.ACTION_WRITE_POINT)
+        ));
+
+        String writePoint = """
+                {"objectPath":"root.platform.devices.demo","pointId":"cmd","fields":{"command":"show"}}
+                """;
+        assertEquals(writePoint, service.validateAndNormalizeExternalScheduleField(
+                schedule, "actionJson", text("actionJson", writePoint)).firstRow().get("value"));
+        IllegalArgumentException noPoint = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(
+                        schedule, "actionJson", text("actionJson", "{\"objectPath\":\"root.platform.devices.demo\"}")));
+        assertEquals("write_point requires pointId", noPoint.getMessage());
+
+        schedule.addVariable(new Variable(
+                "actionType",
+                textSchema("actionType"),
+                true,
+                true,
+                text("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION)
+        ));
+        String invoke = "{\"objectPath\":\"root.platform.devices.demo\",\"functionName\":\" ok \"}";
+        String stored = (String) service.validateAndNormalizeExternalScheduleField(
+                schedule, "actionJson", text("actionJson", invoke)).firstRow().get("value");
+        assertTrue(stored.contains("\"functionName\":\"ok\""));
+        IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class, () ->
+                service.validateAndNormalizeExternalScheduleField(
+                        schedule,
+                        "actionJson",
+                        text("actionJson", "{\"objectPath\":\"root.missing\",\"functionName\":\"ok\"}")));
+        assertEquals("Unknown object: root.missing", unknown.getMessage());
+    }
+
+    @Test
+    void deployedFunctionWithoutATreeDescriptorIsAccepted() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = new PlatformObject(
+                "demo", "root.platform.devices.demo", ObjectType.DEVICE, "demo", "", null);
+        tree.register(device);
+        when(objectManager.tree()).thenReturn(tree);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+        when(objectManager.create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class)))
+                .thenAnswer(invocation -> {
+                    String parent = invocation.getArgument(0);
+                    String name = invocation.getArgument(1);
+                    PlatformObject created = new PlatformObject(name, parent + "." + name, invocation.getArgument(2), name, "", null);
+                    tree.register(created);
+                    return created;
+                });
+        ApplicationFunctionStore store = mock(ApplicationFunctionStore.class);
+        when(store.findLatest("root.platform.devices.demo", "deployed")).thenReturn(Optional.of(
+                new ApplicationFunctionHandler.DeployedFunction(
+                        UUID.randomUUID(),
+                        "app",
+                        "root.platform.devices.demo",
+                        "deployed",
+                        "1",
+                        "script",
+                        "{}",
+                        "{}",
+                        "{}"
+                )));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ApplicationFunctionStore> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(store);
+        service.setApplicationFunctionStore(provider);
+
+        service.create("deployed-fn", null, null, false, 60_000L, null, null, "root.platform.devices.demo", "deployed");
+
+        verify(objectManager).create(anyString(), anyString(), any(), nullable(String.class), nullable(String.class), nullable(String.class));
+    }
+
+    @Test
+    void updateKeepsAStoredObjectWhenOnlyTheFunctionChanges() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = new PlatformObject(
+                "demo", "root.platform.devices.demo", ObjectType.DEVICE, "demo", "", null);
+        device.addFunction(new FunctionDescriptor("next", "next", null, null));
+        tree.register(device);
+        PlatformObject schedule = new PlatformObject(
+                "sched",
+                "root.platform.schedules.sched",
+                ObjectType.SCHEDULE,
+                "sched",
+                "",
+                null
+        );
+        schedule.addVariable(variable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(variable(
+                "actionJson",
+                "{\"objectPath\":\"root.platform.devices.demo\",\"functionName\":\"old\"}"
+        ));
+        tree.register(schedule);
+        when(objectManager.require(anyString())).thenAnswer(invocation -> tree.require(invocation.getArgument(0)));
+
+        service.update(schedule.path(), null, null, null, null, null, null, null, "next");
+
+        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        verify(objectManager, atLeastOnce()).setVariableValue(anyString(), names.capture(), records.capture());
+        String actionJson = (String) stored(names, records, schedule.path(), "actionJson");
+        assertTrue(actionJson.contains("\"functionName\":\"next\""));
+        assertTrue(actionJson.contains("root.platform.devices.demo"));
+    }
+
+    private static Object stored(ArgumentCaptor<String> names, ArgumentCaptor<DataRecord> records, String pathIgnored, String name) {
+        List<String> capturedNames = names.getAllValues();
+        List<DataRecord> capturedRecords = records.getAllValues();
+        for (int i = capturedNames.size() - 1; i >= 0; i--) {
+            if (name.equals(capturedNames.get(i))) {
+                return capturedRecords.get(i).firstRow().get("value");
+            }
+        }
+        throw new AssertionError("missing variable " + name);
+    }
+
+    private static PlatformObject scheduleNode() {
+        return new PlatformObject("sched", "root.platform.schedules.sched", ObjectType.SCHEDULE, "sched", "", null);
+    }
+
+    private static Variable variable(String name, String value) {
+        return new Variable(name, textSchema(name), true, true, text(name, value));
+    }
+
+    private static DataSchema textSchema(String name) {
+        return DataSchema.builder(name).field("value", FieldType.STRING).build();
+    }
+
+    private static DataRecord text(String name, String value) {
+        return DataRecord.single(textSchema(name), Map.of("value", value));
+    }
+
+    private static DataRecord number(String name, Object value) {
+        FieldType type = value instanceof Double ? FieldType.DOUBLE
+                : value instanceof Long ? FieldType.LONG
+                : value instanceof Boolean ? FieldType.BOOLEAN
+                : FieldType.INTEGER;
+        return DataRecord.single(DataSchema.builder(name).field("value", type).build(), Map.of("value", value));
     }
 }

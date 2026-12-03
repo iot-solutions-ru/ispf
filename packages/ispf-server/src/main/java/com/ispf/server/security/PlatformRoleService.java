@@ -1,6 +1,7 @@
 package com.ispf.server.security;
 
 import tools.jackson.databind.ObjectMapper;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.tenant.TenantScopeService;
@@ -11,11 +12,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class PlatformRoleService {
@@ -174,6 +178,59 @@ public class PlatformRoleService {
             return roleStore.listBuiltInsAndTenant(tenantId).stream().map(this::toSummary).toList();
         }
         return roleStore.listAll().stream().map(this::toSummary).toList();
+    }
+
+    /**
+     * Empty and null lists stay allowed: the member then uses the object INVOKE ACL only.
+     * A blank name is rejected on its own. A name must exist. A tenant caller cannot name
+     * another tenant's role. A role with no tenant stays shared. Roles already stored on the
+     * member are not passed here, so a later delete of that role does not block a resave.
+     */
+    public void validateOptionalRoleNames(List<String> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return;
+        }
+        ObjectTreeTenantContext.Scope scope = ObjectTreeTenantContext.current();
+        String tenantId = scope != null && scope.isTenant() ? scope.tenantId() : null;
+        for (String role : roles) {
+            if (role == null || role.isBlank()) {
+                throw new IllegalArgumentException("Invoke role must not be blank");
+            }
+            PlatformRoleStore.PlatformRole stored = roleStore.findByName(role)
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown role: " + role));
+            if (tenantId != null
+                    && stored.tenantId() != null
+                    && !stored.tenantId().isBlank()
+                    && !tenantId.equals(stored.tenantId())) {
+                throw new IllegalArgumentException("Role belongs to another tenant: " + role);
+            }
+        }
+    }
+
+    /**
+     * Names in {@code incoming} that are not already in {@code stored}. Comparison is exact,
+     * matching the text that was saved. A newly added blank or unknown name is returned so
+     * {@link #validateOptionalRoleNames} can reject it.
+     */
+    public static List<String> rolesNotAlreadyStored(List<String> incoming, List<String> stored) {
+        if (incoming == null || incoming.isEmpty()) {
+            return List.of();
+        }
+        Set<String> existing = new HashSet<>();
+        if (stored != null) {
+            for (String role : stored) {
+                if (role != null) {
+                    existing.add(role);
+                }
+            }
+        }
+        List<String> added = new ArrayList<>();
+        for (String role : incoming) {
+            if (!existing.contains(role)) {
+                added.add(role);
+            }
+        }
+        return added;
     }
 
     public void validateRoleNames(List<String> roles) {

@@ -99,6 +99,8 @@ public class ObjectVariableService {
     private ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider;
     private ObjectProvider<ApplicationFunctionStore> applicationFunctionStoreProvider;
     private ObjectProvider<VariableMemberAccessService> variableMemberAccessServiceProvider;
+    private ObjectVariableConstraintRegistry variableConstraints;
+    private ObjectProvider<com.ispf.server.security.PlatformRoleService> platformRoleService;
 
     private static final Set<ObjectType> OWNED_AUTOMATION_TYPES = Set.of(
             ObjectType.WORKFLOW,
@@ -207,6 +209,30 @@ public class ObjectVariableService {
     }
 
     @Autowired(required = false)
+    void setVariableConstraints(ObjectVariableConstraintRegistry variableConstraints) {
+        this.variableConstraints = variableConstraints;
+    }
+
+    /**
+     * Optional so a context that is still constructing {@code ObjectManager} can start.
+     * When present, only invoke roles that are not already stored are checked.
+     */
+    @Autowired(required = false)
+    void setPlatformRoleService(ObjectProvider<com.ispf.server.security.PlatformRoleService> platformRoleService) {
+        this.platformRoleService = platformRoleService;
+    }
+
+    /**
+     * Runs the shared constraint registry. Callers that already normalized a value get it back unchanged.
+     */
+    public DataRecord normalizeExternalValue(PlatformObject node, String name, DataRecord value) {
+        if (variableConstraints == null || node == null || name == null || value == null) {
+            return value;
+        }
+        return variableConstraints.normalize(node, name, value);
+    }
+
+    @Autowired(required = false)
     void setFunctionSecurityProviders(
             ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolverProvider,
             ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider,
@@ -259,22 +285,23 @@ public class ObjectVariableService {
                 && !WorkflowWebhookIndex.isGuardedWriteInProgress(node.path())) {
             return guardWorkflowWrite(node, name, value, () -> setVariableValue(path, name, value, observedAt));
         }
+        DataRecord normalized = normalizeExternalValue(node, name, value);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
         boolean runtimeOnly = OWNED_RUNTIME_VARIABLES.contains(name);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, runtimeOnly);
-        rejectNonPositiveRefreshInterval(node, name, value);
-        rejectNonPositiveCycleInterval(node, name, value);
-        WorkflowStoredJson.rejectUnreadable(node, name, value);
-        rejectInvalidWorkflowCron(node, name, value);
-        rejectInvalidWorkflowRuntimeFields(node, name, value);
-        rejectInvalidProcessProgramExpression(node, name, value);
-        rejectMissingProcessProgramTarget(node, name, value);
-        rejectInvalidReportQuery(node, name, value);
-        rejectNonPositiveReportMaxRows(node, name, value);
+        rejectNonPositiveRefreshInterval(node, name, normalized);
+        rejectNonPositiveCycleInterval(node, name, normalized);
+        WorkflowStoredJson.rejectUnreadable(node, name, normalized);
+        rejectInvalidWorkflowCron(node, name, normalized);
+        rejectInvalidWorkflowRuntimeFields(node, name, normalized);
+        rejectInvalidProcessProgramExpression(node, name, normalized);
+        rejectMissingProcessProgramTarget(node, name, normalized);
+        rejectInvalidReportQuery(node, name, normalized);
+        rejectNonPositiveReportMaxRows(node, name, normalized);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
-        node.setVariableValue(name, value);
+        node.setVariableValue(name, normalized);
         Variable variable = node.getVariable(name).orElseThrow();
         objectManager.persistVariable(canonicalPath, variable);
         if (!runtimeOnly && !"owner".equals(name)) {
@@ -674,6 +701,7 @@ public class ObjectVariableService {
                     toSave.runAs()
             );
         }
+        validateNewInvokeRoles(toSave.invokeRoles(), before != null ? before.invokeRoles() : List.of());
         long revisionBefore = node.revision();
         javaFunctionRuntimeService.syncOnSave(canonicalPath, toSave, before);
         node.addFunction(toSave);
@@ -831,6 +859,7 @@ public class ObjectVariableService {
         objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         EventDescriptor before = node.events().get(event.name());
+        validateNewInvokeRoles(event.invokeRoles(), before != null ? before.invokeRoles() : List.of());
         node.addEvent(event);
         objectManager.persistNodeConfig(node, "UPSERT_EVENT", event.name(), mapper.auditDiff(before, event));
         objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
@@ -927,12 +956,13 @@ public class ObjectVariableService {
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
+        DataRecord normalized = normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
         if (variable.writable()) {
-            variable.setValue(value);
+            variable.setValue(normalized);
         } else {
-            variable.setComputedValue(value);
+            variable.setComputedValue(normalized);
         }
         objectManager.persistVariable(canonicalPath, variable);
         objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
@@ -967,6 +997,16 @@ public class ObjectVariableService {
             objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
             return created;
         }
+    }
+
+    private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
+        com.ispf.server.security.PlatformRoleService roles = platformRoleService != null
+                ? platformRoleService.getIfAvailable()
+                : null;
+        if (roles == null) {
+            return;
+        }
+        roles.validateOptionalRoleNames(com.ispf.server.security.PlatformRoleService.rolesNotAlreadyStored(incoming, stored));
     }
 
     private static String canonicalPathOf(PlatformObject node, String fallback) {

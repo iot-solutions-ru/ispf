@@ -7,6 +7,7 @@ import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.PlatformRoleService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -42,9 +43,10 @@ public class BlueprintPluginConfig {
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
             BlueprintTenantOwnership blueprintTenantOwnership,
-            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        TypedBlueprintFacade facade = new TypedBlueprintFacade(
                 BlueprintType.MIXIN,
                 blueprintRegistry,
                 blueprintEngine,
@@ -55,6 +57,8 @@ public class BlueprintPluginConfig {
                 blueprintTenantOwnership,
                 functionDeployAuthzService
         );
+        facade.setPlatformRoleService(platformRoleService);
+        return facade;
     }
 
     @Bean
@@ -66,9 +70,10 @@ public class BlueprintPluginConfig {
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
             BlueprintTenantOwnership blueprintTenantOwnership,
-            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        TypedBlueprintFacade facade = new TypedBlueprintFacade(
                 BlueprintType.INSTANCE,
                 blueprintRegistry,
                 blueprintEngine,
@@ -79,6 +84,8 @@ public class BlueprintPluginConfig {
                 blueprintTenantOwnership,
                 functionDeployAuthzService
         );
+        facade.setPlatformRoleService(platformRoleService);
+        return facade;
     }
 
     @Bean
@@ -90,9 +97,10 @@ public class BlueprintPluginConfig {
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
             BlueprintTenantOwnership blueprintTenantOwnership,
-            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        TypedBlueprintFacade facade = new TypedBlueprintFacade(
                 BlueprintType.SINGLETON,
                 blueprintRegistry,
                 blueprintEngine,
@@ -103,5 +111,7 @@ public class BlueprintPluginConfig {
                 blueprintTenantOwnership,
                 functionDeployAuthzService
         );
+        facade.setPlatformRoleService(platformRoleService);
+        return facade;
     }
 }

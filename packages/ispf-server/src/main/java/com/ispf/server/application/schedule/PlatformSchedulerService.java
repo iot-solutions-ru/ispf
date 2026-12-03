@@ -272,11 +272,11 @@ public class PlatformSchedulerService {
 
     private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
             throws Exception {
-        if ("invoke_function".equals(actionType)) {
+        if (ScheduleObjectService.ACTION_INVOKE_FUNCTION.equals(actionType)) {
             executeInvokeFunction(actionJson, scheduleRef, tickAt);
             return;
         }
-        if ("write_point".equals(actionType)) {
+        if (ScheduleObjectService.ACTION_WRITE_POINT.equals(actionType)) {
             executeWritePoint(actionJson);
         }
     }

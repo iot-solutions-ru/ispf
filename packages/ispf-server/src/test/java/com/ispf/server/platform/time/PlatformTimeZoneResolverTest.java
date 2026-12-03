@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -68,5 +69,40 @@ class PlatformTimeZoneResolverTest {
         tree.register(device);
 
         assertThat(resolver.resolve(DEVICE_PATH)).isEqualTo("Asia/Yekaterinburg");
+    }
+
+    @Test
+    void storedInvalidZoneIsNotReplacedWithUtc() {
+        register("root.platform.devices.bad-zone", ObjectType.DEVICE, "Not/AZone");
+        register("root.platform.folders.bad", ObjectType.DEVICES, "Not/AZone");
+        register("root.platform.folders.bad.device", ObjectType.DEVICE, "  ");
+
+        assertThatThrownBy(() -> resolver.resolve("root.platform.devices.bad-zone"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+        assertThatThrownBy(() -> resolver.resolve("root.platform.folders.bad.device"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid IANA timeZone: Not/AZone");
+    }
+
+    @Test
+    void blankZoneStillInheritsUtc() {
+        register("root.platform.devices.blank-zone", ObjectType.DEVICE, "  ");
+
+        assertThat(resolver.resolve("root.platform.devices.blank-zone")).isEqualTo("UTC");
+    }
+
+    private void register(String path, ObjectType type, String zone) {
+        String name = path.substring(path.lastIndexOf('.') + 1);
+        PlatformObject node = new PlatformObject(name, path, type, name, "", null);
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.STRING).build();
+        node.addVariable(new Variable(
+                "timeZone",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", zone))
+        ));
+        tree.register(node);
     }
 }

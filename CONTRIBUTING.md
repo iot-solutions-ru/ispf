@@ -41,7 +41,15 @@ rights described in [CLA.md](CLA.md) (dual licensing / commercial relicensing).
    and does not remove duplicates. Read the file after a local merge.
 
    Russian guide: [docs/ru/contributing.md](docs/ru/contributing.md).
-6. Do not commit the AI context pack. `ai/context/generated/ispf-context-pack.json`
+6. A variable that create or update would reject or normalize must be registered as an
+   `ObjectVariableConstraint` (`applies` for the object type and variable name,
+   `validateAndNormalize` returning the stored value or throwing `IllegalArgumentException`).
+   `ObjectVariableService` runs the registry for direct writes, system writes, and runtime
+   writes, which covers REST, agent tools, scripts, and bundle upserts. Reuse the create/update
+   parser so the error text and the stored value match. Do not add a controller-only check.
+   A member that is not a variable (invoke roles on functions, events, and blueprint members)
+   must call the same helper from every upsert path.
+7. Do not commit the AI context pack. `ai/context/generated/ispf-context-pack.json`
    and `packages/ispf-ai-agent/src/main/resources/ai/context-pack.json` are the same
    generated document. `bootRun` and tests build a fresh pack into `build/generated/`
    and do not modify those files. An IDE launch that does not delegate to Gradle

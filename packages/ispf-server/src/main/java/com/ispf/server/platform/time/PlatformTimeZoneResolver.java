@@ -60,9 +60,6 @@ public class PlatformTimeZoneResolver {
         if (text.isEmpty()) {
             return Optional.empty();
         }
-        if (!PlatformTimeZones.isValid(text)) {
-            return Optional.empty();
-        }
         return Optional.of(PlatformTimeZones.normalize(text));
     }
 }

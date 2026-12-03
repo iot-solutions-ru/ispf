@@ -310,12 +310,13 @@ public class ObjectManager {
 
     private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
         String canonicalPath = node.path();
+        DataRecord normalized = value == null ? null : variableService.normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name).orElseGet(() -> {
-            Variable created = new Variable(name, value.schema(), true, false, null);
+            Variable created = new Variable(name, normalized != null ? normalized.schema() : value.schema(), true, false, null);
             node.addVariable(created);
             return created;
         });
-        DataRecord stored = value.projectedOnto(variable.schema());
+        DataRecord stored = normalized == null ? null : normalized.projectedOnto(variable.schema());
         variable.setComputedValue(stored);
         if (publishEvent) {
             publish(ObjectChangeEvent.variableUpdated(canonicalPath, name, false, true, null, stored, null));
