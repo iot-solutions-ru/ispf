@@ -92,6 +92,20 @@ class ObjectVariableControllerScheduleActionTypeTest {
     }
 
     @Test
+    void invokeFunctionReachesSetVariableValue() {
+        PlatformObject schedule = schedule();
+        when(tenantVirtualRootService.toCanonical(PATH, ADMIN)).thenReturn(PATH);
+        when(objectManager.require(PATH)).thenReturn(schedule);
+        DataRecord value = actionType("invoke_function");
+        when(objectManager.setVariableValue(PATH, "actionType", value))
+                .thenReturn(schedule.getVariable("actionType").orElseThrow());
+
+        controller().setVariable(PATH, "actionType", value, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(PATH, "actionType", value);
+    }
+
+    @Test
     void writePointReachesSetVariableValue() {
         PlatformObject schedule = schedule();
         when(tenantVirtualRootService.toCanonical(PATH, ADMIN)).thenReturn(PATH);
@@ -103,6 +117,29 @@ class ObjectVariableControllerScheduleActionTypeTest {
         controller().setVariable(PATH, "actionType", value, ADMIN, HttpHeaders.EMPTY);
 
         verify(objectManager).setVariableValue(PATH, "actionType", value);
+    }
+
+    @Test
+    void actionTypeOnANonScheduleIsNotChecked() {
+        String path = "root.act-dev";
+        PlatformObject device = new PlatformObject("act-dev", path, ObjectType.DEVICE, "act-dev", "", null);
+        DataSchema schema = DataSchema.builder("actionType").field("value", FieldType.STRING).build();
+        device.addVariable(new Variable(
+                "actionType",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", "invoke_function"))
+        ));
+        when(tenantVirtualRootService.toCanonical(path, ADMIN)).thenReturn(path);
+        when(objectManager.require(path)).thenReturn(device);
+        DataRecord value = actionType("NO_SUCH");
+        when(objectManager.setVariableValue(path, "actionType", value))
+                .thenReturn(device.getVariable("actionType").orElseThrow());
+
+        controller().setVariable(path, "actionType", value, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(path, "actionType", value);
     }
 
     private ObjectVariableController controller() {

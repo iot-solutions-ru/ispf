@@ -42,7 +42,17 @@ public class ScheduleObjectService {
             .field("value", FieldType.BOOLEAN)
             .build();
 
-    private static final Set<String> SUPPORTED_ACTION_TYPES = Set.of("invoke_function", "write_point");
+    public static final String ACTION_INVOKE_FUNCTION = "invoke_function";
+    public static final String ACTION_WRITE_POINT = "write_point";
+
+    private static final Set<String> SUPPORTED_ACTION_TYPES = Set.of(
+            ACTION_INVOKE_FUNCTION,
+            ACTION_WRITE_POINT
+    );
+
+    public static boolean supportsActionType(String actionType) {
+        return SUPPORTED_ACTION_TYPES.contains(actionType);
+    }
 
     private final ObjectManager objectManager;
     private final SystemObjectStructureService structureService;
@@ -332,7 +342,7 @@ public class ScheduleObjectService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text) || !SUPPORTED_ACTION_TYPES.contains(text)) {
+        if (!(raw instanceof String text) || !supportsActionType(text)) {
             throw new IllegalArgumentException("Unknown actionType: " + raw);
         }
     }
