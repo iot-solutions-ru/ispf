@@ -148,7 +148,34 @@
       "type": "array"
     },
     "functions": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "descriptor": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "runAs": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "invokeRoles": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "bindings": {
       "type": "array"

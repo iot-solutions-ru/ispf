@@ -23,7 +23,8 @@ public record BindingRule(
         String formulaRef,
         Map<String, String> formulaParams,
         String formulaScope,
-        String formulaAppId
+        String formulaAppId,
+        String author
 ) {
     public BindingRule {
         if (id == null || id.isBlank()) {
@@ -66,6 +67,7 @@ public record BindingRule(
         if (formulaParams != null) {
             formulaParams = Map.copyOf(formulaParams);
         }
+        author = author != null && !author.isBlank() ? author.trim() : null;
     }
 
     public BindingRule(
@@ -78,7 +80,7 @@ public record BindingRule(
             String expression,
             BindingTarget target
     ) {
-        this(id, name, enabled, order, BindingRuleKind.REACTIVE, activators, condition, expression, target, null, null, null, null, null, null);
+        this(id, name, enabled, order, BindingRuleKind.REACTIVE, activators, condition, expression, target, null, null, null, null, null, null, null);
     }
 
     public BindingRule(
@@ -94,7 +96,27 @@ public record BindingRule(
             String windowBucket,
             List<String> rollupBuckets
     ) {
-        this(id, name, enabled, order, kind, activators, condition, expression, target, windowBucket, rollupBuckets, null, null, null, null);
+        this(id, name, enabled, order, kind, activators, condition, expression, target, windowBucket, rollupBuckets, null, null, null, null, null);
+    }
+
+    public BindingRule(
+            String id,
+            String name,
+            boolean enabled,
+            int order,
+            BindingRuleKind kind,
+            BindingActivators activators,
+            String condition,
+            String expression,
+            BindingTarget target,
+            String windowBucket,
+            List<String> rollupBuckets,
+            String formulaRef,
+            Map<String, String> formulaParams,
+            String formulaScope,
+            String formulaAppId
+    ) {
+        this(id, name, enabled, order, kind, activators, condition, expression, target, windowBucket, rollupBuckets, formulaRef, formulaParams, formulaScope, formulaAppId, null);
     }
 
     public boolean isHistorian() {
@@ -129,7 +151,8 @@ public record BindingRule(
                 formulaRef,
                 formulaParams,
                 formulaScope,
-                formulaAppId
+                formulaAppId,
+                author
         );
     }
 
@@ -149,7 +172,29 @@ public record BindingRule(
                 formulaRef,
                 formulaParams,
                 formulaScope,
-                formulaAppId
+                formulaAppId,
+                author
+        );
+    }
+
+    public BindingRule withAuthor(String nextAuthor) {
+        return new BindingRule(
+                id,
+                name,
+                enabled,
+                order,
+                kind,
+                activators,
+                condition,
+                expression,
+                target,
+                windowBucket,
+                rollupBuckets,
+                formulaRef,
+                formulaParams,
+                formulaScope,
+                formulaAppId,
+                nextAuthor
         );
     }
 }
