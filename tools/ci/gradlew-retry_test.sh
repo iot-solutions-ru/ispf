@@ -22,6 +22,7 @@ expect_class test-output-429.txt none
 expect_class plugin-typo.txt plugin
 expect_class kotlin-dsl-http429.txt 429
 expect_class kotlin-dsl-http404.txt plugin
+expect_class test-output-http503.txt none
 
 # The wrapper stops after one extra attempt for "plugin was not found",
 # keeps going for a 429 block, and does not repeat a stray test 429.
@@ -51,13 +52,14 @@ plugin_calls=$(attempts_for kotlin-dsl-plugin-portal.txt)
 typo_calls=$(attempts_for plugin-typo.txt)
 http_calls=$(attempts_for maven-central-429.txt)
 stray_calls=$(attempts_for test-output-429.txt)
+stray_http_calls=$(attempts_for test-output-http503.txt)
 
 not_found_calls=$(attempts_for kotlin-dsl-http404.txt)
 
 if [ "$plugin_calls" != 2 ] || [ "$typo_calls" != 2 ] || [ "$not_found_calls" != 2 ] \
-  || [ "$http_calls" != 4 ] || [ "$stray_calls" != 1 ]; then
-  echo "attempt counts: plugin=$plugin_calls typo=$typo_calls not_found=$not_found_calls 429=$http_calls stray=$stray_calls" >&2
-  echo "want plugin=2 typo=2 not_found=2 429=4 stray=1" >&2
+  || [ "$http_calls" != 4 ] || [ "$stray_calls" != 1 ] || [ "$stray_http_calls" != 1 ]; then
+  echo "attempt counts: plugin=$plugin_calls typo=$typo_calls not_found=$not_found_calls 429=$http_calls stray=$stray_calls stray_http=$stray_http_calls" >&2
+  echo "want plugin=2 typo=2 not_found=2 429=4 stray=1 stray_http=1" >&2
   exit 1
 fi
 

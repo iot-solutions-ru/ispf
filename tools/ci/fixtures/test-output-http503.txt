@@ -1,0 +1,5 @@
+Failed to get resource: https://repo.maven.apache.org/maven2/org/example/lib/1.0/lib-1.0.pom. [HTTP 503: Service Unavailable]
+
+com.ispf.example.SomeTest > fails FAILED
+    org.opentest4j.AssertionFailedError: expected true
+        at com.ispf.example.SomeTest.fails(SomeTest.java:12)

@@ -9,9 +9,10 @@
 #
 # "Plugin [id: ...] was not found" is retried once, with --info. Gradle prints
 # that for a plugin-portal blip and does not include the network cause on the
-# first run. If the --info log contains Gradle's own "Failed to get resource
-# ... [HTTP 429]" line, later attempts follow the 429 rule. A typo has no such
-# line, so it stops after that one extra attempt.
+# first run. If that --info log also has a plugin or dependency resolution
+# failure, Gradle's "Failed to get resource ... [HTTP 429/408/5xx]" line
+# follows the 429 rule. The same line next to an ordinary test failure does
+# not. A typo has no such pair, so it stops after that one extra attempt.
 set -euo pipefail
 
 max_attempts="${GRADLEW_RETRY_ATTEMPTS:-4}"
@@ -40,20 +41,24 @@ classify() {
         n--
       }
     }
-    BEGIN { n = 0; hit429 = 0; plugin_miss = 0 }
+    BEGIN { n = 0; hit429 = 0; plugin_miss = 0; resource_http = 0; resource_in_resolve = 0 }
     {
       if ($0 ~ /Plugin \[id:/ && $0 ~ /was not found/) {
         plugin_miss = 1
-      }
-      # Gradle logs this at info when a GET fails. A test log does not use this line.
-      if ($0 ~ /Failed to get resource:/ && $0 ~ /\[HTTP (408|429|5[0-9][0-9])/) {
-        hit429 = 1
       }
       if ($0 ~ /^[[:space:]]*$/) {
         next
       }
       ind = indent_of($0)
       close_outer(ind)
+      # Info-level GET failures also happen for a repo Gradle then replaces.
+      # Count one only with a plugin miss or inside a resolve block.
+      if ($0 ~ /Failed to get resource:/ && $0 ~ /\[HTTP (408|429|5[0-9][0-9])/) {
+        resource_http = 1
+        if (n >= 1) {
+          resource_in_resolve = 1
+        }
+      }
       if (is_resolve($0)) {
         n++
         depth[n] = ind
@@ -65,7 +70,7 @@ classify() {
       }
     }
     END {
-      if (hit429) {
+      if (hit429 || (resource_http && (plugin_miss || resource_in_resolve))) {
         print "429"
       } else if (plugin_miss) {
         print "plugin"
