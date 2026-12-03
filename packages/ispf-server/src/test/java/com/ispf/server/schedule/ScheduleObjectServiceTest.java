@@ -1,6 +1,8 @@
 package com.ispf.server.schedule;
 
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import org.junit.jupiter.api.BeforeEach;
@@ -100,6 +102,57 @@ class ScheduleObjectServiceTest {
                     service.create("sched-proof", null, null, false, 60_000L, cron, null, null, null));
             assertEquals("cronExpression every: minutes must be positive", ex.getMessage());
         }
+        verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void missingObjectDoesNotCreateTheSchedule() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.create(
+                        "sched-proof",
+                        null,
+                        null,
+                        false,
+                        60_000L,
+                        null,
+                        null,
+                        "root.platform.devices.missing",
+                        "noSuchFn"
+                ));
+
+        assertEquals("Unknown object: root.platform.devices.missing", missing.getMessage());
+        verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void missingFunctionDoesNotCreateTheSchedule() {
+        ObjectTree tree = new ObjectTree();
+        tree.register(new PlatformObject(
+                "dev",
+                "root.platform.devices.dev",
+                ObjectType.DEVICE,
+                "dev",
+                "",
+                null
+        ));
+        when(objectManager.tree()).thenReturn(tree);
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+                service.create(
+                        "sched-proof",
+                        null,
+                        null,
+                        false,
+                        60_000L,
+                        null,
+                        null,
+                        "root.platform.devices.dev",
+                        "noSuchFn"
+                ));
+
+        assertEquals("Unknown function: noSuchFn", missing.getMessage());
         verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
     }
 }

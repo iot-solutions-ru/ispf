@@ -4,7 +4,6 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
-import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -181,6 +180,7 @@ public class ScheduleObjectService {
         }
         requireValidScheduleInputs(cronExpression, timeZone);
         requirePositiveInterval(intervalMs);
+        requireActionTarget(objectPath, functionName);
         String nodeName = sanitizeNodeName(scheduleId);
         PlatformObject created = objectManager.create(
                 SCHEDULES_ROOT,
@@ -253,6 +253,28 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * A blank object and a blank function stay allowed: the schedule has no action.
+     * A named object or function must already exist, for a disabled schedule as well.
+     */
+    private PlatformObject requireActionTarget(String objectPath, String functionName) {
+        String path = objectPath == null ? "" : objectPath.trim();
+        String function = functionName == null ? "" : functionName.trim();
+        if (path.isEmpty() && function.isEmpty()) {
+            return null;
+        }
+        PlatformObject node = path.isEmpty() || objectManager.tree() == null
+                ? null
+                : objectManager.tree().findByPath(path).orElse(null);
+        if (!path.isEmpty() && (node == null || node.path() == null)) {
+            throw new IllegalArgumentException("Unknown object: " + path);
+        }
+        if (!function.isEmpty() && (node == null || !node.functions().containsKey(function))) {
+            throw new IllegalArgumentException("Unknown function: " + function);
+        }
+        return node;
+    }
+
     private static void requirePositiveInterval(Long intervalMs) {
         if (intervalMs != null && intervalMs <= 0) {
             throw new IllegalArgumentException("intervalMs must be positive");
@@ -292,15 +314,11 @@ public class ScheduleObjectService {
             ScheduleDefinition current = toDefinition(path, objectManager.require(path)).orElseThrow();
             ActionTarget target = parseActionTarget(current.actionType(), current.actionJson());
             String nextObjectPath = objectPath != null ? objectPath : target.objectPath();
-            if (objectPath != null && !objectPath.isBlank()) {
-                PlatformObject targetNode = !ObjectTreeTenantContext.current().isUnscoped()
-                        ? objectManager.require(objectPath)
-                        : (objectManager.tree() != null ? objectManager.tree().findByPath(objectPath).orElse(null) : null);
-                if (targetNode != null && targetNode.path() != null) {
-                    nextObjectPath = targetNode.path();
-                }
-            }
             String nextFunctionName = functionName != null ? functionName : target.functionName();
+            PlatformObject targetNode = requireActionTarget(nextObjectPath, nextFunctionName);
+            if (targetNode != null && targetNode.path() != null) {
+                nextObjectPath = targetNode.path();
+            }
             setString(path, "actionType", "invoke_function");
             setString(path, "actionJson", buildActionJson(nextObjectPath, nextFunctionName));
         }
