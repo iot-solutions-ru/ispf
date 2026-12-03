@@ -945,9 +945,10 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
+        if (raw == null || ("actionType".equals(name) && !(raw instanceof String))) {
             return;
         }
+        String text = String.valueOf(raw);
         String type = "actionType".equals(name) ? text : storedText(node, "actionType");
         String target = "actionTarget".equals(name) ? text : storedText(node, "actionTarget");
         if (notificationDispatchService == null) {
@@ -1057,13 +1058,18 @@ public class EventCorrelatorService {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text)) {
-            if ("patternType".equals(name) || "actionType".equals(name)) {
-                throw new IllegalArgumentException("Unknown " + name + ": " + raw);
-            }
-            if (raw == null && "actionTarget".equals(name)) {
+        String text;
+        if (raw instanceof String stringValue) {
+            text = stringValue;
+        } else if ("patternType".equals(name) || "actionType".equals(name)) {
+            throw new IllegalArgumentException("Unknown " + name + ": " + raw);
+        } else if ("actionTarget".equals(name)) {
+            if (raw == null) {
                 throw new IllegalArgumentException("actionTarget is required");
             }
+            // A STRING variable stringifies any incoming type, so check what would be stored.
+            text = String.valueOf(raw);
+        } else {
             return;
         }
         switch (name) {

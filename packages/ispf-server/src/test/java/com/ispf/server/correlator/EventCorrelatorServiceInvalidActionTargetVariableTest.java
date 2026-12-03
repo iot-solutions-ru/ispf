@@ -35,6 +35,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -209,6 +210,28 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
     }
 
     @Test
+    void nullTargetIsRejectedForWebhook() {
+        assertNullTargetRejected("SEND_WEBHOOK", "https://8.8.8.8/hook");
+    }
+
+    @Test
+    void numericTargetIsCheckedAsTheStoredText() {
+        when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
+        when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode("SEND_SMS", VALID_TARGET));
+        DataSchema numberSchema = DataSchema.builder("actionTarget").field("value", FieldType.INTEGER).build();
+        DataRecord number = DataRecord.single(numberSchema, Map.of("value", 5));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(CORRELATOR_PATH, "actionTarget", number, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("SMS target format: msisdn|body", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(CORRELATOR_PATH), eq("actionTarget"), any());
+    }
+
+    @Test
     void smsActionTypeWithBlankStoredTargetIsRejected() {
         assertActionTypeRejected("SEND_SMS");
     }
@@ -318,7 +341,7 @@ class EventCorrelatorServiceInvalidActionTargetVariableTest {
     private void assertNullTargetRejected(String actionType, String storedTarget) {
         when(tenantVirtualRootService.toCanonical(CORRELATOR_PATH, ADMIN)).thenReturn(CORRELATOR_PATH);
         when(objectManager.require(CORRELATOR_PATH)).thenReturn(correlatorNode(actionType, storedTarget));
-        Map<String, Object> row = new java.util.HashMap<>();
+        Map<String, Object> row = new HashMap<>();
         row.put("value", null);
         DataRecord nullValue = DataRecord.single(textSchema("actionTarget"), row);
 
