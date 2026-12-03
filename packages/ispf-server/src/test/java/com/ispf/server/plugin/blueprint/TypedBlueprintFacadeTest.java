@@ -7,7 +7,10 @@ import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintException;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.BlueprintType;
+import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
+import com.ispf.server.security.PlatformRoleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +26,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,6 +46,8 @@ class TypedBlueprintFacadeTest {
     private BlueprintApplicationService blueprintApplicationService;
     @Mock
     private ObjectManager objectManager;
+    @Mock
+    private PlatformRoleService platformRoleService;
 
     private TypedBlueprintFacade facade;
 
@@ -83,6 +89,33 @@ class TypedBlueprintFacadeTest {
     }
 
     @Test
+    void instanceTypeCreateRejectsAnUnknownInvokeRoleBeforeSave() {
+        TypedBlueprintFacade instanceTypes = instanceTypeFacade();
+        FunctionDescriptor function = functionWithRoles("ping", List.of("noSuchRole"));
+        doThrow(new IllegalArgumentException("Unknown role: noSuchRole"))
+                .when(platformRoleService).validateOptionalRoleNames(List.of("noSuchRole"));
+
+        assertThatThrownBy(() -> instanceTypes.create(createPayload(List.of(function))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+        verify(blueprintEngine, never()).createBlueprint(any());
+    }
+
+    @Test
+    void instanceTypeUpdateKeepsAnInvokeRoleThatIsAlreadyStored() {
+        TypedBlueprintFacade instanceTypes = instanceTypeFacade();
+        FunctionDescriptor function = functionWithRoles("ping", List.of("noSuchRole"));
+        BlueprintDefinition existing = instanceType("bp-it", "it-proof", List.of(function));
+        when(blueprintRegistry.requireById("bp-it")).thenReturn(existing);
+        when(blueprintEngine.updateBlueprint(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BlueprintDto saved = instanceTypes.update("bp-it", updatePayload(List.of(function)));
+
+        assertThat(saved.functions()).containsExactly(function);
+        verify(platformRoleService).validateOptionalRoleNames(List.of());
+    }
+
+    @Test
     void missingBlueprintByNameOrIdMapsToNotFound() {
         when(blueprintRegistry.requireByName("missing-hub"))
                 .thenThrow(new BlueprintException("Model not found: missing-hub"));
@@ -95,6 +128,78 @@ class TypedBlueprintFacadeTest {
         assertThatThrownBy(() -> facade.get("missing-id"))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e ->
                         assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    private TypedBlueprintFacade instanceTypeFacade() {
+        TypedBlueprintFacade instanceTypes = new TypedBlueprintFacade(
+                BlueprintType.INSTANCE,
+                blueprintRegistry,
+                blueprintEngine,
+                blueprintPersistence,
+                blueprintApplicationService,
+                objectManager
+        );
+        instanceTypes.setPlatformRoleService(platformRoleService);
+        return instanceTypes;
+    }
+
+    private static FunctionDescriptor functionWithRoles(String name, List<String> roles) {
+        return new FunctionDescriptor(name, "", null, null, "expression", "1", null, null, roles);
+    }
+
+    private static TypedBlueprintFacade.CreatePayload createPayload(List<FunctionDescriptor> functions) {
+        return new TypedBlueprintFacade.CreatePayload(
+                "it-proof",
+                "",
+                ObjectType.DEVICE,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                functions,
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of()
+        );
+    }
+
+    private static TypedBlueprintFacade.UpdatePayload updatePayload(List<FunctionDescriptor> functions) {
+        return new TypedBlueprintFacade.UpdatePayload(
+                "it-proof",
+                "",
+                ObjectType.DEVICE,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                functions,
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of()
+        );
+    }
+
+    private static BlueprintDefinition instanceType(String id, String name, List<FunctionDescriptor> functions) {
+        Instant now = Instant.parse("2026-12-03T00:00:00Z");
+        return new BlueprintDefinition(
+                id,
+                name,
+                "",
+                BlueprintType.INSTANCE,
+                ObjectType.DEVICE,
+                "",
+                List.of(),
+                List.of(),
+                functions,
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                now,
+                now
+        );
     }
 
     private static BlueprintDefinition hubBlueprint() {
