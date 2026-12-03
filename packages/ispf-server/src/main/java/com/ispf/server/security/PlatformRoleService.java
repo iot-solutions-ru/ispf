@@ -187,6 +187,20 @@ public class PlatformRoleService {
         }
     }
 
+    /**
+     * Empty invoke-role lists stay allowed. A named role must already exist.
+     */
+    public void validateOptionalRoleNames(List<String> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return;
+        }
+        for (String role : roles) {
+            if (role == null || role.isBlank() || roleStore.findByName(role).isEmpty()) {
+                throw new IllegalArgumentException("Unknown role: " + role);
+            }
+        }
+    }
+
     public void validateAssignableRoles(List<String> roles, Authentication authentication) {
         validateRoleNames(roles);
         boolean tenantAdminCaller = IspfRoles.isTenantAdmin(authentication)

@@ -35,6 +35,7 @@ import com.ispf.server.workflow.WorkflowService;
 import com.ispf.server.workflow.WorkflowWebhookIndex;
 import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import com.ispf.server.persistence.ObjectEntityMapper;
+import com.ispf.server.security.PlatformRoleService;
 import com.ispf.server.persistence.ObjectVariableRepository;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
 import org.springframework.beans.factory.ObjectProvider;
@@ -86,6 +87,7 @@ public class ObjectVariableService {
     private final AnomalyAlertRuleEvaluator anomalyAlertRuleEvaluator;
     private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(new ObjectMapper());
     private ObjectProvider<WorkflowService> workflowService;
+    private PlatformRoleService platformRoleService;
 
     public ObjectVariableService(
             @Lazy ObjectManager objectManager,
@@ -168,6 +170,18 @@ public class ObjectVariableService {
     @Transactional
     public Variable setVariableValue(String path, String name, DataRecord value) {
         return setVariableValue(path, name, value, null);
+    }
+
+    @Autowired(required = false)
+    void setPlatformRoleService(PlatformRoleService platformRoleService) {
+        this.platformRoleService = platformRoleService;
+    }
+
+    private void requireKnownInvokeRoles(List<String> roles) {
+        if (platformRoleService == null) {
+            return;
+        }
+        platformRoleService.validateOptionalRoleNames(roles);
     }
 
     @Autowired(required = false)
@@ -459,6 +473,7 @@ public class ObjectVariableService {
         if (function == null || function.name() == null || function.name().isBlank()) {
             throw new IllegalArgumentException("Function name is required");
         }
+        requireKnownInvokeRoles(function.invokeRoles());
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         String sourceType;
@@ -643,6 +658,7 @@ public class ObjectVariableService {
         if (event == null || event.name() == null || event.name().isBlank()) {
             throw new IllegalArgumentException("Event name is required");
         }
+        requireKnownInvokeRoles(event.invokeRoles());
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);

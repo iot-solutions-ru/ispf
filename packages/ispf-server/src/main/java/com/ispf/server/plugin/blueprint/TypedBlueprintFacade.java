@@ -14,6 +14,7 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.server.api.dto.ObjectDto;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.PlatformRoleService;
 import com.ispf.server.plugin.blueprint.dto.BlueprintAttachmentDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDetachResultDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
@@ -39,6 +40,7 @@ public class TypedBlueprintFacade {
     private final ObjectManager objectManager;
     private final WatchMixinIndex watchMixinIndex;
     private final BlueprintTenantOwnership ownership;
+    private PlatformRoleService platformRoleService;
 
     public TypedBlueprintFacade(
             BlueprintType blueprintType,
@@ -124,6 +126,7 @@ public class TypedBlueprintFacade {
 
     public BlueprintDto create(CreatePayload request) {
         validateCreate(request);
+        requireKnownMembers(request.functions(), request.events());
         Instant now = Instant.now();
         Map<String, String> parameters = ownership.withOwner(
                 mergeReevaluation(request.parameters(), request.reevaluation()),
@@ -163,6 +166,7 @@ public class TypedBlueprintFacade {
 
     public BlueprintDto update(String id, UpdatePayload request) {
         BlueprintDefinition existing = ownership.requireModifiable(requireTyped(id), id);
+        requireKnownMembers(request.functions(), request.events());
         Map<String, String> parameters = request.parameters() != null
                 ? request.parameters()
                 : existing.parameters();
@@ -308,6 +312,30 @@ public class TypedBlueprintFacade {
                     HttpStatus.NOT_FOUND,
                     "Blueprint " + model.name() + " is not a " + blueprintType + " blueprint"
             );
+        }
+    }
+
+    public void setPlatformRoleService(PlatformRoleService platformRoleService) {
+        this.platformRoleService = platformRoleService;
+    }
+
+    private void requireKnownMembers(List<FunctionDescriptor> functions, List<EventDescriptor> events) {
+        if (platformRoleService == null) {
+            return;
+        }
+        if (functions != null) {
+            for (FunctionDescriptor function : functions) {
+                if (function != null) {
+                    platformRoleService.validateOptionalRoleNames(function.invokeRoles());
+                }
+            }
+        }
+        if (events != null) {
+            for (EventDescriptor event : events) {
+                if (event != null) {
+                    platformRoleService.validateOptionalRoleNames(event.invokeRoles());
+                }
+            }
         }
     }
 

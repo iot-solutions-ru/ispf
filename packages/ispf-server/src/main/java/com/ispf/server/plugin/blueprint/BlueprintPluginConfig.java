@@ -6,6 +6,7 @@ import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.PlatformRoleService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -39,9 +40,10 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        return facade(
                 BlueprintType.MIXIN,
                 blueprintRegistry,
                 blueprintEngine,
@@ -49,7 +51,8 @@ public class BlueprintPluginConfig {
                 blueprintApplicationService,
                 objectManager,
                 watchMixinIndex,
-                blueprintTenantOwnership
+                blueprintTenantOwnership,
+                platformRoleService
         );
     }
 
@@ -61,9 +64,10 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        return facade(
                 BlueprintType.INSTANCE,
                 blueprintRegistry,
                 blueprintEngine,
@@ -71,7 +75,8 @@ public class BlueprintPluginConfig {
                 blueprintApplicationService,
                 objectManager,
                 watchMixinIndex,
-                blueprintTenantOwnership
+                blueprintTenantOwnership,
+                platformRoleService
         );
     }
 
@@ -83,10 +88,35 @@ public class BlueprintPluginConfig {
             BlueprintApplicationService blueprintApplicationService,
             ObjectManager objectManager,
             WatchMixinIndex watchMixinIndex,
-            BlueprintTenantOwnership blueprintTenantOwnership
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            PlatformRoleService platformRoleService
     ) {
-        return new TypedBlueprintFacade(
+        return facade(
                 BlueprintType.SINGLETON,
+                blueprintRegistry,
+                blueprintEngine,
+                blueprintPersistence,
+                blueprintApplicationService,
+                objectManager,
+                watchMixinIndex,
+                blueprintTenantOwnership,
+                platformRoleService
+        );
+    }
+
+    private static TypedBlueprintFacade facade(
+            BlueprintType type,
+            BlueprintRegistry blueprintRegistry,
+            BlueprintEngine blueprintEngine,
+            BlueprintPersistenceService blueprintPersistence,
+            BlueprintApplicationService blueprintApplicationService,
+            ObjectManager objectManager,
+            WatchMixinIndex watchMixinIndex,
+            BlueprintTenantOwnership blueprintTenantOwnership,
+            PlatformRoleService platformRoleService
+    ) {
+        TypedBlueprintFacade facade = new TypedBlueprintFacade(
+                type,
                 blueprintRegistry,
                 blueprintEngine,
                 blueprintPersistence,
@@ -95,5 +125,7 @@ public class BlueprintPluginConfig {
                 watchMixinIndex,
                 blueprintTenantOwnership
         );
+        facade.setPlatformRoleService(platformRoleService);
+        return facade;
     }
 }

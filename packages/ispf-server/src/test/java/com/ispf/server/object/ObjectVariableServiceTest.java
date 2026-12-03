@@ -3,6 +3,8 @@ package com.ispf.server.object;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.EventDescriptor;
+import com.ispf.core.object.EventLevel;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.HistorySampleMode;
 import com.ispf.core.object.ObjectTree;
@@ -20,6 +22,7 @@ import com.ispf.server.function.java.JavaFunctionRuntimeService;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectVariableRepository;
+import com.ispf.server.security.PlatformRoleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +65,9 @@ class ObjectVariableServiceTest {
     private JavaFunctionRuntimeService javaFunctionRuntimeService;
     @Mock
     private VariableHistoryService variableHistoryService;
+
+    @Mock
+    private PlatformRoleService platformRoleService;
 
     private ObjectTree objectTree;
     private PlatformObject node;
@@ -391,6 +398,39 @@ class ObjectVariableServiceTest {
         verify(javaFunctionRuntimeService).syncOnSave(PATH, function, null);
         verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq("ping"), any());
         verify(objectManager).publishConfigChange(eq(ObjectChangeType.UPDATED), eq(PATH), any(Long.class));
+    }
+
+    @Test
+    void unknownInvokeRoleIsRejectedBeforeSave() {
+        doThrow(new IllegalArgumentException("Unknown role: noSuchRole"))
+                .when(platformRoleService).validateOptionalRoleNames(List.of("noSuchRole"));
+        variableService.setPlatformRoleService(platformRoleService);
+        FunctionDescriptor function = new FunctionDescriptor(
+                "ping",
+                "Ping",
+                null,
+                null,
+                "expression",
+                "1",
+                null,
+                null,
+                List.of("noSuchRole")
+        );
+        EventDescriptor event = new EventDescriptor(
+                "alarm",
+                "",
+                null,
+                EventLevel.INFO,
+                List.of("noSuchRole")
+        );
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, function))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+        assertThatThrownBy(() -> variableService.upsertEvent(PATH, event))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
     }
 
     @Test
