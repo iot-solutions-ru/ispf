@@ -253,6 +253,30 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * Direct variable write. Create and update already reject a cron that does not parse.
+     * A blank expression stays allowed and means the interval.
+     */
+    public static void validateExternalCron(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.SCHEDULE
+                || !"cronExpression".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof String text)) {
+            throw new IllegalArgumentException(
+                    "Invalid schedule cronExpression (use every:Nm or 5/6-field cron): " + raw
+            );
+        }
+        ScheduleDueChecker.normalizeCronOrBlank(text);
+    }
+
     private static void requirePositiveInterval(Long intervalMs) {
         if (intervalMs != null && intervalMs <= 0) {
             throw new IllegalArgumentException("intervalMs must be positive");
