@@ -43,7 +43,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class ObjectVariableControllerDeviceTimeZoneTest {
+class ObjectVariableControllerTimeZoneTest {
 
     private static final String DEVICE_PATH = "root.platform.devices.tz-proof";
     private static final Authentication ADMIN = new UsernamePasswordAuthenticationToken(
@@ -132,6 +132,37 @@ class ObjectVariableControllerDeviceTimeZoneTest {
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("Invalid IANA timeZone: Not/AZone", exception.getReason());
         verify(objectManager, never()).setVariableValue(eq(folderPath), eq("timeZone"), any());
+    }
+
+    @Test
+    void blankTimeZoneReachesSetVariableValue() {
+        PlatformObject device = device();
+        when(tenantVirtualRootService.toCanonical(DEVICE_PATH, ADMIN)).thenReturn(DEVICE_PATH);
+        when(objectManager.require(DEVICE_PATH)).thenReturn(device);
+        DataRecord blank = zone("");
+        when(objectManager.setVariableValue(DEVICE_PATH, "timeZone", blank))
+                .thenReturn(device.getVariable("timeZone").orElseThrow());
+
+        controller().setVariable(DEVICE_PATH, "timeZone", blank, ADMIN, HttpHeaders.EMPTY);
+
+        verify(objectManager).setVariableValue(DEVICE_PATH, "timeZone", blank);
+    }
+
+    @Test
+    void nonStringTimeZoneIsRejected() {
+        when(tenantVirtualRootService.toCanonical(DEVICE_PATH, ADMIN)).thenReturn(DEVICE_PATH);
+        when(objectManager.require(DEVICE_PATH)).thenReturn(device());
+        DataSchema schema = DataSchema.builder("timeZone").field("value", FieldType.INTEGER).build();
+        DataRecord number = DataRecord.single(schema, Map.of("value", 12));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(DEVICE_PATH, "timeZone", number, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("Invalid IANA timeZone: 12", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(DEVICE_PATH), eq("timeZone"), any());
     }
 
     private ObjectVariableController controller() {

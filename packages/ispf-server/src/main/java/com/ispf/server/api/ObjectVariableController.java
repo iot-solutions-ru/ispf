@@ -248,7 +248,7 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             eventCorrelatorService.validateExternalSourceEvent(node, name, value);
-            validateDeviceTimeZone(node, name, value);
+            validateTimeZone(name, value);
             String writePath = path;
             Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
             WorkflowService workflows = workflowService != null ? workflowService.getIfAvailable() : null;
@@ -277,16 +277,20 @@ public class ObjectVariableController {
     /**
      * Direct variable write. A blank timezone stays allowed and resolves through the parent or UTC.
      * A stored value that is not an IANA zone is rejected on any object, including a folder,
-     * instead of being treated as unset.
+     * instead of being treated as unset. A non-string is checked the same way as resolve.
      */
-    private static void validateDeviceTimeZone(PlatformObject node, String name, DataRecord value) {
+    private static void validateTimeZone(String name, DataRecord value) {
         if (!"timeZone".equals(name)
                 || value == null
                 || value.rowCount() == 0) {
             return;
         }
         Object raw = value.firstRow().get("value");
-        if (!(raw instanceof String text) || text.isBlank()) {
+        if (raw == null) {
+            return;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty()) {
             return;
         }
         PlatformTimeZones.normalize(text);
