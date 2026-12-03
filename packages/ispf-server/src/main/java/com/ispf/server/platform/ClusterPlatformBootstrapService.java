@@ -19,7 +19,9 @@ public class ClusterPlatformBootstrapService {
 
     private static final Logger log = LoggerFactory.getLogger(ClusterPlatformBootstrapService.class);
     static final String FIXTURE_BOOTSTRAP_LOCK = "platform_fixture_bootstrap";
+    static final String OWNER_BACKFILL_LOCK = "platform_owner_backfill";
     private static final Duration FIXTURE_LOCK_TTL = Duration.ofMinutes(45);
+    private static final Duration OWNER_BACKFILL_LOCK_TTL = Duration.ofMinutes(10);
     private static final String DEVICE_PATH_PREFIX = "root.platform.devices.";
 
     private final ClusterProperties clusterProperties;
@@ -66,6 +68,20 @@ public class ClusterPlatformBootstrapService {
 
     public boolean isClusterActive() {
         return clusterProperties.enabled();
+    }
+
+    /**
+     * Claims the one-time upgrade owner backfill. Independent of demo fixtures: a single node (or the replica
+     * holding the lease in a cluster) runs it. Pair with {@link #releaseOwnerBackfill()}.
+     */
+    public boolean tryClaimOwnerBackfill() {
+        return !clusterProperties.enabled() || leaderLockService.tryAcquire(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL);
+    }
+
+    public void releaseOwnerBackfill() {
+        if (clusterProperties.enabled()) {
+            leaderLockService.release(OWNER_BACKFILL_LOCK);
+        }
     }
 
     public boolean shouldRunFixtureBootstrap() {

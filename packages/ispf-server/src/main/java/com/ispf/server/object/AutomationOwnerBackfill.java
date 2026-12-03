@@ -27,7 +27,8 @@ import java.util.TreeMap;
  * programs and binding rules had no owner and ran as trusted system code.
  *
  * <p>Runs on the first start with RBAC enabled, before the object tree is marked ready (so before schedulers
- * tick). Each owner-less artifact gets its node's last editor when that is an enabled account, otherwise
+ * tick). It does not depend on demo fixtures ({@code ispf.bootstrap.fixtures-enabled}); in a cluster one replica
+ * at a time claims a lease. Each owner-less artifact gets its node's last editor when that is an enabled account, otherwise
  * {@link AuthorInvocationScope#SYSTEM_OWNER}. Existing owners are never changed. The V104 marker row is deleted
  * only after every node succeeded, so artifacts that become owner-less later are not elevated by a restart. When
  * any node fails, the marker stays and the whole pass runs again on the next start; it only fills blank owners,
@@ -76,9 +77,19 @@ public class AutomationOwnerBackfill {
             return;
         }
         ClusterPlatformBootstrapService cluster = clusterBootstrap.getIfAvailable();
-        if (cluster != null && !cluster.shouldRunFixtureBootstrap()) {
+        if (cluster != null && !cluster.tryClaimOwnerBackfill()) {
             return;
         }
+        try {
+            runBackfill();
+        } finally {
+            if (cluster != null) {
+                cluster.releaseOwnerBackfill();
+            }
+        }
+    }
+
+    private void runBackfill() {
         Result result = ObjectTreeTenantContext.callUnscoped(this::backfill);
         if (result.failures() > 0) {
             log.error("V104 owner backfill failed on {} objects; the task stays pending and is retried on the next"
