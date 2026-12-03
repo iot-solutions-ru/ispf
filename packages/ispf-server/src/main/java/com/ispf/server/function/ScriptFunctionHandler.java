@@ -110,7 +110,7 @@ public class ScriptFunctionHandler implements FunctionHandler {
                 descriptor.sourceBody(),
                 input,
                 descriptor.outputSchema(),
-                nestedContext(objectPath, functionName, 0)
+                nestedContext(objectPath)
         );
         executionBudgets.callFunction(objectPath, () -> {
             // A stored path stays on the descriptor, but it selects a connection only while the script has SQL.
@@ -131,7 +131,7 @@ public class ScriptFunctionHandler implements FunctionHandler {
         return outputHolder[0];
     }
 
-    private ScriptExecutionContext nestedContext(String objectPath, String functionName, int depth) {
+    private ScriptExecutionContext nestedContext(String objectPath) {
         return new ScriptExecutionContext() {
             @Override
             public String callerObjectPath() {
@@ -140,10 +140,6 @@ public class ScriptFunctionHandler implements FunctionHandler {
 
             @Override
             public DataRecord invokeFunction(String nestedPath, String nestedName, Map<String, Object> nestedInput) {
-                if (depth >= ScriptExecutionContext.MAX_CALL_DEPTH
-                        || FunctionInvocationScope.currentCallDepth() >= ScriptExecutionContext.MAX_CALL_DEPTH) {
-                    throw new IllegalStateException("Script function call depth exceeded");
-                }
                 DataRecordPayloadRequest payload = nestedInput != null
                         ? new DataRecordPayloadRequest(null, List.of(nestedInput))
                         : null;

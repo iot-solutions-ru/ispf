@@ -107,7 +107,7 @@ public class ApplicationFunctionRuntime {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DataRecord invoke(String objectPath, String functionName, DataRecord input) {
-        return invokeInternal(objectPath, functionName, input, 0);
+        return invokeInternal(objectPath, functionName, input);
     }
 
     /**
@@ -115,15 +115,11 @@ public class ApplicationFunctionRuntime {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public DataRecord invokeInCurrentTransaction(String objectPath, String functionName, DataRecord input) {
-        return invokeInternal(objectPath, functionName, input, 0);
+        return invokeInternal(objectPath, functionName, input);
     }
 
-    private DataRecord invokeInternal(String objectPath, String functionName, DataRecord input, int depth) {
-        if (depth > ScriptExecutionContext.MAX_CALL_DEPTH
-                || FunctionInvocationScope.currentCallDepth() > ScriptExecutionContext.MAX_CALL_DEPTH) {
-            throw new IllegalStateException("Application function call depth exceeded limit of "
-                    + ScriptExecutionContext.MAX_CALL_DEPTH);
-        }
+    private DataRecord invokeInternal(String objectPath, String functionName, DataRecord input) {
+        ScriptExecutionContext.requireCallDepthWithinLimit(FunctionInvocationScope.currentCallDepth());
 
         // selectMany/exec always run against an internal app schema on the platform DB.
         tenantLocalDataAccessGuard.requireExternalDataAccess();
@@ -136,7 +132,6 @@ public class ApplicationFunctionRuntime {
 
         DataSchema outputSchema = readSchema(deployed.outputSchemaJson());
         String schemaName = resolveSchemaName(deployed.appId());
-        int nextDepth = depth + 1;
         String callerAppId = deployed.appId() == null ? "" : deployed.appId();
         ScriptExecutionContext context = new ScriptExecutionContext() {
             @Override
@@ -167,7 +162,7 @@ public class ApplicationFunctionRuntime {
                         nestedInput != null ? nestedInput : Map.of()
                 );
                 return FunctionInvocationScope.callNested(nestedPath, nestedName,
-                        () -> invokeInternal(nestedPath, nestedName, nestedRecord, nextDepth));
+                        () -> invokeInternal(nestedPath, nestedName, nestedRecord));
             }
         };
 
