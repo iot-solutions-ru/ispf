@@ -7,9 +7,11 @@ import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
+import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.bootstrap.SystemObjectCatalogSupport;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -44,6 +46,7 @@ public class ScheduleObjectService {
     private final ObjectManager objectManager;
     private final SystemObjectStructureService structureService;
     private final ObjectMapper objectMapper;
+    private ApplicationFunctionStore applicationFunctionStore;
 
     public ScheduleObjectService(
             ObjectManager objectManager,
@@ -53,6 +56,11 @@ public class ScheduleObjectService {
         this.objectManager = objectManager;
         this.structureService = structureService;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    void setApplicationFunctionStore(ApplicationFunctionStore applicationFunctionStore) {
+        this.applicationFunctionStore = applicationFunctionStore;
     }
 
     @Transactional
@@ -269,10 +277,26 @@ public class ScheduleObjectService {
         if (!path.isEmpty() && (node == null || node.path() == null)) {
             throw new IllegalArgumentException("Unknown object: " + path);
         }
-        if (!function.isEmpty() && (node == null || !node.functions().containsKey(function))) {
+        if (!function.isEmpty() && !functionIsKnown(node, path, function)) {
             throw new IllegalArgumentException("Unknown function: " + function);
         }
         return node;
+    }
+
+    /**
+     * A tree descriptor is enough. A deployed application function is also enough:
+     * the tick can run it before the first call writes the descriptor.
+     */
+    private boolean functionIsKnown(PlatformObject node, String path, String function) {
+        if (node != null && node.functions().containsKey(function)) {
+            return true;
+        }
+        if (applicationFunctionStore == null) {
+            return false;
+        }
+        String lookupPath = node != null && node.path() != null ? node.path() : path;
+        return !lookupPath.isEmpty()
+                && applicationFunctionStore.findLatest(lookupPath, function).isPresent();
     }
 
     private static void requirePositiveInterval(Long intervalMs) {
@@ -313,8 +337,8 @@ public class ScheduleObjectService {
         if (objectPath != null || functionName != null) {
             ScheduleDefinition current = toDefinition(path, objectManager.require(path)).orElseThrow();
             ActionTarget target = parseActionTarget(current.actionType(), current.actionJson());
-            String nextObjectPath = objectPath != null ? objectPath : target.objectPath();
-            String nextFunctionName = functionName != null ? functionName : target.functionName();
+            String nextObjectPath = objectPath != null ? objectPath.trim() : target.objectPath();
+            String nextFunctionName = functionName != null ? functionName.trim() : target.functionName();
             PlatformObject targetNode = requireActionTarget(nextObjectPath, nextFunctionName);
             if (targetNode != null && targetNode.path() != null) {
                 nextObjectPath = targetNode.path();

@@ -1,23 +1,35 @@
 package com.ispf.server.schedule;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
+import com.ispf.server.application.function.ApplicationFunctionHandler;
+import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -154,5 +166,149 @@ class ScheduleObjectServiceTest {
 
         assertEquals("Unknown function: noSuchFn", missing.getMessage());
         verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void existingObjectAndFunctionCreatesTheScheduleAndStoresTrimmedName() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = device("root.platform.devices.dev");
+        device.addFunction(new FunctionDescriptor("doWork", "", null, null));
+        tree.register(device);
+        when(objectManager.tree()).thenReturn(tree);
+        PlatformObject schedule = schedule("root.platform.schedules.sched-ok");
+        when(objectManager.create(any(), any(), any(), any(), any(), any())).thenReturn(schedule);
+        when(objectManager.require("root.platform.schedules.sched-ok")).thenReturn(schedule);
+
+        service.create(
+                "sched-ok",
+                null,
+                null,
+                false,
+                60_000L,
+                null,
+                null,
+                "root.platform.devices.dev",
+                " doWork "
+        );
+
+        assertEquals(
+                "{\"objectPath\":\"root.platform.devices.dev\",\"functionName\":\"doWork\"}",
+                savedActionJson("root.platform.schedules.sched-ok")
+        );
+    }
+
+    @Test
+    void blankObjectAndFunctionStillCreateTheSchedule() {
+        when(objectManager.tree()).thenReturn(new ObjectTree());
+        PlatformObject schedule = schedule("root.platform.schedules.sched-empty");
+        when(objectManager.create(any(), any(), any(), any(), any(), any())).thenReturn(schedule);
+        when(objectManager.require("root.platform.schedules.sched-empty")).thenReturn(schedule);
+
+        service.create("sched-empty", null, null, false, 60_000L, null, null, "", "");
+
+        assertEquals(
+                "{\"objectPath\":\"\",\"functionName\":\"\"}",
+                savedActionJson("root.platform.schedules.sched-empty")
+        );
+    }
+
+    @Test
+    void updateKeepsStoredObjectAndStoresTrimmedFunction() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject device = device("root.platform.devices.dev");
+        device.addFunction(new FunctionDescriptor("doWork", "", null, null));
+        tree.register(device);
+        when(objectManager.tree()).thenReturn(tree);
+        PlatformObject schedule = schedule("root.platform.schedules.sched-ok");
+        DataSchema schema = DataSchema.builder("stringValue").field("value", FieldType.STRING).build();
+        schedule.addVariable(new Variable(
+                "actionType",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of("value", "invoke_function"))
+        ));
+        schedule.addVariable(new Variable(
+                "actionJson",
+                schema,
+                true,
+                true,
+                DataRecord.single(schema, Map.of(
+                        "value",
+                        "{\"objectPath\":\"root.platform.devices.dev\",\"functionName\":\"keep\"}"
+                ))
+        ));
+        when(objectManager.require("root.platform.schedules.sched-ok")).thenReturn(schedule);
+
+        service.update(
+                "root.platform.schedules.sched-ok",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                " doWork "
+        );
+
+        assertEquals(
+                "{\"objectPath\":\"root.platform.devices.dev\",\"functionName\":\"doWork\"}",
+                savedActionJson("root.platform.schedules.sched-ok")
+        );
+        verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void deployedApplicationFunctionWithoutTreeDescriptorIsAccepted() {
+        ObjectTree tree = new ObjectTree();
+        tree.register(device("root.platform.devices.dev"));
+        when(objectManager.tree()).thenReturn(tree);
+        ApplicationFunctionStore store = org.mockito.Mockito.mock(ApplicationFunctionStore.class);
+        when(store.findLatest("root.platform.devices.dev", "deployed")).thenReturn(Optional.of(
+                new ApplicationFunctionHandler.DeployedFunction(
+                        UUID.randomUUID(),
+                        "app",
+                        "root.platform.devices.dev",
+                        "deployed",
+                        "1",
+                        "expression",
+                        "1",
+                        null,
+                        null
+                )
+        ));
+        service.setApplicationFunctionStore(store);
+        PlatformObject schedule = schedule("root.platform.schedules.sched-app");
+        when(objectManager.create(any(), any(), any(), any(), any(), any())).thenReturn(schedule);
+        when(objectManager.require("root.platform.schedules.sched-app")).thenReturn(schedule);
+
+        service.create(
+                "sched-app",
+                null,
+                null,
+                false,
+                60_000L,
+                null,
+                null,
+                "root.platform.devices.dev",
+                "deployed"
+        );
+
+        verify(objectManager).create(any(), any(), any(), any(), any(), any());
+    }
+
+    private static PlatformObject device(String path) {
+        return new PlatformObject("dev", path, ObjectType.DEVICE, "dev", "", null);
+    }
+
+    private static PlatformObject schedule(String path) {
+        return new PlatformObject("sched", path, ObjectType.SCHEDULE, "sched", "", null);
+    }
+
+    private String savedActionJson(String path) {
+        ArgumentCaptor<DataRecord> records = ArgumentCaptor.forClass(DataRecord.class);
+        verify(objectManager).setVariableValue(eq(path), eq("actionJson"), records.capture());
+        return String.valueOf(records.getValue().firstRow().get("value"));
     }
 }
