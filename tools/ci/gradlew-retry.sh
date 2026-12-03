@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Retry ./gradlew when a dependency lookup fails with HTTP 429 inside the same
-# Gradle resolution block, or when a plugin lookup block itself contains a
-# network error. Output is streamed as it is produced. A missing plugin id
-# ("was not found in any of the following sources" with no HTTP error) and a
-# test that merely prints 429 both fail on the first attempt.
+# Retry ./gradlew for two lookup failures, and stream Gradle output as it
+# appears.
+#
+# HTTP 429 is retried only when it is on a "Could not resolve" / "Could not
+# GET" line or on a more-indented cause under that line, up to
+# GRADLEW_RETRY_ATTEMPTS (default 4). A test that prints 429 elsewhere is not
+# retried.
+#
+# "Plugin [id: ...] was not found" is retried once. Gradle prints that for a
+# plugin-portal blip and does not include the network cause unless --info is
+# on, so the kotlin-dsl lookup failure is in this bucket. A real typo gets the
+# same one extra attempt.
 set -euo pipefail
 
 max_attempts="${GRADLEW_RETRY_ATTEMPTS:-4}"
@@ -12,11 +19,8 @@ attempt=1
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
-# A resolution block is the "Could not resolve" / "Could not GET" line plus
-# the more-indented cause lines under it. 429 retries only when it is on that
-# line or inside that block. A Plugin [id: failure retries only when the same
-# message (through the next Gradle section) contains a network/HTTP error.
-retryable() {
+# Prints one token: 429, plugin, or none.
+classify() {
   awk '
     function indent_of(s,    i) {
       if (match(s, /[^ ]/)) {
@@ -27,38 +31,17 @@ retryable() {
     function is_resolve(s) {
       return s ~ /Could not resolve / || s ~ /Could not GET /
     }
-    function is_http(s) {
-      return s ~ /Received status code (408|429|5[0-9][0-9])/ \
-        || s ~ /Connection reset/ \
-        || s ~ /Connection refused/ \
-        || s ~ /connect timed out/ \
-        || s ~ /Read timed out/ \
-        || s ~ /UnknownHostException/ \
-        || s ~ /No route to host/ \
-        || s ~ /Temporary failure in name resolution/
-    }
     function close_outer(ind,    i) {
       while (n >= 1 && ind <= depth[n]) {
         delete depth[n]
         n--
       }
     }
-    BEGIN { n = 0; plugin = 0; hit = 0 }
+    BEGIN { n = 0; hit429 = 0; plugin_miss = 0 }
     {
-      if (plugin && ($0 ~ /^(\* |FAILURE:|BUILD )/ \
-          || ($0 !~ /^[[:space:]]*$/ && $0 !~ /Plugin \[id:/ \
-              && indent_of($0) == 0 && $0 !~ /^- /))) {
-        plugin = 0
+      if ($0 ~ /Plugin \[id:/ && $0 ~ /was not found/) {
+        plugin_miss = 1
       }
-      if ($0 ~ /Plugin \[id:/) {
-        plugin = 1
-        if (is_http($0)) {
-          hit = 1
-        }
-      } else if (plugin && is_http($0)) {
-        hit = 1
-      }
-
       if ($0 ~ /^[[:space:]]*$/) {
         next
       }
@@ -68,15 +51,32 @@ retryable() {
         n++
         depth[n] = ind
         if ($0 ~ /Received status code 429/) {
-          hit = 1
+          hit429 = 1
         }
       } else if ($0 ~ /Received status code 429/ && n >= 1) {
-        hit = 1
+        hit429 = 1
       }
     }
-    END { exit hit ? 0 : 1 }
-  ' "$log"
+    END {
+      if (hit429) {
+        print "429"
+      } else if (plugin_miss) {
+        print "plugin"
+      } else {
+        print "none"
+      }
+    }
+  ' "$1"
 }
+
+if [ "${1:-}" = "--classify" ]; then
+  if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
+    echo "usage: $0 --classify LOGFILE" >&2
+    exit 2
+  fi
+  classify "$2"
+  exit 0
+fi
 
 while true; do
   set +e
@@ -86,13 +86,24 @@ while true; do
   if [ "$code" -eq 0 ]; then
     exit 0
   fi
-  if [ "$attempt" -ge "$max_attempts" ]; then
-    exit "$code"
-  fi
-  if ! retryable; then
-    exit "$code"
-  fi
-  echo "::warning::Gradle repository lookup failed (attempt ${attempt}/${max_attempts}); retrying"
+  kind=$(classify "$log")
+  case "$kind" in
+    429)
+      if [ "$attempt" -ge "$max_attempts" ]; then
+        exit "$code"
+      fi
+      ;;
+    plugin)
+      # One extra attempt. attempt is 1 on the first failure.
+      if [ "$attempt" -ge 2 ]; then
+        exit "$code"
+      fi
+      ;;
+    *)
+      exit "$code"
+      ;;
+  esac
+  echo "::warning::Gradle repository lookup failed (${kind}, attempt ${attempt}); retrying"
   attempt=$((attempt + 1))
   sleep "${GRADLEW_RETRY_SLEEP:-$((attempt * 10))}"
 done

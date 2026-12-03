@@ -427,6 +427,7 @@ jobs:
           python tools/changelog/assemble.py --check
           python tools/changelog/assemble_test.py
           python tools/ai-pack/pack_publish_test.py
+          bash tools/ci/gradlew-retry_test.sh
 
       - name: Committed context pack is a synced pair and was not regenerated here
         env:
