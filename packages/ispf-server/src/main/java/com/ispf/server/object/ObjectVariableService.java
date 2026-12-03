@@ -297,6 +297,21 @@ public class ObjectVariableService {
                 && !WorkflowWebhookIndex.isGuardedWriteInProgress(node.path())) {
             return guardWorkflowWrite(node, name, value, () -> setVariableValue(path, name, value, observedAt));
         }
+        String canonicalPath = canonicalPathOf(node, path);
+        // Same lock the pair write holds from the revision check through the revision bump.
+        // persistVariable locks only for the database save, so without this a single-field write
+        // can pass the same expected revision and persist one side of the pair afterwards.
+        Object lock = objectManager.lockForVariable(canonicalPath, name);
+        if (lock == null) {
+            return setVariableValueUnderLock(path, name, value, observedAt);
+        }
+        synchronized (lock) {
+            return setVariableValueUnderLock(path, name, value, observedAt);
+        }
+    }
+
+    private Variable setVariableValueUnderLock(String path, String name, DataRecord value, Instant observedAt) {
+        PlatformObject node = objectManager.tree().require(path);
         DataRecord normalized = normalizeExternalValue(node, name, value);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);

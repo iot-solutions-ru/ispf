@@ -40,6 +40,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -616,6 +619,107 @@ class ObjectVariableWriteConstraintTest {
         verify(variableRepository, never()).saveAll(any());
         verify(variableRepository, never()).flush();
         verify(objectManager, never()).publish(any());
+    }
+
+    @Test
+    void aConcurrentSingleFieldWriteCannotOverwriteOneSideOfThePair() throws Exception {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.setRevision(7);
+        Object lock = new Object();
+        when(objectManager.lockForVariable(eq(PATH), any())).thenReturn(lock);
+        doAnswer(invocation -> {
+            ObjectRevisionContext.RevisionExpectation expectation = ObjectRevisionContext.expectation();
+            if (expectation == null || expectation.forceOverwrite() || expectation.expectedRevision() == null) {
+                return null;
+            }
+            if (schedule.revision() != expectation.expectedRevision()) {
+                throw new ObjectRevisionConflictException(
+                        schedule.path(),
+                        expectation.expectedRevision(),
+                        schedule.revision(),
+                        schedule.lastChangedBy(),
+                        schedule.lastChangedAt()
+                );
+            }
+            return null;
+        }).when(objectManager).assertExpectedRevision(PATH);
+        doAnswer(invocation -> {
+            PlatformObject updated = invocation.getArgument(0);
+            updated.setRevision(updated.revision() + 1);
+            return null;
+        }).when(objectManager).bumpRevision(any());
+        CountDownLatch singleHoldingLock = new CountDownLatch(1);
+        CountDownLatch releaseSingle = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            singleHoldingLock.countDown();
+            try {
+                if (!releaseSingle.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("single write was not released");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("single write interrupted", interrupted);
+            }
+            return null;
+        }).when(objectManager).persistVariable(eq(PATH), any());
+        ObjectVariableService writer = writer(new ObjectEntityMapper(new ObjectMapper()));
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+        AtomicReference<Throwable> singleError = new AtomicReference<>();
+        Thread single = new Thread(() -> {
+            ObjectRevisionContext.setExpectation(7L, false);
+            try {
+                writer.setVariableValue(
+                        PATH,
+                        "actionJson",
+                        DataRecord.single(schema, Map.of("value", "{\"functionName\":\"other\"}"))
+                );
+            } catch (Throwable error) {
+                singleError.set(error);
+            } finally {
+                ObjectRevisionContext.clear();
+            }
+        });
+        single.start();
+        if (!singleHoldingLock.await(5, TimeUnit.SECONDS)) {
+            releaseSingle.countDown();
+            single.join(1000);
+            throw new AssertionError("single write did not reach persist while holding the lock", singleError.get());
+        }
+        AtomicReference<Throwable> pairError = new AtomicReference<>();
+        Thread pair = new Thread(() -> {
+            ObjectRevisionContext.setExpectation(7L, false);
+            try {
+                writer.applyPreparedVariableValues(PATH, Map.of(
+                        "actionType", DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT)),
+                        "actionJson", DataRecord.single(schema, Map.of("value", "{\"pointId\":\"cmd\"}"))
+                ), false);
+            } catch (Throwable error) {
+                pairError.set(error);
+            } finally {
+                ObjectRevisionContext.clear();
+            }
+        });
+        pair.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (pair.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(pair.getState()).isEqualTo(Thread.State.BLOCKED);
+        releaseSingle.countDown();
+        single.join(5000);
+        pair.join(5000);
+        assertThat(single.isAlive()).isFalse();
+        assertThat(pair.isAlive()).isFalse();
+        assertThat(singleError.get()).isNull();
+        assertThat(pairError.get())
+                .isInstanceOf(ObjectRevisionConflictException.class)
+                .hasMessage("Object revision conflict for " + PATH + ": expected 7, current 8");
+        assertThat(stored("actionJson")).isEqualTo("{\"functionName\":\"other\"}");
+        assertThat(stored("actionType")).isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        assertThat(schedule.revision()).isEqualTo(8);
+        verify(variableRepository, never()).saveAll(any());
+        verify(variableRepository, never()).flush();
     }
 
     private ObjectVariableService writer(ObjectEntityMapper realMapper) {
