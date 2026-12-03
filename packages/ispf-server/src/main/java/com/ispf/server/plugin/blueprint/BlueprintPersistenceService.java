@@ -46,6 +46,20 @@ public class BlueprintPersistenceService {
         return ids.stream().findFirst();
     }
 
+    /** True when {@code id} is a user-saved or bundle-deployed blueprint (stored with {@code builtin = false}). */
+    public boolean isCustomBlueprint(String id) {
+        if (id == null || id.isBlank()) {
+            return true;
+        }
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM blueprint_definitions WHERE id = ? AND builtin = ?",
+                Integer.class,
+                id,
+                false
+        );
+        return count != null && count > 0;
+    }
+
     /** Tenant a stored blueprint is restricted to, read from the database even when it is not in the registry. */
     public Optional<String> findOwnerTenantByName(String name) {
         if (name == null || name.isBlank()) {

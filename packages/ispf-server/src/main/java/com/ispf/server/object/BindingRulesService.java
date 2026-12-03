@@ -142,7 +142,26 @@ public class BindingRulesService {
     }
 
     public List<BindingRule> saveRules(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, false);
+        return saveRules(objectPath, rules, false, RuleSource.DIRECT);
+    }
+
+    /**
+     * Saves rules materialized from a blueprint. {@code builtinBlueprint} is true only when every blueprint in the
+     * inheritance chain ships with the platform; rules from user-saved or bundle-deployed blueprints written with
+     * no authenticated caller get no author (they run with no roles until a user saves them).
+     */
+    public List<BindingRule> saveRulesFromBlueprint(
+            String objectPath,
+            List<BindingRule> rules,
+            boolean allowUnresolved,
+            boolean builtinBlueprint
+    ) {
+        return saveRules(
+                objectPath,
+                rules,
+                allowUnresolved,
+                builtinBlueprint ? RuleSource.BUILTIN_BLUEPRINT : RuleSource.CUSTOM_BLUEPRINT
+        );
     }
 
     /**
@@ -151,10 +170,21 @@ public class BindingRulesService {
      * Unresolved rules are written as-is (no formula resolve / validate); evaluation skips them.
      */
     public List<BindingRule> saveRulesAllowingUnresolvedPlaceholders(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, true);
+        return saveRules(objectPath, rules, true, RuleSource.DIRECT);
     }
 
-    private List<BindingRule> saveRules(String objectPath, List<BindingRule> rules, boolean allowUnresolved) {
+    private enum RuleSource {
+        DIRECT,
+        BUILTIN_BLUEPRINT,
+        CUSTOM_BLUEPRINT
+    }
+
+    private List<BindingRule> saveRules(
+            String objectPath,
+            List<BindingRule> rules,
+            boolean allowUnresolved,
+            RuleSource source
+    ) {
         String canonicalPath = resolveCanonicalPath(objectPath);
         synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
             assertOwnedRulesRetained(canonicalPath, rules);
@@ -163,7 +193,7 @@ public class BindingRulesService {
                             ? rule
                             : bindingFormulaResolver.resolve(rule))
                     .toList();
-            normalized = enforceRuleAuthorship(canonicalPath, normalized);
+            normalized = enforceRuleAuthorship(canonicalPath, normalized, source);
             for (BindingRule rule : normalized) {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
@@ -193,6 +223,32 @@ public class BindingRulesService {
             }
             tagCatalogService.invalidateCatalog();
             return frozen;
+        }
+    }
+
+    /**
+     * Upgrade backfill: gives {@code author} to every rule on the object that has none and leaves other rules
+     * untouched. Returns the number of rules changed.
+     */
+    public int assignMissingAuthors(String objectPath, String author) {
+        String canonicalPath = resolveCanonicalPath(objectPath);
+        synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
+            List<BindingRule> rules = readRules(objectManager.require(canonicalPath));
+            int changed = 0;
+            List<BindingRule> updated = new ArrayList<>(rules.size());
+            for (BindingRule rule : rules) {
+                if (rule.author() == null || rule.author().isBlank()) {
+                    updated.add(rule.withAuthor(author));
+                    changed++;
+                } else {
+                    updated.add(rule);
+                }
+            }
+            if (changed > 0) {
+                writeRules(canonicalPath, updated);
+                rulesCache.put(canonicalPath, List.copyOf(updated));
+            }
+            return changed;
         }
     }
 
@@ -228,7 +284,11 @@ public class BindingRulesService {
         saveRules(canonicalPath, rules);
     }
 
-    private List<BindingRule> enforceRuleAuthorship(String canonicalPath, List<BindingRule> normalized) {
+    private List<BindingRule> enforceRuleAuthorship(
+            String canonicalPath,
+            List<BindingRule> normalized,
+            RuleSource source
+    ) {
         PlatformObject node = objectManager.require(canonicalPath);
         List<BindingRule> existingRules = readRules(node);
         Map<String, BindingRule> existingById = new LinkedHashMap<>();
@@ -272,16 +332,31 @@ public class BindingRulesService {
                             canonicalPath + "#" + existing.id()
                     );
                 }
-                String effectiveAuthor = callerName != null
-                        ? callerName
-                        : (rule.author() != null ? rule.author() : existing.author());
-                result.add(rule.withAuthor(effectiveAuthor));
+                result.add(rule.withAuthor(authorForWrite(resolver, callerName, existing.author(), source)));
             } else {
-                String effectiveAuthor = callerName != null ? callerName : rule.author();
-                result.add(rule.withAuthor(effectiveAuthor));
+                result.add(rule.withAuthor(authorForWrite(resolver, callerName, null, source)));
             }
         }
         return result;
+    }
+
+    /** The incoming rule's {@code author} is never used: it comes from a request, bundle or blueprint payload. */
+    private static String authorForWrite(
+            AuthorPrincipalResolver resolver,
+            String callerName,
+            String existingAuthor,
+            RuleSource source
+    ) {
+        if (callerName != null) {
+            return callerName;
+        }
+        if (resolver == null) {
+            return existingAuthor;
+        }
+        if (source == RuleSource.CUSTOM_BLUEPRINT) {
+            return existingAuthor != null && !resolver.isAdminOwner(existingAuthor) ? existingAuthor : null;
+        }
+        return resolver.ownerForWrite(existingAuthor);
     }
 
     private String resolveCanonicalPath(String objectPath) {

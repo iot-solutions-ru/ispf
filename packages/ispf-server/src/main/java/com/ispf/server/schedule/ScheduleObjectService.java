@@ -125,10 +125,7 @@ public class ScheduleObjectService {
         if (resolver != null && existingOwner != null) {
             resolver.requireCanModifyOwned(existingOwner, "schedule", canonicalPath);
         }
-        String callerName = resolver != null ? resolver.currentAuthorName() : null;
-        String effectiveOwner = callerName != null
-                ? callerName
-                : (definition.owner() != null ? definition.owner() : existingOwner);
+        String effectiveOwner = resolver != null ? resolver.ownerForWrite(existingOwner) : existingOwner;
         setString(canonicalPath, "scheduleId", definition.scheduleId());
         setBoolean(canonicalPath, "enabled", definition.enabled());
         setInteger(canonicalPath, "intervalMs", definition.intervalMs());

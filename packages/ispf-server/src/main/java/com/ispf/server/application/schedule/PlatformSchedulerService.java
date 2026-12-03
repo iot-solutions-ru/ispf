@@ -95,7 +95,6 @@ public class PlatformSchedulerService {
         AuthorPrincipalResolver resolver = authorPrincipalResolver != null
                 ? authorPrincipalResolver.getIfAvailable()
                 : null;
-        String callerName = resolver != null ? resolver.currentAuthorName() : null;
         List<Map<String, Object>> existing = jdbcTemplate.queryForList(
                 "SELECT tenant_id, owner FROM platform_schedules WHERE schedule_id = ?",
                 schedule.scheduleId()
@@ -110,9 +109,7 @@ public class PlatformSchedulerService {
             if (resolver != null) {
                 resolver.requireCanModifyOwned(existingOwner, "schedule", schedule.scheduleId());
             }
-            String effectiveOwner = callerName != null
-                    ? callerName
-                    : (schedule.owner() != null ? schedule.owner() : existingOwner);
+            String effectiveOwner = resolver != null ? resolver.ownerForWrite(existingOwner) : existingOwner;
             jdbcTemplate.update("""
                     UPDATE platform_schedules
                     SET app_id = ?, enabled = ?, interval_ms = ?, action_type = ?, action_json = ?, owner = ?
@@ -128,7 +125,7 @@ public class PlatformSchedulerService {
             );
             return;
         }
-        String effectiveOwner = callerName != null ? callerName : schedule.owner();
+        String effectiveOwner = resolver != null ? resolver.ownerForWrite(null) : null;
         jdbcTemplate.update("""
                 INSERT INTO platform_schedules (
                     schedule_id, app_id, enabled, interval_ms, action_type, action_json, owner, created_at, tenant_id

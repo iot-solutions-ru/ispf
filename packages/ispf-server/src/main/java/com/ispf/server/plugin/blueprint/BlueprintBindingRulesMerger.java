@@ -39,6 +39,7 @@ public class BlueprintBindingRulesMerger {
     private final BlueprintAnalyticsFormulaSupport blueprintAnalyticsFormulaSupport;
     private final BlueprintParameterResolver parameterResolver;
     private final BlueprintRegistry blueprintRegistry;
+    private BlueprintPersistenceService blueprintPersistence;
 
     public BlueprintBindingRulesMerger(
             BindingRulesService bindingRulesService,
@@ -78,6 +79,11 @@ public class BlueprintBindingRulesMerger {
         this.blueprintRegistry = blueprintRegistry;
     }
 
+    @Autowired(required = false)
+    void setBlueprintPersistence(BlueprintPersistenceService blueprintPersistence) {
+        this.blueprintPersistence = blueprintPersistence;
+    }
+
     public void mergeBlueprintRules(String objectPath, BlueprintDefinition model, Map<String, String> parameters) {
         mergeBlueprintRules(objectPath, model, parameters, true);
     }
@@ -103,7 +109,9 @@ public class BlueprintBindingRulesMerger {
             BindingRule resolved = bindingFormulaResolver.resolve(resolve(modelRule, resolvedParams, parameterResolver));
             byId.put(resolved.id(), resolved);
         }
-        bindingRulesService.saveRules(objectPath, new ArrayList<>(byId.values()));
+        bindingRulesService.saveRulesFromBlueprint(
+                objectPath, new ArrayList<>(byId.values()), false, isBuiltinChain(model)
+        );
         dependencyIndex.rebuild(objectPath);
         if (evaluateRules) {
             bindingRuleEngine.runRulesForObject(objectPath);
@@ -163,7 +171,9 @@ public class BlueprintBindingRulesMerger {
                 byId.put(resolved.id(), resolved);
             }
         }
-        bindingRulesService.saveRulesAllowingUnresolvedPlaceholders(objectPath, new ArrayList<>(byId.values()));
+        bindingRulesService.saveRulesFromBlueprint(
+                objectPath, new ArrayList<>(byId.values()), true, isBuiltinChain(model)
+        );
         dependencyIndex.rebuild(objectPath);
         return problems;
     }
@@ -178,6 +188,21 @@ public class BlueprintBindingRulesMerger {
                 BlueprintStartupRulesHealth.Problem.of(objectPath, model, modelRule.id(), kind);
         log.warn("{}", problem.message());
         return problem;
+    }
+
+    private boolean isBuiltinChain(BlueprintDefinition model) {
+        if (blueprintPersistence == null) {
+            return false;
+        }
+        List<BlueprintDefinition> chain = blueprintRegistry != null
+                ? BlueprintEngine.resolveInheritanceChain(model, blueprintRegistry)
+                : List.of(model);
+        for (BlueprintDefinition step : chain) {
+            if (step == null || blueprintPersistence.isCustomBlueprint(step.id())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public void removeBlueprintRules(String objectPath, List<String> bindingRuleIds) {

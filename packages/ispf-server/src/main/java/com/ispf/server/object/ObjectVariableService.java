@@ -666,13 +666,13 @@ public class ObjectVariableService {
             }
         }
         if (authenticatedCaller) {
-            String callerName = resolver.authorName(caller);
-            if (!globalAdmin) {
-                toSave = toSave.withAuthz(callerName, false);
-            } else {
-                String effectiveOwner = callerName != null ? callerName : toSave.owner();
-                toSave = toSave.withAuthz(effectiveOwner, toSave.runAs());
-            }
+            toSave = toSave.withAuthz(resolver.ownerForWrite(null), globalAdmin && toSave.runAs());
+        } else {
+            String existingOwner = before != null ? before.owner() : null;
+            toSave = toSave.withAuthz(
+                    resolver != null ? resolver.ownerForWrite(existingOwner) : existingOwner,
+                    toSave.runAs()
+            );
         }
         long revisionBefore = node.revision();
         javaFunctionRuntimeService.syncOnSave(canonicalPath, toSave, before);

@@ -134,31 +134,48 @@ public class SystemObjectStructureService {
         ensureStringVariable(path, "cronExpression", "");
     }
 
+    /**
+     * Creates the {@code owner} variable the first time the structure is ensured (object creation). An existing
+     * value, even blank, is never replaced here: ensure also runs on run/invoke paths, and ownership must not pass
+     * to whoever happens to trigger it.
+     */
     private void ensureOwnerVariable(String path) {
         PlatformObject node = objectManager.require(path);
-        String caller = authorPrincipalResolver != null && authorPrincipalResolver.getIfAvailable() != null
-                ? authorPrincipalResolver.getIfAvailable().currentAuthorName()
-                : null;
-        String resolvedOwner = caller != null && !caller.isBlank() ? caller : "";
-        var existing = node.getVariable("owner");
-        if (existing.isPresent()) {
-            String current = existing.get().value()
-                    .map(r -> r.firstRow().get("value"))
-                    .map(Object::toString)
-                    .orElse("");
-            if (!current.isBlank() || resolvedOwner.isBlank()) {
-                return;
-            }
-            DataSchema schema = existing.get().schema() != null
-                    ? existing.get().schema()
-                    : DataSchema.builder("owner").field("value", FieldType.STRING).build();
-            objectManager.setSystemVariableValue(path, "owner", DataRecord.single(schema, java.util.Map.of("value", resolvedOwner)));
+        if (node.getVariable("owner").isPresent()) {
             return;
         }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver != null ? authorPrincipalResolver.getIfAvailable() : null;
+        String owner = resolver != null ? resolver.ownerForWrite(null) : null;
         DataSchema schema = DataSchema.builder("owner").field("value", FieldType.STRING).build();
-        DataRecord record = DataRecord.single(schema, java.util.Map.of("value", resolvedOwner));
+        DataRecord record = DataRecord.single(schema, java.util.Map.of("value", owner != null ? owner : ""));
         node.addVariable(new Variable("owner", schema, true, false, record));
         objectManager.persistNodeTree(path);
+    }
+
+    /** Sets {@code owner} when it is missing or blank; used by the one-time upgrade backfill. */
+    @Transactional
+    public boolean assignOwnerIfBlank(String path, String owner) {
+        PlatformObject node = objectManager.require(path);
+        var existing = node.getVariable("owner");
+        if (existing.isEmpty()) {
+            DataSchema schema = DataSchema.builder("owner").field("value", FieldType.STRING).build();
+            node.addVariable(new Variable("owner", schema, true, false,
+                    DataRecord.single(schema, java.util.Map.of("value", owner))));
+            objectManager.persistNodeTree(path);
+            return true;
+        }
+        String current = existing.get().value()
+                .map(r -> r.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
+        if (!current.isBlank()) {
+            return false;
+        }
+        DataSchema schema = existing.get().schema() != null
+                ? existing.get().schema()
+                : DataSchema.builder("owner").field("value", FieldType.STRING).build();
+        objectManager.setSystemVariableValue(path, "owner", DataRecord.single(schema, java.util.Map.of("value", owner)));
+        return true;
     }
 
     private void ensureStringVariable(String path, String name, String defaultValue) {

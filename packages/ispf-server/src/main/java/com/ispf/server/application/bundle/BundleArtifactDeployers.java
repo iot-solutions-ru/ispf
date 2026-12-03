@@ -179,7 +179,7 @@ public class BundleArtifactDeployers {
         }
         String effectiveOwner = deployAuthz != null
                 ? deployAuthz.resolveEffectiveDeployOwner(null, requestedRunAs)
-                : (requestedRunAs ? "admin" : null);
+                : (requestedRunAs ? com.ispf.server.spi.AuthorInvocationScope.SYSTEM_OWNER : null);
         boolean effectiveRunAs = deployAuthz != null
                 ? deployAuthz.resolveEffectiveDeployRunAs(null, requestedRunAs)
                 : requestedRunAs;

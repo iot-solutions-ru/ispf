@@ -135,7 +135,6 @@ public class WorkflowService {
         }
         String canonical = node.path() != null ? node.path() : path;
         objects.ensureWorkflowStructure(canonical);
-        stampInitialOwnerIfAuthenticated(canonical);
     }
 
     public WorkflowView getWorkflow(String path) {
@@ -1049,40 +1048,20 @@ public class WorkflowService {
                 .filter(value -> !value.isBlank());
     }
 
-    private void stampInitialOwnerIfAuthenticated(String canonical) {
-        AuthorInvocationScope scope = authorScope != null ? authorScope.getIfAvailable() : null;
-        if (scope == null) {
-            return;
-        }
-        String caller = scope.currentAuthorName();
-        if (caller == null || caller.isBlank()) {
-            return;
-        }
-        PlatformObject node = objects.require(canonical);
-        if (readString(node, "owner").isEmpty()) {
-            objects.ensureWorkflowStructure(canonical);
-            objects.setSystemVariableValue(
-                    canonical,
-                    "owner",
-                    DataRecord.single(STRING_VALUE, Map.of("value", caller))
-            );
-        }
-    }
-
     private void guardAndStampOwner(String canonical, PlatformObject node) {
         AuthorInvocationScope scope = authorScope != null ? authorScope.getIfAvailable() : null;
         if (scope == null) {
             return;
         }
-        String existingOwner = readString(node, "owner").orElse(null);
+        String existingOwner = readString(node, "owner").filter(v -> !v.isBlank()).orElse(null);
         scope.requireCanModifyOwned(existingOwner, "workflow", canonical);
-        String caller = scope.currentAuthorName();
-        if (caller != null && !caller.isBlank()) {
+        String owner = scope.ownerForWrite(existingOwner);
+        if (owner != null && !owner.equals(existingOwner)) {
             objects.ensureWorkflowStructure(canonical);
             objects.setSystemVariableValue(
                     canonical,
                     "owner",
-                    DataRecord.single(STRING_VALUE, Map.of("value", caller))
+                    DataRecord.single(STRING_VALUE, Map.of("value", owner))
             );
         }
     }

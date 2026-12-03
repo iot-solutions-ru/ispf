@@ -14,6 +14,7 @@ import com.ispf.server.config.IspfRoles;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.spi.AuthorInvocationScope;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -220,7 +221,7 @@ public class FunctionDeployAuthzService {
     ) {
         Authentication caller = currentAuthenticatedCaller();
         if (caller == null) {
-            return stampImplicitSystemOwnerIfRunAs(incoming);
+            return stampServerOwnerWithoutCaller(incoming);
         }
         boolean globalAdmin = IspfRoles.isGlobalAdmin(caller);
         if (!globalAdmin) {
@@ -258,8 +259,7 @@ public class FunctionDeployAuthzService {
                 );
             }
             boolean effectiveRunAs = globalAdmin && fn.runAs();
-            String effectiveOwner = callerName != null ? callerName : fn.owner();
-            result.add(fn.withAuthz(effectiveOwner, effectiveRunAs));
+            result.add(fn.withAuthz(callerName, effectiveRunAs));
         }
         return List.copyOf(result);
     }
@@ -332,7 +332,7 @@ public class FunctionDeployAuthzService {
         if (caller != null) {
             return authorPrincipalResolver.authorName(caller);
         }
-        return requestedRunAs ? "admin" : null;
+        return requestedRunAs ? AuthorInvocationScope.SYSTEM_OWNER : null;
     }
 
     public boolean resolveEffectiveDeployRunAs(Authentication explicitCaller, boolean requestedRunAs) {
@@ -476,20 +476,20 @@ public class FunctionDeployAuthzService {
         }
     }
 
-    private static List<FunctionDescriptor> stampImplicitSystemOwnerIfRunAs(List<FunctionDescriptor> incoming) {
+    /**
+     * Platform code saving blueprint functions with no authenticated caller: the payload {@code owner} is
+     * never kept; {@code runAs} functions get the server-only {@link AuthorInvocationScope#SYSTEM_OWNER}.
+     */
+    private static List<FunctionDescriptor> stampServerOwnerWithoutCaller(List<FunctionDescriptor> incoming) {
         if (incoming == null) {
             return null;
         }
-        boolean changed = false;
         List<FunctionDescriptor> out = new ArrayList<>(incoming.size());
         for (FunctionDescriptor fn : incoming) {
-            if (fn != null && fn.runAs() && (fn.owner() == null || fn.owner().isBlank())) {
-                out.add(fn.withAuthz("admin", true));
-                changed = true;
-            } else {
-                out.add(fn);
+            if (fn != null) {
+                out.add(fn.withAuthz(fn.runAs() ? AuthorInvocationScope.SYSTEM_OWNER : null, fn.runAs()));
             }
         }
-        return changed ? List.copyOf(out) : incoming;
+        return List.copyOf(out);
     }
 }

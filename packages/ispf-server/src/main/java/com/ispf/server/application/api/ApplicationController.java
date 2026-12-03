@@ -571,7 +571,7 @@ public class ApplicationController {
         boolean requestedRunAs = request.descriptor() != null && Boolean.TRUE.equals(request.descriptor().runAs());
         String owner = functionDeployAuthzService != null
                 ? functionDeployAuthzService.resolveEffectiveDeployOwner(authentication, requestedRunAs)
-                : (requestedRunAs ? "admin" : null);
+                : (requestedRunAs ? com.ispf.server.spi.AuthorInvocationScope.SYSTEM_OWNER : null);
         boolean effectiveRunAs = functionDeployAuthzService != null
                 ? functionDeployAuthzService.resolveEffectiveDeployRunAs(authentication, requestedRunAs)
                 : requestedRunAs;

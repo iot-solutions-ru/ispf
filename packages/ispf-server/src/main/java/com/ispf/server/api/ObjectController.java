@@ -651,7 +651,7 @@ public class ObjectController {
                 .orElse(null);
         boolean adminOwner = resolver != null
                 ? resolver.isAdminOwner(owner)
-                : ("admin".equalsIgnoreCase(owner) || "system".equalsIgnoreCase(owner));
+                : com.ispf.server.spi.AuthorInvocationScope.isSystemOwner(owner);
         if (adminOwner) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,

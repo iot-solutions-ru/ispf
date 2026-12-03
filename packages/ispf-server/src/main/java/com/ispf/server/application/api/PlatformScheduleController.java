@@ -29,7 +29,6 @@ public class PlatformScheduleController {
 
     @PostMapping
     public Map<String, Object> upsert(@RequestBody ScheduleRequest request, Authentication authentication) {
-        String author = authentication != null && authentication.isAuthenticated() ? authentication.getName() : null;
         FunctionInvocationScope.callWithPrincipal(authentication, null, null, () -> {
             schedulerService.upsert(new PlatformSchedulerService.PlatformSchedule(
                     request.scheduleId(),
@@ -37,8 +36,7 @@ public class PlatformScheduleController {
                     request.enabled(),
                     request.intervalMs(),
                     request.action().type(),
-                    request.action().json(),
-                    author
+                    request.action().json()
             ));
             return null;
         });
