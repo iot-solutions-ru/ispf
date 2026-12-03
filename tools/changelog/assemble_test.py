@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 import tempfile
 import unittest
@@ -207,6 +209,36 @@ class AssembleTest(unittest.TestCase):
         self.assertIn("- Позже.", ru[ru.index("## [1.2.3]") : ru.index("## [1.0.19]")])
         self.assertEqual(assemble.unreleased_body(ru), "")
         self.assertEqual(ru.count("## [1.2.3]"), 1)
+
+    def test_dry_run_does_not_print_a_trailing_separator(self) -> None:
+        self._write_pair(
+            "added-one.md",
+            "### Added\n\n- One.\n",
+            "### Добавлено\n\n- Один.\n",
+        )
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertFalse(assemble.assemble("1.2.3", "2026-12-03", dry_run=True))
+        text = stdout.getvalue().strip()
+        self.assertIn("\n---\n", text)
+        self.assertFalse(text.endswith("---"))
+        self.assertEqual(text.count("---"), 1)
+
+    def test_require_assembled_warns_when_version_is_only_in_one_changelog(self) -> None:
+        assemble.RU_CHANGELOG.write_text(
+            RU_TEMPLATE.replace("### Добавлено\n\n- уже было\n\n", ""),
+            encoding="utf-8",
+        )
+        self.assertTrue(assemble.assemble("1.2.3", "2026-12-03", dry_run=False))
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = assemble.main(["--require-assembled"])
+        self.assertEqual(code, 0)
+        warning = stderr.getvalue()
+        self.assertIn("## [1.2.3]", warning)
+        self.assertIn("only one changelog", warning)
+        # 1.0.19 is in both templates, so the warning names only the one-sided heading.
+        self.assertNotRegex(warning, r"## \[1\.0\.19\]")
 
     def test_duplicate_version_is_rejected(self) -> None:
         self._write_pair(

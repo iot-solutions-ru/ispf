@@ -278,6 +278,41 @@ def changelog_note_satisfied(changed_paths: list[str]) -> str:
     return "none"
 
 
+def version_headings(text: str) -> list[str]:
+    """Release headings in file order, excluding ``[Unreleased]``."""
+    found: list[str] = []
+    for match in VERSION_HEADING.finditer(text):
+        name = match.group(1).strip()
+        if name.lower() == "unreleased" or name in found:
+            continue
+        found.append(name)
+    return found
+
+
+def one_sided_version_warning(en_text: str, ru_text: str) -> str | None:
+    """Warn when a ``## [version]`` heading is in only one of the two changelogs."""
+    en = version_headings(en_text)
+    ru = version_headings(ru_text)
+    en_set, ru_set = set(en), set(ru)
+    only_en = [name for name in en if name not in ru_set]
+    only_ru = [name for name in ru if name not in en_set]
+    if not only_en and not only_ru:
+        return None
+    parts: list[str] = []
+    if only_en:
+        listed = ", ".join(f"## [{name}]" for name in only_en)
+        parts.append(f"CHANGELOG.md has {listed}, which docs/ru/changelog.md does not")
+    if only_ru:
+        listed = ", ".join(f"## [{name}]" for name in only_ru)
+        parts.append(f"docs/ru/changelog.md has {listed}, which CHANGELOG.md does not")
+    return (
+        "warning: version heading in only one changelog: "
+        + "; ".join(parts)
+        + ". This does not fail the release (a legacy edit may touch one file). "
+        "Fragments are paired and, when any remain, must be assembled into both files."
+    )
+
+
 def _validate() -> list[Path]:
     en_files, ru_files = paired_fragments()
     for path in en_files + ru_files:
@@ -306,24 +341,35 @@ def assemble(version: str, date: str, *, dry_run: bool) -> bool:
         print("No changelog fragments and [Unreleased] is empty.")
         return False
     if dry_run:
-        for _path, section, pending, lang, _link in sides:
-            if not _has_notes(section, pending):
-                continue
-            print(compose_version_section(section, pending, version, date, lang))
-            print("---")
+        blocks = [
+            compose_version_section(section, pending, version, date, lang).rstrip("\n")
+            for _path, section, pending, lang, _link in sides
+            if _has_notes(section, pending)
+        ]
+        if blocks:
+            print("\n---\n".join(blocks))
         return False
     wrote = False
+    skipped: list[str] = []
     for path, section, pending, lang, link in sides:
         # Do not plant a heading-only "## [version]" in the language that has
         # nothing to move. A later assemble of that same version would then
         # refuse to accept notes, because the empty heading already exists.
         if not _has_notes(section, pending):
+            skipped.append("CHANGELOG.md" if lang == "en" else "docs/ru/changelog.md")
             continue
         updated, previous = insert_release(path.read_text(encoding="utf-8"), section, version, date, lang)
         if link:
             updated = add_compare_link(updated, version, previous)
         path.write_text(updated, encoding="utf-8")
         wrote = True
+    if wrote and skipped:
+        print(
+            "warning: left unchanged (no fragments and no [Unreleased] notes): "
+            + ", ".join(skipped)
+            + ". The version heading is in the other changelog only until this file has notes.",
+            file=sys.stderr,
+        )
     for path in en_files + ru_files:
         path.unlink()
     if wrote:
@@ -348,7 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-assembled",
         action="store_true",
-        help="Exit 1 when fragments are still present (release tag gate)",
+        help="Exit 1 when fragments remain (they are paired, so both changelogs must receive them). "
+        "Warn when a version heading exists in only one changelog.",
     )
     args = parser.parse_args(argv)
 
@@ -359,6 +406,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.pending or args.require_assembled:
             files = _validate()
+            if args.require_assembled:
+                mismatch = one_sided_version_warning(
+                    EN_CHANGELOG.read_text(encoding="utf-8"),
+                    RU_CHANGELOG.read_text(encoding="utf-8"),
+                )
+                if mismatch:
+                    print(mismatch, file=sys.stderr)
             if not files:
                 print("No changelog fragments waiting.")
                 return 0
@@ -368,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Assemble them under the release heading, then commit: {command}")
             if args.require_assembled:
                 print(
+                    "Fragments are paired, so both changelogs must receive them. "
                     "A release tag must point at the commit that already contains that heading. "
                     "This workflow does not edit the changelog on the tag.",
                     file=sys.stderr,
