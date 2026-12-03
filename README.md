@@ -77,7 +77,7 @@ Industry apps ship as React SPAs at `/apps/<appId>/` — not pages inside the ad
 
 **Field and IoT.** 162 driver packs: Modbus, OPC UA, S7, MQTT, SNMP, BACnet, IEC-104, DNP3, JDBC, ONVIF, RTSP, and a long tail. 114 are marked PRODUCTION in the lab matrix (codec and tests). What each pack speaks: [drivers](docs/en/drivers.md). A check of a protocol on a customer site is arranged with the [field playbook](docs/en/field-pilot-playbook.md).
 
-**SCADA.** Mimic editor in the browser, 218 P&ID symbols (valves, pumps, tanks, pipes, electrical), a symbol bound to a variable, and a command back to the device from the same screen. IP camera video on a mimic is supported: `onvif`, `rtsp`, and `camera-ai` drivers, plus an embedded picture from the `html-snippet` widget or a ui-pack. Dashboards for trends, tables, maps, and spreadsheets. Operator mode is the same screens without the admin tree. Symbol library: [scada](docs/en/scada.md).
+**SCADA.** Mimic editor in the browser, 218 P&ID symbols (valves, pumps, tanks, pipes, electrical), a symbol bound to a variable, and a command back to the device from the same screen. A camera on that screen is the camera or gateway page or stream (MJPEG, HLS, or WebRTC) in an `html-snippet` iframe or a ui-pack. The `onvif`, `rtsp`, and `camera-ai` drivers describe and control the camera; they do not draw the picture. Dashboards for trends, tables, maps, and spreadsheets. Operator mode is the same screens without the admin tree. Symbol library: [scada](docs/en/scada.md).
 
 **Alarms and shift processes.** A CEL condition on a variable fires an event. A correlator can start a BPMN workflow from that event. The workflow waits on an operator in the work queue, calls a function, or branches. A trip, a work order, and an escalation are the same mechanism. [automation](docs/en/automation.md) · [workflows](docs/en/workflows.md).
 
@@ -89,7 +89,7 @@ Industry apps ship as React SPAs at `/apps/<appId>/` — not pages inside the ad
 
 **Twins and ready sites.** An INSTANCE hub is a twin with its own logic: a farm, a warehouse, a store, a tank farm, a CHP. The operator UI for those is a React app at `/apps/<appId>/`, built outside this repo and installed as a ui-pack. The pictures above are that gallery. Live catalog: [marketplace.ispf.ai](https://marketplace.ispf.ai).
 
-**People, tenants, other sites.** TOTP, rights down to a variable, separate tenants, an audit log. Hot standby 1+1 is confirmed on the lab stand ([cluster](docs/en/cluster.md)). Federation when a second site has to see the first. Helm, and an ARM image for a Raspberry Pi 4 (4 GB) when the box is in the field. **4 vCPU and 8 GB RAM** is a recommended server, not a floor. FSTEC certification is arranged on the customer's request. [security](docs/en/security.md) · [deployment](docs/en/deployment.md).
+**People, tenants, other sites.** TOTP, rights down to a variable, separate tenants, an audit log. The cluster (hot standby 1+1 and multi-replica active-active) is Stable and confirmed on the lab stand; artifacts are on the [cluster](docs/en/cluster.md) page. Federation when a second site has to see the first. Helm, and an ARM image for a Raspberry Pi 4 (4 GB) when the box is in the field. **4 vCPU and 8 GB RAM** is a recommended server, not a floor. FSTEC certification is arranged on the customer's request. [security](docs/en/security.md) · [deployment](docs/en/deployment.md).
 
 **Assistant.** You write the task in the console. The agent lays out devices, screens, and rules, shows each step, and waits for an OK before it writes. 67 regression scenarios cover that path. [ai-development](docs/en/ai-development.md).
 
@@ -107,8 +107,8 @@ A code-verified read against Ignition, PI, Opcenter, and the rest is the [compet
 | A plant solution without a fork of the server | Bundle + ui-pack |
 | The tree in git | `ispf pack`, or Application Git |
 | A stack you can patch yourself | Java 25, Spring Boot 4, React 19, PostgreSQL |
-| Hot standby | Cluster 1+1, confirmed on the lab stand |
-| A camera on the mimic | `onvif` / `rtsp` / `camera-ai`, widget or ui-pack |
+| Hot standby and active-active | Cluster, confirmed on the lab stand — [cluster](docs/en/cluster.md) |
+| A camera on the screen | Camera or gateway page/stream in an iframe or ui-pack; drivers do not draw it |
 | A small box or a normal server | Raspberry Pi 4, 4 GB; 4 vCPU / 8 GB recommended |
 | FSTEC | Arranged on the customer's request |
 

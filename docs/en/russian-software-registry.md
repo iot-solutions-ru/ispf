@@ -156,14 +156,14 @@ Table for class **09.04** — fill "Yes" + link to documentation section:
 | Field equipment data acquisition | ✓ | [drivers](drivers.md) — 160+ protocol packs |
 | History storage (historian) | ✓ | [variable-history](variable-history.md) |
 | Operator HMI / mimic diagrams | ✓ | [scada](scada.md), [dashboards](dashboards.md) |
-| IP camera video on a mimic | ✓ | `onvif`, `rtsp`, `camera-ai` drivers plus a widget or ui-pack embed — [scada](scada.md), [widgets](widgets.md) |
+| Camera picture on the operator screen | ✓ | Browser shows the camera or gateway page or stream (MJPEG, HLS, WebRTC) in an `html-snippet` iframe or a ui-pack. `onvif` / `rtsp` / `camera-ai` describe and control the camera; they do not draw the picture — [scada](scada.md), [widgets](widgets.md) |
 | Control (write to devices) | ✓ | Driver write, object functions |
 | Alarm signaling | ✓ | [automation](automation.md), work queue |
 | Event journal | ✓ | Event journal API |
 | Reports | ✓ | [reports](reports.md) — PDF, XLSX, HTML |
 | Automation / workflow | ✓ | [workflows](workflows.md) |
 | Access control | ✓ | [security](security.md) |
-| Scaling / cluster (hot standby 1+1, confirmed on the lab stand) | ✓ | [cluster](cluster.md) |
+| Scaling / cluster (hot standby 1+1 and multi-replica active-active, confirmed on the lab stand) | ✓ | [cluster](cluster.md) — runbook, failover test, smoke and soak scripts |
 | Application solutions without core fork | ✓ | [solution-developer-guide](solution-developer-guide.md) |
 
 ### 6.2. Mapping: sources → PDF for tech pack

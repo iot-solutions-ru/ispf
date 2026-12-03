@@ -2,9 +2,11 @@
 
 # ISPF High-Availability Cluster (Multi-Replica)
 
-> **Status:** Stable — hot standby 1+1, confirmed on the lab stand. Several `ispf-server` replicas, driver leases, NATS sync of structure and live values, and replica profiles. Status tags: [doc-status.md](doc-status.md).
+> **Status:** Stable — hot standby 1+1 and multi-replica active-active. The cluster is confirmed on the lab stand. Status tags: [doc-status.md](doc-status.md).
 
-This guide explains how to run multiple `ispf-server` JVM replicas over a shared PostgreSQL database for high availability and workload isolation across device polling, operator HMI screens, and background analytics.
+Lab artifacts in this repo: [Cluster chaos & soak runbook](cluster-chaos-soak-runbook.md), `ClusterFailoverIntegrationTest` (`packages/ispf-server/src/test/java/com/ispf/server/driver/ClusterFailoverIntegrationTest.java`), [`deploy/cluster-smoke-test.sh`](../../deploy/cluster-smoke-test.sh), [`deploy/cluster-soak-lab.sh`](../../deploy/cluster-soak-lab.sh). The soak script writes its report under `deploy/journals/`; no dated report is committed there.
+
+This guide explains how to run multiple `ispf-server` JVM replicas over a shared PostgreSQL database for high availability and workload isolation across device polling, operator HMI screens, and background analytics. Driver I/O stays with one owner. CI checks that with the JDBC lease (`DriverOwnershipServiceTest`, `ClusterFailoverIntegrationTest`). [ADR-0069](decisions/0069-cluster-consistency.md) records that this check is lease exclusivity, not a multi-node trace of two replicas polling the same device.
 
 **Related guides:** [Deployment and configuration](deployment.md) · [Deployment profiles (`demostands.md`)](demostands.md) · [Messaging](messaging.md) · [Cluster chaos & soak runbook](cluster-chaos-soak-runbook.md) · [ADR-0028](decisions/0028-horizontal-active-active-cluster.md) · [ADR-0029](decisions/0029-cluster-live-variable-replica-sync.md) · [ADR-0030](decisions/0030-cluster-config-structure-replica-sync.md) · [ADR-0032](decisions/0032-replica-profiles-and-capabilities.md) · [ADR-0069](decisions/0069-cluster-consistency.md).
 

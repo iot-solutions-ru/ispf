@@ -84,7 +84,7 @@ Details: [Calculation rules](bindings.md) · [Variable history](variable-history
 
 - **Dashboard Builder:** 84×8 grid layout with 40+ widget types (numeric cards, trends, gauges, master-detail object tables via `selectionKey`, Excel-like spreadsheets, reports, work queues).
 - **SCADA Mimic Editor:** browser-based vector P&ID and single-line diagram editor with 218 industrial symbols bound directly to live variables and equipment commands.
-- **IP camera video on a mimic:** `onvif`, `rtsp`, and `camera-ai` drivers, plus an embedded picture from the `html-snippet` widget or a ui-pack on the same operator screen.
+- **IP camera on the operator screen:** the browser shows the camera or gateway page or stream (MJPEG, HLS, or WebRTC) in an `html-snippet` iframe or a ui-pack. The `onvif`, `rtsp`, and `camera-ai` drivers describe and control the camera; they do not draw the picture.
 - **Hosted React UI packs (`ui-pack`):** when a project requires a bespoke web interface (maps, 3D, complex MES boards, a camera view), teams build a standalone React SPA in their IDE and serve it directly from ISPF at `/apps/<appId>/`.
 Details: [Dashboards](dashboards.md) · [SCADA](scada.md) · [Widgets](widgets.md) · [Custom React UI](external-ide.md).
 
@@ -104,7 +104,7 @@ Details: [Solution developer guide](solution-developer-guide.md) · [Application
 
 - Role-based access control (`admin`, `operator`, custom roles) down to objects, variables, and functions; local login or enterprise SSO via OAuth2/Keycloak; optional TOTP MFA.
 - Air-gapped installation bundles for isolated industrial networks.
-- Clustering (HA): hot standby 1+1, confirmed on the lab stand. Hub-edge federation with store-and-forward buffering is a separate capability.
+- Clustering (HA): hot standby 1+1 and multi-replica active-active, confirmed on the lab stand. Artifacts: [Cluster](cluster.md). Hub-edge federation with store-and-forward buffering is a separate capability.
 - FSTEC certification of the product is arranged on the customer's request.
 Details: [Security](security.md) · [Air-gap deployment](air-gap-deployment.md) · [Cluster](cluster.md) · [Federation](federation.md) · [Compliance tender pack](compliance-tender-pack.md).
 

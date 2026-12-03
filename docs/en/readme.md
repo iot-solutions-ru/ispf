@@ -154,7 +154,7 @@ Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are ex
 | [Security & access control](security.md) | Stable | Authentication, OAuth2/Keycloak, TOTP MFA, roles, object/variable permissions |
 | [Multi-tenancy](multi-tenant.md) | Stable | Isolating multiple organizations or sites |
 | [Observability](observability.md) | Stable | Health checks, Prometheus metrics, logs, and diagnostics |
-| [Cluster (HA)](cluster.md) | Stable | Hot standby 1+1, confirmed on the lab stand: several nodes, driver takeover on failure |
+| [Cluster (HA)](cluster.md) | Stable | Hot standby 1+1 and multi-replica active-active, confirmed on the lab stand (artifacts on that page) |
 | [Federation](federation.md) | Beta | Connecting edge ISPF instances to a central hub |
 | [Release & upgrade](release-upgrade.md) | Stable | Upgrading servers and checking bundle compatibility |
 | [Testing](testing.md) | Stable | Running unit, integration, and fast pre-PR checks |

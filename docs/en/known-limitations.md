@@ -112,7 +112,7 @@ Board: [parked-backlog](parked-backlog.md).
 | Topic | Reality |
 |-------|---------|
 | Backup / DR tiers | Documented in [ADR-0068](decisions/0068-backup-and-dr.md). A lab T2 dump/restore drill exists (`deploy/tools/dr-restore-drill.sh`, [evidence](../evidence/dr-restore/README.md)). A customer-site DR drill is arranged on request |
-| Cluster dual-owner / federation load | Hot standby 1+1 is confirmed on the lab stand ([cluster](cluster.md)). JDBC lease exclusivity is in CI (`DriverOwnershipServiceTest`). A load run of federation with 10+ peers is on the plan — [ADR-0069](decisions/0069-cluster-consistency.md) |
+| Cluster dual-owner / federation load | The cluster (hot standby 1+1 and multi-replica active-active) is Stable. Lab artifacts are listed on [cluster](cluster.md). CI checks JDBC lease exclusivity (`DriverOwnershipServiceTest`, `ClusterFailoverIntegrationTest`). [ADR-0069](decisions/0069-cluster-consistency.md) keeps a separate note: that check is the lease, not a multi-node trace of two replicas polling one device. A federation load run of 10+ peers is on the plan |
 
 ---
 
