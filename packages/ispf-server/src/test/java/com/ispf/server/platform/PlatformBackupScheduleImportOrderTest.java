@@ -29,6 +29,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * A schedule may appear in the export before the device it calls. Format is checked while
@@ -70,7 +72,7 @@ class PlatformBackupScheduleImportOrderTest {
             tree.register(created);
             return created;
         });
-        lenient().when(objectManager.setVariableValue(anyString(), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
+        lenient().when(objectManager.setSystemVariableValue(anyString(), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
             PlatformObject node = tree.require(invocation.getArgument(0));
             String name = invocation.getArgument(1);
             DataRecord value = invocation.getArgument(2);
@@ -111,6 +113,7 @@ class PlatformBackupScheduleImportOrderTest {
         assertTrue(stored.contains("\"objectPath\":\"root.platform.devices.demo\""));
         assertTrue(stored.contains("\"functionName\":\"tick\""));
         assertTrue(!stored.contains(" tick "));
+        verify(objectManager, never()).setVariableValue(anyString(), anyString(), any());
     }
 
     @Test

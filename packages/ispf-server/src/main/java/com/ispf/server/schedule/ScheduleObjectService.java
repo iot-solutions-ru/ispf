@@ -440,7 +440,7 @@ public class ScheduleObjectService {
      * canonical path and the trimmed function name. One optimistic-revision check covers both fields.
      */
     public void storeActionPair(String path, String actionType, String actionJson) {
-        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true));
+        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true), false);
     }
 
     /**
@@ -449,7 +449,7 @@ public class ScheduleObjectService {
      * {@link #requireStoredActionTarget(String)} after the tree is complete.
      */
     public void storeActionPairDeferringTarget(String path, String actionType, String actionJson) {
-        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false));
+        storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false), true);
     }
 
     /**
@@ -472,19 +472,28 @@ public class ScheduleObjectService {
         }
         String canonical = storeInvokeAction(action, json);
         if (!canonical.equals(json)) {
-            storePreparedAction(path, new StoredAction(type, canonical));
+            storePreparedAction(path, new StoredAction(type, canonical), true);
         }
     }
 
-    private void storePreparedAction(String path, StoredAction action) {
+    /**
+     * {@code systemWrite} is the backup-import path. It does not stamp {@code owner}, so the
+     * imported principal stays the one in the snapshot and the scheduler does not run as the importer.
+     */
+    private void storePreparedAction(String path, StoredAction action, boolean systemWrite) {
         com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation =
                 com.ispf.server.object.ObjectRevisionContext.expectation();
         boolean previous = normalizedWrite.get();
         normalizedWrite.set(Boolean.TRUE);
         try {
-            setString(path, "actionType", action.type());
-            advanceRevisionExpectation(expectation);
-            setString(path, "actionJson", action.json());
+            if (systemWrite) {
+                setSystemString(path, "actionType", action.type());
+                setSystemString(path, "actionJson", action.json());
+            } else {
+                setString(path, "actionType", action.type());
+                advanceRevisionExpectation(expectation);
+                setString(path, "actionJson", action.json());
+            }
         } finally {
             normalizedWrite.set(previous);
             if (expectation == null) {
