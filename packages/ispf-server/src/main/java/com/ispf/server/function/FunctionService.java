@@ -118,10 +118,7 @@ public class FunctionService implements WorkflowFunctionCalls {
             DataRecordPayloadRequest input,
             boolean joinTransaction
     ) {
-        if (FunctionInvocationScope.currentCallDepth() > ScriptExecutionContext.MAX_CALL_DEPTH) {
-            throw new IllegalStateException("Script function call depth exceeded limit of "
-                    + ScriptExecutionContext.MAX_CALL_DEPTH);
-        }
+        ScriptExecutionContext.requireCallDepthWithinLimit(FunctionInvocationScope.currentCallDepth());
 
         ensureBuiltinFunctionStructure(objectPath, functionName);
         ResolvedInvocation resolved = schemaSession.callWithPlatformCatalog(() -> {
@@ -144,21 +141,22 @@ public class FunctionService implements WorkflowFunctionCalls {
             boolean runAs = useDeployedAuthz
                     ? deployed.runAs()
                     : (descriptor != null && descriptor.runAs());
+            // A deployed row is authoritative: an owner-less row (pre-V104) never borrows the tree owner,
+            // so a deployed runAs function without a recorded owner is denied by resolveRunAsPrincipal.
             String owner = useDeployedAuthz
-                    ? (deployed.owner() != null
-                            ? deployed.owner()
-                            : (descriptor != null && descriptor.runAs() == deployed.runAs() ? descriptor.owner() : null))
+                    ? deployed.owner()
                     : (descriptor != null ? descriptor.owner() : null);
             List<String> invokeRoles = descriptor != null ? descriptor.invokeRoles() : List.of();
             return new ResolvedInvocation(handler, descriptor, resolvedInput, appId, invokeRoles, owner, runAs);
         });
 
-        Authentication caller = resolveCallerAuthentication();
+        boolean targetIsScriptOnly = privilegedPolicy != null && privilegedPolicy.isScriptOnly(objectPath, functionName);
+        Authentication invoker = resolveInvokerAuthentication(targetIsScriptOnly);
         if (!FunctionInvocationScope.isSystemTrusted()) {
-            if (caller != null && tenantScopeService != null) {
-                tenantScopeService.requirePathInScope(objectPath, caller);
+            if (invoker != null && tenantScopeService != null) {
+                tenantScopeService.requirePathInScope(objectPath, invoker);
             }
-            invokeAccessService.requireInvokeAccess(objectPath, functionName, resolved.invokeRoles(), caller);
+            invokeAccessService.requireInvokeAccess(objectPath, functionName, resolved.invokeRoles(), invoker);
         }
 
         if (resolved.handler() == null) {
@@ -179,14 +177,31 @@ public class FunctionService implements WorkflowFunctionCalls {
         }
 
         Supplier<DataRecord> invokeSupplier = () -> invokeHandler(resolved, objectPath, functionName, joinTransaction);
-        return executeInInvocationScope(resolved, objectPath, functionName, caller, invokeSupplier);
+        return executeInInvocationScope(resolved, objectPath, functionName, invoker, targetIsScriptOnly, invokeSupplier);
+    }
+
+    /**
+     * The principal that both passes the invoke/tenant checks and executes a non-{@code runAs} target.
+     * Inside an elevated {@code runAs} frame a nested call drops back to the original caller, so the
+     * original caller is also the one checked; only script-only platform primitives (e.g.
+     * {@code executeQuery}) keep the elevated principal for both check and execution. For a
+     * {@code runAs} target this is the invoker checked before elevation is applied.
+     */
+    private Authentication resolveInvokerAuthentication(boolean targetIsScriptOnly) {
+        Authentication caller = resolveCallerAuthentication();
+        Optional<FunctionInvocationScope.Frame> outerFrame = FunctionInvocationScope.currentFrame();
+        if (outerFrame.isPresent() && outerFrame.get().runAsElevated() && !targetIsScriptOnly) {
+            return outerFrame.get().originPrincipal() instanceof Authentication origin ? origin : null;
+        }
+        return caller;
     }
 
     private DataRecord executeInInvocationScope(
             ResolvedInvocation resolved,
             String objectPath,
             String functionName,
-            Authentication caller,
+            Authentication invoker,
+            boolean targetIsScriptOnly,
             Supplier<DataRecord> invokeSupplier
     ) {
         if (FunctionInvocationScope.isSystemTrusted()) {
@@ -194,7 +209,6 @@ public class FunctionService implements WorkflowFunctionCalls {
         }
 
         Optional<FunctionInvocationScope.Frame> outerFrame = FunctionInvocationScope.currentFrame();
-        boolean targetIsScriptOnly = privilegedPolicy != null && privilegedPolicy.isScriptOnly(objectPath, functionName);
 
         if (resolved.runAs() && !targetIsScriptOnly) {
             if (authorPrincipalResolver == null) {
@@ -203,9 +217,9 @@ public class FunctionService implements WorkflowFunctionCalls {
             Authentication elevated = authorPrincipalResolver.resolveRunAsPrincipal(
                     resolved.owner(),
                     objectPath,
-                    caller
+                    invoker
             );
-            Object origin = outerFrame.map(FunctionInvocationScope.Frame::originPrincipal).orElse(caller);
+            Object origin = outerFrame.map(FunctionInvocationScope.Frame::originPrincipal).orElse(invoker);
             return FunctionInvocationScope.callRunAs(
                     elevated,
                     origin,
@@ -216,27 +230,20 @@ public class FunctionService implements WorkflowFunctionCalls {
             );
         }
 
-        if (outerFrame.isPresent() && outerFrame.get().runAsElevated()) {
-            if (targetIsScriptOnly) {
-                Object origin = outerFrame.get().originPrincipal();
-                return FunctionInvocationScope.callRunAs(
-                        caller,
-                        origin,
-                        outerFrame.get().runAsOwner(),
-                        objectPath,
-                        functionName,
-                        () -> caller != null
-                                ? VariableAclRequestContext.callAsMember(caller, invokeSupplier)
-                                : invokeSupplier.get()
-                );
-            }
-            Authentication originAuth = outerFrame.get().originPrincipal() instanceof Authentication auth
-                    ? auth
-                    : null;
-            return runWithPrincipalAndMemberAcl(originAuth, objectPath, functionName, invokeSupplier);
+        if (outerFrame.isPresent() && outerFrame.get().runAsElevated() && targetIsScriptOnly) {
+            return FunctionInvocationScope.callRunAs(
+                    invoker,
+                    outerFrame.get().originPrincipal(),
+                    outerFrame.get().runAsOwner(),
+                    objectPath,
+                    functionName,
+                    () -> invoker != null
+                            ? VariableAclRequestContext.callAsMember(invoker, invokeSupplier)
+                            : invokeSupplier.get()
+            );
         }
 
-        return runWithPrincipalAndMemberAcl(caller, objectPath, functionName, invokeSupplier);
+        return runWithPrincipalAndMemberAcl(invoker, objectPath, functionName, invokeSupplier);
     }
 
     private DataRecord runWithPrincipalAndMemberAcl(
