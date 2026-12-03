@@ -480,10 +480,6 @@ public class ScheduleObjectService {
         }
     }
 
-    /**
-     * {@code systemWrite} is the backup-import path. It does not stamp {@code owner}, so the
-     * imported principal stays the one in the snapshot and the scheduler does not run as the importer.
-     */
     private void requireSchedule(String path) {
         PlatformObject node = objectManager.require(path);
         if (node.type() != ObjectType.SCHEDULE) {
@@ -491,10 +487,18 @@ public class ScheduleObjectService {
         }
     }
 
+    /**
+     * {@code systemWrite} is the backup-import path. It does not stamp {@code owner}, so the
+     * imported principal stays the one in the snapshot and the scheduler does not run as the importer.
+     * If the second write fails, the in-memory values and the node revision are put back so they
+     * match the database after the transaction rolls back. Restoring a value goes through
+     * {@code setComputedValue}, which moves that variable's {@code updatedAt}.
+     */
     private void storePreparedAction(String path, StoredAction action, boolean systemWrite) {
         PlatformObject node = objectManager.require(path);
         DataRecord typeBefore = currentValue(node, "actionType");
         DataRecord jsonBefore = currentValue(node, "actionJson");
+        long revisionBefore = node.revision();
         com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation =
                 com.ispf.server.object.ObjectRevisionContext.expectation();
         boolean previous = normalizedWrite.get();
@@ -515,6 +519,7 @@ public class ScheduleObjectService {
             if (typeWritten) {
                 restoreValue(node, "actionType", typeBefore);
                 restoreValue(node, "actionJson", jsonBefore);
+                node.setRevision(revisionBefore);
             }
             throw ex;
         } finally {

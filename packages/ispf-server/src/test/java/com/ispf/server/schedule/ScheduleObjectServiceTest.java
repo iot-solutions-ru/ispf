@@ -528,10 +528,12 @@ class ScheduleObjectServiceTest {
         schedule.addVariable(variable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
         schedule.addVariable(variable("actionJson", "{}"));
         when(objectManager.require(schedule.path())).thenReturn(schedule);
+        long revisionBefore = schedule.revision();
         when(objectManager.setVariableValue(eq(schedule.path()), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
             String name = invocation.getArgument(1);
             DataRecord value = invocation.getArgument(2);
             schedule.setVariableValue(name, value);
+            schedule.setRevision(schedule.revision() + 1);
             if ("actionJson".equals(name)) {
                 throw new IllegalStateException("actionJson failed");
             }
@@ -546,6 +548,7 @@ class ScheduleObjectServiceTest {
 
         assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, storedValue(schedule, "actionType"));
         assertEquals("{}", storedValue(schedule, "actionJson"));
+        assertEquals(revisionBefore, schedule.revision());
     }
 
     @Test
