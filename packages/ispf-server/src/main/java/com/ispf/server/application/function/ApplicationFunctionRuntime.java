@@ -200,10 +200,13 @@ public class ApplicationFunctionRuntime {
             DataSchema inputSchema = readSchema(deployed.inputSchemaJson());
             DataSchema outputSchema = readSchema(deployed.outputSchemaJson());
             FunctionDescriptor existing = node.functions().get(functionName);
-            String desiredOwner = deployed.owner() != null
-                    ? deployed.owner()
-                    : (existing != null ? existing.owner() : null);
-            boolean desiredRunAs = deployed.runAs() || (existing != null && existing.runAs() && deployed.owner() == null);
+            // A tree descriptor with its own body is what FunctionService executes, so the deployed row's
+            // elevation must never be copied onto it; a body-less mirror takes the deployed row's authz exactly.
+            boolean treeBodyExecutes = existing != null
+                    && (existing.hasExpressionBody() || existing.hasScriptBody() || existing.hasJavaBody()
+                    || existing.hasObjectQueryBody() || existing.hasPulseBody());
+            String desiredOwner = treeBodyExecutes ? existing.owner() : deployed.owner();
+            boolean desiredRunAs = treeBodyExecutes ? existing.runAs() : deployed.runAs();
             // Preserve ACL and script metadata from the tree. Replacing with the 4-arg
             // constructor wiped invokeRoles (and source*) whenever store/tree schemas diverged.
             FunctionDescriptor desired = existing == null
