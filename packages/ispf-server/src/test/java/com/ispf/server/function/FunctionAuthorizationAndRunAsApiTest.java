@@ -540,6 +540,97 @@ class FunctionAuthorizationAndRunAsApiTest {
     }
 
     @Test
+    void nestedCallsInsideRunAsAreCheckedAndExecutedAsOneRuleAndDepthIsCapped() throws Exception {
+        String admin = login("admin", "admin");
+        String operator = login("operator", "operator");
+        String leaf = "runas_nested_" + suffix();
+        String devPath = "root.platform.devices." + leaf;
+        mockMvc.perform(post("/api/v1/objects")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "parentPath": "root.platform.devices",
+                                  "name": "%s",
+                                  "type": "DEVICE",
+                                  "displayName": "%s"
+                                }
+                                """.formatted(leaf, leaf)))
+                .andExpect(status().isOk());
+        objectManager.createVariable(devPath, "adminSecret", STRING_SCHEMA, true, true, null,
+                false, null, List.of(), List.of("admin"));
+        List<String> operatorAndAdmin = List.of("operator", "admin");
+
+        String adminOnly = "adminOnly_" + suffix();
+        plantScript(devPath, adminOnly, returnBody("admin-only"), List.of("admin"), false);
+        String innerElevated = "innerElevated_" + suffix();
+        plantScript(devPath, innerElevated, """
+                {
+                  "steps": [
+                    { "type": "writeVariable", "objectPath": "%s", "variable": "adminSecret",
+                      "fields": { "value": "inner-elevated" } },
+                    { "type": "return", "fields": { "value": "ok" } }
+                  ]
+                }
+                """.formatted(devPath), operatorAndAdmin, true);
+        String outerToAdminOnly = "outerToAdminOnly_" + suffix();
+        plantScript(devPath, outerToAdminOnly, invokeBody(devPath, adminOnly), operatorAndAdmin, true);
+        String outerToElevated = "outerToElevated_" + suffix();
+        plantScript(devPath, outerToElevated, invokeBody(devPath, innerElevated), operatorAndAdmin, true);
+        String recursive = "recursive_" + suffix();
+        plantScript(devPath, recursive, invokeBody(devPath, recursive), operatorAndAdmin, true);
+
+        // The invoke check on a nested non-runAs target uses the original caller, the same principal that would
+        // execute it: the outer elevation does not let an operator reach an admin-only function.
+        invokeAs(operator, devPath, outerToAdminOnly).andExpect(status().isForbidden());
+        invokeAs(admin, devPath, outerToAdminOnly).andExpect(status().isOk());
+
+        // A nested runAs target is checked as the original caller, then executes as its own owner.
+        invokeAs(operator, devPath, outerToElevated).andExpect(status().isOk());
+        assertThat(readVar(devPath, "adminSecret")).isEqualTo("inner-elevated");
+
+        // Nesting keeps counting through runAs frames: unbounded recursion stops at the call depth limit.
+        MvcResult recursion = invokeAs(operator, devPath, recursive).andReturn();
+        assertThat(recursion.getResponse().getStatus()).isGreaterThanOrEqualTo(400);
+        assertThat(recursion.getResponse().getContentAsString()).contains("call depth exceeded limit of 8");
+    }
+
+    private void plantScript(String path, String name, String body, List<String> invokeRoles, boolean runAs) {
+        objectManager.upsertFunction(path, new FunctionDescriptor(
+                name, "nested runAs fixture", EMPTY_IN, VALUE_OUT,
+                "script", body, null, "1.0.0", invokeRoles, "admin", runAs
+        ));
+    }
+
+    private static String returnBody(String value) {
+        return """
+                { "steps": [ { "type": "return", "fields": { "value": "%s" } } ] }
+                """.formatted(value);
+    }
+
+    private static String invokeBody(String path, String function) {
+        return """
+                {
+                  "steps": [
+                    { "type": "invoke_function", "var": "sub", "objectPath": "%s", "functionName": "%s",
+                      "input": {} },
+                    { "type": "return", "fields": { "value": "outer-ok" } }
+                  ]
+                }
+                """.formatted(path, function);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions invokeAs(String token, String path, String fn)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/objects/by-path/functions/invoke")
+                .header("Authorization", "Bearer " + token)
+                .param("path", path)
+                .param("name", fn)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"));
+    }
+
+    @Test
     void nonAdminCannotDeployRollbackOrBlueprintAuthorRunAsFunctions() throws Exception {
         String admin = login("admin", "admin");
         String developer = login("developer", "developer");
