@@ -142,25 +142,27 @@ public class BindingRulesService {
     }
 
     public List<BindingRule> saveRules(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, false, RuleSource.DIRECT);
+        return saveRules(objectPath, rules, false, null);
     }
 
     /**
-     * Saves rules materialized from a blueprint. {@code builtinBlueprint} is true only when every blueprint in the
-     * inheritance chain ships with the platform; rules from user-saved or bundle-deployed blueprints written with
-     * no authenticated caller get no author (they run with no roles until a user saves them).
+     * Saves rules materialized from a blueprint. {@code customRuleAuthors} maps each rule that comes from a
+     * user-saved or bundle-deployed blueprint to the rules author the server recorded when that blueprint was
+     * saved (null for a row saved before V104); rules absent from the map come from built-in blueprints. With no
+     * authenticated caller (startup sync, platform deploys), a changed custom rule takes the recorded author, so
+     * whoever last saved the blueprint stays accountable for its content across restarts.
      */
     public List<BindingRule> saveRulesFromBlueprint(
             String objectPath,
             List<BindingRule> rules,
             boolean allowUnresolved,
-            boolean builtinBlueprint
+            Map<String, String> customRuleAuthors
     ) {
         return saveRules(
                 objectPath,
                 rules,
                 allowUnresolved,
-                builtinBlueprint ? RuleSource.BUILTIN_BLUEPRINT : RuleSource.CUSTOM_BLUEPRINT
+                customRuleAuthors != null ? customRuleAuthors : Map.of()
         );
     }
 
@@ -170,20 +172,15 @@ public class BindingRulesService {
      * Unresolved rules are written as-is (no formula resolve / validate); evaluation skips them.
      */
     public List<BindingRule> saveRulesAllowingUnresolvedPlaceholders(String objectPath, List<BindingRule> rules) {
-        return saveRules(objectPath, rules, true, RuleSource.DIRECT);
+        return saveRules(objectPath, rules, true, null);
     }
 
-    private enum RuleSource {
-        DIRECT,
-        BUILTIN_BLUEPRINT,
-        CUSTOM_BLUEPRINT
-    }
-
+    /** @param customRuleAuthors null for direct writes; see {@link #saveRulesFromBlueprint}. */
     private List<BindingRule> saveRules(
             String objectPath,
             List<BindingRule> rules,
             boolean allowUnresolved,
-            RuleSource source
+            Map<String, String> customRuleAuthors
     ) {
         String canonicalPath = resolveCanonicalPath(objectPath);
         synchronized (rulesLocks.computeIfAbsent(canonicalPath, ignored -> new Object())) {
@@ -193,7 +190,7 @@ public class BindingRulesService {
                             ? rule
                             : bindingFormulaResolver.resolve(rule))
                     .toList();
-            normalized = enforceRuleAuthorship(canonicalPath, normalized, source);
+            normalized = enforceRuleAuthorship(canonicalPath, normalized, customRuleAuthors);
             for (BindingRule rule : normalized) {
                 if (allowUnresolved && UnresolvedBindingPlaceholders.present(rule)) {
                     continue;
@@ -287,7 +284,7 @@ public class BindingRulesService {
     private List<BindingRule> enforceRuleAuthorship(
             String canonicalPath,
             List<BindingRule> normalized,
-            RuleSource source
+            Map<String, String> customRuleAuthors
     ) {
         PlatformObject node = objectManager.require(canonicalPath);
         List<BindingRule> existingRules = readRules(node);
@@ -305,10 +302,14 @@ public class BindingRulesService {
                 .map(BindingRule::id)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        if (resolver != null) {
+        // Startup sync and platform deploys rewrite blueprint rules with no caller; authors then come from the
+        // blueprint provenance below, so there is no caller whose edit rights could be checked.
+        boolean platformMaterialization = resolver != null && customRuleAuthors != null && resolver.isPlatformContext();
+        AuthorPrincipalResolver guard = platformMaterialization ? null : resolver;
+        if (guard != null) {
             for (BindingRule existing : existingRules) {
                 if (existing.id() != null && !incomingIds.contains(existing.id())) {
-                    resolver.requireCanModifyOwned(
+                    guard.requireCanModifyOwned(
                             existing.author(),
                             "binding rule",
                             canonicalPath + "#" + existing.id()
@@ -325,16 +326,17 @@ public class BindingRulesService {
                     result.add(existing);
                     continue;
                 }
-                if (resolver != null) {
-                    resolver.requireCanModifyOwned(
+                if (guard != null) {
+                    guard.requireCanModifyOwned(
                             existing.author(),
                             "binding rule",
                             canonicalPath + "#" + existing.id()
                     );
                 }
-                result.add(rule.withAuthor(authorForWrite(resolver, callerName, existing.author(), source)));
+                result.add(rule.withAuthor(
+                        authorForWrite(resolver, callerName, existing.author(), rule.id(), customRuleAuthors)));
             } else {
-                result.add(rule.withAuthor(authorForWrite(resolver, callerName, null, source)));
+                result.add(rule.withAuthor(authorForWrite(resolver, callerName, null, rule.id(), customRuleAuthors)));
             }
         }
         return result;
@@ -345,7 +347,8 @@ public class BindingRulesService {
             AuthorPrincipalResolver resolver,
             String callerName,
             String existingAuthor,
-            RuleSource source
+            String ruleId,
+            Map<String, String> customRuleAuthors
     ) {
         if (callerName != null) {
             return callerName;
@@ -353,8 +356,11 @@ public class BindingRulesService {
         if (resolver == null) {
             return existingAuthor;
         }
-        if (source == RuleSource.CUSTOM_BLUEPRINT) {
-            return existingAuthor != null && !resolver.isAdminOwner(existingAuthor) ? existingAuthor : null;
+        if (customRuleAuthors != null && ruleId != null && customRuleAuthors.containsKey(ruleId)) {
+            String recorded = customRuleAuthors.get(ruleId);
+            // A pre-V104 blueprint row has no recorded author and has not been saved since the upgrade, so the
+            // rule's content is still what the owner backfill attributed.
+            return recorded != null ? recorded : existingAuthor;
         }
         return resolver.ownerForWrite(existingAuthor);
     }

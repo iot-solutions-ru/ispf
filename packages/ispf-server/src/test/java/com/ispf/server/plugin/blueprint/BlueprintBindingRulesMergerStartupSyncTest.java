@@ -22,6 +22,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -118,7 +119,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
                 eq("root.platform.devices.hub.sensor"),
                 savedCaptor.capture(),
                 eq(true),
-                eq(false)
+                anyMap()
         );
         List<BindingRule> saved = savedCaptor.getValue();
         assertThat(saved).hasSize(2);
@@ -225,7 +226,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         assertThat(problems.get(0).message()).contains("missing").contains("no saved");
         assertThat(problems.get(1).message()).contains("bad").contains("${...}");
         assertThat(problems).allSatisfy(problem -> assertThat(problem.blueprintId()).isEqualTo("templated"));
-        verify(rulesService).saveRulesFromBlueprint(eq("root.platform.devices.obj"), any(), eq(true), eq(false));
+        verify(rulesService).saveRulesFromBlueprint(eq("root.platform.devices.obj"), any(), eq(true), anyMap());
     }
 
     @Test
@@ -296,7 +297,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         assertThat(merger.syncBlueprintRulesAtStartup("root.obj", model, Set.of())).isEmpty();
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<BindingRule>> savedCaptor = ArgumentCaptor.forClass(List.class);
-        verify(rulesService).saveRulesFromBlueprint(eq("root.obj"), savedCaptor.capture(), eq(true), eq(false));
+        verify(rulesService).saveRulesFromBlueprint(eq("root.obj"), savedCaptor.capture(), eq(true), anyMap());
         assertThat(savedCaptor.getValue().getFirst().name()).isEqualTo("Copy chamber-1");
     }
 
@@ -346,7 +347,7 @@ class BlueprintBindingRulesMergerStartupSyncTest {
         );
 
         assertThat(merger.syncBlueprintRulesAtStartup("root.obj", model, Set.of("copy"))).isEmpty();
-        verify(rulesService).saveRulesFromBlueprint("root.obj", List.of(mixinCopy), true, false);
+        verify(rulesService).saveRulesFromBlueprint(eq("root.obj"), eq(List.of(mixinCopy)), eq(true), anyMap());
     }
 
     @Test

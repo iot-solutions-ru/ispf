@@ -5,6 +5,8 @@ import com.ispf.plugin.blueprint.BlueprintDefinition;
 import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,17 +22,20 @@ public class BlueprintPersistenceService {
     private final ObjectMapper objectMapper;
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintEngine blueprintEngine;
+    private final ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
 
     public BlueprintPersistenceService(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             BlueprintRegistry blueprintRegistry,
-            BlueprintEngine blueprintEngine
+            BlueprintEngine blueprintEngine,
+            ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintEngine = blueprintEngine;
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     /** Stable id for an existing row (e.g. former builtin after mes-catalog disabled). */
@@ -58,6 +63,54 @@ public class BlueprintPersistenceService {
                 false
         );
         return count != null && count > 0;
+    }
+
+    /**
+     * Author the server recorded when the custom blueprint {@code id} was last saved; binding rules materialized
+     * from it with no caller (startup sync, platform deploys) run as this principal. Empty for built-in
+     * blueprints, unknown ids, and rows saved before V104.
+     */
+    public Optional<String> findRulesAuthor(String id) {
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
+        List<String> rows = jdbcTemplate.query(
+                "SELECT rules_author FROM blueprint_definitions WHERE id = ? AND builtin = ?",
+                (rs, rowNum) -> rs.getString(1),
+                id,
+                false
+        );
+        return rows.stream().filter(author -> author != null && !author.isBlank()).findFirst();
+    }
+
+    private Optional<String> storedRulesAuthorById(String id) {
+        List<String> rows = jdbcTemplate.query(
+                "SELECT rules_author FROM blueprint_definitions WHERE id = ?",
+                (rs, rowNum) -> rs.getString(1),
+                id
+        );
+        return rows.stream().filter(author -> author != null && !author.isBlank()).findFirst();
+    }
+
+    private Optional<String> storedRulesAuthorByName(String name) {
+        List<String> rows = jdbcTemplate.query(
+                "SELECT rules_author FROM blueprint_definitions WHERE name = ?",
+                (rs, rowNum) -> rs.getString(1),
+                name
+        );
+        return rows.stream().filter(author -> author != null && !author.isBlank()).findFirst();
+    }
+
+    /** Never read from the payload: the saving caller, else the stored value, else the platform owner. */
+    private String rulesAuthorForWrite(boolean builtin, Optional<String> stored) {
+        if (builtin) {
+            return null;
+        }
+        AuthorPrincipalResolver resolver = authorPrincipalResolver.getIfAvailable();
+        if (resolver == null) {
+            return stored.orElse(null);
+        }
+        return resolver.ownerForWrite(stored.orElse(null));
     }
 
     /** Tenant a stored blueprint is restricted to, read from the database even when it is not in the registry. */
@@ -92,12 +145,13 @@ public class BlueprintPersistenceService {
             if (count != null && count > 0) {
                 jdbcTemplate.update("""
                         UPDATE blueprint_definitions
-                        SET name = ?, definition_json = ?, builtin = ?, updated_at = ?
+                        SET name = ?, definition_json = ?, builtin = ?, rules_author = ?, updated_at = ?
                         WHERE id = ?
                         """,
                         model.name(),
                         json,
                         builtin,
+                        rulesAuthorForWrite(builtin, storedRulesAuthorById(model.id())),
                         Timestamp.from(Instant.now()),
                         model.id()
                 );
@@ -126,24 +180,26 @@ public class BlueprintPersistenceService {
                 String alignedJson = objectMapper.writeValueAsString(BlueprintDto.from(aligned));
                 jdbcTemplate.update("""
                         UPDATE blueprint_definitions
-                        SET definition_json = ?, builtin = ?, updated_at = ?
+                        SET definition_json = ?, builtin = ?, rules_author = ?, updated_at = ?
                         WHERE name = ?
                         """,
                         alignedJson,
                         builtin,
+                        rulesAuthorForWrite(builtin, storedRulesAuthorByName(model.name())),
                         Timestamp.from(Instant.now()),
                         model.name()
                 );
                 return;
             }
             jdbcTemplate.update("""
-                    INSERT INTO blueprint_definitions (id, name, definition_json, builtin, updated_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO blueprint_definitions (id, name, definition_json, builtin, rules_author, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     model.id(),
                     model.name(),
                     json,
                     builtin,
+                    rulesAuthorForWrite(builtin, Optional.empty()),
                     Timestamp.from(Instant.now())
             );
         } catch (Exception ex) {

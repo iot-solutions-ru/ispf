@@ -8,6 +8,9 @@ GO
 IF COL_LENGTH('platform_schedules', 'owner') IS NULL
     ALTER TABLE platform_schedules ADD owner VARCHAR(255);
 GO
+IF COL_LENGTH('blueprint_definitions', 'rules_author') IS NULL
+    ALTER TABLE blueprint_definitions ADD rules_author VARCHAR(255);
+GO
 
 -- Upgrade backfill: see postgresql/V104.
 UPDATE platform_schedules SET owner = 'ispf:system' WHERE owner IS NULL;

@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,7 +111,7 @@ public class BlueprintBindingRulesMerger {
             byId.put(resolved.id(), resolved);
         }
         bindingRulesService.saveRulesFromBlueprint(
-                objectPath, new ArrayList<>(byId.values()), false, isBuiltinChain(model)
+                objectPath, new ArrayList<>(byId.values()), false, customRuleAuthors(model, effective)
         );
         dependencyIndex.rebuild(objectPath);
         if (evaluateRules) {
@@ -172,7 +173,7 @@ public class BlueprintBindingRulesMerger {
             }
         }
         bindingRulesService.saveRulesFromBlueprint(
-                objectPath, new ArrayList<>(byId.values()), true, isBuiltinChain(model)
+                objectPath, new ArrayList<>(byId.values()), true, customRuleAuthors(model, effective)
         );
         dependencyIndex.rebuild(objectPath);
         return problems;
@@ -190,19 +191,37 @@ public class BlueprintBindingRulesMerger {
         return problem;
     }
 
-    private boolean isBuiltinChain(BlueprintDefinition model) {
+    /**
+     * Rule id to the server-recorded rules author of the user-saved or bundle-deployed blueprint that defines it
+     * (null for a row saved before V104). Rules from built-in blueprints are absent. The most derived blueprint
+     * in the inheritance chain wins, matching {@link BlueprintEngine#flattenInheritance}.
+     */
+    private Map<String, String> customRuleAuthors(BlueprintDefinition model, BlueprintDefinition effective) {
+        Map<String, String> authors = new HashMap<>();
         if (blueprintPersistence == null) {
-            return false;
+            for (BlueprintBindingRule rule : effective.bindingRules()) {
+                authors.put(rule.id(), null);
+            }
+            return authors;
         }
-        List<BlueprintDefinition> chain = blueprintRegistry != null
+        List<BlueprintDefinition> rootToLeaf = blueprintRegistry != null
                 ? BlueprintEngine.resolveInheritanceChain(model, blueprintRegistry)
                 : List.of(model);
-        for (BlueprintDefinition step : chain) {
-            if (step == null || blueprintPersistence.isCustomBlueprint(step.id())) {
-                return false;
+        for (BlueprintDefinition step : rootToLeaf) {
+            if (step == null) {
+                continue;
+            }
+            boolean custom = blueprintPersistence.isCustomBlueprint(step.id());
+            String author = custom ? blueprintPersistence.findRulesAuthor(step.id()).orElse(null) : null;
+            for (BlueprintBindingRule rule : step.bindingRules()) {
+                if (custom) {
+                    authors.put(rule.id(), author);
+                } else {
+                    authors.remove(rule.id());
+                }
             }
         }
-        return true;
+        return authors;
     }
 
     public void removeBlueprintRules(String objectPath, List<String> bindingRuleIds) {

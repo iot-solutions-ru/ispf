@@ -9,6 +9,11 @@ ALTER TABLE application_functions
 ALTER TABLE platform_schedules
     ADD COLUMN IF NOT EXISTS owner VARCHAR(255);
 
+-- Server-recorded author of the last save of a custom blueprint; binding rules materialized from it with no
+-- caller (startup sync, platform deploys) run as this principal. Pre-V104 rows stay NULL.
+ALTER TABLE blueprint_definitions
+    ADD COLUMN IF NOT EXISTS rules_author VARCHAR(255);
+
 -- Upgrade backfill (CHANGELOG "Upgrade notes").
 -- Legacy platform_schedules rows ran as trusted system code (platform rows) or with the tenant's own
 -- rights (tenant rows). The server-only owner 'ispf:system' keeps that: admin for platform rows,

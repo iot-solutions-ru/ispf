@@ -7,13 +7,19 @@ import com.ispf.core.model.FieldType;
 import com.ispf.core.object.FunctionDescriptor;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
+import com.ispf.plugin.blueprint.BlueprintDefinition;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
 import com.ispf.server.application.function.ApplicationFunctionHandler;
+import com.ispf.server.application.function.ApplicationFunctionRuntime;
 import com.ispf.server.application.function.ApplicationFunctionStore;
 import com.ispf.server.application.schedule.PlatformSchedulerService;
 import com.ispf.server.object.AutomationOwnerBackfill;
+import com.ispf.server.object.BindingRulesService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.plugin.blueprint.BlueprintBindingRulesMerger;
+import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
 import com.ispf.server.spi.AuthorInvocationScope;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +41,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,7 +86,19 @@ class AutomationOwnerIntegrityApiTest {
     private ApplicationFunctionStore functionStore;
 
     @Autowired
+    private ApplicationFunctionRuntime applicationFunctionRuntime;
+
+    @Autowired
     private BlueprintRegistry blueprintRegistry;
+
+    @Autowired
+    private BlueprintPersistenceService blueprintPersistence;
+
+    @Autowired
+    private BlueprintBindingRulesMerger rulesMerger;
+
+    @Autowired
+    private BindingRulesService bindingRulesService;
 
     @Autowired
     private PlatformSchedulerService schedulerService;
@@ -261,23 +280,7 @@ class AutomationOwnerIntegrityApiTest {
         String operator = login("operator", "operator");
         String devicePath = createDevice(admin, "legacy_runas_" + suffix());
         String appId = "legacy_runas_app_" + suffix();
-        mockMvc.perform(post("/api/v1/applications/" + appId + "/deploy")
-                        .header("Authorization", "Bearer " + admin)
-                        .param("runTests", "false")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "version": "1.0.0",
-                                  "displayName": "Legacy RunAs",
-                                  "tablePrefix": "lr_",
-                                  "schemaName": "app_%s",
-                                  "blueprints": [],
-                                  "objects": [],
-                                  "functions": [],
-                                  "events": [{ "id": "init_evt", "roles": [] }]
-                                }
-                                """.formatted(appId)))
-                .andExpect(status().isOk());
+        deployEmptyApp(admin, appId);
 
         String ownerless = "ownerless_" + suffix();
         String namedSystem = "namedSystem_" + suffix();
@@ -292,6 +295,40 @@ class AutomationOwnerIntegrityApiTest {
         invoke(operator, devicePath, ownerless).andExpect(status().isForbidden());
         invoke(operator, devicePath, namedSystem).andExpect(status().isForbidden());
         invoke(operator, devicePath, storedAdmin).andExpect(status().isOk());
+    }
+
+    @Test
+    void deployedRowElevationIsNeverCopiedOntoATreeBodyAndMirrorsTakeTheRowExactly() throws Exception {
+        String admin = login("admin", "admin");
+        String devicePath = createDevice(admin, "mirror_sync_" + suffix());
+        String appId = "mirror_sync_app_" + suffix();
+        deployEmptyApp(admin, appId);
+        DataSchema in = DataSchema.builder("in").build();
+        DataSchema out = DataSchema.builder("out").field("value", FieldType.STRING).build();
+
+        String treeBody = "treeBody_" + suffix();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                "developer", "jwt", List.of(new SimpleGrantedAuthority("ROLE_developer"))));
+        objectManager.upsertFunction(devicePath, new FunctionDescriptor(
+                treeBody, "developer-authored", in, out, "script",
+                "{\"steps\":[{\"type\":\"return\",\"fields\":{\"value\":\"tree\"}}]}", null, "1.0.0",
+                List.of("operator", "admin"), null, false
+        ));
+        SecurityContextHolder.clearContext();
+        assertThat(objectManager.require(devicePath).functions().get(treeBody).owner()).isEqualTo("developer");
+        deployRow(appId, devicePath, treeBody, "admin", true);
+        applicationFunctionRuntime.invoke(devicePath, treeBody, DataRecord.empty(in));
+        FunctionDescriptor afterBodySync = objectManager.require(devicePath).functions().get(treeBody);
+        assertThat(afterBodySync.owner()).isEqualTo("developer");
+        assertThat(afterBodySync.runAs()).isFalse();
+
+        String mirror = "mirror_" + suffix();
+        plantElevatedTreeDescriptorWithoutBody(devicePath, mirror);
+        deployRow(appId, devicePath, mirror, null, false);
+        applicationFunctionRuntime.invoke(devicePath, mirror, DataRecord.empty(in));
+        FunctionDescriptor afterMirrorSync = objectManager.require(devicePath).functions().get(mirror);
+        assertThat(afterMirrorSync.owner()).isNull();
+        assertThat(afterMirrorSync.runAs()).isFalse();
     }
 
     @Test
@@ -354,6 +391,63 @@ class AutomationOwnerIntegrityApiTest {
     }
 
     @Test
+    void customBlueprintRuleAuthorsSurviveRestartAndFollowTheLastBlueprintEditor() throws Exception {
+        String admin = login("admin", "admin");
+        String developer = login("developer", "developer");
+        String devicePath = createDevice(admin, "bp_rules_" + suffix());
+        String ruleId = "bp-rule-" + suffix();
+        String blueprintName = "rules_mixin_" + suffix();
+        MvcResult created = mockMvc.perform(post("/api/v1/blueprints")
+                        .header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(rulesMixinJson(blueprintName, ruleId, "'from-admin'")))
+                .andExpect(status().isOk())
+                .andReturn();
+        String blueprintId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        assertThat(blueprintPersistence.findRulesAuthor(blueprintId)).contains("admin");
+
+        mockMvc.perform(post("/api/v1/blueprints/" + blueprintId + "/apply")
+                        .header("Authorization", "Bearer " + admin)
+                        .param("objectPath", devicePath))
+                .andExpect(status().isOk());
+        assertThat(ruleAuthor(devicePath, ruleId)).isEqualTo("admin");
+
+        restartSync(devicePath, blueprintId, ruleId);
+        assertThat(ruleExpression(devicePath, ruleId)).isEqualTo("'from-admin'");
+        assertThat(ruleAuthor(devicePath, ruleId)).isEqualTo("admin");
+
+        // A blueprint saved by platform code (no caller) records the system owner, which also survives restart.
+        SecurityContextHolder.clearContext();
+        BlueprintDefinition model = blueprintRegistry.findById(blueprintId).orElseThrow();
+        String systemId = UUID.randomUUID().toString();
+        String systemName = "sys_" + blueprintName;
+        BlueprintDefinition systemModel = new BlueprintDefinition(systemId, systemName, model.description(),
+                model.type(), model.targetObjectType(), model.suitabilityExpression(), model.variables(),
+                model.events(), model.functions(), model.bindingRules(), model.sqlBindings(), model.alertRules(),
+                model.parameters(), model.createdAt(), model.updatedAt());
+        blueprintRegistry.register(systemModel);
+        blueprintPersistence.persist(systemModel, false);
+        assertThat(blueprintPersistence.findRulesAuthor(systemId)).contains(AuthorInvocationScope.SYSTEM_OWNER);
+        String systemDevice = createDevice(admin, "bp_rules_sys_" + suffix());
+        SecurityContextHolder.clearContext();
+        rulesMerger.mergeBlueprintRules(systemDevice, systemModel, Map.of(), false);
+        assertThat(ruleAuthor(systemDevice, ruleId)).isEqualTo(AuthorInvocationScope.SYSTEM_OWNER);
+        restartSync(systemDevice, systemId, ruleId);
+        assertThat(ruleAuthor(systemDevice, ruleId)).isEqualTo(AuthorInvocationScope.SYSTEM_OWNER);
+
+        // A developer who edits the blueprint becomes the author of what it materializes after restart.
+        mockMvc.perform(put("/api/v1/blueprints/" + blueprintId)
+                        .header("Authorization", "Bearer " + developer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(rulesMixinJson(blueprintName, ruleId, "'from-developer'")))
+                .andExpect(status().isOk());
+        assertThat(blueprintPersistence.findRulesAuthor(blueprintId)).contains("developer");
+        restartSync(devicePath, blueprintId, ruleId);
+        assertThat(ruleExpression(devicePath, ruleId)).isEqualTo("'from-developer'");
+        assertThat(ruleAuthor(devicePath, ruleId)).isEqualTo("developer");
+    }
+
+    @Test
     void reservedPrincipalNamesAreNeverStampedAsOwners() {
         List<GrantedAuthority> adminRole = List.of(new SimpleGrantedAuthority("ROLE_admin"));
         SecurityContextHolder.getContext().setAuthentication(
@@ -381,13 +475,88 @@ class AutomationOwnerIntegrityApiTest {
         assertThat(resolver.isAdminOwner(stored.owner())).isTrue();
     }
 
+    private static String rulesMixinJson(String name, String ruleId, String expression) {
+        return """
+                {
+                  "name": "%s",
+                  "description": "rules mixin",
+                  "type": "MIXIN",
+                  "targetObjectType": "DEVICE",
+                  "variables": [],
+                  "events": [],
+                  "functions": [],
+                  "bindings": [{
+                    "id": "%s",
+                    "name": "%s",
+                    "enabled": true,
+                    "order": 1,
+                    "activators": { "onStartup": false, "onVariableChange": [], "periodicMs": 0 },
+                    "condition": "",
+                    "expression": %s,
+                    "targetVariable": "target",
+                    "targetField": "value"
+                  }]
+                }
+                """.formatted(name, ruleId, ruleId, jsonQuote(expression));
+    }
+
+    /**
+     * Simulates a restart: the stored rule drifts from the blueprint (so the sync rewrites it), then the startup
+     * sync runs with no caller, as it does inside {@code ObjectManager.initialize()}.
+     */
+    private void restartSync(String path, String blueprintId, String ruleId) {
+        SecurityContextHolder.clearContext();
+        Variable rulesVar = objectManager.require(path).getVariable(BindingRulesConstants.RULES_VARIABLE).orElseThrow();
+        String json = readStringVar(path, BindingRulesConstants.RULES_VARIABLE);
+        objectManager.upsertSystemVariable(path, BindingRulesConstants.RULES_VARIABLE, rulesVar.schema(),
+                DataRecord.single(rulesVar.schema(), Map.of("value",
+                        json.replace(jsonQuote(ruleExpression(path, ruleId)), jsonQuote("'drifted'")))));
+        bindingRulesService.invalidateRulesCache(path);
+        assertThat(ruleExpression(path, ruleId)).isEqualTo("'drifted'");
+        rulesMerger.syncBlueprintRulesAtStartup(path, blueprintRegistry.findById(blueprintId).orElseThrow(), Set.of());
+    }
+
+    private String ruleAuthor(String path, String ruleId) {
+        return bindingRulesService.listRules(path).stream()
+                .filter(rule -> rule.id().equals(ruleId)).findFirst().orElseThrow().author();
+    }
+
+    private String ruleExpression(String path, String ruleId) {
+        return bindingRulesService.listRules(path).stream()
+                .filter(rule -> rule.id().equals(ruleId)).findFirst().orElseThrow().expression();
+    }
+
+    private void deployEmptyApp(String adminToken, String appId) throws Exception {
+        mockMvc.perform(post("/api/v1/applications/" + appId + "/deploy")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("runTests", "false")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "version": "1.0.0",
+                                  "displayName": "Owner Integrity",
+                                  "tablePrefix": "oi_",
+                                  "schemaName": "app_%s",
+                                  "blueprints": [],
+                                  "objects": [],
+                                  "functions": [],
+                                  "events": [{ "id": "init_evt", "roles": [] }]
+                                }
+                                """.formatted(appId)))
+                .andExpect(status().isOk());
+    }
+
     private void deployRow(String appId, String path, String name, String owner) {
+        deployRow(appId, path, name, owner, true);
+    }
+
+    private void deployRow(String appId, String path, String name, String owner, boolean runAs) {
         functionStore.deploy(new ApplicationFunctionHandler.DeployedFunction(
                 UUID.randomUUID(), appId, path, name, "1.0.0", "script",
                 "{\"steps\":[{\"type\":\"return\",\"fields\":{\"value\":\"deployed\"}}]}",
                 "{\"name\":\"in\",\"fields\":[]}",
                 "{\"name\":\"out\",\"fields\":[{\"name\":\"value\",\"type\":\"STRING\"}]}",
-                owner, true
+                owner, runAs
         ));
     }
 
