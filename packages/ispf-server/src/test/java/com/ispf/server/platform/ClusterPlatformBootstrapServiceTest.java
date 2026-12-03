@@ -74,6 +74,21 @@ class ClusterPlatformBootstrapServiceTest {
     }
 
     @Test
+    void ownerBackfillReleasesTheLeaseWhenTheTaskThrows() {
+        when(leaderLockService.runIfLeader(eq(ClusterPlatformBootstrapService.OWNER_BACKFILL_LOCK), any(), any()))
+                .thenAnswer(invocation -> {
+                    ((Runnable) invocation.getArgument(2)).run();
+                    return true;
+                });
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.runOwnerBackfill(held -> {
+            throw new IllegalStateException("marker delete failed");
+        })).isInstanceOf(IllegalStateException.class);
+
+        verify(leaderLockService).release(ClusterPlatformBootstrapService.OWNER_BACKFILL_LOCK);
+    }
+
+    @Test
     void ownerBackfillDoesNotRunOnAReplicaThatCannotTakeTheLease() {
         when(leaderLockService.runIfLeader(eq(ClusterPlatformBootstrapService.OWNER_BACKFILL_LOCK), any(), any()))
                 .thenReturn(false);

@@ -83,12 +83,17 @@ public class ClusterPlatformBootstrapService {
             task.accept(() -> true);
             return true;
         }
-        boolean ran = leaderLockService.runIfLeader(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL,
-                () -> task.accept(() -> leaderLockService.isHeld(OWNER_BACKFILL_LOCK)));
-        if (ran) {
-            leaderLockService.release(OWNER_BACKFILL_LOCK);
+        boolean[] ran = {false};
+        try {
+            return leaderLockService.runIfLeader(OWNER_BACKFILL_LOCK, OWNER_BACKFILL_LOCK_TTL, () -> {
+                ran[0] = true;
+                task.accept(() -> leaderLockService.isHeld(OWNER_BACKFILL_LOCK));
+            });
+        } finally {
+            if (ran[0]) {
+                leaderLockService.release(OWNER_BACKFILL_LOCK);
+            }
         }
-        return ran;
     }
 
     public boolean shouldRunFixtureBootstrap() {
