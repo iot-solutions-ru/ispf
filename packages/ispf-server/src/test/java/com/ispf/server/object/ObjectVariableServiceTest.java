@@ -434,6 +434,30 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void storedInvokeRoleIsKeptWhenTheRoleNoLongerExists() {
+        lenient().doThrow(new IllegalArgumentException("Unknown role: noSuchRole"))
+                .when(platformRoleService).validateOptionalRoleNames(List.of("noSuchRole"));
+        variableService.setPlatformRoleService(platformRoleService);
+        FunctionDescriptor function = new FunctionDescriptor(
+                "ping",
+                "Ping",
+                null,
+                null,
+                "expression",
+                "1",
+                null,
+                null,
+                List.of("noSuchRole")
+        );
+        node.addFunction(function);
+
+        variableService.upsertFunction(PATH, function);
+
+        verify(platformRoleService).validateOptionalRoleNames(List.of());
+        assertThat(node.functions().get("ping").invokeRoles()).containsExactly("noSuchRole");
+    }
+
+    @Test
     void upsertFunctionRejectsInvalidScriptBeforeSaving() {
         FunctionDescriptor function = new FunctionDescriptor(
                 "listRows",

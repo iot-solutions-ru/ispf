@@ -177,11 +177,13 @@ public class ObjectVariableService {
         this.platformRoleService = platformRoleService;
     }
 
-    private void requireKnownInvokeRoles(List<String> roles) {
+    private void requireKnownInvokeRoles(List<String> stored, List<String> requested) {
         if (platformRoleService == null) {
             return;
         }
-        platformRoleService.validateOptionalRoleNames(roles);
+        platformRoleService.validateOptionalRoleNames(
+                PlatformRoleService.rolesNotAlreadyStored(stored, requested)
+        );
     }
 
     @Autowired(required = false)
@@ -473,8 +475,12 @@ public class ObjectVariableService {
         if (function == null || function.name() == null || function.name().isBlank()) {
             throw new IllegalArgumentException("Function name is required");
         }
-        requireKnownInvokeRoles(function.invokeRoles());
         PlatformObject node = objectManager.tree().require(path);
+        FunctionDescriptor existingFunction = node.functions().get(function.name());
+        requireKnownInvokeRoles(
+                existingFunction == null ? List.of() : existingFunction.invokeRoles(),
+                function.invokeRoles()
+        );
         String canonicalPath = canonicalPathOf(node, path);
         String sourceType;
         try {
@@ -658,8 +664,12 @@ public class ObjectVariableService {
         if (event == null || event.name() == null || event.name().isBlank()) {
             throw new IllegalArgumentException("Event name is required");
         }
-        requireKnownInvokeRoles(event.invokeRoles());
         PlatformObject node = objectManager.tree().require(path);
+        EventDescriptor existingEvent = node.events().get(event.name());
+        requireKnownInvokeRoles(
+                existingEvent == null ? List.of() : existingEvent.invokeRoles(),
+                event.invokeRoles()
+        );
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();

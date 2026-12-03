@@ -1,6 +1,6 @@
 package com.ispf.server.security;
 
-import tools.jackson.databind.ObjectMapper;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.config.IspfRoles;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.tenant.TenantScopeService;
@@ -9,13 +9,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class PlatformRoleService {
@@ -189,16 +193,49 @@ public class PlatformRoleService {
 
     /**
      * Empty invoke-role lists stay allowed. A named role must already exist.
+     * A tenant caller cannot name a role that belongs to another tenant.
      */
     public void validateOptionalRoleNames(List<String> roles) {
         if (roles == null || roles.isEmpty()) {
             return;
         }
+        String callerTenant = ObjectTreeTenantContext.current().tenantId();
         for (String role : roles) {
-            if (role == null || role.isBlank() || roleStore.findByName(role).isEmpty()) {
+            if (role == null || role.isBlank()) {
                 throw new IllegalArgumentException("Unknown role: " + role);
             }
+            PlatformRoleStore.PlatformRole stored = roleStore.findByName(role).orElse(null);
+            if (stored == null) {
+                throw new IllegalArgumentException("Unknown role: " + role);
+            }
+            if (callerTenant != null
+                    && stored.tenantId() != null
+                    && !stored.tenantId().isBlank()
+                    && !callerTenant.equals(stored.tenantId())) {
+                throw new IllegalArgumentException("Role belongs to another tenant: " + role);
+            }
         }
+    }
+
+    /**
+     * Roles already stored on the member stay allowed, even if the role was deleted later.
+     * Only names added by this write are checked.
+     */
+    public static List<String> rolesNotAlreadyStored(List<String> stored, List<String> requested) {
+        if (requested == null || requested.isEmpty()) {
+            return List.of();
+        }
+        if (stored == null || stored.isEmpty()) {
+            return requested;
+        }
+        Set<String> known = new HashSet<>(stored);
+        List<String> added = new ArrayList<>();
+        for (String role : requested) {
+            if (role == null || !known.contains(role)) {
+                added.add(role);
+            }
+        }
+        return added;
     }
 
     public void validateAssignableRoles(List<String> roles, Authentication authentication) {
