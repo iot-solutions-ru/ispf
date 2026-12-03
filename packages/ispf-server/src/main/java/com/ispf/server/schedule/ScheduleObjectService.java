@@ -164,15 +164,7 @@ public class ScheduleObjectService {
                 definition.cronExpression() != null ? definition.cronExpression() : "");
         setString(canonicalPath, "timeZone", definition.timeZone() != null && !definition.timeZone().isBlank()
                 ? definition.timeZone() : "UTC");
-        StoredAction action = normalizeIncomingActionPair(definition.actionType(), definition.actionJson());
-        boolean previous = normalizedWrite.get();
-        normalizedWrite.set(Boolean.TRUE);
-        try {
-            setString(canonicalPath, "actionType", action.type());
-            setString(canonicalPath, "actionJson", action.json());
-        } finally {
-            normalizedWrite.set(previous);
-        }
+        storeActionPair(canonicalPath, definition.actionType(), definition.actionJson());
         if (effectiveOwner != null) {
             setSystemString(canonicalPath, "owner", effectiveOwner);
         }
@@ -439,6 +431,25 @@ public class ScheduleObjectService {
         }
         ScheduleDueChecker.resolveZone(text);
         return text.trim();
+    }
+
+    /**
+     * Stores {@code actionType} and {@code actionJson} as one pair. A blank type is
+     * {@code invoke_function}. The values already on the node are not consulted, so a backup
+     * import or a bundle upsert can replace a {@code write_point} pair with an invoke pair
+     * without a transitional write. An invoke target is stored as the canonical path and the
+     * trimmed function name.
+     */
+    public void storeActionPair(String path, String actionType, String actionJson) {
+        StoredAction action = normalizeIncomingActionPair(actionType, actionJson);
+        boolean previous = normalizedWrite.get();
+        normalizedWrite.set(Boolean.TRUE);
+        try {
+            setString(path, "actionType", action.type());
+            setString(path, "actionJson", action.json());
+        } finally {
+            normalizedWrite.set(previous);
+        }
     }
 
     /**

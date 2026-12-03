@@ -148,6 +148,10 @@ curl -sS -X POST http://localhost:8080/api/v1/auth/login \
 
 ---
 
+## Запись `actionType` расписания отвечает `Invalid schedule actionJson`
+
+Сохранённый `actionJson` — невалидный JSON, поэтому тип с ним не сверить. Сначала очистите `actionJson` через `PUT /api/v1/objects/by-path/variables`: значение `{}` или пустая строка. Затем запишите `actionType`, затем новую нагрузку. Нагрузка `write_point` принимается только когда `actionType` уже `write_point`. Редактор объекта и импорт резервной копии записывают эту пару вместе.
+
 ## Связанное
 
 - [Быстрый старт](getting-started.md)

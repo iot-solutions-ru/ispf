@@ -21,6 +21,7 @@ import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.federation.FederationProxyMetadata;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.persistence.ObjectEntityMapper;
+import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -50,6 +51,7 @@ public class PlatformBackupService {
     private final BlueprintEngine blueprintEngine;
     private final BlueprintRegistry blueprintRegistry;
     private final BlueprintPersistenceService blueprintPersistence;
+    private final ScheduleObjectService scheduleObjectService;
 
     public PlatformBackupService(
             ObjectManager objectManager,
@@ -57,7 +59,8 @@ public class PlatformBackupService {
             ObjectMapper objectMapper,
             BlueprintEngine blueprintEngine,
             BlueprintRegistry blueprintRegistry,
-            BlueprintPersistenceService blueprintPersistence
+            BlueprintPersistenceService blueprintPersistence,
+            ScheduleObjectService scheduleObjectService
     ) {
         this.objectManager = objectManager;
         this.entityMapper = entityMapper;
@@ -65,6 +68,7 @@ public class PlatformBackupService {
         this.blueprintEngine = blueprintEngine;
         this.blueprintRegistry = blueprintRegistry;
         this.blueprintPersistence = blueprintPersistence;
+        this.scheduleObjectService = scheduleObjectService;
     }
 
     @Transactional(readOnly = true)
@@ -378,18 +382,58 @@ public class PlatformBackupService {
         for (FunctionDescriptor function : node.functions()) {
             platformObject.addFunction(function);
         }
+        VariableSnapshot scheduleActionType = null;
+        VariableSnapshot scheduleActionJson = null;
         for (VariableSnapshot variable : node.variables()) {
             if (FederationProxyMetadata.isFederationVariable(variable.name())) {
                 continue;
             }
-            objectManager.upsertSystemVariable(
+            if (node.type() == ObjectType.SCHEDULE && "actionType".equals(variable.name())) {
+                scheduleActionType = variable;
+                continue;
+            }
+            if (node.type() == ObjectType.SCHEDULE && "actionJson".equals(variable.name())) {
+                scheduleActionJson = variable;
+                continue;
+            }
+            restoreVariable(path, variable);
+        }
+        if (scheduleActionType != null && scheduleActionJson != null) {
+            scheduleObjectService.storeActionPair(
                     path,
-                    variable.name(),
-                    entityMapper.readSchema(variable.schemaJson()),
-                    entityMapper.readDataRecord(variable.valueJson())
+                    snapshotText(scheduleActionType),
+                    snapshotText(scheduleActionJson)
             );
+        } else {
+            if (scheduleActionType != null) {
+                restoreVariable(path, scheduleActionType);
+            }
+            if (scheduleActionJson != null) {
+                restoreVariable(path, scheduleActionJson);
+            }
         }
         objectManager.persistNodeTree(path);
+    }
+
+    private void restoreVariable(String path, VariableSnapshot variable) {
+        objectManager.upsertSystemVariable(
+                path,
+                variable.name(),
+                entityMapper.readSchema(variable.schemaJson()),
+                entityMapper.readDataRecord(variable.valueJson())
+        );
+    }
+
+    private String snapshotText(VariableSnapshot variable) {
+        if (variable.valueJson() == null || variable.valueJson().isBlank() || "null".equals(variable.valueJson())) {
+            return "";
+        }
+        DataRecord record = entityMapper.readDataRecord(variable.valueJson());
+        if (record.rowCount() == 0) {
+            return "";
+        }
+        Object raw = record.firstRow().get("value");
+        return raw == null ? "" : String.valueOf(raw);
     }
 
     private Map<String, Object> serializeNode(PlatformObject node) {

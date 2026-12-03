@@ -845,6 +845,9 @@ public final class AgentPlaybooks {
                 3. list_platform_schedules to verify enabled=true
                 
                 Schedules invoke tree functions periodically. Prefer bundle schedules[] for repeatable deploys.
+                Do not set_variable actionJson and actionType one after another. configure_platform_schedule
+                writes an invoke pair. A write_point payload is accepted only after actionType is write_point;
+                bundle upsert stores that pair in one call.
                 """;
     }
 
