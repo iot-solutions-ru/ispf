@@ -505,6 +505,50 @@ class ScheduleObjectServiceTest {
     }
 
     @Test
+    void storeActionPairRejectsANonScheduleBeforeWriting() {
+        PlatformObject device = new PlatformObject(
+                "pump", "root.platform.devices.pump", ObjectType.DEVICE, "pump", "", null);
+        when(objectManager.require(device.path())).thenReturn(device);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
+                service.storeActionPair(
+                        device.path(),
+                        ScheduleObjectService.ACTION_WRITE_POINT,
+                        "{\"objectPath\":\"root.platform.devices.pump\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}"
+                ));
+
+        assertEquals("Not a schedule object: " + device.path(), error.getMessage());
+        verify(objectManager, never()).setVariableValue(anyString(), anyString(), any());
+        verify(objectManager, never()).setSystemVariableValue(anyString(), anyString(), any());
+    }
+
+    @Test
+    void aFailedPayloadWriteRestoresThePreviousAction() {
+        PlatformObject schedule = scheduleNode();
+        schedule.addVariable(variable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(variable("actionJson", "{}"));
+        when(objectManager.require(schedule.path())).thenReturn(schedule);
+        when(objectManager.setVariableValue(eq(schedule.path()), anyString(), any(DataRecord.class))).thenAnswer(invocation -> {
+            String name = invocation.getArgument(1);
+            DataRecord value = invocation.getArgument(2);
+            schedule.setVariableValue(name, value);
+            if ("actionJson".equals(name)) {
+                throw new IllegalStateException("actionJson failed");
+            }
+            return schedule.getVariable(name).orElseThrow();
+        });
+
+        assertThrows(IllegalStateException.class, () -> service.storeActionPair(
+                schedule.path(),
+                ScheduleObjectService.ACTION_WRITE_POINT,
+                "{\"objectPath\":\"root.platform.devices.demo\",\"pointId\":\"cmd\",\"fields\":{\"command\":\"show\"}}"
+        ));
+
+        assertEquals(ScheduleObjectService.ACTION_INVOKE_FUNCTION, storedValue(schedule, "actionType"));
+        assertEquals("{}", storedValue(schedule, "actionJson"));
+    }
+
+    @Test
     void deployedFunctionWithoutATreeDescriptorIsAccepted() {
         ObjectTree tree = new ObjectTree();
         PlatformObject device = new PlatformObject(
@@ -585,6 +629,10 @@ class ScheduleObjectServiceTest {
             }
         }
         throw new AssertionError("missing variable " + name);
+    }
+
+    private static Object storedValue(PlatformObject node, String name) {
+        return node.getVariable(name).orElseThrow().value().orElseThrow().firstRow().get("value");
     }
 
     private static PlatformObject scheduleNode() {

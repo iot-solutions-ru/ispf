@@ -439,7 +439,9 @@ public class ScheduleObjectService {
      * The values already on the node are not consulted. An invoke target is stored as the
      * canonical path and the trimmed function name. One optimistic-revision check covers both fields.
      */
+    @Transactional
     public void storeActionPair(String path, String actionType, String actionJson) {
+        requireSchedule(path);
         storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, true), false);
     }
 
@@ -448,7 +450,9 @@ public class ScheduleObjectService {
      * Backup import uses this while nodes are still being created, then
      * {@link #requireStoredActionTarget(String)} after the tree is complete.
      */
+    @Transactional
     public void storeActionPairDeferringTarget(String path, String actionType, String actionJson) {
+        requireSchedule(path);
         storePreparedAction(path, normalizeIncomingActionPair(actionType, actionJson, false), true);
     }
 
@@ -480,20 +484,39 @@ public class ScheduleObjectService {
      * {@code systemWrite} is the backup-import path. It does not stamp {@code owner}, so the
      * imported principal stays the one in the snapshot and the scheduler does not run as the importer.
      */
+    private void requireSchedule(String path) {
+        PlatformObject node = objectManager.require(path);
+        if (node.type() != ObjectType.SCHEDULE) {
+            throw new IllegalArgumentException("Not a schedule object: " + path);
+        }
+    }
+
     private void storePreparedAction(String path, StoredAction action, boolean systemWrite) {
+        PlatformObject node = objectManager.require(path);
+        DataRecord typeBefore = currentValue(node, "actionType");
+        DataRecord jsonBefore = currentValue(node, "actionJson");
         com.ispf.server.object.ObjectRevisionContext.RevisionExpectation expectation =
                 com.ispf.server.object.ObjectRevisionContext.expectation();
         boolean previous = normalizedWrite.get();
         normalizedWrite.set(Boolean.TRUE);
+        boolean typeWritten = false;
         try {
             if (systemWrite) {
                 setSystemString(path, "actionType", action.type());
+                typeWritten = true;
                 setSystemString(path, "actionJson", action.json());
             } else {
                 setString(path, "actionType", action.type());
+                typeWritten = true;
                 advanceRevisionExpectation(expectation);
                 setString(path, "actionJson", action.json());
             }
+        } catch (RuntimeException ex) {
+            if (typeWritten) {
+                restoreValue(node, "actionType", typeBefore);
+                restoreValue(node, "actionJson", jsonBefore);
+            }
+            throw ex;
         } finally {
             normalizedWrite.set(previous);
             if (expectation == null) {
@@ -505,6 +528,14 @@ public class ScheduleObjectService {
                 );
             }
         }
+    }
+
+    private static DataRecord currentValue(PlatformObject node, String name) {
+        return node.getVariable(name).flatMap(Variable::value).orElse(null);
+    }
+
+    private static void restoreValue(PlatformObject node, String name, DataRecord previous) {
+        node.getVariable(name).ifPresent(variable -> variable.setComputedValue(previous));
     }
 
     private static void advanceRevisionExpectation(
