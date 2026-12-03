@@ -33,7 +33,10 @@ class SolutionCoreFailureTckTest {
 
     @Test
     void outboxSurvivesAReceiverOutageWithoutDuplicates() {
-        JdbcTemplate jdbc = new JdbcTemplate(new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).build());
+        JdbcTemplate jdbc = new JdbcTemplate(new EmbeddedDatabaseBuilder()
+                .generateUniqueName(true)
+                .setType(EmbeddedDatabaseType.H2)
+                .build());
         ApplicationMessageRelay relay = new ApplicationMessageRelay(jdbc);
         relay.ensureTables();
         String id = relay.enqueue("mes", "sap", "order-1", "{\"id\":1}");
