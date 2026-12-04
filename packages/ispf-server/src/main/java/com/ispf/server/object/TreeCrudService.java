@@ -116,11 +116,15 @@ public class TreeCrudService {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }
         String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
-        if (objectTree.findByPath(canonicalParent).isEmpty()) {
+        if (objectTree.findByPath(canonicalParent).isPresent()) {
+            // Cached parent. require still rejects a row deleted on another cluster node.
+            objectManager.require(parentPath);
+        } else {
             Optional<ObjectNodeEntity> storedParent = nodeRepository.findByPath(canonicalParent);
             if (storedParent.isEmpty()) {
-                // ObjectManager.require reloads a missing cluster path and drops every
-                // in-memory descendant. A rejected create must not do that.
+                // require reloads a path that is not in memory and, on a cluster, drops
+                // every in-memory descendant when the row is already gone. A rejected
+                // create must not do that.
                 throw new ObjectNotFoundException(parentPath);
             }
             objectManager.require(parentPath);

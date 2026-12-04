@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -64,6 +65,8 @@ class TreeCrudServiceTest {
         ));
         lenient().when(objectManager.tree()).thenReturn(objectTree);
         lenient().when(nodeRepository.findByPath(any())).thenReturn(Optional.empty());
+        lenient().when(objectManager.require(any())).thenAnswer(invocation ->
+                objectTree.require(invocation.getArgument(0)));
         lenient().when(driverRuntimeServiceProvider.getIfAvailable()).thenReturn(driverRuntimeService);
         lenient().when(driverRuntimeService.activeDevicePaths()).thenReturn(List.of());
         treeCrudService = new TreeCrudService(
@@ -144,9 +147,29 @@ class TreeCrudServiceTest {
     }
 
     @Test
+    void createRejectsACachedParentThatRequireSaysIsGone() {
+        when(objectManager.require("root.devices")).thenThrow(new ObjectNotFoundException("root.devices"));
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                "pump-stale",
+                ObjectType.DEVICE,
+                "Pump",
+                null,
+                null
+        )).isInstanceOf(ObjectNotFoundException.class)
+                .hasMessage("Object not found: root.devices");
+
+        assertThat(objectTree.findByPath("root.devices.pump-stale")).isEmpty();
+        assertThat(objectTree.findByPath("root.devices")).isPresent();
+        verify(objectManager).require("root.devices");
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
     void createLoadsAParentThatExistsOnlyInTheDatabase() {
         when(nodeRepository.findByPath("root.devices.stored")).thenReturn(Optional.of(mock(ObjectNodeEntity.class)));
-        when(objectManager.require("root.devices.stored")).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
             PlatformObject parent = new PlatformObject(
                     "stored",
                     "root.devices.stored",
@@ -157,7 +180,7 @@ class TreeCrudServiceTest {
             );
             objectTree.register(parent);
             return parent;
-        });
+        }).when(objectManager).require("root.devices.stored");
 
         PlatformObject created = treeCrudService.create(
                 "root.devices.stored",
