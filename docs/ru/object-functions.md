@@ -22,6 +22,11 @@
 | `sourceBody` | JSON steps (script) или Java-исходник |
 | `dataSourcePath` | Опционально: data source приложения для SQL-шагов script |
 | `version` | Произвольная строка версии |
+| `invokeRoles` | Необязательный список ролей. Пустой список: только право вызова на объекте. См. [Кто вызывает функцию](#who-may-invoke-a-function). |
+
+<a id="input-fields-are-required"></a>
+
+**Поля входа обязательны.** В JSON пакета и в любом другом JSON-дескрипторе поле обязательно, если `nullable` не указан. `FieldDefinition` записывает отсутствующий `nullable` как false. Вызов без этого поля или с JSON `null` завершается `Required field missing: <name>`. Для необязательного поля ставьте `"nullable": true`; отсутствующее необязательное поле становится null. Пустая строка `""` остаётся строкой (`ScriptFieldCoercion` её не трогает) и в null не превращается. Java-помощник `FieldDefinition.of` устроен наоборот (поле nullable). JSON-контракт — нет.
 
 Сохранение:
 
@@ -255,7 +260,7 @@ POST .../invoke?path=root.platform.mini-tec-plant.rumb-10kv&name=breaker_operate
 
 Тело — JSON с массивом `steps`. Тот же движок, что у [applications](applications.md), но сохраняется на объект через Inspector / `PUT .../functions`.
 
-Переменные скрипта: `input` (поля вызова), плюс `var` из шагов. Подстановки: `"${input.orderId}"`, `"$row.count"`, `"${item.name}"` в `map`.
+Переменные скрипта: `input` (поля вызова), `app` (только `id`), плюс `var` из шагов. Переменной `caller` нет. См. [Кто вызывает функцию](#who-may-invoke-a-function). Подстановки: `"${input.orderId}"`, `"$row.count"`, `"${item.name}"` в `map`.
 
 Скрипт **обязан** завершиться шагом `return` (или ранним `return` из ветки `when`/`if`).
 
@@ -279,6 +284,37 @@ POST .../invoke?path=root.platform.mini-tec-plant.rumb-10kv&name=breaker_operate
   }
 }
 ```
+
+<a id="optional-list-filter"></a>
+
+### 2.1.1 Функция-список с необязательным фильтром
+
+`status` можно не передавать. Скрипт видит null. Вызов с `""` по-прежнему передаёт строку: это не «фильтра нет». `params` — список плейсхолдеров `?`, как у остальных SQL-шагов. При `"nullable": true` поле опускают или передают JSON `null`. Необязательные фильтры BFF такого вида — это [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534).
+
+```json
+{
+  "name": "listOrders",
+  "description": "Список заказов, по желанию по статусу",
+  "sourceType": "script",
+  "dataSourcePath": "root.platform.data-sources.app_myapp",
+  "inputSchema": {
+    "name": "listOrdersIn",
+    "fields": [
+      { "name": "status", "type": "STRING", "nullable": true }
+    ]
+  },
+  "outputSchema": {
+    "name": "listOrdersOut",
+    "fields": [
+      { "name": "error_code", "type": "STRING" },
+      { "name": "error_message", "type": "STRING" }
+    ]
+  },
+  "sourceBody": "{\n  \"steps\": [\n    {\n      \"type\": \"selectMany\",\n      \"var\": \"rows\",\n      \"sql\": \"SELECT id, status FROM ot_order WHERE (? IS NULL OR status = ?)\",\n      \"params\": [\"${input.status}\", \"${input.status}\"]\n    },\n    { \"type\": \"return\", \"fields\": { \"error_code\": \"OK\", \"error_message\": \"\" } }\n  ]\n}"
+}
+```
+
+Параметр null делает `(? IS NULL OR status = ?)` истинным для каждой строки, и фильтр по статусу не срабатывает. `""` совпадает только со строками, у которых статус пустой. Выбранные строки остаются в переменной скрипта `rows` (как у любого `selectMany`).
 
 ### 2.2 `setVar` и `buildRecord`
 
@@ -641,6 +677,24 @@ POST /api/v1/applications/myapp/functions/deploy
 Если на самом объекте явно задана функция с `sourceType=script|java` и заполненным телом, приоритет остаётся у неё.
 
 ---
+
+<a id="who-may-invoke-a-function"></a>
+
+## Кто вызывает функцию
+
+`invokeRoles` в дескрипторе — серверный список разрешённых ролей. В пакете это `functions[].descriptor.invokeRoles` (`BundleDeployFunctionInvokeRolesTest`). Если список не пуст, у вызывающего должна быть одна из этих ролей, помимо права вызова на объекте. Пустой или отсутствующий список этой проверки не добавляет.
+
+Не принимайте имя пользователя и роль из входа функции как проверку прав. Скрипт видит `input` (поля вызова) и `app` (только `id`). Вошедшего пользователя он не видит. Поле `actor` во входе не меняет того, кого сервер авторизовал.
+
+Передача аутентифицированного вызывающего в скрипт (значение `caller` от исходного вызывающего, до любого повышения `runAs`) — отдельное изменение. В этом выпуске его нет. Пока его нет, мутирующую функцию ограничивают через `invokeRoles`.
+
+```json
+"descriptor": {
+  "inputSchema": { "name": "in", "fields": [{ "name": "orderId", "type": "STRING" }] },
+  "outputSchema": { "name": "out", "fields": [{ "name": "error_code", "type": "STRING" }] },
+  "invokeRoles": ["admin", "configurator", "analyst"]
+}
+```
 
 ## 5. Способы вызова функций
 

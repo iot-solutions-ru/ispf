@@ -55,7 +55,7 @@ Content-Type: application/json
 }
 ```
 
-- Repeated calls with the same `(version, id)` are **idempotent** and safely skipped.
+- An applied migration is immutable. The server stores a SHA-256 checksum of the SQL (UTF-8) under the script `id`, not under the manifest `version`. Sending the same `id` with the same SQL again is safe: the script is skipped. Editing the SQL of an `id` that already ran is rejected at deploy (`Applied migration <id> was edited; add a new script id instead of changing it`). Add a new script with a new `id`. `validate_bundle` and `dry_run_deploy` do not compare that checksum yet.
 - DDL guards prevent application scripts from modifying system tables (`applications`, `object_nodes`, `workflow_*`, etc.). When `tablePrefix` is set, all created tables must start with that prefix.
 - Check migration status: `GET /api/v1/applications/myapp/data/status`.
 
@@ -263,7 +263,20 @@ Content-Type: application/json
 }
 ```
 
-Refresh modes: `on_schedule` (periodic poll), `on_function_success` (after a function commits), or `on_event` (when an object event fires). If a refresh query fails or returns no usable numeric value, the variable retains its last value marked with `quality=BAD` (counted in `ispf.sql_binding.refresh_failures.total{reason}`) rather than overwriting with a false `0`.
+`refresh` is one of four modes:
+
+| Mode | When the variable updates |
+|------|---------------------------|
+| `manual` | Only when something calls refresh. This is the default when `refresh` is omitted from `bindings[]` in a bundle, from the REST body (`POST /api/v1/applications/{appId}/bindings/deploy` and `PUT /api/v1/sql-bindings/by-path`), and on the sql-binding blueprint (that variable's default is `manual`). After deploy the variable keeps its initial `0` until a refresh runs. |
+| `on_schedule` | Poll every `refreshIntervalMs` (default 30000). |
+| `on_event` | When an object event fires. |
+| `on_function_success` | After the named function commits (`triggerFunctionName`). |
+
+A blank string is not the same as an omitted field. `normalizeRefreshMode` reads a blank token as `on_schedule`. Set `refresh` explicitly.
+
+One-shot update: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (the caller needs write access on the binding).
+
+A tree SQL binding writes a number (`DOUBLE`) only. Encode a status as a number (for example `0`..`4`) and keep the labels in the UI. A string column is not stored: the variable keeps its last value with `quality=BAD`, the server logs a warning, and the failure is counted. If the target variable does not exist yet, the binding creates it as `DOUBLE` with initial `0`. If a refresh query fails or returns no usable numeric value, the variable retains its last value marked with `quality=BAD` (counted in `ispf.sql_binding.refresh_failures.total{reason}`) rather than overwriting with a false `0`.
 
 ---
 

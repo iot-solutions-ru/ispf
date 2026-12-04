@@ -79,7 +79,7 @@ Content-Type: application/json
 }
 ```
 
-Повторная отправка скрипта с теми же `version` и `id` безопасна (уже применённые миграции пропускаются). Проверить применённые миграции:
+Применённая миграция неизменяема. Сервер хранит контрольную сумму SHA-256 текста SQL (UTF-8) по `id` скрипта, а не по `version` манифеста. Повторная отправка с тем же `id` и тем же SQL безопасна: скрипт пропускается. Правка SQL у `id`, который уже выполнялся, отклоняется при выкладке (`Applied migration <id> was edited; add a new script id instead of changing it`). Добавьте новый скрипт с новым `id`. `validate_bundle` и `dry_run_deploy` эту сумму пока не сравнивают. Проверить применённые миграции:
 
 ```http
 GET /api/v1/applications/my-terminal/data/status
@@ -212,6 +212,8 @@ Content-Type: application/json
 ```
 
 Если функции размещены на центральном узле логики `SINGLETON` (например, `root.platform.singleton-blueprints.my-terminal-hub`), в `objectPath` указывается путь этого узла. Формат ответа подробно описан в [API приложений § BFF](applications.md#bff-req-pf-06).
+
+Поля входа обязательны, пока у поля не стоит `"nullable": true`. Пустая строка остаётся строкой, а не null. См. [Поля входа обязательны](object-functions.md#input-fields-are-required). Необязательные фильтры такого вида — это [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534). Кто может вызвать функцию, задаёт `invokeRoles` в дескрипторе, а не имя пользователя во входе: [Кто вызывает функцию](object-functions.md#who-may-invoke-a-function).
 
 ---
 

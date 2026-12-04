@@ -45,6 +45,10 @@ spring:
 
 server:
   port: ${ISPF_SERVER_PORT:8080}
+  # Off by default. Split installs compress at nginx (deploy/nginx-*.conf gzip).
+  # Set ISPF_SERVER_COMPRESSION_ENABLED=true only when no reverse proxy gzips JSON.
+  compression:
+    enabled: ${ISPF_SERVER_COMPRESSION_ENABLED:false}
   tomcat:
     threads:
       max: ${ISPF_TOMCAT_THREADS_MAX:200}

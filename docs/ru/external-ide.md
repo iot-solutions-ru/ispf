@@ -87,6 +87,18 @@ my-app-solution/                    # Папка серверного решен
 }
 ```
 
+<a id="external-agent-changes"></a>
+
+### Как внешний агент вносит изменения
+
+Те же три способа, что в [разделе про ИИ](ai-development.md#external-agent-changes). `ispf.mcp.allow-inband-mutate-approval` по умолчанию `false`.
+
+| Способ | Что делать |
+|--------|------------|
+| 1. Человек утверждает план | Утвердить план в ИИ-студии, затем вызвать `import_package` по MCP. |
+| 2. Штатный REST или CLI | `POST /api/v1/applications/{id}/deploy` или `ispf deploy` под токеном администратора. Это тот же путь, что у CLI `ispf`. Этот путь проходит мимо гейта плана. Токен агента — токен администратора: вызов идёт с правами этого администратора. |
+| 3. Только лаборатория | `ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL=true`, затем `mcp_approve_mutate_plan`. На боевых серверах не включать. |
+
 ---
 
 ## 3. Обмен данными между React и ISPF (HTTP и WebSocket)
@@ -134,6 +146,8 @@ Content-Type: application/json
 ```
 
 При успешном вызове сервер возвращает `error_code === "OK"` и данные в поле `result`. Подробности протокола: [API приложений § BFF](applications.md#bff-req-pf-06). Рекомендуется давать функциям префикс проекта (`my_getKpi`, `my_ackAlarm`).
+
+Поля входа обязательны, пока у поля не стоит `"nullable": true`. Пустая строка остаётся строкой, а не null. См. [Поля входа обязательны](object-functions.md#input-fields-are-required) и пример функции-списка там же. Необязательные фильтры такого вида — это то, что сделал [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534). Кто может вызвать функцию, задаёт `invokeRoles` в дескрипторе, а не имя пользователя во входе: [Кто вызывает функцию](object-functions.md#who-may-invoke-a-function).
 
 ### Живые обновления показаний (WebSocket)
 

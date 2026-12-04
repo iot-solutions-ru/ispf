@@ -292,7 +292,9 @@ public class McpToolAdapter {
                             "In-band MCP mutate approval is disabled (ispf.mcp.allow-inband-mutate-approval=false)",
                             "hint",
                             "Approve the plan in the AI Studio UI, or enable ispf.mcp.allow-inband-mutate-approval "
-                                    + "only in non-production environments."
+                                    + "only in non-production environments. "
+                                    + "See docs/en/ai-development.md#external-agent-changes "
+                                    + "(docs/ru/ai-development.md#external-agent-changes)."
                     );
                 }
                 resolved.runState().approvePlan(actor);

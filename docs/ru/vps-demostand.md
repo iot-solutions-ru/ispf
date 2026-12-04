@@ -26,11 +26,11 @@ GET /api/v1/platform/effective-config
 ## 2. Типовая схема контейнеров
 
 ```text
-Браузеры ──► nginx (:80 / :443) ──► контейнер ispf-server (:8081)
-                                    PostgreSQL + Redis
+Браузеры ──► nginx (:80 / :443) ──► контейнер ispf-server (:8081, uid 10001)
+                                    PostgreSQL (+ Redis только для кластера и общего кэша ACL)
 ```
 
-Файл Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vps-single.yml).
+Файл Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vps-single.yml). Каталог данных должен быть доступен uid `10001` (`sudo chown -R 10001:10001 /opt/ispf/data`, включая `ui-packs` и `drivers`). Цикл перезапуска с `AccessDeniedException` или `Permission denied` на `/opt/ispf/data` значит, что каталог недоступен для записи uid `10001`. См. [обновление платформы](release-upgrade.md#container-uid-10001).
 
 ---
 
@@ -44,4 +44,4 @@ GET /api/v1/platform/effective-config
 | Перевести фоновые драйверы стенда в экономный режим опроса | [`deploy/vps-demostand-tune-drivers.sh`](../../deploy/vps-demostand-tune-drivers.sh) |
 | Снять профиль потоков JVM при анализе нагрузки на CPU | [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) |
 
-> **Напоминание:** после любого изменения файла окружения `.env` обязательно пересоздавайте контейнер (`docker compose up -d --force-recreate`), так как обычный `docker restart` не подхватывает новые переменные окружения.
+> **Напоминание:** после любого изменения файла окружения `.env` обязательно пересоздавайте контейнер (`docker compose up -d --force-recreate`), так как обычный `docker restart` не подхватывает новые переменные окружения. `vps-single-rollout.sh` выставляет владельца всего каталога данных (uid `10001`) до замены JAR и удаления контейнеров, если не задан `ISPF_SKIP_CHOWN=1`. Если Redis уже слушает порт, а `ISPF_REDIS_ENABLED` не задан, скрипт записывает `true`.

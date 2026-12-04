@@ -79,7 +79,7 @@ Content-Type: application/json
 }
 ```
 
-Re-running the same `version` + `id` is idempotent (already-applied scripts are skipped). Check migration status at any time:
+An applied migration is immutable. The server stores a SHA-256 checksum of the SQL (UTF-8) under the script `id`, not under the manifest `version`. Sending the same `id` and the same SQL again is safe: the script is skipped. Editing the SQL of an `id` that already ran is rejected at deploy (`Applied migration <id> was edited; add a new script id instead of changing it`). Add a new script with a new `id`. `validate_bundle` and `dry_run_deploy` do not compare that checksum yet. Check migration status at any time:
 
 ```http
 GET /api/v1/applications/my-terminal/data/status
@@ -212,6 +212,8 @@ Content-Type: application/json
 ```
 
 Functions placed on a `SINGLETON` hub (for example, `root.platform.singleton-blueprints.my-terminal-hub`) are invoked the exact same way by passing that hub's `objectPath`. Wire format details: [Applications API § BFF](applications.md#bff-req-pf-06).
+
+Input fields are required unless the field sets `"nullable": true`. An empty string stays a string, not null. See [Input fields are required](object-functions.md#input-fields-are-required). Optional filters of this shape are what [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534) used. Who may call the function is `invokeRoles` on the descriptor, not a user name in the input: [Who may invoke a function](object-functions.md#who-may-invoke-a-function).
 
 ---
 

@@ -3,3 +3,7 @@ ispf:
     enabled: true
     server-name: ispf-platform
     stdio-enabled: false
+    # Laboratory only. On a production server leave this false: an external agent
+    # approves plans in AI Studio, or deploys with REST / `ispf deploy`.
+    # See docs/en/ai-development.md#external-agent-changes
+    allow-inband-mutate-approval: ${ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL:false}
