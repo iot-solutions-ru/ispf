@@ -135,6 +135,36 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void createVariableRejectsAnUnknownRoleBeforePersist() {
+        com.ispf.server.security.PlatformRoleService roles =
+                org.mockito.Mockito.mock(com.ispf.server.security.PlatformRoleService.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.ispf.server.security.PlatformRoleService> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(roles);
+        org.mockito.Mockito.doThrow(new IllegalArgumentException("Unknown role: noSuchRole"))
+                .when(roles).validateOptionalRoleNames(List.of("noSuchRole"));
+        variableService.setPlatformRoleService(provider);
+
+        assertThatThrownBy(() -> variableService.createVariable(
+                PATH,
+                "temp",
+                SCHEMA,
+                true,
+                true,
+                null,
+                false,
+                null,
+                List.of("noSuchRole"),
+                List.of()
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+
+        assertThat(node.getVariable("temp")).isEmpty();
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
     void createVariableRejectsDuplicate() {
         node.addVariable(new Variable("temperature", SCHEMA, true, true, null));
 

@@ -473,6 +473,8 @@ public class ObjectVariableService {
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
+        validateNewInvokeRoles(readRoles, List.of());
+        validateNewInvokeRoles(writeRoles, List.of());
         DataRecord normalized = initialValue == null ? null : normalizeExternalValue(node, name, initialValue);
         objectManager.assertExpectedRevision(canonicalPath);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
@@ -549,6 +551,8 @@ public class ObjectVariableService {
         }
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
         guardVariableAclEdit(canonicalPath, variable, readRoles != null);
+        validateNewInvokeRoles(readRoles, variable.readRoles());
+        validateNewInvokeRoles(writeRoles, variable.writeRoles());
         Map<String, Object> before = variableDefinitionSnapshot(variable);
         boolean nextReadable = readable != null ? readable : variable.readable();
         boolean nextWritable = writable != null ? writable : variable.writable();
