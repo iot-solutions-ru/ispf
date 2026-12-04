@@ -1,6 +1,6 @@
 {
   "contextPackVersion": "ispf-1.0.19",
-  "generatedAt": "2026-12-03T19:02:01.768483+00:00",
+  "generatedAt": "2026-12-04T07:16:38.144836+00:00",
   "platformVersion": "1.0.19",
   "bundleManifest": {
     "fields": [
@@ -43188,7 +43188,7 @@
             "intervalMs": 60000,
             "actionType": "invoke_function",
             "action": {
-              "objectPath": "root.platform.devices.mqtt-lab.sensors.sensor-01",
+              "objectPath": "root.platform.singleton-blueprints.lab-mqtt-temperature-hub-v1",
               "functionName": "heartbeat"
             }
           }
@@ -64015,7 +64015,7 @@
             "intervalMs": 5000,
             "actionType": "invoke_function",
             "action": {
-              "objectPath": "root.platform.devices.mini-tec-plant.station-hub",
+              "objectPath": "root.platform.singleton-blueprints.mini-tec-station-hub-v1",
               "functionName": "mini_tec_sim_tick"
             }
           }
@@ -78388,5 +78388,5 @@
   "embeddingModel": "ispf-hash-v1",
   "embeddingDims": 384,
   "embeddingCoverage": 41,
-  "contentSha256": "7645748e3ca3571b2e8e356fbe8c457cca459e3da6259adc6504e51f3635bc0e"
+  "contentSha256": "dd443527f510c98aa44c01698798e877cbd823afd262f653e4e65d0243674fdf"
 }
