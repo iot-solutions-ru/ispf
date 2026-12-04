@@ -88,24 +88,25 @@ public class PlatformSchedulerService {
     }
 
     /**
-     * Rows belong to the tenant of the caller's scope ({@code tenant_id}, {@code NULL} = platform). An existing
-     * {@code schedule_id} owned by someone the caller cannot see is refused; an update keeps the row's owner.
-     */
-    /**
      * Stops a leftover {@code platform_schedules} row when the tree schedule is removed.
-     * {@link #tickLegacySchedules} runs that row only while the tree no longer owns the id.
+     * Only a row visible in the caller's tenant scope is changed. {@link #tickLegacySchedules}
+     * runs that row only while the tree no longer owns the id.
      */
     public void disable(String scheduleId) {
         if (scheduleId == null || scheduleId.isBlank()) {
             return;
         }
+        TenantOwnedRows.Filter owner = TenantOwnedRows.filter("tenant_id");
         jdbcTemplate.update(
-                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ?",
-                false,
-                scheduleId
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND " + owner.sql(),
+                owner.args(false, scheduleId)
         );
     }
 
+    /**
+     * Rows belong to the tenant of the caller's scope ({@code tenant_id}, {@code NULL} = platform). An existing
+     * {@code schedule_id} owned by someone the caller cannot see is refused; an update keeps the row's owner.
+     */
     public void upsert(PlatformSchedule schedule) {
         AuthorPrincipalResolver resolver = authorPrincipalResolver != null
                 ? authorPrincipalResolver.getIfAvailable()

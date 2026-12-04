@@ -97,9 +97,21 @@ class PlatformSchedulerServiceGateTest {
 
         scheduler.disable("fleet-tick");
         verify(jdbcTemplate).update(
-                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ?",
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND 1 = 1",
                 false,
                 "fleet-tick"
+        );
+    }
+
+    @Test
+    void disableDoesNotTouchAnotherTenantsRow() {
+        ObjectTreeTenantContext.runWithTenant("acme", () -> scheduler.disable("fleet-tick"));
+
+        verify(jdbcTemplate).update(
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND tenant_id = ?",
+                false,
+                "fleet-tick",
+                "acme"
         );
     }
 
