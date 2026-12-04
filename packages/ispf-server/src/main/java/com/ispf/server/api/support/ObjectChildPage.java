@@ -12,6 +12,16 @@ public final class ObjectChildPage {
     }
 
     /**
+     * A request that sends {@code namePattern} must send a pattern. Omitted stays unfiltered.
+     * Whitespace is not a glob.
+     */
+    public static void requireNamePattern(String namePattern) {
+        if (namePattern != null && namePattern.isBlank()) {
+            throw new IllegalArgumentException("namePattern must not be blank");
+        }
+    }
+
+    /**
      * Glob on the leaf of {@code path}. {@code *} and {@code ?} are wildcards; other characters are literal.
      * A blank pattern matches every name.
      */

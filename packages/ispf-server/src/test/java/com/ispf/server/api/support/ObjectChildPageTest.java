@@ -6,9 +6,21 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ObjectChildPageTest {
+
+    @Test
+    void blankNamePatternIsRejected() {
+        IllegalArgumentException blank = assertThrows(
+                IllegalArgumentException.class,
+                () -> ObjectChildPage.requireNamePattern(" ")
+        );
+        assertEquals("namePattern must not be blank", blank.getMessage());
+        ObjectChildPage.requireNamePattern(null);
+        ObjectChildPage.requireNamePattern("modbus*");
+    }
 
     @Test
     void leafGlobMatchesTheObjectName() {
