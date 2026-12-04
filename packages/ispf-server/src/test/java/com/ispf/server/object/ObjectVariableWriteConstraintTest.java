@@ -34,6 +34,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -50,6 +53,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -540,6 +544,56 @@ class ObjectVariableWriteConstraintTest {
         verify(nodeRepository).save(nodeRow);
         verify(objectManager, never()).publish(any());
         verify(objectManager, never()).bumpRevision(any());
+    }
+
+    @Test
+    void aPreparedWriteChecksTheOwnerOnTheNodeLoadedAfterTheLocks() {
+        schedule.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+        schedule.addVariable(textVariable("actionJson", "{}"));
+        schedule.addVariable(textVariable("owner", "developer"));
+        Object lock = new Object();
+        boolean[] replaced = {false};
+        lenient().doAnswer(invocation -> {
+            if (!replaced[0]) {
+                replaced[0] = true;
+                objectTree.delete(PATH);
+                PlatformObject replacement = new PlatformObject(
+                        "replacement", PATH, ObjectType.SCHEDULE, "proof", "", null);
+                replacement.addVariable(textVariable("actionType", ScheduleObjectService.ACTION_INVOKE_FUNCTION));
+                replacement.addVariable(textVariable("actionJson", "{}"));
+                replacement.addVariable(textVariable("owner", "keeper"));
+                objectTree.register(replacement);
+            }
+            return lock;
+        }).when(objectManager).lockForVariable(any(), any());
+        AuthorPrincipalResolver resolver = mock(AuthorPrincipalResolver.class);
+        when(resolver.currentAuthentication()).thenReturn(mock(Authentication.class));
+        when(resolver.isCallerAuthEnforced(any())).thenReturn(true);
+        when(resolver.isAuthenticated(any())).thenReturn(true);
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "blocked-keeper"))
+                .when(resolver).requireCanModifyOwned(eq("keeper"), any(), any());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<AuthorPrincipalResolver> providers = mock(ObjectProvider.class);
+        doReturn(resolver).when(providers).getIfAvailable();
+        ObjectVariableService writer = writer(new ObjectEntityMapper(new ObjectMapper()));
+        writer.setFunctionSecurityProviders(providers, null, null);
+        DataSchema schema = DataSchema.builder("text").field("value", FieldType.STRING).build();
+
+        assertThatThrownBy(() -> writer.applyPreparedVariableValues(PATH, Map.of(
+                "actionType", DataRecord.single(schema, Map.of("value", ScheduleObjectService.ACTION_WRITE_POINT)),
+                "actionJson", DataRecord.single(schema, Map.of("value", "{\"pointId\":\"cmd\"}"))
+        ), false))
+                .as("replaced=%s", replaced[0])
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("blocked-keeper");
+
+        PlatformObject live = objectTree.require(PATH);
+        assertThat(live).isNotSameAs(schedule);
+        assertThat(live.getVariable("owner").orElseThrow().value().orElseThrow().firstRow().get("value"))
+                .isEqualTo("keeper");
+        assertThat(live.getVariable("actionType").orElseThrow().value().orElseThrow().firstRow().get("value"))
+                .isEqualTo(ScheduleObjectService.ACTION_INVOKE_FUNCTION);
+        verify(variableRepository, never()).saveAll(any());
     }
 
     @Test

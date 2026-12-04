@@ -81,6 +81,29 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    void disableStopsALegacyRowThatWouldRunOnceTheTreeScheduleIsGone() {
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of());
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of(dueLegacyRow("fleet-tick", null)));
+        objectTree.register(new PlatformObject(
+                "fleet-tick", "root.platform.schedules.fleet-tick", ObjectType.SCHEDULE, "fleet-tick", "", null));
+
+        scheduler.tickSchedules();
+        verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
+
+        objectTree.delete("root.platform.schedules.fleet-tick");
+        scheduler.tickSchedules();
+        verify(functionService).invoke(eq("objects.a"), eq("run"), any(DataRecordPayloadRequest.class));
+
+        scheduler.disable("fleet-tick");
+        verify(jdbcTemplate).update(
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ?",
+                false,
+                "fleet-tick"
+        );
+    }
+
+    @Test
     void tickSkipsWhenObjectTreeNotReady() {
         when(clusterProperties.isSchedulerActive()).thenReturn(true);
         when(objectManager.isInitialized()).thenReturn(false);

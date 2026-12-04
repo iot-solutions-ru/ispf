@@ -378,13 +378,21 @@ public class BundleTreeArtifactsApplier {
                 applied.add(marker);
             } catch (RuntimeException ex) {
                 errors.add(marker + ": " + ex.getMessage());
-                removeScheduleNode(schedulePath, marker, errors);
+                removeFailedSchedule(schedule.scheduleId(), schedulePath, marker, errors);
             }
         }
     }
 
-    /** A failed target check must not leave the schedule counted as installed. */
-    private void removeScheduleNode(String schedulePath, String marker, List<String> errors) {
+    /**
+     * A failed target check removes the tree node. The legacy row must be disabled in the same
+     * step, or {@code tickLegacySchedules} runs the previous action once the tree no longer owns the id.
+     */
+    private void removeFailedSchedule(String scheduleId, String schedulePath, String marker, List<String> errors) {
+        try {
+            platformSchedulerService.disable(scheduleId);
+        } catch (RuntimeException ex) {
+            errors.add(marker + ": " + ex.getMessage());
+        }
         try {
             if (treePathExists(schedulePath)) {
                 objectManager.delete(schedulePath);

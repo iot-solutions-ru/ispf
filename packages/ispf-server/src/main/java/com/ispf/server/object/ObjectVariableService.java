@@ -1050,12 +1050,14 @@ public class ObjectVariableService {
                 throw new IllegalArgumentException(
                         "Prepared write only accepts a schedule action pair: " + entry.getKey());
             }
-            guardPreparedVariable(node, canonicalPath, entry.getKey(), entry.getValue());
             requested.put(entry.getKey(), entry.getValue());
         }
         withVariableLocks(canonicalPath, scheduleActionLockNames(stampOwner), () -> {
             // reloadFromDatabase can replace the node while this write waits for the locks.
             PlatformObject live = objectManager.tree().require(canonicalPath);
+            for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
+                guardPreparedVariable(live, canonicalPath, entry.getKey(), entry.getValue());
+            }
             LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
             for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
                 normalized.put(entry.getKey(), normalizeExternalValue(live, entry.getKey(), entry.getValue()));

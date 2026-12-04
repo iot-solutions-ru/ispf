@@ -240,6 +240,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
 
         assertThat(log.applied()).doesNotContain("schedule:fleet-tick");
         assertThat(log.errors()).contains("schedule:fleet-tick: Unknown object: root.fleet.hub");
+        verify(platformSchedulerService).disable("fleet-tick");
         verify(objectManager).delete("root.platform.schedules.fleet-tick");
         verify(platformSchedulerService, never()).upsert(org.mockito.ArgumentMatchers.any());
         assertThat(ApplicationBundleDeployService.finalizeDeployStatus(log.applied(), log.errors())).isNotEqualTo("OK");
