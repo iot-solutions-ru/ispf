@@ -469,16 +469,25 @@ public class BundleManifestValidator {
     ) {
         String refresh = binding.refresh() == null ? "" : binding.refresh().trim();
         boolean manual = refresh.isEmpty() || "manual".equals(refresh);
-        if (!manual || !isBlank(binding.triggerFunctionName())) {
+        if (!manual) {
             return;
         }
+        boolean triggerNamed = !isBlank(binding.triggerFunctionName());
+        String message = triggerNamed
+                ? "bindings[" + index + "] sets triggerFunctionName but refresh is manual: "
+                        + "the variable will not refresh when that function succeeds. "
+                        + "Set refresh=on_function_success."
+                : "bindings[" + index + "] has refresh=manual: the variable will not refresh by itself. "
+                        + "Set refresh=on_schedule (+refreshIntervalMs), on_event or on_function_success.";
+        String hint = triggerNamed
+                ? "Only refresh=on_function_success runs after the named function. "
+                        + "A trigger name on a manual binding is ignored."
+                : "POST /api/v1/sql-bindings/by-path/refresh updates it once.";
         builder.addIssue(BundleValidationIssue.warning(
                 "BINDING_REFRESH_MANUAL",
                 path,
-                "bindings[" + index + "] has refresh=manual (default): the variable will not refresh by itself. "
-                        + "Set refresh=on_schedule (+refreshIntervalMs), on_event or on_function_success.",
-                "POST /api/v1/sql-bindings/by-path/refresh updates it once. "
-                        + "on_function_success also needs triggerFunctionName.",
+                message,
+                hint,
                 BundleValidationIssue.DOC_BUNDLE
         ));
     }

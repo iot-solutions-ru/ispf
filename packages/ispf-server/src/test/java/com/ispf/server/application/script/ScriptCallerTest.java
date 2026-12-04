@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.server.function.FunctionInvocationScope;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.SourceTaggedAuthenticationToken;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ class ScriptCallerTest {
         );
         UsernamePasswordAuthenticationToken elevated = new UsernamePasswordAuthenticationToken(
                 "admin",
-                "run-as",
+                AuthorPrincipalResolver.RUN_AS_CREDENTIAL,
                 List.of(new SimpleGrantedAuthority("ROLE_admin"))
         );
         SecurityContextHolder.getContext().setAuthentication(elevated);
@@ -64,7 +65,7 @@ class ScriptCallerTest {
     void authorScopeAndSystemPrincipalsAreNotSignedIn() {
         UsernamePasswordAuthenticationToken author = new UsernamePasswordAuthenticationToken(
                 "admin",
-                "author-scope",
+                AuthorPrincipalResolver.AUTHOR_SCOPE_CREDENTIAL,
                 List.of(new SimpleGrantedAuthority("ROLE_admin"))
         );
         assertThat(ScriptCaller.describe(author))

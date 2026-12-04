@@ -276,7 +276,8 @@ class BundleManifestValidatorTest {
         assertTrue(omitted.issues().stream().anyMatch(issue ->
                 "BINDING_REFRESH_MANUAL".equals(issue.code())
                         && BundleValidationIssue.WARNING.equals(issue.severity())
-                        && issue.message().contains("refresh=manual (default)")));
+                        && issue.message().contains("refresh=manual")
+                        && !issue.message().contains("(default)")));
 
         BundleValidationResult explicit = validator.validate("bind-manual", bindingManifest("manual", ""));
         assertTrue(hasCode(explicit, "BINDING_REFRESH_MANUAL"));
@@ -288,8 +289,17 @@ class BundleManifestValidatorTest {
                         && BundleValidationIssue.WARNING.equals(issue.severity())));
 
         assertFalse(hasCode(validator.validate("bind-sched", bindingManifest("on_schedule", null)), "BINDING_REFRESH_MANUAL"));
+        BundleValidationResult triggerOnly = validator.validate("bind-trigger", bindingManifest("manual", "recalc"));
+        assertTrue(hasCode(triggerOnly, "BINDING_REFRESH_MANUAL"));
+        assertTrue(triggerOnly.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_MANUAL".equals(issue.code())
+                        && issue.message().contains("on_function_success")));
+        BundleValidationResult omittedTrigger = validator.validate("bind-trigger-blank", bindingManifest(null, "recalc"));
+        assertTrue(omittedTrigger.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_MANUAL".equals(issue.code())
+                        && issue.message().contains("on_function_success")));
         assertFalse(hasCode(
-                validator.validate("bind-trigger", bindingManifest("manual", "recalc")),
+                validator.validate("bind-fn", bindingManifest("on_function_success", "recalc")),
                 "BINDING_REFRESH_MANUAL"));
         assertFalse(hasCode(validator.validate("bind-bp", blueprintSqlBindingManifest()), "BINDING_REFRESH_MANUAL"));
     }

@@ -13,6 +13,6 @@ import java.util.Collection;
 public final class SystemOwnerAuthenticationToken extends UsernamePasswordAuthenticationToken {
 
     SystemOwnerAuthenticationToken(String name, Collection<? extends GrantedAuthority> authorities) {
-        super(name, "author-scope", authorities);
+        super(name, AuthorPrincipalResolver.AUTHOR_SCOPE_CREDENTIAL, authorities);
     }
 }

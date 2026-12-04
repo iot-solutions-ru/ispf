@@ -269,7 +269,7 @@ Content-Type: application/json
 
 Пустая строка — не то же самое, что отсутствующее поле. `normalizeRefreshMode` читает пустой токен как `on_schedule`. Задавайте `refresh` явно.
 
-У записи `bindings[]` пакета без `refresh` или с `refresh=manual` и без `triggerFunctionName` проверка пакета даёт предупреждение `BINDING_REFRESH_MANUAL`. Значение по умолчанию остаётся `manual`: после выкладки переменная держит начальное значение, пока её не обновят (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` не превращает это предупреждение в ошибку. `sqlBindings` шаблона применяются как `on_schedule` и предупреждения не дают.
+У записи `bindings[]` пакета без `refresh` или с `refresh=manual` проверка пакета даёт предупреждение `BINDING_REFRESH_MANUAL`, в том числе если задан `triggerFunctionName`: это имя используется только при `refresh=on_function_success`. Значение по умолчанию остаётся `manual`: после выкладки переменная держит начальное значение, пока её не обновят (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` не превращает это предупреждение в ошибку. `sqlBindings` шаблона применяются как `on_schedule` и предупреждения не дают.
 
 Разовое обновление: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (нужно право записи на привязку).
 

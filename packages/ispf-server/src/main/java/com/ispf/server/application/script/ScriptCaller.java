@@ -1,6 +1,7 @@
 package com.ispf.server.application.script;
 
 import com.ispf.server.function.FunctionInvocationScope;
+import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.SystemOwnerAuthenticationToken;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -21,9 +22,6 @@ import java.util.Set;
  * that is not a signed-in caller.
  */
 final class ScriptCaller {
-
-    private static final String AUTHOR_SCOPE = "author-scope";
-    private static final String RUN_AS = "run-as";
 
     private ScriptCaller() {
     }
@@ -63,7 +61,8 @@ final class ScriptCaller {
             return false;
         }
         Object credentials = auth.getCredentials();
-        return !AUTHOR_SCOPE.equals(credentials) && !RUN_AS.equals(credentials);
+        return !AuthorPrincipalResolver.AUTHOR_SCOPE_CREDENTIAL.equals(credentials)
+                && !AuthorPrincipalResolver.RUN_AS_CREDENTIAL.equals(credentials);
     }
 
     static List<String> roleNames(Authentication auth) {

@@ -274,7 +274,7 @@ Content-Type: application/json
 
 A blank string is not the same as an omitted field. `normalizeRefreshMode` reads a blank token as `on_schedule`. Set `refresh` explicitly.
 
-A bundle `bindings[]` entry with `refresh` omitted or `manual`, and no `triggerFunctionName`, is a warning `BINDING_REFRESH_MANUAL`. The stored default stays `manual`: the variable keeps its initial value until something refreshes it (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` does not turn that warning into an error. Blueprint `sqlBindings` are applied as `on_schedule` and do not raise it.
+A bundle `bindings[]` entry with `refresh` omitted or `manual` is a warning `BINDING_REFRESH_MANUAL`, including when `triggerFunctionName` is set: that name is used only when `refresh` is `on_function_success`. The stored default stays `manual`: the variable keeps its initial value until something refreshes it (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` does not turn that warning into an error. Blueprint `sqlBindings` are applied as `on_schedule` and do not raise it.
 
 One-shot update: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (the caller needs write access on the binding).
 

@@ -46,6 +46,10 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
     private static final long UNRESOLVED_AUTHOR_WARN_INTERVAL_MS = 10 * 60 * 1000L;
     private static final int UNRESOLVED_AUTHOR_WARN_KEYS_MAX = 10_000;
     static final String UNOWNED_PRINCIPAL = RESERVED_PRINCIPAL_PREFIX + "unowned";
+    /** Credential on a platform-synthesized author principal. Not a signed-in request. */
+    public static final String AUTHOR_SCOPE_CREDENTIAL = "author-scope";
+    /** Credential on the elevated principal of a {@code runAs} function. Not the original caller. */
+    public static final String RUN_AS_CREDENTIAL = "run-as";
 
     private final ConcurrentMap<String, Long> unresolvedAuthorWarnedAt = new ConcurrentHashMap<>();
 
@@ -267,7 +271,7 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
         if (tenantId.isPresent()) {
             UsernamePasswordAuthenticationToken elevated = new UsernamePasswordAuthenticationToken(
                     normalizedOwner,
-                    "run-as",
+                    RUN_AS_CREDENTIAL,
                     tenantAdminAuthorities()
             );
             elevated.setDetails(new DelegatedTenantAuthenticationDetails(tenantId.get()));
@@ -275,7 +279,7 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
         }
 
         List<GrantedAuthority> authorities = toAuthorities(liveRoles);
-        return new UsernamePasswordAuthenticationToken(normalizedOwner, "run-as", authorities);
+        return new UsernamePasswordAuthenticationToken(normalizedOwner, RUN_AS_CREDENTIAL, authorities);
     }
 
     /**
@@ -318,7 +322,7 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
                         : (!roles.contains(IspfRoles.ADMIN) ? contextTenant : Optional.empty());
                 UsernamePasswordAuthenticationToken token = new UsernamePasswordAuthenticationToken(
                         user.username(),
-                        "author-scope",
+                        AUTHOR_SCOPE_CREDENTIAL,
                         toAuthorities(roles)
                 );
                 effectiveTenant.ifPresent(tenantId ->
@@ -341,7 +345,7 @@ public class AuthorPrincipalResolver implements AuthorInvocationScope {
         warnUnresolvedAuthor(author, contextObjectPath);
         UsernamePasswordAuthenticationToken unprivileged = new UsernamePasswordAuthenticationToken(
                 UNOWNED_PRINCIPAL,
-                "author-scope",
+                AUTHOR_SCOPE_CREDENTIAL,
                 List.of()
         );
         contextTenant.ifPresent(tenantId ->
