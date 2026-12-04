@@ -1,6 +1,8 @@
 package com.ispf.server.application.bundle;
 
 import com.ispf.server.application.bundle.ApplicationBundleDeployService;
+import com.ispf.server.application.data.ApplicationDataStore;
+import com.ispf.server.migration.MigrationLedger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -9,8 +11,11 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -21,6 +26,9 @@ class BundleManifestValidatorTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ApplicationDataStore applicationDataStore;
 
     @Test
     void acceptsWarehouseReferenceBundle() throws Exception {
@@ -225,6 +233,137 @@ class BundleManifestValidatorTest {
                 null,
                 null
         );
+    }
+
+    @Test
+    void newApplicationDoesNotFlagMigrationChecksum() throws Exception {
+        String appId = "mig-new-" + suffix();
+        BundleValidationResult result = validator.validate(appId, migrationManifest("SELECT 1"));
+        assertFalse(hasCode(result, "MIGRATION_EDITED"));
+        assertEquals(BundleValidationResult.OK, result.status(), String.join("; ", result.errors()));
+    }
+
+    @Test
+    void sameSqlAndNewScriptIdPassEditedSqlDoesNot() throws Exception {
+        String appId = "mig-edit-" + suffix();
+        String original = "SELECT 1";
+        applicationDataStore.registerApp(appId, appId, "", "app_" + appId.replace('-', '_'));
+        applicationDataStore.recordMigration(appId, "1.0.0", "init", original);
+
+        BundleValidationResult same = validator.validate(appId, migrationManifest(original));
+        assertFalse(hasCode(same, "MIGRATION_EDITED"), String.join("; ", same.errors()));
+        assertEquals(BundleValidationResult.OK, same.status(), String.join("; ", same.errors()));
+
+        BundleValidationResult dryRun = validator.dryRun(appId, migrationManifest("SELECT 2"));
+        assertEquals(BundleValidationResult.ERROR, dryRun.status());
+        assertTrue(hasCode(dryRun, "MIGRATION_EDITED"));
+        assertTrue(dryRun.errors().stream().anyMatch(error -> error.contains(
+                "Applied migration init was edited; add a new script id instead of changing it")));
+        assertEquals(MigrationLedger.checksum(original), applicationDataStore.appliedMigrationChecksum(appId, "init"));
+
+        BundleValidationResult added = validator.validate(appId, migrationManifest(original, "v2", "SELECT 2"));
+        assertFalse(hasCode(added, "MIGRATION_EDITED"), String.join("; ", added.errors()));
+        assertEquals(BundleValidationResult.OK, added.status(), String.join("; ", added.errors()));
+    }
+
+    @Test
+    void manualBindingRefreshIsAWarningAndStrictDoesNotPromoteIt() throws Exception {
+        assertFalse(BundleManifestValidator.SHIP_CANON_CODES.contains("BINDING_REFRESH_MANUAL"));
+
+        BundleValidationResult omitted = validator.validate("bind-manual", bindingManifest(null, null));
+        assertEquals(BundleValidationResult.OK, omitted.status(), String.join("; ", omitted.errors()));
+        assertTrue(hasCode(omitted, "BINDING_REFRESH_MANUAL"));
+        assertTrue(omitted.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_MANUAL".equals(issue.code())
+                        && BundleValidationIssue.WARNING.equals(issue.severity())
+                        && issue.message().contains("refresh=manual (default)")));
+
+        BundleValidationResult explicit = validator.validate("bind-manual", bindingManifest("manual", ""));
+        assertTrue(hasCode(explicit, "BINDING_REFRESH_MANUAL"));
+
+        BundleValidationResult strict = validator.validate("bind-manual", bindingManifest(null, null), true);
+        assertEquals(BundleValidationResult.OK, strict.status(), String.join("; ", strict.errors()));
+        assertTrue(strict.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_MANUAL".equals(issue.code())
+                        && BundleValidationIssue.WARNING.equals(issue.severity())));
+
+        assertFalse(hasCode(validator.validate("bind-sched", bindingManifest("on_schedule", null)), "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(
+                validator.validate("bind-trigger", bindingManifest("manual", "recalc")),
+                "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(validator.validate("bind-bp", blueprintSqlBindingManifest()), "BINDING_REFRESH_MANUAL"));
+    }
+
+    private ApplicationBundleDeployService.BundleManifest migrationManifest(String sql) throws Exception {
+        return migrationManifest(sql, null, null);
+    }
+
+    private ApplicationBundleDeployService.BundleManifest migrationManifest(
+            String sql,
+            String extraId,
+            String extraSql
+    ) throws Exception {
+        String extra = extraId == null
+                ? ""
+                : ", {\"id\": \"" + extraId + "\", \"sql\": \"" + extraSql + "\"}";
+        return objectMapper.readValue("""
+                {
+                  "version": "1.0.0",
+                  "displayName": "Migrations",
+                  "schemaName": "app_mig_check",
+                  "migrations": [
+                    {"id": "init", "sql": "%s"}%s
+                  ]
+                }
+                """.formatted(sql, extra), ApplicationBundleDeployService.BundleManifest.class);
+    }
+
+    private ApplicationBundleDeployService.BundleManifest bindingManifest(String refresh, String trigger)
+            throws Exception {
+        String refreshField = refresh == null ? "" : ", \"refresh\": \"" + refresh + "\"";
+        String triggerField = trigger == null ? "" : ", \"triggerFunctionName\": \"" + trigger + "\"";
+        return objectMapper.readValue("""
+                {
+                  "version": "1.0.0",
+                  "displayName": "Bindings",
+                  "schemaName": "app_bind_check",
+                  "bindings": [{
+                    "objectPath": "root.platform.devices.demo",
+                    "variable": "value",
+                    "query": "SELECT 1 AS value"%s%s
+                  }]
+                }
+                """.formatted(refreshField, triggerField), ApplicationBundleDeployService.BundleManifest.class);
+    }
+
+    private ApplicationBundleDeployService.BundleManifest blueprintSqlBindingManifest() throws Exception {
+        return objectMapper.readValue("""
+                {
+                  "version": "1.0.0",
+                  "displayName": "Blueprint bindings",
+                  "schemaName": "app_bp_bind",
+                  "blueprints": [{
+                    "name": "tank-v1",
+                    "type": "INSTANCE",
+                    "targetObjectType": "CUSTOM",
+                    "sqlBindings": [{
+                      "variable": "level",
+                      "query": "SELECT 1 AS value",
+                      "dataSourcePath": "root.platform.data-sources.app",
+                      "refreshIntervalMs": 5000,
+                      "valueField": "value"
+                    }]
+                  }]
+                }
+                """, ApplicationBundleDeployService.BundleManifest.class);
+    }
+
+    private static boolean hasCode(BundleValidationResult result, String code) {
+        return result.issues() != null && result.issues().stream().anyMatch(issue -> code.equals(issue.code()));
+    }
+
+    private static String suffix() {
+        return UUID.randomUUID().toString().substring(0, 8);
     }
 
     private ApplicationBundleDeployService.BundleManifest readBundle(String resource) throws Exception {

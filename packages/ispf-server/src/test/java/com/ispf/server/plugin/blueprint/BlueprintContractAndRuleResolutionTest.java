@@ -266,6 +266,9 @@ class BlueprintContractAndRuleResolutionTest {
         @SuppressWarnings("unchecked")
         org.springframework.beans.factory.ObjectProvider<com.ispf.server.application.bundle.BundleSchemaValidator> schemaProvider =
                 mock(org.springframework.beans.factory.ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.ispf.server.application.data.ApplicationDataStore> dataStoreProvider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
         ObjectManager objectManager = mock(ObjectManager.class);
         when(omProvider.getIfAvailable()).thenReturn(objectManager);
         when(objectManager.tree()).thenReturn(new ObjectTree());
@@ -277,7 +280,8 @@ class BlueprintContractAndRuleResolutionTest {
                 mock(com.ispf.server.application.bundle.ApplicationBundleSnapshotStore.class),
                 new tools.jackson.databind.ObjectMapper(),
                 omProvider,
-                schemaProvider
+                schemaProvider,
+                dataStoreProvider
         );
 
         ApplicationBundleDeployService.BundleBlueprint badMixin = new ApplicationBundleDeployService.BundleBlueprint(

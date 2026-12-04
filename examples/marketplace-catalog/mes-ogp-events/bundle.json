@@ -152,11 +152,11 @@
           "description": "Machine stopped",
           "group": "telemetry",
           "schema": {
-            "name": "boolValue",
+            "name": "integerValue",
             "fields": [
               {
                 "name": "value",
-                "type": "BOOLEAN"
+                "type": "INTEGER"
               }
             ]
           },
@@ -164,17 +164,17 @@
           "writable": false,
           "defaultValue": {
             "schema": {
-              "name": "boolValue",
+              "name": "integerValue",
               "fields": [
                 {
                   "name": "value",
-                  "type": "BOOLEAN"
+                  "type": "INTEGER"
                 }
               ]
             },
             "rows": [
               {
-                "value": false
+                "value": 0
               }
             ]
           }
@@ -352,11 +352,11 @@
           "description": "Stopped",
           "group": "telemetry",
           "schema": {
-            "name": "boolValue",
+            "name": "integerValue",
             "fields": [
               {
                 "name": "value",
-                "type": "BOOLEAN"
+                "type": "INTEGER"
               }
             ]
           },
@@ -364,17 +364,17 @@
           "writable": false,
           "defaultValue": {
             "schema": {
-              "name": "boolValue",
+              "name": "integerValue",
               "fields": [
                 {
                   "name": "value",
-                  "type": "BOOLEAN"
+                  "type": "INTEGER"
                 }
               ]
             },
             "rows": [
               {
-                "value": false
+                "value": 0
               }
             ]
           }
@@ -1739,17 +1739,6 @@
     },
     {
       "objectPath": "root.platform.singleton-blueprints.mes-ogp-events-hub-v1",
-      "variable": "windingRoll",
-      "query": "SELECT winding_roll AS v FROM machine_state WHERE id = 1",
-      "refresh": "on_function_success",
-      "refreshIntervalMs": 1000,
-      "valueField": "v",
-      "triggerObjectPath": "root.platform.singleton-blueprints.mes-ogp-events-hub-v1",
-      "triggerFunctionName": "ogp_simulateSignal,ogp_seedDemoStage",
-      "enabled": true
-    },
-    {
-      "objectPath": "root.platform.singleton-blueprints.mes-ogp-events-hub-v1",
       "variable": "speedMpm",
       "query": "SELECT speed_mpm AS v FROM machine_state WHERE id = 1",
       "refresh": "on_function_success",
@@ -1772,14 +1761,6 @@
     },
     {
       "objectPath": "root.platform.devices.ogp-line-01",
-      "variable": "windingRoll",
-      "query": "SELECT winding_roll AS v FROM machine_state WHERE id = 1",
-      "refreshIntervalMs": 2000,
-      "valueField": "v",
-      "enabled": true
-    },
-    {
-      "objectPath": "root.platform.devices.ogp-line-01",
       "variable": "speedMpm",
       "query": "SELECT CASE WHEN machine_stop THEN 0 ELSE speed_mpm END AS v FROM machine_state WHERE id = 1",
       "refreshIntervalMs": 2000,
@@ -1797,15 +1778,7 @@
     {
       "objectPath": "root.platform.devices.ogp-line-01",
       "variable": "machineStop",
-      "query": "SELECT machine_stop AS v FROM machine_state WHERE id = 1",
-      "refreshIntervalMs": 2000,
-      "valueField": "v",
-      "enabled": true
-    },
-    {
-      "objectPath": "root.platform.devices.ogp-line-01",
-      "variable": "lastMachineEventLabel",
-      "query": "SELECT last_event_label AS v FROM machine_state WHERE id = 1",
+      "query": "SELECT CASE WHEN machine_stop THEN 1 ELSE 0 END AS v FROM machine_state WHERE id = 1",
       "refreshIntervalMs": 2000,
       "valueField": "v",
       "enabled": true

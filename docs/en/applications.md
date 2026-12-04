@@ -55,7 +55,7 @@ Content-Type: application/json
 }
 ```
 
-- An applied migration is immutable. The server stores a SHA-256 checksum of the SQL (UTF-8) under the script `id`, not under the manifest `version`. Sending the same `id` with the same SQL again is safe: the script is skipped. Editing the SQL of an `id` that already ran is rejected at deploy (`Applied migration <id> was edited; add a new script id instead of changing it`). Add a new script with a new `id`. `validate_bundle` and `dry_run_deploy` do not compare that checksum yet.
+- An applied migration is immutable. The server stores a SHA-256 checksum of the SQL (UTF-8) under the script `id`, not under the manifest `version`. Sending the same `id` with the same SQL again is safe: the script is skipped. Editing the SQL of an `id` that already ran is rejected by `POST .../bundle/validate` (including `dryRun=true`) and by `deploy` (`MIGRATION_EDITED`: `Applied migration <id> was edited; add a new script id instead of changing it`). Nothing is written when that check fails. Add a new script with a new `id`.
 - DDL guards prevent application scripts from modifying system tables (`applications`, `object_nodes`, `workflow_*`, etc.). When `tablePrefix` is set, all created tables must start with that prefix.
 - Check migration status: `GET /api/v1/applications/myapp/data/status`.
 
@@ -274,9 +274,11 @@ Content-Type: application/json
 
 A blank string is not the same as an omitted field. `normalizeRefreshMode` reads a blank token as `on_schedule`. Set `refresh` explicitly.
 
+A bundle `bindings[]` entry with `refresh` omitted or `manual`, and no `triggerFunctionName`, is a warning `BINDING_REFRESH_MANUAL`. The stored default stays `manual`: the variable keeps its initial value until something refreshes it (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` does not turn that warning into an error. Blueprint `sqlBindings` are applied as `on_schedule` and do not raise it.
+
 One-shot update: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (the caller needs write access on the binding).
 
-A tree SQL binding writes a number (`DOUBLE`) only. Encode a status as a number (for example `0`..`4`) and keep the labels in the UI. A string column is not stored: the variable keeps its last value with `quality=BAD`, the server logs a warning, and the failure is counted. If the target variable does not exist yet, the binding creates it as `DOUBLE` with initial `0`. If a refresh query fails or returns no usable numeric value, the variable retains its last value marked with `quality=BAD` (counted in `ispf.sql_binding.refresh_failures.total{reason}`) rather than overwriting with a false `0`.
+A tree SQL binding writes a number (`DOUBLE`) only. Encode a status as a number (for example `0`..`4`) and keep the labels in the UI. Creating one onto an existing non-numeric variable (for example `STRING`) is HTTP 400. A string column is not stored: the variable keeps its last value with `quality=BAD`, the server logs a warning, and the failure is counted. If the target variable does not exist yet, the binding creates it as `DOUBLE` with initial `0`. If a refresh query fails or returns no usable numeric value, the variable retains its last value marked with `quality=BAD` (counted in `ispf.sql_binding.refresh_failures.total{reason}`) rather than overwriting with a false `0`.
 
 ---
 

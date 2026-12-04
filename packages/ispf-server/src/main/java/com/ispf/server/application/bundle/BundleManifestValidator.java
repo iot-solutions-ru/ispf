@@ -4,10 +4,12 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.plugin.blueprint.BlueprintCatalogRoots;
 import com.ispf.plugin.blueprint.BlueprintType;
+import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.license.CommercialLicenseException;
+import com.ispf.server.migration.MigrationLedger;
 import com.ispf.server.object.ObjectManager;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -61,6 +63,7 @@ public class BundleManifestValidator {
     private final ObjectMapper objectMapper;
     private final ObjectProvider<ObjectManager> objectManagerProvider;
     private final ObjectProvider<BundleSchemaValidator> schemaValidatorProvider;
+    private final ObjectProvider<ApplicationDataStore> applicationDataStoreProvider;
 
     public BundleManifestValidator(
             FunctionScriptValidator scriptValidator,
@@ -69,7 +72,8 @@ public class BundleManifestValidator {
             ApplicationBundleSnapshotStore snapshotStore,
             ObjectMapper objectMapper,
             ObjectProvider<ObjectManager> objectManagerProvider,
-            ObjectProvider<BundleSchemaValidator> schemaValidatorProvider
+            ObjectProvider<BundleSchemaValidator> schemaValidatorProvider,
+            ObjectProvider<ApplicationDataStore> applicationDataStoreProvider
     ) {
         this.scriptValidator = scriptValidator;
         this.dependencyVerifier = dependencyVerifier;
@@ -78,6 +82,7 @@ public class BundleManifestValidator {
         this.objectMapper = objectMapper;
         this.objectManagerProvider = objectManagerProvider;
         this.schemaValidatorProvider = schemaValidatorProvider;
+        this.applicationDataStoreProvider = applicationDataStoreProvider;
     }
 
     public BundleValidationResult validate(String appId, ApplicationBundleDeployService.BundleManifest manifest) {
@@ -163,7 +168,7 @@ public class BundleManifestValidator {
         validateMinimumContent(manifest, builder);
 
         String tablePrefix = manifest.tablePrefix() != null ? manifest.tablePrefix() : "";
-        validateMigrations(manifest, tablePrefix, builder);
+        validateMigrations(appId, manifest, tablePrefix, builder);
         validateFunctions(manifest, builder);
         validateBindings(manifest, builder);
         validateEvents(manifest, builder);
@@ -280,6 +285,7 @@ public class BundleManifestValidator {
     }
 
     private void validateMigrations(
+            String appId,
             ApplicationBundleDeployService.BundleManifest manifest,
             String tablePrefix,
             BundleValidationResult.Builder builder
@@ -287,7 +293,15 @@ public class BundleManifestValidator {
         if (manifest.migrations() == null) {
             return;
         }
+        ApplicationDataStore dataStore = applicationDataStore();
+        boolean appExists = dataStore != null
+                && appId != null
+                && !appId.isBlank()
+                && dataStore.findApp(appId).isPresent();
+        int index = 0;
         for (ApplicationBundleDeployService.BundleMigration migration : manifest.migrations()) {
+            String path = "migrations[" + index + "]";
+            index++;
             if (migration.id() == null || migration.id().isBlank()) {
                 builder.addError("migration: id is required (use {id, sql} objects, not declarative column schemas)");
                 continue;
@@ -301,7 +315,26 @@ public class BundleManifestValidator {
             } catch (Exception ex) {
                 builder.addError("migration " + migration.id() + ": " + ex.getMessage());
             }
+            if (!appExists) {
+                continue;
+            }
+            String stored = dataStore.appliedMigrationChecksum(appId, migration.id());
+            try {
+                MigrationLedger.requireUnchanged(migration.id(), stored, migration.sql());
+            } catch (IllegalStateException ex) {
+                builder.addIssue(BundleValidationIssue.error(
+                        "MIGRATION_EDITED",
+                        path,
+                        ex.getMessage(),
+                        "Add a new migration id. Sending the same id with the same SQL again is safe.",
+                        BundleValidationIssue.DOC_BUNDLE
+                ));
+            }
         }
+    }
+
+    private ApplicationDataStore applicationDataStore() {
+        return applicationDataStoreProvider != null ? applicationDataStoreProvider.getIfAvailable() : null;
     }
 
     private void validateFunctions(
@@ -417,8 +450,37 @@ public class BundleManifestValidator {
                         "BINDING_QUERY_REQUIRED", path, "query is required",
                         "Set bindings[].query to a SELECT.", BundleValidationIssue.DOC_BUNDLE));
             }
+            warnManualBindingRefresh(binding, path, index, builder);
             index++;
         }
+    }
+
+    /**
+     * Bundle {@code bindings[]} with no {@code refresh} are stored as {@code manual}
+     * ({@code BundleTreeArtifactsApplier}). Blueprint {@code sqlBindings} have no refresh
+     * field and are applied as {@code on_schedule}, so they are not warned here.
+     * The default stays {@code manual}: this is a warning, and it is not a ship-canon code.
+     */
+    private static void warnManualBindingRefresh(
+            ApplicationBundleDeployService.BundleSqlBinding binding,
+            String path,
+            int index,
+            BundleValidationResult.Builder builder
+    ) {
+        String refresh = binding.refresh() == null ? "" : binding.refresh().trim();
+        boolean manual = refresh.isEmpty() || "manual".equals(refresh);
+        if (!manual || !isBlank(binding.triggerFunctionName())) {
+            return;
+        }
+        builder.addIssue(BundleValidationIssue.warning(
+                "BINDING_REFRESH_MANUAL",
+                path,
+                "bindings[" + index + "] has refresh=manual (default): the variable will not refresh by itself. "
+                        + "Set refresh=on_schedule (+refreshIntervalMs), on_event or on_function_success.",
+                "POST /api/v1/sql-bindings/by-path/refresh updates it once. "
+                        + "on_function_success also needs triggerFunctionName.",
+                BundleValidationIssue.DOC_BUNDLE
+        ));
     }
 
     /**

@@ -274,7 +274,17 @@ Often invoked from a binding: `call(@/fn/dispatchTelemetry, @/lastIngress)`.
 
 Body — JSON with a `steps` array. Same engine as [applications](applications.md), but saved on the object via Inspector / `PUT .../functions`.
 
-Script variables: `input` (invoke fields), `app` (`id` only), plus `var` from steps. There is no `caller`. See [Who may invoke a function](#who-may-invoke-a-function). Substitutions: `"${input.orderId}"`, `"$row.count"`, `"${item.name}"` in `map`.
+Script variables: `input` (invoke fields), `app` (`id` of the application; empty for an object script), `caller`, plus `var` from steps. See [Who may invoke a function](#who-may-invoke-a-function). Substitutions: `"${input.orderId}"`, `"${caller.username}"`, `"$row.count"`, `"${item.name}"` in `map`. `caller` is bound by the engine. `FunctionScriptValidator` treats it as a built-in name, not an unknown variable.
+
+`caller` is the signed-in account that started the call, read from the server authentication context **before** any `runAs` elevation. It is not a field of `input`. An input property named `caller` or `actor` does not replace it, and a nested `invoke_function` sees the same `caller`.
+
+| Field | Meaning |
+|-------|---------|
+| `username` | Account name. Empty when nobody is signed in. |
+| `roles` | Role names, without the `ROLE_` prefix. |
+| `authenticated` | `true` only for a signed-in request. |
+
+A schedule, workflow, or other platform tick that runs with the artifact owner's permissions still has `authenticated` `false` and an empty `username`. Record the author of an action from `caller.username`. Do not trust `input.actor`, or any other input field, for permission or audit: the caller of the function can send any string.
 
 The script **must** end with a `return` step (or an early `return` from a `when`/`if` branch).
 
@@ -698,9 +708,7 @@ If the object already has `sourceType=script|java` with a body — the applicati
 
 `invokeRoles` on the descriptor is a server-side allow-list. In a bundle it is `functions[].descriptor.invokeRoles` (`BundleDeployFunctionInvokeRolesTest`). When the list is non-empty, the caller must hold one of those roles as well as the object's invoke permission. An empty or omitted list does not add this check.
 
-Do not take a user name or a role from the function input and treat it as authorization. A script sees `input` (the invoke fields) and `app` (`id` only). It does not see the signed-in user. A field named `actor` in the input does not change who the server authorized.
-
-Passing the authenticated caller into the script (a `caller` value taken from the invoker, before any `runAs` elevation) is a separate change. It is not in this release. Until then, `invokeRoles` is how a mutating function limits who may call it.
+Do not take a user name or a role from the function input and treat it as authorization. A script sees `input` (the invoke fields), `app` (`id` only), and `caller` (the signed-in account that started the call, before any `runAs` elevation). A field named `actor` in the input does not change who the server authorized. `invokeRoles` still limits who may call a mutating function.
 
 ```json
 "descriptor": {

@@ -9,13 +9,16 @@ public record PlatformLicenseInfo(
         String tier,
         String expiresAt,
         boolean valid,
-        String message
+        String message,
+        boolean requireSignedBundles,
+        boolean publicKeyConfigured
 ) {
     public static PlatformLicenseInfo from(
             InstallationIdService installationIdService,
             CommercialLicenseProperties properties,
             PlatformLicenseStatus status
     ) {
+        String publicKeyPem = properties.getPublicKeyPem();
         return new PlatformLicenseInfo(
                 installationIdService.ensureInstallationId(),
                 properties.isEnforce(),
@@ -23,7 +26,9 @@ public record PlatformLicenseInfo(
                 status.tier(),
                 status.expiresAt(),
                 status.valid(),
-                status.message()
+                status.message(),
+                properties.isRequireSignedBundles(),
+                publicKeyPem != null && !publicKeyPem.isBlank()
         );
     }
 }

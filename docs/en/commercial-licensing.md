@@ -22,6 +22,7 @@ ispf:
     data-dir: ${ISPF_DATA_DIR:./data}
     public-key-pem: ${ISPF_LICENSE_PUBLIC_KEY_PEM:}
     enforce: ${ISPF_LICENSE_ENFORCE:false}
+    require-signed-bundles: ${ISPF_LICENSE_REQUIRE_SIGNED_BUNDLES:false}
 ```
 
 | Variable | Purpose |
@@ -29,6 +30,9 @@ ispf:
 | `ISPF_DATA_DIR` | Directory for `.ispf-installation-id` |
 | `ISPF_LICENSE_PUBLIC_KEY_PEM` | Vendor RSA public key PEM (multiple consecutive PEM blocks allowed for rotation) |
 | `ISPF_LICENSE_ENFORCE` | `true` — invalid bundle/driver/platform license blocks deploy / pack load / **server start** |
+| `ISPF_LICENSE_REQUIRE_SIGNED_BUNDLES` | `true` — a bundle without a valid `license` block is rejected |
+
+If `require-signed-bundles` is `true`, `public-key-pem` must be set. Otherwise no bundle can be verified. In Docker Compose put the PEM on one line in the env file (spaces instead of newlines). A multi-line PEM in `env_file` often never reaches the process. On the `local` and `test` profiles startup logs a warning and still boots. Outside those profiles, `ispf.security.strict-startup=true` refuses to boot. `GET /api/v1/platform/license` returns `requireSignedBundles` and `publicKeyConfigured` and does not return the key.
 
 ## Installation ID
 
@@ -40,7 +44,7 @@ GET /api/v1/platform/installation-id
 
 Admin passes `installationId` to the vendor to issue a license.
 
-License status (admin): `GET /api/v1/platform/license` — mode, tier, valid, enforce, installationId. Card in Web Console: **System → Metrics**.
+License status (admin): `GET /api/v1/platform/license` — mode, tier, valid, enforce, installationId, `requireSignedBundles`, `publicKeyConfigured`. The response does not include the public key. Card in Web Console: **System → Metrics**.
 
 ## Platform license file (`platform-license.json`)
 

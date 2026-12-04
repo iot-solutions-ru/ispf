@@ -17,12 +17,20 @@ import java.util.Set;
  * Logs production-hardening warnings when unsafe defaults are active outside local/test.
  * With {@code ispf.security.strict-startup=true}, hard violations refuse startup.
  * Default users (admin/admin) in local/dev are intentional and are not flagged.
+ * <p>
+ * {@code require-signed-bundles} with an empty public key is checked on every profile,
+ * including {@code local} and {@code test}. That case only refuses startup outside those
+ * profiles, and only when strict startup is on.
  */
 @Component
 public class StartupSecurityGuard {
 
     private static final Logger log = LoggerFactory.getLogger(StartupSecurityGuard.class);
     private static final Set<String> RELAXED_PROFILES = Set.of("local", "test");
+    static final String SIGNED_BUNDLES_WITHOUT_KEY =
+            "ispf.license.require-signed-bundles=true but ispf.license.public-key-pem is blank: "
+                    + "no bundle can be verified. Set ISPF_LICENSE_PUBLIC_KEY_PEM (single-line PEM) "
+                    + "or set ISPF_LICENSE_REQUIRE_SIGNED_BUNDLES=false";
 
     private final Environment environment;
     private final CommercialLicenseProperties licenseProperties;
@@ -43,11 +51,22 @@ public class StartupSecurityGuard {
 
     @EventListener(ApplicationReadyEvent.class)
     public void warnOnUnsafeDefaults() {
+        String signedWithoutKey = signedBundlesWithoutKey();
         if (isRelaxedProfile()) {
+            if (signedWithoutKey != null) {
+                log.warn(
+                        "Startup security guard (profiles={}): {}",
+                        Arrays.toString(environment.getActiveProfiles()),
+                        signedWithoutKey
+                );
+            }
             return;
         }
         List<String> hard = new ArrayList<>();
         List<String> soft = new ArrayList<>();
+        if (signedWithoutKey != null) {
+            hard.add(signedWithoutKey);
+        }
         if (!licenseProperties.isEnforce()) {
             soft.add("ispf.license.enforce=false (unsigned/open analytics & driver packs may load)");
         }
@@ -88,6 +107,17 @@ public class StartupSecurityGuard {
                 Arrays.toString(environment.getActiveProfiles()),
                 String.join("; ", warnings)
         );
+    }
+
+    private String signedBundlesWithoutKey() {
+        if (!licenseProperties.isRequireSignedBundles()) {
+            return null;
+        }
+        String pem = licenseProperties.getPublicKeyPem();
+        if (pem != null && !pem.isBlank()) {
+            return null;
+        }
+        return SIGNED_BUNDLES_WITHOUT_KEY;
     }
 
     private boolean isRelaxedProfile() {
