@@ -160,7 +160,7 @@ The stored `actionJson` is not valid JSON, so the type cannot be checked against
 
 **Cause.** `ISPF_REDIS_ENABLED=true` while nothing answers on the Redis address. `management.health.redis.enabled` follows that flag. On a single node the platform default is `false`, and Redis is not required. `docker-compose.vps-single.yml` used to force `ISPF_REDIS_ENABLED=true` in `environment:`, which overrides `env_file`. That line is gone: the value comes from `ispf-server.env` or stays `false`. A cluster still sets the flag (`docker-compose.vps-cluster.yml`); path interest needs Redis to answer PING.
 
-**Fix.** On one node, set `ISPF_REDIS_ENABLED=false` in `ispf-server.env` (or delete the key) and recreate the container (`docker compose up -d --force-recreate`). `docker restart` does not reload `environment` or `env_file`. On a cluster, start Redis and point `ISPF_REDIS_HOST` at it. `vps-single-rollout.sh` writes `ISPF_REDIS_ENABLED=false` only when the key is absent and nothing is listening on `127.0.0.1:6379`.
+**Fix.** On one node, set `ISPF_REDIS_ENABLED=false` in `ispf-server.env` (or delete the key) and recreate the container (`docker compose up -d --force-recreate`). `docker restart` does not reload `environment` or `env_file`. On a cluster, start Redis and point `ISPF_REDIS_HOST` at it. When the key is absent, `vps-single-rollout.sh` writes `ISPF_REDIS_ENABLED=true` if something is already listening on `127.0.0.1:6379`, and `false` otherwise.
 
 <a id="https-response-cut-off"></a>
 
@@ -183,7 +183,7 @@ Repeat without `--http1.1`. If the host writes the full size and the client stop
 
 **MTU.** From the client, `ping -M do -s 1372 <host>`. Loss means the tunnel MTU/MSS is too high (`iptables -t mangle … --clamp-mss-to-pmtu`).
 
-**What the templates do.** The public nginx files (`nginx-ispf.conf`, `nginx-vps-ssl.conf`, `nginx-vps-single.conf`, `nginx-vps-cluster.conf`) gzip JSON (`gzip_types application/json`, level 5, from 1024 bytes). Tokens travel in `Authorization`, not in a cookie, so this gzip is not a BREACH problem of the usual kind. After editing a live server: `nginx -t && nginx -s reload`, then `curl --compressed -H 'Accept-Encoding: gzip' -I …` shows `Content-Encoding: gzip`. A host with no nginx can set `ISPF_SERVER_COMPRESSION_ENABLED=true` (`server.compression.enabled`). That property defaults to `false`; the split deploy compresses at nginx. An SSH tunnel (`ssh -N -L 18080:127.0.0.1:8080 user@host`, MCP at `http://127.0.0.1:18080/api/v1/ai/mcp`) keeps the body inside the tunnel.
+**What the templates do.** The public nginx files (`nginx-ispf.conf`, `nginx-vps-ssl.conf`, `nginx-vps-single.conf`, `nginx-vps-cluster.conf`) gzip JSON (`gzip_types application/json`, level 5, from 1024 bytes). gzip over TLS is acceptable on these routes: the body does not reflect request input next to a secret (BREACH). After editing a live server: `nginx -t && nginx -s reload`, then `curl --compressed -H 'Accept-Encoding: gzip' -I …` shows `Content-Encoding: gzip`. A host with no nginx can set `ISPF_SERVER_COMPRESSION_ENABLED=true` (`server.compression.enabled`). That property defaults to `false`; the split deploy compresses at nginx. An SSH tunnel (`ssh -N -L 18080:127.0.0.1:8080 user@host`, MCP at `http://127.0.0.1:18080/api/v1/ai/mcp`) keeps the body inside the tunnel.
 
 ## Related
 

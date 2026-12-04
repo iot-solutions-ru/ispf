@@ -37,7 +37,7 @@ Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vp
 | Thread diagnostics | [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) |
 | Build + SCP staging | [`deploy/vps-deploy-direct.ps1`](../../deploy/vps-deploy-direct.ps1) |
 
-**Important:** on Docker stand do not use [`apply-platform-update.sh`](../../deploy/apply-platform-update.sh) — it is for systemd. After env change — recreate container, not `docker restart`. `vps-single-rollout.sh` fixes the data-directory owner (uid `10001`) before `docker compose up` unless `ISPF_SKIP_CHOWN=1`.
+**Important:** on Docker stand do not use [`apply-platform-update.sh`](../../deploy/apply-platform-update.sh) — it is for systemd. After env change — recreate container, not `docker restart`. `vps-single-rollout.sh` fixes the data-directory owner (uid `10001`, the whole tree) before it replaces the jar or removes containers, unless `ISPF_SKIP_CHOWN=1`. If Redis is already listening and `ISPF_REDIS_ENABLED` is unset, the rollout writes `true`.
 
 Migration from multi-replica: `vps-single-rollout.sh`. Back to cluster: [cluster](cluster.md).
 

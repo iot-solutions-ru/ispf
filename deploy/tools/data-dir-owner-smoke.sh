@@ -10,9 +10,13 @@ BIN="$TMP/bin"
 DATA="$TMP/data"
 mkdir -p "$BIN" "$DATA" "$TMP/install"
 
-cat >"$BIN/stat" <<'EOF'
+cat >"$BIN/find" <<'EOF'
 #!/bin/sh
-echo "${FAKE_UID:?FAKE_UID is required}"
+# find "$dir" ! -uid 10001 -print -quit
+if [ "${FAKE_FOREIGN:-}" = "1" ]; then
+  printf '%s\n' "${FAKE_FOREIGN_PATH:-$1/ui-packs/not-owned}"
+fi
+exit 0
 EOF
 cat >"$BIN/chown" <<'EOF'
 #!/bin/sh
@@ -26,10 +30,11 @@ if [ "${DOCKER_FAIL:-}" = "1" ]; then
 fi
 exit 0
 EOF
-chmod +x "$BIN/stat" "$BIN/chown" "$BIN/docker"
+chmod +x "$BIN/find" "$BIN/chown" "$BIN/docker"
 
 export PATH="$BIN:$PATH"
-export FAKE_UID=0
+export FAKE_FOREIGN=1
+export FAKE_FOREIGN_PATH="$DATA/ui-packs/not-owned"
 export CHOWN_LOG="$TMP/chown.log"
 export DOCKER_LOG="$TMP/docker.log"
 : >"$CHOWN_LOG"
@@ -38,20 +43,21 @@ export DOCKER_LOG="$TMP/docker.log"
 # shellcheck disable=SC1091
 ISPF_ROLLOUT_LIB_ONLY=1 source "$ROOT/deploy/vps-single-rollout.sh"
 
-echo "wrong owner is chowned to 10001"
-FAKE_UID=0
+echo "nested foreign file is chowned to 10001"
+FAKE_FOREIGN=1
 : >"$CHOWN_LOG"
-ensure_data_dir_owner "$DATA"
+out="$(ensure_data_dir_owner "$DATA")"
 grep -q -- '-R 10001:10001 ' "$CHOWN_LOG"
+grep -q 'ui-packs/not-owned' <<<"$out"
 
-echo "correct owner is left alone"
-FAKE_UID=10001
+echo "tree owned by 10001 is left alone"
+FAKE_FOREIGN=0
 : >"$CHOWN_LOG"
 ensure_data_dir_owner "$DATA"
 [[ ! -s "$CHOWN_LOG" ]]
 
 echo "ISPF_SKIP_CHOWN=1 warns and does not chown"
-FAKE_UID=0
+FAKE_FOREIGN=1
 : >"$CHOWN_LOG"
 ISPF_SKIP_CHOWN=1 ensure_data_dir_owner "$DATA"
 [[ ! -s "$CHOWN_LOG" ]]
@@ -68,17 +74,16 @@ printf 'ISPF_REDIS_ENABLED=true\n' >"$INSTALL_ROOT/ispf-server.env"
 ensure_single_node_redis_opt_in
 grep -q '^ISPF_REDIS_ENABLED=true$' "$INSTALL_ROOT/ispf-server.env"
 
-echo "listening Redis does not invent a false flag"
+echo "listening Redis is kept enabled"
 rm -f "$INSTALL_ROOT/ispf-server.env"
 redis_listening_on_localhost() { return 0; }
-ensure_single_node_redis_opt_in
-if [[ -f "$INSTALL_ROOT/ispf-server.env" ]] && grep -q '^ISPF_REDIS_ENABLED=' "$INSTALL_ROOT/ispf-server.env"; then
-  echo "FAIL: Redis key was written while the port was open" >&2
-  exit 1
-fi
+out="$(ensure_single_node_redis_opt_in)"
+printf '%s\n' "$out"
+grep -q 'setting ISPF_REDIS_ENABLED=true' <<<"$out"
+grep -q '^ISPF_REDIS_ENABLED=true$' "$INSTALL_ROOT/ispf-server.env"
 
-echo "check-data-dir rejects a foreign owner before docker"
-FAKE_UID=0
+echo "check-data-dir rejects a nested foreign file before docker"
+FAKE_FOREIGN=1
 : >"$DOCKER_LOG"
 if bash "$ROOT/deploy/tools/check-data-dir.sh" "$DATA"; then
   echo "FAIL: foreign owner was accepted" >&2
@@ -86,11 +91,12 @@ if bash "$ROOT/deploy/tools/check-data-dir.sh" "$DATA"; then
 fi
 [[ ! -s "$DOCKER_LOG" ]]
 
-echo "check-data-dir probes write as uid 10001"
-FAKE_UID=10001
+echo "check-data-dir probes write as uid 10001 with the compose JRE image"
+FAKE_FOREIGN=0
 : >"$DOCKER_LOG"
 ISPF_DATA_DIR_DOCKER="$BIN/docker" bash "$ROOT/deploy/tools/check-data-dir.sh" "$DATA"
 grep -q -- '--user 10001:10001' "$DOCKER_LOG"
+grep -q 'eclipse-temurin:25-jre-jammy' "$DOCKER_LOG"
 grep -q 'touch /d/.w' "$DOCKER_LOG"
 
 echo "check-data-dir fails when the write probe fails"

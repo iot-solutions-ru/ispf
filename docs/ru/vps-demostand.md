@@ -44,4 +44,4 @@ GET /api/v1/platform/effective-config
 | Перевести фоновые драйверы стенда в экономный режим опроса | [`deploy/vps-demostand-tune-drivers.sh`](../../deploy/vps-demostand-tune-drivers.sh) |
 | Снять профиль потоков JVM при анализе нагрузки на CPU | [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) |
 
-> **Напоминание:** после любого изменения файла окружения `.env` обязательно пересоздавайте контейнер (`docker compose up -d --force-recreate`), так как обычный `docker restart` не подхватывает новые переменные окружения. `vps-single-rollout.sh` перед `docker compose up` выставляет владельца каталога данных (uid `10001`), если не задан `ISPF_SKIP_CHOWN=1`.
+> **Напоминание:** после любого изменения файла окружения `.env` обязательно пересоздавайте контейнер (`docker compose up -d --force-recreate`), так как обычный `docker restart` не подхватывает новые переменные окружения. `vps-single-rollout.sh` выставляет владельца всего каталога данных (uid `10001`) до замены JAR и удаления контейнеров, если не задан `ISPF_SKIP_CHOWN=1`. Если Redis уже слушает порт, а `ISPF_REDIS_ENABLED` не задан, скрипт записывает `true`.
