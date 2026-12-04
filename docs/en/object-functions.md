@@ -22,6 +22,11 @@ See also: [object-model](object-model.md), [applications](applications.md) (appl
 | `sourceBody` | JSON steps (script) or Java source |
 | `dataSourcePath` | Optional: application data source for script SQL steps |
 | `version` | Arbitrary version string |
+| `invokeRoles` | Optional role allow-list. Empty: object invoke permission only. See [Who may invoke a function](#who-may-invoke-a-function). |
+
+<a id="input-fields-are-required"></a>
+
+**Input fields are required.** In bundle JSON and any other JSON descriptor, a field is required when `nullable` is omitted. `FieldDefinition` stores a missing `nullable` as false. Invoke without that field, or with JSON `null`, fails with `Required field missing: <name>`. Set `"nullable": true` for an optional field; a missing optional field is null. An empty string `""` stays a string (`ScriptFieldCoercion` keeps it). It is not turned into null. The Java helper `FieldDefinition.of` defaults the other way (nullable). The JSON contract does not.
 
 Save:
 
@@ -269,7 +274,7 @@ Often invoked from a binding: `call(@/fn/dispatchTelemetry, @/lastIngress)`.
 
 Body — JSON with a `steps` array. Same engine as [applications](applications.md), but saved on the object via Inspector / `PUT .../functions`.
 
-Script variables: `input` (invoke fields), plus `var` from steps. Substitutions: `"${input.orderId}"`, `"$row.count"`, `"${item.name}"` in `map`.
+Script variables: `input` (invoke fields), `app` (`id` only), plus `var` from steps. There is no `caller`. See [Who may invoke a function](#who-may-invoke-a-function). Substitutions: `"${input.orderId}"`, `"$row.count"`, `"${item.name}"` in `map`.
 
 The script **must** end with a `return` step (or an early `return` from a `when`/`if` branch).
 
@@ -293,6 +298,37 @@ The script **must** end with a `return` step (or an early `return` from a `when`
   }
 }
 ```
+
+<a id="optional-list-filter"></a>
+
+### 2.1.1 List function with an optional filter
+
+`status` may be omitted. The script sees null. A caller that sends `""` still sends a string, so that is not "no filter". `params` is a list of `?` placeholders, as in the other SQL steps. With `"nullable": true`, omit the field or send JSON `null`. Optional BFF filters of this kind are what [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534) used.
+
+```json
+{
+  "name": "listOrders",
+  "description": "List orders, optionally by status",
+  "sourceType": "script",
+  "dataSourcePath": "root.platform.data-sources.app_myapp",
+  "inputSchema": {
+    "name": "listOrdersIn",
+    "fields": [
+      { "name": "status", "type": "STRING", "nullable": true }
+    ]
+  },
+  "outputSchema": {
+    "name": "listOrdersOut",
+    "fields": [
+      { "name": "error_code", "type": "STRING" },
+      { "name": "error_message", "type": "STRING" }
+    ]
+  },
+  "sourceBody": "{\n  \"steps\": [\n    {\n      \"type\": \"selectMany\",\n      \"var\": \"rows\",\n      \"sql\": \"SELECT id, status FROM ot_order WHERE (? IS NULL OR status = ?)\",\n      \"params\": [\"${input.status}\", \"${input.status}\"]\n    },\n    { \"type\": \"return\", \"fields\": { \"error_code\": \"OK\", \"error_message\": \"\" } }\n  ]\n}"
+}
+```
+
+A null parameter makes `(? IS NULL OR status = ?)` true for every row, so the status filter is skipped. `""` matches only rows whose status is empty. The selected rows stay in the script variable `rows` (same as other `selectMany` steps).
 
 ### 2.2 `setVar` and `buildRecord`
 
@@ -655,6 +691,24 @@ POST /api/v1/applications/myapp/functions/deploy
 If the object already has `sourceType=script|java` with a body — the application handler **does not intercept** invoke.
 
 ---
+
+<a id="who-may-invoke-a-function"></a>
+
+## Who may invoke a function
+
+`invokeRoles` on the descriptor is a server-side allow-list. In a bundle it is `functions[].descriptor.invokeRoles` (`BundleDeployFunctionInvokeRolesTest`). When the list is non-empty, the caller must hold one of those roles as well as the object's invoke permission. An empty or omitted list does not add this check.
+
+Do not take a user name or a role from the function input and treat it as authorization. A script sees `input` (the invoke fields) and `app` (`id` only). It does not see the signed-in user. A field named `actor` in the input does not change who the server authorized.
+
+Passing the authenticated caller into the script (a `caller` value taken from the invoker, before any `runAs` elevation) is a separate change. It is not in this release. Until then, `invokeRoles` is how a mutating function limits who may call it.
+
+```json
+"descriptor": {
+  "inputSchema": { "name": "in", "fields": [{ "name": "orderId", "type": "STRING" }] },
+  "outputSchema": { "name": "out", "fields": [{ "name": "error_code", "type": "STRING" }] },
+  "invokeRoles": ["admin", "configurator", "analyst"]
+}
+```
 
 ## 5. Invocation methods
 

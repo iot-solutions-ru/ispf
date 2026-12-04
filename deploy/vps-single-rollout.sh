@@ -7,18 +7,10 @@ STAGING="${1:-}"
 INSTALL_ROOT="${ISPF_INSTALL_ROOT:-/opt/ispf}"
 COMPOSE_FILE="${INSTALL_ROOT}/docker-compose.vps-single.yml"
 BASE="http://127.0.0.1:8080"
+DATA_DIR_UID=10001
+DATA_DIR_GID=10001
 
 log() { echo "==> $*"; }
-
-# Prefer Compose V2 plugin when it actually accepts -f; else legacy docker-compose.
-if docker compose -f "$COMPOSE_FILE" config >/dev/null 2>&1; then
-  COMPOSE=(docker compose -f "$COMPOSE_FILE")
-elif command -v docker-compose >/dev/null 2>&1; then
-  COMPOSE=(docker-compose -f "$COMPOSE_FILE")
-else
-  echo "ERROR: docker compose required" >&2
-  exit 1
-fi
 
 upsert_env() {
   local key="$1" value="$2"
@@ -52,6 +44,99 @@ remove_matching_containers() {
     docker rm -f "$c" 2>/dev/null || true
   done <<< "$names"
 }
+
+# Host data dir must be writable by the container user (uid 10001). Idempotent:
+# a directory already owned by 10001 is not touched. ISPF_SKIP_CHOWN=1 only warns.
+ensure_data_dir_owner() {
+  local data_dir="$1"
+  if [[ -z "$data_dir" ]]; then
+    echo "ERROR: ensure_data_dir_owner: data dir path is required" >&2
+    return 1
+  fi
+  if [[ ! -e "$data_dir" ]]; then
+    if [[ "${ISPF_SKIP_CHOWN:-}" == "1" ]]; then
+      log "WARN: $data_dir does not exist and ISPF_SKIP_CHOWN=1, not creating it"
+      return 0
+    fi
+    mkdir -p "$data_dir"
+  fi
+  if [[ ! -d "$data_dir" ]]; then
+    echo "ERROR: $data_dir exists and is not a directory" >&2
+    return 1
+  fi
+  local uid
+  uid="$(stat -c %u "$data_dir")"
+  if [[ "$uid" == "$DATA_DIR_UID" ]]; then
+    log "data dir $data_dir already owned by uid $DATA_DIR_UID"
+    return 0
+  fi
+  if [[ "${ISPF_SKIP_CHOWN:-}" == "1" ]]; then
+    log "WARN: $data_dir is owned by uid $uid, expected $DATA_DIR_UID. ISPF_SKIP_CHOWN=1, not running chown. The container runs as uid $DATA_DIR_UID and will fail with AccessDeniedException or Permission denied on /opt/ispf/data until: sudo chown -R ${DATA_DIR_UID}:${DATA_DIR_GID} $data_dir"
+    return 0
+  fi
+  log "chown -R ${DATA_DIR_UID}:${DATA_DIR_GID} $data_dir (was uid $uid)"
+  chown -R "${DATA_DIR_UID}:${DATA_DIR_GID}" "$data_dir"
+}
+
+redis_listening_on_localhost() {
+  # Short connect. A filtered port must not stall the rollout.
+  timeout 2 bash -c 'echo >/dev/tcp/127.0.0.1/6379' >/dev/null 2>&1
+}
+
+# Single-node Redis is opt-in. Compose `environment:` used to force the flag on
+# and override ispf-server.env. Write false only when the key is absent and
+# nothing is listening on 127.0.0.1:6379. An existing key is left as the operator set it.
+ensure_single_node_redis_opt_in() {
+  local env_file="$INSTALL_ROOT/ispf-server.env"
+  if [[ -f "$env_file" ]] && grep -q '^ISPF_REDIS_ENABLED=' "$env_file"; then
+    log "ISPF_REDIS_ENABLED already set in $env_file"
+    return 0
+  fi
+  if redis_listening_on_localhost; then
+    log "Redis listens on 127.0.0.1:6379; leaving ISPF_REDIS_ENABLED unset (platform default is false)"
+    return 0
+  fi
+  log "No ISPF_REDIS_ENABLED and no Redis on 127.0.0.1:6379; setting ISPF_REDIS_ENABLED=false"
+  upsert_env ISPF_REDIS_ENABLED false
+}
+
+run_data_dir_check() {
+  local data_dir="$1"
+  if [[ "${ISPF_SKIP_DATA_DIR_CHECK:-}" == "1" ]]; then
+    log "WARN: ISPF_SKIP_DATA_DIR_CHECK=1 — not probing writability of $data_dir"
+    return 0
+  fi
+  local rollout_dir candidate
+  rollout_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for candidate in \
+    "$rollout_dir/tools/check-data-dir.sh" \
+    "$rollout_dir/check-data-dir.sh" \
+    "${INSTALL_ROOT}/bin/check-data-dir.sh"
+  do
+    if [[ -f "$candidate" ]]; then
+      bash "$candidate" "$data_dir"
+      return 0
+    fi
+  done
+  log "WARN: check-data-dir.sh was not found next to this script or in ${INSTALL_ROOT}/bin; write probe skipped"
+}
+
+# Tests source this file with ISPF_ROLLOUT_LIB_ONLY=1 and stop before Docker.
+# `return` is valid when sourced; a direct run with the flag exits 0.
+if [[ "${ISPF_ROLLOUT_LIB_ONLY:-}" == "1" ]]; then
+  # shellcheck disable=SC2317
+  return 0 2>/dev/null || exit 0
+fi
+
+# Prefer Compose V2 plugin when it actually accepts -f; else legacy docker-compose.
+if docker compose -f "$COMPOSE_FILE" config >/dev/null 2>&1; then
+  COMPOSE=(docker compose -f "$COMPOSE_FILE")
+elif command -v docker-compose >/dev/null 2>&1; then
+  COMPOSE=(docker-compose -f "$COMPOSE_FILE")
+else
+  echo "ERROR: docker compose required" >&2
+  exit 1
+fi
 
 if [[ -n "$STAGING" && -d "$STAGING" ]]; then
   if [[ ! -f "$STAGING/ispf-server.jar" || ! -f "$STAGING/web-console.zip" ]]; then
@@ -95,6 +180,7 @@ upsert_env ISPF_REPLICA_ROLE all
 upsert_env ISPF_BOOTSTRAP_FIXTURES_ENABLED false
 upsert_env ISPF_PLATFORM_METRICS_PROBE_ENABLED false
 remove_env_key ISPF_REPLICA_PROFILE
+ensure_single_node_redis_opt_in
 
 log "Remove stale cluster instances (if any)"
 remove_matching_containers 'ispf-vps-replica|ispf-vps-nginx|ispf-vps-worker|ispf-nats|_ispf-vps-|_ispf-nats'
@@ -104,6 +190,10 @@ if [[ -x "$PRUNE" ]]; then
   log "Prune stale cluster registry rows"
   "$PRUNE" || true
 fi
+
+log "Data directory owner (container uid ${DATA_DIR_UID})"
+ensure_data_dir_owner "$INSTALL_ROOT/data"
+run_data_dir_check "$INSTALL_ROOT/data"
 
 log "Start single unified stack (replica-1 + nginx)"
 "${COMPOSE[@]}" up -d ispf-server-1 nginx

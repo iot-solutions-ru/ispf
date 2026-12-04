@@ -215,7 +215,7 @@ bash deploy/cluster-quickstart.sh
 | `ISPF_CLUSTER_LIVE_VARIABLE_SYNC` | `true` | Mirrors live telemetry values in RAM across replicas over NATS ([ADR-0029](decisions/0029-cluster-live-variable-replica-sync.md)) |
 | `ISPF_CLUSTER_PATH_INTEREST` | `true` | Tracks active WebSocket subscriptions cluster-wide in Redis |
 | `ISPF_CLUSTER_LIVE_VARIABLE_SYNC_COALESCE_MS` | `500` | Coalescing window for NATS live-value fan-out |
-| `ISPF_REDIS_ENABLED` | `true` | Required for cluster path interest, live mirror, correlator windows, and ACL cache |
+| `ISPF_REDIS_ENABLED` | `true` on a cluster | Cluster path interest (Redis must answer PING), live mirror, correlator windows, and a shared ACL cache. A single node does not need Redis. When the flag is true and Redis is unreachable, `/actuator/health` is DOWN (`management.health.redis.enabled` follows this flag). `docker-compose.vps-single.yml` does not set the flag (platform default `false`); `docker-compose.vps-cluster.yml` sets `true`. See [health DOWN because Redis is unreachable](troubleshooting.md#health-down-redis). |
 
 ---
 

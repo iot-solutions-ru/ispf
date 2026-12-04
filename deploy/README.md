@@ -76,6 +76,9 @@ On VPS split deploy (`web-console` from disk, JVM behind nginx), **always** prox
 |------|---------|
 | `/api/`, `/ws/` | `proxy_pass` → JVM |
 | `/apps/` | `proxy_pass` → JVM (`HostedUiPackFilter`) — **both** public and inner templates |
+| `/ispf-embed/` | `proxy_pass` → JVM (operator-assistant script `operator-agent-fab.js`; not the console SPA) |
 | `/`, `/assets/` | static `web-console` |
 
-Symptom if inner nginx omits `/apps/`: public URL returns `<title>ISPF Admin Console</title>` while `curl http://127.0.0.1:8081/apps/<appId>/` serves the pack. After changing nginx: `curl -fsS https://<host>/apps/<appId>/` must not return Admin Console. Details: [ADR-0054](../docs/en/decisions/0054-hosted-ui-packs.md).
+Symptom if inner nginx omits `/apps/`: public URL returns `<title>ISPF Admin Console</title>` while `curl http://127.0.0.1:8081/apps/<appId>/` serves the pack. After changing nginx: `curl -fsS https://<host>/apps/<appId>/` must not return Admin Console. Symptom if `/ispf-embed/` is omitted: the assistant button does not load, and `operator-agent-fab.js` is served as HTML (`text/html` instead of JavaScript). `nginx-local-prod.conf` and `nginx-cluster.conf` proxy both prefixes. `nginx-edge.conf` does not: the edge image is console and `/api/` only. Details: [ADR-0054](../docs/en/decisions/0054-hosted-ui-packs.md).
+
+`deploy/tools/check-data-dir.sh` checks that the data directory is owned by uid `10001` and writable by that user (`docker run --user 10001:10001 … busybox touch`). `vps-single-rollout.sh` runs `chown` when the owner is wrong (`ISPF_SKIP_CHOWN=1` only warns) and then runs the check. There is no `vps-cluster-rollout.sh` in this tree; cluster hosts use the same uid and the same `chown`.

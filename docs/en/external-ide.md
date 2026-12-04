@@ -87,6 +87,18 @@ If you use an AI-assisted IDE (such as Cursor or VS Code), connect it to your lo
 }
 ```
 
+<a id="external-agent-changes"></a>
+
+### How an external agent applies changes
+
+Same three ways as [AI development](ai-development.md#external-agent-changes). `ispf.mcp.allow-inband-mutate-approval` defaults to `false`.
+
+| Way | What to do |
+|-----|------------|
+| 1. Person approves the plan | Approve the plan in AI Studio, then call `import_package` over MCP. |
+| 2. Ordinary REST or CLI | `POST /api/v1/applications/{id}/deploy` or `ispf deploy`, with an admin token. This is the path the `ispf` CLI uses. This path skips the plan gate. The agent token is an admin token: the call runs with that admin's rights. |
+| 3. Laboratory only | `ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL=true`, then `mcp_approve_mutate_plan`. Do not enable this on a production server. |
+
 ---
 
 ## 3. HTTP & WebSocket contract between React and ISPF
@@ -134,6 +146,8 @@ Content-Type: application/json
 ```
 
 A successful call returns `error_code === "OK"` with payload data in `result`. Full wire specification: [Applications API § BFF](applications.md#bff-req-pf-06). Prefix your function names (for example, `my_getKpi`, `my_ackAlarm`) so they are easy to trace in logs.
+
+Input fields are required unless the field sets `"nullable": true`. An empty string stays a string, not null. See [Input fields are required](object-functions.md#input-fields-are-required) and the list-function example there. Optional filters of this shape are what [pull request #534](https://github.com/iot-solutions-ru/ispf/pull/534) used. Who may call the function is `invokeRoles` on the descriptor, not a user name in the input: [Who may invoke a function](object-functions.md#who-may-invoke-a-function).
 
 ### Subscribing to live tag updates (optional)
 

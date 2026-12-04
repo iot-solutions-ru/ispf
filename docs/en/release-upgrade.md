@@ -150,6 +150,23 @@ After the upgrade:
 8. Binding rules that come from a user blueprint run as the account that last saved that blueprint (recorded by the server on each save) whenever the server rewrites them without a user, for example at startup. Blueprints saved before the upgrade have no recorded account; their rules keep the owner the backfill gave them until someone saves the blueprint.
 9. In a cluster, replicas that start while the claiming replica is still running the backfill do not wait for it: for that short window (the backfill runs before schedulers tick on the claiming replica) owner-less automations on the other replicas can still run with no roles and log `has no owner` WARN lines. They recover on their own once the backfill commits; if the claiming replica fails, the marker stays and the next start retries.
 
+<a id="container-uid-10001"></a>
+
+## Platform upgrade: the container does not run as root (uid 10001)
+
+`docker-compose.vps-single.yml` and `docker-compose.vps-cluster.yml` start the JVM as uid/gid `10001` (the same user as the all-in-one image). The host directory mounted at `/opt/ispf/data` must be owned by that user. That includes `ui-packs` and `drivers`. A tree unpacked as root is not writable by the container.
+
+**Symptom.** The container restarts. The log shows `AccessDeniedException` or `Permission denied` on `/opt/ispf/data`.
+
+**Fix.**
+
+```bash
+sudo chown -R 10001:10001 /opt/ispf/data
+docker exec ispf-vps-replica-1 id
+```
+
+`id` inside the container prints `uid=10001`. `deploy/vps-single-rollout.sh` runs the same `chown` before `docker compose up` when the directory is not already owned by uid `10001`. `ISPF_SKIP_CHOWN=1` only prints a warning. `deploy/tools/check-data-dir.sh` then checks the owner and that uid `10001` can create a file (`docker run --rm --user 10001:10001 -v …:/d busybox touch /d/.w`). `ISPF_SKIP_DATA_DIR_CHECK=1` skips that probe on an air-gap host that cannot pull `busybox`. There is no `vps-cluster-rollout.sh` in this repository; on a cluster host run the `chown` by hand. See [VPS demostand](vps-demostand.md).
+
 ## Related
 
 - [0064-release-compatibility-lts](decisions/0064-release-compatibility-lts.md)

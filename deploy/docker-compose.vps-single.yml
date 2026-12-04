@@ -1,5 +1,6 @@
 # Prod VPS: single unified node (ISPF_CLUSTER_ENABLED=false). Host network.
-# Postgres/redis run separately on the VPS host.
+# PostgreSQL runs on the VPS host. Redis is opt-in (cluster and a shared ACL cache).
+# Do not set ISPF_REDIS_* under environment: — that map overrides env_file.
 
 version: "3.8"
 
@@ -25,8 +26,11 @@ services:
       ISPF_REPLICA_ROLE: all
       ISPF_SERVER_PORT: "8081"
       ISPF_NATS_ENABLED: "false"
-      ISPF_REDIS_ENABLED: "true"
-      ISPF_REDIS_HOST: 127.0.0.1
+      # Redis is opt-in. A single node uses the platform default (false) unless
+      # ispf-server.env sets ISPF_REDIS_ENABLED. Uncommenting the lines below
+      # would override env_file; set the flag in ispf-server.env instead.
+      # ISPF_REDIS_ENABLED: "true"
+      # ISPF_REDIS_HOST: 127.0.0.1
       ISPF_DRIVER_PACKS_DIR: /opt/ispf/drivers
       JAVA_OPTS: "-Xms256m -Xmx512m -XX:+UseG1GC"
     restart: unless-stopped

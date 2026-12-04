@@ -21,11 +21,11 @@ This page is **operational notes** for one prod example: single-node Docker behi
 
 ```text
 Internet → nginx :8080
-              └→ ISPF JVM :8081 (host network)
-              PostgreSQL, Redis
+              └→ ISPF JVM :8081 (host network, uid 10001)
+              PostgreSQL (+ Redis only for a cluster and a shared ACL cache)
 ```
 
-Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vps-single.yml).
+Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vps-single.yml). The data directory must be writable by uid `10001` (`sudo chown -R 10001:10001 /opt/ispf/data`, including `ui-packs` and `drivers`). A restart loop with `AccessDeniedException` or `Permission denied` on `/opt/ispf/data` means that directory is not writable by uid `10001`. See [Release upgrade](release-upgrade.md#container-uid-10001).
 
 ## Operations
 
@@ -37,7 +37,7 @@ Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vp
 | Thread diagnostics | [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) |
 | Build + SCP staging | [`deploy/vps-deploy-direct.ps1`](../../deploy/vps-deploy-direct.ps1) |
 
-**Important:** on Docker stand do not use [`apply-platform-update.sh`](../../deploy/apply-platform-update.sh) — it is for systemd. After env change — recreate container, not `docker restart`.
+**Important:** on Docker stand do not use [`apply-platform-update.sh`](../../deploy/apply-platform-update.sh) — it is for systemd. After env change — recreate container, not `docker restart`. `vps-single-rollout.sh` fixes the data-directory owner (uid `10001`) before `docker compose up` unless `ISPF_SKIP_CHOWN=1`.
 
 Migration from multi-replica: `vps-single-rollout.sh`. Back to cluster: [cluster](cluster.md).
 

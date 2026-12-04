@@ -311,6 +311,18 @@ jobs:
       - name: vps-single-rollout pipefail smoke
         run: bash deploy/tools/single-rollout-pipefail-smoke.sh
 
+      - name: data-dir owner smoke
+        run: |
+          bash -n deploy/vps-single-rollout.sh
+          bash -n deploy/tools/check-data-dir.sh
+          bash -n deploy/tools/data-dir-owner-smoke.sh
+          bash deploy/tools/data-dir-owner-smoke.sh
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -y
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck deploy/vps-single-rollout.sh deploy/tools/check-data-dir.sh deploy/tools/data-dir-owner-smoke.sh
+
   agent-regression:
     runs-on: ubuntu-latest
     steps:
@@ -428,6 +440,11 @@ jobs:
           python tools/changelog/assemble_test.py
           python tools/ai-pack/pack_publish_test.py
           bash tools/ci/gradlew-retry_test.sh
+
+      - name: nginx templates proxy /apps/ and /ispf-embed/
+        run: |
+          python tools/ci/check-nginx-templates.py
+          python tools/ci/check_nginx_templates_test.py
 
       - name: Committed context pack is a synced pair and was not regenerated here
         env:

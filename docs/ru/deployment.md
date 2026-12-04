@@ -255,7 +255,7 @@ bash deploy/cluster-quickstart.sh
 | `ISPF_CLUSTER_LIVE_VARIABLE_SYNC` | `true` | Зеркалирование текущих значений телеметрии в памяти всех реплик через NATS ([ADR-0029](decisions/0029-cluster-live-variable-replica-sync.md)) |
 | `ISPF_CLUSTER_PATH_INTEREST` | `true` | Учёт открытых подписок WebSocket по всему кластеру через Redis |
 | `ISPF_CLUSTER_LIVE_VARIABLE_SYNC_COALESCE_MS` | `500` | Интервал укрупнения пакетов при рассылке значений между репликами по NATS |
-| `ISPF_REDIS_ENABLED` | `true` | Включает Redis (окна корреляторов, кэш прав ACL и учёт подписок кластера) |
+| `ISPF_REDIS_ENABLED` | `true` на кластере | Учёт подписок кластера (Redis должен отвечать на PING), зеркало живых значений, окна корреляторов и общий кэш ACL. Одному узлу Redis не нужен. Если флаг включён, а Redis недоступен, `/actuator/health` становится DOWN (`management.health.redis.enabled` привязан к этому флагу). `docker-compose.vps-single.yml` флаг не задаёт (дефолт платформы `false`); `docker-compose.vps-cluster.yml` ставит `true`. См. [health DOWN из-за Redis](troubleshooting.md#health-down-redis). |
 
 Дополнительные параметры блокировок драйверов: `ISPF_CLUSTER_DRIVER_LOCK_TTL_SECONDS` (по умолчанию `30` с) и `ISPF_CLUSTER_DRIVER_LOCK_RENEW_MS` (по умолчанию `10000` мс).
 

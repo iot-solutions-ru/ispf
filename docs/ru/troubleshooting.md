@@ -152,6 +152,39 @@ curl -sS -X POST http://localhost:8080/api/v1/auth/login \
 
 Сохранённый `actionJson` — невалидный JSON, поэтому тип с ним не сверить. Сначала очистите `actionJson` через `PUT /api/v1/objects/by-path/variables`: значение `{}` или пустая строка. Затем запишите `actionType`, затем новую нагрузку. Нагрузка `write_point` принимается только когда `actionType` уже `write_point`. Редактор объекта сохраняет оба поля одним `PUT /api/v1/platform-schedules/by-path/action`. Импорт резервной копии проверяет формат действия пока создаёт узлы, а существование цели вызова — только когда дерево уже собрано. Расписание без действия не пишет `lastError` на каждом такте. Если запись пары не удалась, владелец и ревизия расписания остаются прежними и в памяти, и в базе.
 
+<a id="health-down-redis"></a>
+
+## `/actuator/health` в состоянии DOWN из-за Redis
+
+**Что видно.** `GET /actuator/health` отвечает `DOWN`, и падает компонент `redis`. Консоль и `/api/v1/info` при этом могут отвечать.
+
+**Причина.** `ISPF_REDIS_ENABLED=true`, а по адресу Redis никто не отвечает. `management.health.redis.enabled` следует за этим флагом. На одном узле дефолт платформы — `false`, Redis не нужен. Раньше `docker-compose.vps-single.yml` жёстко ставил `ISPF_REDIS_ENABLED=true` в `environment:`, и это перекрывало `env_file`. Этой строки больше нет: значение берётся из `ispf-server.env` или остаётся `false`. Кластеру флаг по-прежнему нужен (`docker-compose.vps-cluster.yml`): учёт подписок требует, чтобы Redis отвечал на PING.
+
+**Что сделать.** На одном узле запишите `ISPF_REDIS_ENABLED=false` в `ispf-server.env` (или удалите ключ) и пересоздайте контейнер (`docker compose up -d --force-recreate`). `docker restart` не перечитывает `environment` и `env_file`. На кластере поднимите Redis и укажите его в `ISPF_REDIS_HOST`. `vps-single-rollout.sh` пишет `ISPF_REDIS_ENABLED=false` только если ключа ещё нет и на `127.0.0.1:6379` никто не слушает.
+
+<a id="https-response-cut-off"></a>
+
+## Большой ответ обрывается через HTTPS
+
+**Что видно.** Ответ, полный на самом сервере, до клиента доходит обрезанным, часто около 16–20 КиБ. Запрос `POST /api/v1/ai/mcp` с методом `tools/list` достаточно большой, чтобы это увидеть. Сервер это тело сам не обрезает.
+
+**Проверка.** Один и тот же запрос с хоста ISPF и с машины клиента:
+
+```bash
+curl -sS -o /tmp/r.json -w '%{http_code} %{size_download}\n' --http1.1 \
+  -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+  https://<host>/api/v1/ai/mcp
+```
+
+Повторите без `--http1.1`. Если на хосте размер полный, а у клиента обрыв около 16–20 КиБ и по HTTP/1.1, и по HTTP/2, обрыв на пути (провайдер, фильтр, VPN), не в ISPF.
+
+**nginx.** `grep -E "proxy_temp|upstream prematurely|Permission denied" /var/log/nginx/error.log`. Строка `open() "/var/cache/nginx/proxy_temp/..." failed (13)` — неверный владелец каталога кэша: `chown -R nginx: /var/cache/nginx/proxy_temp` (в `nginx:alpine` тот же эффект у тома, смонтированного от root).
+
+**MTU.** С машины клиента: `ping -M do -s 1372 <host>`. Потери значат, что MTU/MSS туннеля велик (`iptables -t mangle … --clamp-mss-to-pmtu`).
+
+**Что делают шаблоны.** Публичные файлы nginx (`nginx-ispf.conf`, `nginx-vps-ssl.conf`, `nginx-vps-single.conf`, `nginx-vps-cluster.conf`) сжимают JSON (`gzip_types application/json`, уровень 5, от 1024 байт). Токен передаётся в `Authorization`, не в cookie, поэтому такой gzip не создаёт обычный риск BREACH. После правки живого сервера: `nginx -t && nginx -s reload`, затем `curl --compressed -H 'Accept-Encoding: gzip' -I …` показывает `Content-Encoding: gzip`. Установка без nginx может задать `ISPF_SERVER_COMPRESSION_ENABLED=true` (`server.compression.enabled`). По умолчанию свойство `false`: при раздельном nginx сжимает nginx. SSH-туннель (`ssh -N -L 18080:127.0.0.1:8080 user@host`, MCP на `http://127.0.0.1:18080/api/v1/ai/mcp`) ведёт тело внутри туннеля.
+
 ## Связанное
 
 - [Быстрый старт](getting-started.md)

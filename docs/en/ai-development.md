@@ -317,7 +317,23 @@ ispf:
     enabled: true
     server-name: ispf-platform
     stdio-enabled: false   # true for Cursor stdio subprocess
+    # Laboratory only. Default false. See the table below.
+    allow-inband-mutate-approval: ${ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL:false}
 ```
+
+<a id="external-agent-changes"></a>
+
+### How an external agent applies changes
+
+An external agent (no AI Studio in the browser) changes the tree in one of the three ways below. `ispf.mcp.allow-inband-mutate-approval` defaults to `false`. The property is set in `application-mcp.yml` as `ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL`.
+
+| Way | What to do |
+|-----|------------|
+| 1. Person approves the plan | Approve the plan in AI Studio, then call `import_package` over MCP. |
+| 2. Ordinary REST or CLI | `POST /api/v1/applications/{id}/deploy` or `ispf deploy`, with an admin token. This is the path the `ispf` CLI uses. This path skips the plan gate. The agent token is an admin token: the call runs with that admin's rights. State that explicitly before giving the token to an agent. |
+| 3. Laboratory only | `ISPF_MCP_ALLOW_INBAND_MUTATE_APPROVAL=true`. Then `mcp_approve_mutate_plan` unlocks mutations inside MCP. Do not enable this on a production server. |
+
+The MCP error already names the AI Studio UI. Its `hint` points at this section.
 
 Methods: `initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `ping`. Tool calls delegate to `PlatformAgentToolRegistry`; optional `sessionId` in arguments binds to DB agent sessions. Audit rows use `source=mcp` and tool prefix `mcp_<name>`.
 
