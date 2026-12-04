@@ -437,6 +437,7 @@ public class ObjectVariableService {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Variable name is required");
         }
+        StoredTextLimits.requireAtMost(name, StoredTextLimits.VARIABLE_NAME, "variable name");
         if (ObjectUiIconService.UI_ICON_VARIABLE.equals(name) || BindingStateVariables.isReserved(name)) {
             throw new IllegalArgumentException("Reserved variable name: " + name);
         }
@@ -604,6 +605,7 @@ public class ObjectVariableService {
         if (function == null || function.name() == null || function.name().isBlank()) {
             throw new IllegalArgumentException("Function name is required");
         }
+        StoredTextLimits.requireAtMost(function.name(), StoredTextLimits.FUNCTION_NAME, "function name");
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         FunctionDescriptor before = node.functions().get(function.name());

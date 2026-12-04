@@ -104,6 +104,8 @@ public class TreeCrudService {
     ) {
         var objectTree = objectManager.tree();
         String fullPath = objectTree.resolveChildPath(parentPath, name);
+        StoredTextLimits.requireAtMost(fullPath, StoredTextLimits.OBJECT_PATH, "path");
+        StoredTextLimits.requireAtMost(displayName, StoredTextLimits.DISPLAY_NAME, "displayName");
         if (objectTree.findByPath(fullPath).isPresent()) {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }

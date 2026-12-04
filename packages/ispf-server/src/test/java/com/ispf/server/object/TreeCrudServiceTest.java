@@ -112,6 +112,58 @@ class TreeCrudServiceTest {
     }
 
     @Test
+    void createRejectsAnOverlongPathBeforePersist() {
+        String name = "n".repeat(500);
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                name,
+                ObjectType.DEVICE,
+                "Pump",
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("path must be at most 512 characters");
+
+        assertThat(objectTree.findByPath("root.devices." + name)).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createRejectsAnOverlongDisplayNameBeforePersist() {
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                "pump-1",
+                ObjectType.DEVICE,
+                "d".repeat(257),
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("displayName must be at most 256 characters");
+
+        assertThat(objectTree.findByPath("root.devices.pump-1")).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createAcceptsAPathAndDisplayNameAtTheColumnLimit() {
+        String name = "n".repeat(512 - "root.devices.".length());
+
+        PlatformObject created = treeCrudService.create(
+                "root.devices",
+                name,
+                ObjectType.DEVICE,
+                "d".repeat(256),
+                null,
+                null
+        );
+
+        assertThat(created.path()).hasSize(512);
+        assertThat(created.displayName()).hasSize(256);
+        verify(objectManager).persistNode(created);
+    }
+
+    @Test
     void deleteRemovesMemoryAndPublishes() {
         treeCrudService.create(
                 "root.devices",

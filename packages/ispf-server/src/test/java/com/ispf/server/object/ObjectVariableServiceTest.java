@@ -152,6 +152,39 @@ class ObjectVariableServiceTest {
     }
 
     @Test
+    void createVariableRejectsAnOverlongNameBeforePersist() {
+        String name = "v".repeat(129);
+
+        assertThatThrownBy(() -> variableService.createVariable(
+                PATH,
+                name,
+                SCHEMA,
+                true,
+                true,
+                null,
+                false,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("variable name must be at most 128 characters");
+
+        assertThat(node.getVariable(name)).isEmpty();
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
+    void upsertFunctionRejectsAnOverlongNameBeforePersist() {
+        String name = "f".repeat(257);
+        FunctionDescriptor function = new FunctionDescriptor(name, "long", null, null);
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, function))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function name must be at most 256 characters");
+
+        assertThat(node.functions()).doesNotContainKey(name);
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
+    }
+
+    @Test
     void deleteVariableRejectsBlueprintCatalogMetadata() {
         DataSchema meta = DataSchema.builder("blueprintType").field("value", FieldType.STRING).build();
         node.addVariable(new Variable("blueprintType", meta, true, false, null));
