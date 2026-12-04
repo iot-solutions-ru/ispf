@@ -118,7 +118,7 @@ public class TreeCrudService {
         String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
         if (objectTree.findByPath(canonicalParent).isEmpty()) {
             Optional<ObjectNodeEntity> storedParent = nodeRepository.findByPath(canonicalParent);
-            if (storedParent == null || storedParent.isEmpty()) {
+            if (storedParent.isEmpty()) {
                 // ObjectManager.require reloads a missing cluster path and drops every
                 // in-memory descendant. A rejected create must not do that.
                 throw new ObjectNotFoundException(parentPath);

@@ -343,7 +343,6 @@ public class ObjectController {
                     .filter(dto -> !nameFilter || ObjectChildPage.leafMatches(dto.path(), nameGlob))
                     .toList();
         }
-        ObjectChildPage.requireWindow(offset, limit);
         if (limit == null) {
             return ResponseEntity.ok(filtered);
         }

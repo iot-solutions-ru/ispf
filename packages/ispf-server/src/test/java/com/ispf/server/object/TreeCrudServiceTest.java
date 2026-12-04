@@ -63,6 +63,7 @@ class TreeCrudServiceTest {
                 null
         ));
         lenient().when(objectManager.tree()).thenReturn(objectTree);
+        lenient().when(nodeRepository.findByPath(any())).thenReturn(Optional.empty());
         lenient().when(driverRuntimeServiceProvider.getIfAvailable()).thenReturn(driverRuntimeService);
         lenient().when(driverRuntimeService.activeDevicePaths()).thenReturn(List.of());
         treeCrudService = new TreeCrudService(
