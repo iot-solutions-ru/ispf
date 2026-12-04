@@ -90,6 +90,25 @@ class TreeCrudServiceTest {
     }
 
     @Test
+    void createRejectsAMissingParentBeforePersist() {
+        when(objectManager.require("root.devices.missing"))
+                .thenThrow(new ObjectNotFoundException("root.devices.missing"));
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices.missing",
+                "child",
+                ObjectType.DEVICE,
+                "Child",
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown object: root.devices.missing");
+
+        assertThat(objectTree.findByPath("root.devices.missing.child")).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
     void createRejectsDuplicatePath() {
         treeCrudService.create(
                 "root.devices",

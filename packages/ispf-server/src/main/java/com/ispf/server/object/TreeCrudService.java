@@ -108,6 +108,13 @@ public class TreeCrudService {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }
         String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
+        if (objectTree.findByPath(canonicalParent).isEmpty()) {
+            try {
+                objectManager.require(canonicalParent);
+            } catch (ObjectNotFoundException ex) {
+                throw new IllegalArgumentException("Unknown object: " + canonicalParent);
+            }
+        }
         PlatformObject node = new PlatformObject(
                 UUID.randomUUID().toString(),
                 fullPath,
