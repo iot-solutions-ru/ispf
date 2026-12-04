@@ -52,13 +52,22 @@ public final class ObjectChildPage {
         return compiled.matcher(leaf).matches();
     }
 
-    /** When {@code limit} is null the full list is returned. Otherwise a copy of the requested window. */
+    /**
+     * When {@code limit} is null the full list is returned.
+     * A zero limit returns an empty list. A negative limit or offset is rejected.
+     */
     public static <T> List<T> slice(List<T> items, Integer offset, Integer limit) {
         if (limit == null) {
             return items;
         }
-        int safeLimit = Math.min(MAX_LIMIT, Math.max(1, limit));
-        int safeOffset = offset == null ? 0 : Math.max(0, offset);
+        if (offset != null && offset < 0) {
+            throw new IllegalArgumentException("offset must not be negative");
+        }
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative");
+        }
+        int safeLimit = Math.min(MAX_LIMIT, limit);
+        int safeOffset = offset == null ? 0 : offset;
         if (safeOffset >= items.size()) {
             return List.of();
         }

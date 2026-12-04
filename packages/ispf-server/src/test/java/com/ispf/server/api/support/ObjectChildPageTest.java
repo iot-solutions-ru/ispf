@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ObjectChildPageTest {
@@ -40,7 +41,17 @@ class ObjectChildPageTest {
         assertEquals(List.of("c", "d"), ObjectChildPage.slice(items, 2, 2));
         assertEquals(List.of("e"), ObjectChildPage.slice(items, 4, 50));
         assertEquals(List.of(), ObjectChildPage.slice(items, 9, 10));
-        assertEquals(2, ObjectChildPage.slice(items, -4, 2).size());
+        assertEquals(List.of(), ObjectChildPage.slice(items, 0, 0));
+        IllegalArgumentException negativeOffset = assertThrows(
+                IllegalArgumentException.class,
+                () -> ObjectChildPage.slice(items, -4, 2)
+        );
+        assertEquals("offset must not be negative", negativeOffset.getMessage());
+        IllegalArgumentException negativeLimit = assertThrows(
+                IllegalArgumentException.class,
+                () -> ObjectChildPage.slice(items, 0, -1)
+        );
+        assertEquals("limit must not be negative", negativeLimit.getMessage());
         assertEquals(ObjectChildPage.MAX_LIMIT, ObjectChildPage.slice(
                 java.util.stream.IntStream.range(0, 800).boxed().toList(),
                 0,
