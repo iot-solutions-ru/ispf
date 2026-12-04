@@ -101,8 +101,8 @@ class TreeCrudServiceTest {
                 "Child",
                 null,
                 null
-        )).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Unknown object: root.devices.missing");
+        )).isInstanceOf(ObjectNotFoundException.class)
+                .hasMessage("Object not found: root.devices.missing");
 
         assertThat(objectTree.findByPath("root.devices.missing.child")).isEmpty();
         verify(objectManager, never()).persistNode(any());
