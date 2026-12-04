@@ -33,6 +33,35 @@ class ObjectDefinitionApiTest {
     private ObjectMapper objectMapper;
 
     @Test
+    void childListRejectsABlankPatternAndANegativeWindow() throws Exception {
+        mockMvc.perform(get("/api/v1/objects")
+                        .param("parent", "root.platform.devices")
+                        .param("limit", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("limit must not be negative"))
+                .andExpect(jsonPath("$.title").value("Invalid request"));
+
+        mockMvc.perform(get("/api/v1/objects")
+                        .param("parent", "root.platform.devices")
+                        .param("offset", "-5"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("offset must not be negative"));
+
+        mockMvc.perform(get("/api/v1/objects")
+                        .param("parent", "root.platform.devices")
+                        .param("limit", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        mockMvc.perform(get("/api/v1/objects")
+                        .param("parent", "root.platform.devices")
+                        .param("namePattern", " "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("namePattern must not be blank"))
+                .andExpect(jsonPath("$.title").value("Invalid request"));
+    }
+
+    @Test
     void createsVariableAndBindingRule() throws Exception {
         mockMvc.perform(post("/api/v1/objects/by-path/variables")
                         .param("path", DEVICE)

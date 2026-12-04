@@ -269,6 +269,8 @@ public class ObjectController {
             Authentication authentication
     ) {
         requireObjectTreeReady();
+        ObjectChildPage.requireNamePattern(namePattern);
+        ObjectChildPage.requireWindow(offset, limit);
         var tree = objectManager.tree();
         java.util.function.Function<PlatformObject, ObjectDto> mapper = lite
                 ? this::toLiteDto
@@ -341,6 +343,7 @@ public class ObjectController {
                     .filter(dto -> !nameFilter || ObjectChildPage.leafMatches(dto.path(), nameGlob))
                     .toList();
         }
+        ObjectChildPage.requireWindow(offset, limit);
         if (limit == null) {
             return ResponseEntity.ok(filtered);
         }
