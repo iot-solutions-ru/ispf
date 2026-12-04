@@ -269,6 +269,8 @@ public class ObjectController {
             Authentication authentication
     ) {
         requireObjectTreeReady();
+        ObjectChildPage.requireNamePattern(namePattern);
+        ObjectChildPage.requireWindow(offset, limit);
         var tree = objectManager.tree();
         java.util.function.Function<PlatformObject, ObjectDto> mapper = lite
                 ? this::toLiteDto

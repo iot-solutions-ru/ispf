@@ -119,7 +119,7 @@ class FunctionInvokeApiTest {
                 DataRecord.single(secretSchema, Map.of("value", "restricted-function-value")),
                 true,
                 null,
-                List.of("engineer"),
+                List.of("developer"),
                 List.of()
         );
 

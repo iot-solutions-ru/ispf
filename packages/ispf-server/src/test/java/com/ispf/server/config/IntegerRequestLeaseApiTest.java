@@ -1,5 +1,8 @@
 package com.ispf.server.config;
 
+import com.ispf.core.object.ObjectType;
+import com.ispf.server.object.ObjectManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,10 +27,25 @@ class IntegerRequestLeaseApiTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ObjectManager objectManager;
+
+    private String leasePrefix;
+
+    @AfterEach
+    void cleanup() {
+        if (leasePrefix != null && objectManager.tree().findByPath(leasePrefix).isPresent()) {
+            objectManager.delete(leasePrefix);
+        }
+    }
+
     @Test
     @WithMockUser(username = "admin-int-json", roles = "admin")
     void fractionalTtlMinutesIsRejectedBySpringMapper() throws Exception {
-        String prefix = "root.platform.devices.int-json-" + System.nanoTime();
+        String name = "int-json-" + System.nanoTime();
+        String prefix = "root.platform.devices." + name;
+        leasePrefix = prefix;
+        objectManager.create("root.platform.devices", name, ObjectType.DEVICE, name, "", null);
         mockMvc.perform(post("/api/v1/objects/leases")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pathPrefix\":\"" + prefix + "\",\"ttlMinutes\":1.5}"))

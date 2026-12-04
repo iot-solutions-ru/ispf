@@ -104,10 +104,31 @@ public class TreeCrudService {
     ) {
         var objectTree = objectManager.tree();
         String fullPath = objectTree.resolveChildPath(parentPath, name);
+        String leaf = fullPath.substring(fullPath.lastIndexOf('.') + 1);
+        StoredTextLimits.requireAtMost(fullPath, StoredTextLimits.OBJECT_PATH, "path");
+        StoredTextLimits.requireAtMost(
+                displayName != null ? displayName : leaf,
+                StoredTextLimits.DISPLAY_NAME,
+                "displayName"
+        );
+        StoredTextLimits.requireAtMost(templateId, StoredTextLimits.TEMPLATE_ID, "templateId");
         if (objectTree.findByPath(fullPath).isPresent()) {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }
         String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
+        if (objectTree.findByPath(canonicalParent).isPresent()) {
+            // Cached parent. require still rejects a row deleted on another cluster node.
+            objectManager.require(parentPath);
+        } else {
+            Optional<ObjectNodeEntity> storedParent = nodeRepository.findByPath(canonicalParent);
+            if (storedParent.isEmpty()) {
+                // require reloads a path that is not in memory and, on a cluster, drops
+                // every in-memory descendant when the row is already gone. A rejected
+                // create must not do that.
+                throw new ObjectNotFoundException(parentPath);
+            }
+            objectManager.require(parentPath);
+        }
         PlatformObject node = new PlatformObject(
                 UUID.randomUUID().toString(),
                 fullPath,

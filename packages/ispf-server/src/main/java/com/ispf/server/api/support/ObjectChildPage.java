@@ -12,8 +12,32 @@ public final class ObjectChildPage {
     }
 
     /**
+     * A request that sends {@code namePattern} must send a pattern. Omitted stays unfiltered.
+     * Whitespace is not a glob.
+     */
+    public static void requireNamePattern(String namePattern) {
+        if (namePattern != null && namePattern.isBlank()) {
+            throw new IllegalArgumentException("namePattern must not be blank");
+        }
+    }
+
+    /**
+     * A negative {@code limit} or {@code offset} is rejected. {@code offset} is checked even when
+     * {@code limit} is omitted. A null {@code limit} is the full list; zero is an empty window.
+     */
+    public static void requireWindow(Integer offset, Integer limit) {
+        if (offset != null && offset < 0) {
+            throw new IllegalArgumentException("offset must not be negative");
+        }
+        if (limit != null && limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative");
+        }
+    }
+
+    /**
      * Glob on the leaf of {@code path}. {@code *} and {@code ?} are wildcards; other characters are literal.
-     * A blank pattern matches every name.
+     * A blank pattern matches every name. {@code GET /api/v1/objects} rejects a blank
+     * {@code namePattern} before filtering, via {@link #requireNamePattern}.
      */
     public static boolean leafMatches(String path, String pattern) {
         if (pattern == null || pattern.isBlank()) {
@@ -52,13 +76,21 @@ public final class ObjectChildPage {
         return compiled.matcher(leaf).matches();
     }
 
-    /** When {@code limit} is null the full list is returned. Otherwise a copy of the requested window. */
+    /**
+     * When {@code limit} is null the full list is returned.
+     * A zero limit returns an empty list. A negative limit or offset is rejected,
+     * including a negative offset when {@code limit} is omitted.
+     */
     public static <T> List<T> slice(List<T> items, Integer offset, Integer limit) {
+        requireWindow(offset, limit);
         if (limit == null) {
             return items;
         }
-        int safeLimit = Math.min(MAX_LIMIT, Math.max(1, limit));
-        int safeOffset = offset == null ? 0 : Math.max(0, offset);
+        if (limit == 0) {
+            return List.of();
+        }
+        int safeLimit = Math.min(MAX_LIMIT, limit);
+        int safeOffset = offset == null ? 0 : offset;
         if (safeOffset >= items.size()) {
             return List.of();
         }

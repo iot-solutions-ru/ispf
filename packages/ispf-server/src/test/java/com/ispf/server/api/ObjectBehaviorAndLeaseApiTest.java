@@ -1,5 +1,6 @@
 package com.ispf.server.api;
 
+import com.ispf.core.object.ObjectType;
 import com.ispf.server.object.ObjectManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,8 @@ class ObjectBehaviorAndLeaseApiTest {
     @Autowired
     private ObjectManager objectManager;
 
+    private String leasePrefix;
+
     @AfterEach
     void cleanup() {
         objectManager.tree().findByPath(DEVICE).ifPresent(node -> {
@@ -48,6 +51,10 @@ class ObjectBehaviorAndLeaseApiTest {
                 objectManager.deleteEvent(DEVICE, EVENT);
             }
         });
+        if (leasePrefix != null && objectManager.tree().findByPath(leasePrefix).isPresent()) {
+            objectManager.delete(leasePrefix);
+        }
+        leasePrefix = null;
     }
 
     @Test
@@ -89,7 +96,10 @@ class ObjectBehaviorAndLeaseApiTest {
     @Test
     @WithMockUser(username = "admin-split", roles = "admin")
     void leaseLifecycleKeepsItsUrls() throws Exception {
-        String prefix = "root.platform.devices.split-probe-" + System.nanoTime();
+        String name = "split-probe-" + System.nanoTime();
+        String prefix = "root.platform.devices." + name;
+        leasePrefix = prefix;
+        objectManager.create("root.platform.devices", name, ObjectType.DEVICE, name, "", null);
         mockMvc.perform(post("/api/v1/objects/leases")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pathPrefix\":\"" + prefix + "\",\"ttlMinutes\":5}"))

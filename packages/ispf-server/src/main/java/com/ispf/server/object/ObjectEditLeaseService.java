@@ -1,5 +1,6 @@
 package com.ispf.server.object;
 
+import com.ispf.core.object.ObjectNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,17 +16,20 @@ import java.util.UUID;
 public class ObjectEditLeaseService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectManager objectManager;
 
-    public ObjectEditLeaseService(JdbcTemplate jdbcTemplate) {
+    public ObjectEditLeaseService(JdbcTemplate jdbcTemplate, ObjectManager objectManager) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectManager = objectManager;
     }
 
     public EditLease acquire(String pathPrefix, String holder, Duration ttl) {
         if (ttl == null || ttl.isZero() || ttl.isNegative()) {
             throw new IllegalArgumentException("Edit lease ttl must be positive");
         }
-        purgeExpired();
         String normalized = normalizePrefix(pathPrefix);
+        requireExistingPrefix(normalized);
+        purgeExpired();
         try {
             jdbcTemplate.update("""
                     INSERT INTO object_edit_leases (id, path_prefix, holder, expires_at, created_at)
@@ -108,6 +112,19 @@ public class ObjectEditLeaseService {
                 Timestamp.from(Instant.now())
         );
         return rows.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(rows.getFirst());
+    }
+
+    /**
+     * {@link ObjectManager#require} is the only existence check. An in-memory hit still
+     * goes through it, so a cluster node drops a prefix that was deleted on another node
+     * instead of storing a lease for it.
+     */
+    private void requireExistingPrefix(String normalized) {
+        try {
+            objectManager.require(normalized);
+        } catch (ObjectNotFoundException ex) {
+            throw new IllegalArgumentException("Unknown object: " + normalized, ex);
+        }
     }
 
     private void purgeExpired() {

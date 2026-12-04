@@ -318,6 +318,56 @@ public class DataSourceObjectService {
         }
     }
 
+    /**
+     * Direct variable write. Create and update already reject a non-positive pool.
+     * A stored non-positive size used to be clamped to one when a connection opened.
+     * The comparison stays on the {@code long} so a value below {@link Integer#MIN_VALUE}
+     * cannot wrap to a positive {@code int}. An {@code INTEGER} record cannot hold a
+     * fraction ({@code IntegerValues.requireInt} rejects it while the record is built);
+     * a fractional {@code Double} or {@code BigDecimal} is still rejected here.
+     */
+    public static void validateExternalPoolSize(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.DATA_SOURCE
+                || !"poolSize".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof Number number)) {
+            throw new IllegalArgumentException("poolSize must be positive");
+        }
+        long pool = wholePoolSize(number);
+        if (pool <= 0 || pool > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("poolSize must be positive");
+        }
+    }
+
+    private static long wholePoolSize(Number number) {
+        if (number instanceof Double || number instanceof Float) {
+            double d = number.doubleValue();
+            if (Double.isFinite(d) && d == Math.rint(d) && d >= 1d && d <= Integer.MAX_VALUE) {
+                return (int) d;
+            }
+            if (Double.isFinite(d) && d == Math.rint(d)) {
+                throw new IllegalArgumentException("poolSize must be positive");
+            }
+            throw new IllegalArgumentException("poolSize must be an integer");
+        }
+        if (number instanceof java.math.BigDecimal decimal) {
+            try {
+                return decimal.longValueExact();
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException("poolSize must be an integer", ex);
+            }
+        }
+        return number.longValue();
+    }
+
     /** Null when omitted; blank/unknown values throw. Used by the HTTP controller too. */
     public static String canonicalConnectionMode(String connectionMode) {
         if (connectionMode == null) {
