@@ -219,7 +219,7 @@ class PlatformScriptBridgeTest {
                 DataRecord.single(schema, Map.of("value", "restricted-script-value")),
                 false,
                 null,
-                List.of("engineer"),
+                List.of("developer"),
                 List.of()
         );
         var authentication = UsernamePasswordAuthenticationToken.authenticated(

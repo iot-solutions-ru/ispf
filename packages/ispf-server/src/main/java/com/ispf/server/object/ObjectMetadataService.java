@@ -26,6 +26,7 @@ public class ObjectMetadataService {
 
     @Transactional
     public PlatformObject updateInfo(String path, String displayName, String description) {
+        StoredTextLimits.requireAtMost(displayName, StoredTextLimits.DISPLAY_NAME, "displayName");
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);

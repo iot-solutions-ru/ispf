@@ -437,6 +437,7 @@ public class ObjectVariableService {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Variable name is required");
         }
+        StoredTextLimits.requireAtMost(name, StoredTextLimits.VARIABLE_NAME, "variable name");
         if (ObjectUiIconService.UI_ICON_VARIABLE.equals(name) || BindingStateVariables.isReserved(name)) {
             throw new IllegalArgumentException("Reserved variable name: " + name);
         }
@@ -473,6 +474,8 @@ public class ObjectVariableService {
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
+        validateNewInvokeRoles(readRoles, List.of());
+        validateNewInvokeRoles(writeRoles, List.of());
         DataRecord normalized = initialValue == null ? null : normalizeExternalValue(node, name, initialValue);
         objectManager.assertExpectedRevision(canonicalPath);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
@@ -549,6 +552,8 @@ public class ObjectVariableService {
         }
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
         guardVariableAclEdit(canonicalPath, variable, readRoles != null);
+        validateNewInvokeRoles(readRoles, variable.readRoles());
+        validateNewInvokeRoles(writeRoles, variable.writeRoles());
         Map<String, Object> before = variableDefinitionSnapshot(variable);
         boolean nextReadable = readable != null ? readable : variable.readable();
         boolean nextWritable = writable != null ? writable : variable.writable();
@@ -604,6 +609,7 @@ public class ObjectVariableService {
         if (function == null || function.name() == null || function.name().isBlank()) {
             throw new IllegalArgumentException("Function name is required");
         }
+        StoredTextLimits.requireAtMost(function.name(), StoredTextLimits.FUNCTION_NAME, "function name");
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         FunctionDescriptor before = node.functions().get(function.name());

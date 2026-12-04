@@ -318,7 +318,7 @@ class ObjectQueryServiceTest {
                 DataRecord.single(schema, Map.of("value", 8675309.0)),
                 true,
                 null,
-                List.of("engineer"),
+                List.of("developer"),
                 List.of()
         );
         ObjectQuerySpec spec = new ObjectQuerySpecParser(objectMapper).parse("""
@@ -481,7 +481,7 @@ class ObjectQueryServiceTest {
                 DataRecord.single(schema, Map.of("value", 8675309.0)),
                 true,
                 null,
-                List.of("engineer"),
+                List.of("developer"),
                 List.of()
         );
         ObjectQuerySpec spec = new ObjectQuerySpecParser(objectMapper).parse("""

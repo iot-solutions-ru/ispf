@@ -20,12 +20,14 @@ import com.ispf.server.function.java.JavaFunctionRuntimeService;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectVariableRepository;
+import com.ispf.server.security.PlatformRoleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -36,7 +38,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -111,6 +115,121 @@ class ObjectVariableServiceTest {
         verify(objectManager).persistVariable(eq(PATH), any(Variable.class));
         verify(objectManager).bumpRevision(node);
         verify(objectManager).recordAudit(eq(PATH), eq("CREATE_VARIABLE"), eq("temperature"), any(Long.class), any(Long.class), any());
+    }
+
+    @Test
+    void createVariableRejectsAnUnknownRoleBeforePersist() {
+        installUnknownRole("noSuchRole");
+
+        assertThatThrownBy(() -> variableService.createVariable(
+                PATH,
+                "temp",
+                SCHEMA,
+                true,
+                true,
+                null,
+                false,
+                null,
+                List.of("noSuchRole"),
+                List.of()
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+
+        assertThat(node.getVariable("temp")).isEmpty();
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
+    void updateVariableDefinitionRejectsOnlyANewlyAddedUnknownRole() {
+        installUnknownRole("noSuchRole");
+        node.addVariable(new Variable(
+                "temp",
+                SCHEMA,
+                true,
+                true,
+                null,
+                false,
+                null,
+                List.of("gone"),
+                List.of()
+        ));
+
+        assertThatThrownBy(() -> variableService.updateVariableDefinition(
+                PATH,
+                "temp",
+                null,
+                null,
+                List.of("gone", "noSuchRole"),
+                List.of()
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown role: noSuchRole");
+
+        assertThat(node.getVariable("temp").orElseThrow().readRoles()).containsExactly("gone");
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
+    void createVariableRejectsAnOverlongNameBeforePersist() {
+        String name = "v".repeat(129);
+
+        assertThatThrownBy(() -> variableService.createVariable(
+                PATH,
+                name,
+                SCHEMA,
+                true,
+                true,
+                null,
+                false,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("variable name must be at most 128 characters");
+
+        assertThat(node.getVariable(name)).isEmpty();
+        verify(objectManager, never()).persistVariable(any(), any());
+    }
+
+    @Test
+    void upsertFunctionRejectsAnOverlongNameBeforePersist() {
+        String name = "f".repeat(129);
+        FunctionDescriptor function = new FunctionDescriptor(name, "long", null, null);
+
+        assertThatThrownBy(() -> variableService.upsertFunction(PATH, function))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("function name must be at most 128 characters");
+
+        assertThat(node.functions()).doesNotContainKey(name);
+        verify(objectManager, never()).persistNodeConfig(any(), any(), any(), any());
+    }
+
+    @Test
+    void upsertFunctionAcceptsANameAtTheColumnLimit() {
+        String name = "f".repeat(128);
+        FunctionDescriptor function = new FunctionDescriptor(
+                name,
+                "edge",
+                null,
+                null,
+                "expression",
+                "1",
+                null,
+                null
+        );
+        when(mapper.auditDiff(any(), any())).thenReturn("{}");
+
+        FunctionDescriptor saved = variableService.upsertFunction(PATH, function);
+
+        assertThat(saved.name()).hasSize(128);
+        verify(objectManager).persistNodeConfig(eq(node), eq("UPSERT_FUNCTION"), eq(name), any());
+    }
+
+    private void installUnknownRole(String unknown) {
+        PlatformRoleService roles = mock(PlatformRoleService.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<PlatformRoleService> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(roles);
+        doThrow(new IllegalArgumentException("Unknown role: " + unknown))
+                .when(roles).validateOptionalRoleNames(List.of(unknown));
+        variableService.setPlatformRoleService(provider);
     }
 
     @Test

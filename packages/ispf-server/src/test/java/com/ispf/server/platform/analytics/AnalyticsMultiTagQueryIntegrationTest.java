@@ -118,7 +118,7 @@ class AnalyticsMultiTagQueryIntegrationTest {
                 DataRecord.single(DOUBLE_VALUE, Map.of("value", 0.0)),
                 true,
                 null,
-                List.of("engineer"),
+                List.of("developer"),
                 List.of()
         );
         assertThat(objectAccessService.canRead(SENSOR, OPERATOR)).isTrue();

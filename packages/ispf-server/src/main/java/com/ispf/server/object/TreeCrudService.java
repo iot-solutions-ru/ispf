@@ -104,10 +104,27 @@ public class TreeCrudService {
     ) {
         var objectTree = objectManager.tree();
         String fullPath = objectTree.resolveChildPath(parentPath, name);
+        String leaf = fullPath.substring(fullPath.lastIndexOf('.') + 1);
+        StoredTextLimits.requireAtMost(fullPath, StoredTextLimits.OBJECT_PATH, "path");
+        StoredTextLimits.requireAtMost(
+                displayName != null ? displayName : leaf,
+                StoredTextLimits.DISPLAY_NAME,
+                "displayName"
+        );
+        StoredTextLimits.requireAtMost(templateId, StoredTextLimits.TEMPLATE_ID, "templateId");
         if (objectTree.findByPath(fullPath).isPresent()) {
             throw new IllegalArgumentException("Object already exists: " + fullPath);
         }
         String canonicalParent = fullPath.substring(0, fullPath.lastIndexOf('.'));
+        if (objectTree.findByPath(canonicalParent).isEmpty()) {
+            Optional<ObjectNodeEntity> storedParent = nodeRepository.findByPath(canonicalParent);
+            if (storedParent == null || storedParent.isEmpty()) {
+                // ObjectManager.require reloads a missing cluster path and drops every
+                // in-memory descendant. A rejected create must not do that.
+                throw new ObjectNotFoundException(parentPath);
+            }
+            objectManager.require(parentPath);
+        }
         PlatformObject node = new PlatformObject(
                 UUID.randomUUID().toString(),
                 fullPath,

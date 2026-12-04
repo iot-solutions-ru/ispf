@@ -8,6 +8,7 @@ import com.ispf.server.driver.DriverRuntimeService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
+import com.ispf.server.persistence.entity.ObjectNodeEntity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,6 +112,152 @@ class TreeCrudServiceTest {
                 null
         )).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("already exists");
+    }
+
+    @Test
+    void createRejectsAMissingParentBeforePersist() {
+        when(nodeRepository.findByPath("root.devices.missing")).thenReturn(Optional.empty());
+        objectTree.register(new PlatformObject(
+                "keep",
+                "root.devices.missing.keep",
+                ObjectType.DEVICE,
+                "Keep",
+                "",
+                null
+        ));
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices.missing",
+                "child",
+                ObjectType.DEVICE,
+                "Child",
+                null,
+                null
+        )).isInstanceOf(ObjectNotFoundException.class)
+                .hasMessage("Object not found: root.devices.missing");
+
+        assertThat(objectTree.findByPath("root.devices.missing.child")).isEmpty();
+        assertThat(objectTree.findByPath("root.devices.missing.keep")).isPresent();
+        verify(objectManager, never()).require(any());
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createLoadsAParentThatExistsOnlyInTheDatabase() {
+        when(nodeRepository.findByPath("root.devices.stored")).thenReturn(Optional.of(mock(ObjectNodeEntity.class)));
+        when(objectManager.require("root.devices.stored")).thenAnswer(invocation -> {
+            PlatformObject parent = new PlatformObject(
+                    "stored",
+                    "root.devices.stored",
+                    ObjectType.DEVICES,
+                    "Stored",
+                    "",
+                    null
+            );
+            objectTree.register(parent);
+            return parent;
+        });
+
+        PlatformObject created = treeCrudService.create(
+                "root.devices.stored",
+                "child",
+                ObjectType.DEVICE,
+                "Child",
+                null,
+                null
+        );
+
+        assertThat(created.path()).isEqualTo("root.devices.stored.child");
+        verify(objectManager).require("root.devices.stored");
+        verify(objectManager).persistNode(created);
+    }
+
+    @Test
+    void createRejectsAnOverlongPathBeforePersist() {
+        String name = "n".repeat(500);
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                name,
+                ObjectType.DEVICE,
+                "Pump",
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("path must be at most 512 characters");
+
+        assertThat(objectTree.findByPath("root.devices." + name)).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createRejectsAnOverlongDisplayNameBeforePersist() {
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                "pump-1",
+                ObjectType.DEVICE,
+                "d".repeat(257),
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("displayName must be at most 256 characters");
+
+        assertThat(objectTree.findByPath("root.devices.pump-1")).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createRejectsAnOmittedDisplayNameWhenTheLeafIsOverlong() {
+        String name = "n".repeat(257);
+
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                name,
+                ObjectType.DEVICE,
+                null,
+                null,
+                null
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("displayName must be at most 256 characters");
+
+        assertThat(objectTree.findByPath("root.devices." + name)).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createRejectsAnOverlongTemplateIdBeforePersist() {
+        assertThatThrownBy(() -> treeCrudService.create(
+                "root.devices",
+                "pump-1",
+                ObjectType.DEVICE,
+                "Pump",
+                null,
+                "t".repeat(129)
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("templateId must be at most 128 characters");
+
+        assertThat(objectTree.findByPath("root.devices.pump-1")).isEmpty();
+        verify(objectManager, never()).persistNode(any());
+    }
+
+    @Test
+    void createAcceptsAPathAndDisplayNameAtTheColumnLimit() {
+        String name = "n".repeat(512 - "root.devices.".length());
+        String templateId = "t".repeat(128);
+
+        PlatformObject created = treeCrudService.create(
+                "root.devices",
+                name,
+                ObjectType.DEVICE,
+                "d".repeat(256),
+                null,
+                templateId
+        );
+
+        assertThat(created.path()).hasSize(512);
+        assertThat(created.displayName()).hasSize(256);
+        assertThat(created.templateId()).contains(templateId);
+        verify(objectManager).persistNode(created);
     }
 
     @Test
