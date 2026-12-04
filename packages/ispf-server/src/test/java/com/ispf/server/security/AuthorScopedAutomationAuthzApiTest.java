@@ -325,11 +325,9 @@ class AuthorScopedAutomationAuthzApiTest {
                                   "scheduleId": "%s",
                                   "displayName": "Admin Schedule",
                                   "enabled": false,
-                                  "intervalMs": 60000,
-                                  "objectPath": "%s",
-                                  "functionName": "run"
+                                  "intervalMs": 60000
                                 }
-                                """.formatted(adminSchedId, devicePath)))
+                                """.formatted(adminSchedId)))
                 .andExpect(status().isOk());
         assertThat(readStringVar(adminSchedPath, "owner")).isEqualTo("admin");
 

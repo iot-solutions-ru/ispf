@@ -15,6 +15,7 @@ import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.server.api.dto.ObjectDto;
 import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.PlatformRoleService;
 import com.ispf.server.plugin.blueprint.dto.BlueprintAttachmentDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDetachResultDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
@@ -42,6 +43,7 @@ public class TypedBlueprintFacade {
     private final WatchMixinIndex watchMixinIndex;
     private final BlueprintTenantOwnership ownership;
     private final ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
+    private PlatformRoleService platformRoleService;
 
     public TypedBlueprintFacade(
             BlueprintType blueprintType,
@@ -113,6 +115,10 @@ public class TypedBlueprintFacade {
         this.functionDeployAuthzService = functionDeployAuthzService;
     }
 
+    public void setPlatformRoleService(PlatformRoleService platformRoleService) {
+        this.platformRoleService = platformRoleService;
+    }
+
     public List<BlueprintDto> list() {
         String tenantId = ownership.callerTenantId();
         return blueprintRegistry.all().stream()
@@ -166,6 +172,7 @@ public class TypedBlueprintFacade {
         List<FunctionDescriptor> functions = deployAuthz != null
                 ? deployAuthz.prepareBlueprintFunctionsForSave(request.functions(), null, contextPath)
                 : request.functions();
+        validateMemberInvokeRoles(functions, request.events(), List.of(), List.of());
         BlueprintDefinition model = new BlueprintDefinition(
                 UUID.randomUUID().toString(),
                 request.name(),
@@ -214,6 +221,8 @@ public class TypedBlueprintFacade {
                         contextPath
                 )
                 : (request.functions() != null ? request.functions() : existing.functions());
+        List<EventDescriptor> events = request.events() != null ? request.events() : existing.events();
+        validateMemberInvokeRoles(functions, events, existing.functions(), existing.events());
         Map<String, String> parameters = request.parameters() != null
                 ? request.parameters()
                 : existing.parameters();
@@ -229,7 +238,7 @@ public class TypedBlueprintFacade {
                 request.targetObjectType() != null ? request.targetObjectType() : existing.targetObjectType(),
                 request.suitabilityExpression() != null ? request.suitabilityExpression() : existing.suitabilityExpression(),
                 request.variables() != null ? request.variables() : existing.variables(),
-                request.events() != null ? request.events() : existing.events(),
+                events,
                 functions,
                 request.bindings() != null ? request.bindings() : existing.bindings(),
                 request.sqlBindings() != null ? request.sqlBindings() : existing.sqlBindings(),
@@ -366,6 +375,63 @@ public class TypedBlueprintFacade {
                     "Blueprint " + model.name() + " is not a " + blueprintType + " blueprint"
             );
         }
+    }
+
+    private void validateMemberInvokeRoles(
+            List<FunctionDescriptor> functions,
+            List<EventDescriptor> events,
+            List<FunctionDescriptor> storedFunctions,
+            List<EventDescriptor> storedEvents
+    ) {
+        if (platformRoleService == null) {
+            return;
+        }
+        if (functions != null) {
+            for (FunctionDescriptor function : functions) {
+                if (function == null) {
+                    continue;
+                }
+                platformRoleService.validateOptionalRoleNames(PlatformRoleService.rolesNotAlreadyStored(
+                        function.invokeRoles(),
+                        storedInvokeRoles(storedFunctions, function.name())
+                ));
+            }
+        }
+        if (events != null) {
+            for (EventDescriptor event : events) {
+                if (event == null) {
+                    continue;
+                }
+                platformRoleService.validateOptionalRoleNames(PlatformRoleService.rolesNotAlreadyStored(
+                        event.invokeRoles(),
+                        storedEventRoles(storedEvents, event.name())
+                ));
+            }
+        }
+    }
+
+    private static List<String> storedInvokeRoles(List<FunctionDescriptor> stored, String name) {
+        if (stored == null || name == null) {
+            return List.of();
+        }
+        for (FunctionDescriptor function : stored) {
+            if (function != null && name.equals(function.name())) {
+                return function.invokeRoles();
+            }
+        }
+        return List.of();
+    }
+
+    private static List<String> storedEventRoles(List<EventDescriptor> stored, String name) {
+        if (stored == null || name == null) {
+            return List.of();
+        }
+        for (EventDescriptor event : stored) {
+            if (event != null && name.equals(event.name())) {
+                return event.invokeRoles();
+            }
+        }
+        return List.of();
     }
 
     private void validateCreate(CreatePayload request) {

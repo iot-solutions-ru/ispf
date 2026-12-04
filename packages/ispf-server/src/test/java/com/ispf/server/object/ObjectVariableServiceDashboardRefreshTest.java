@@ -36,6 +36,7 @@ class ObjectVariableServiceDashboardRefreshTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require("root.platform.dashboards.refresh-proof")).thenReturn(dashboard);
         when(dashboard.type()).thenReturn(ObjectType.DASHBOARD);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );

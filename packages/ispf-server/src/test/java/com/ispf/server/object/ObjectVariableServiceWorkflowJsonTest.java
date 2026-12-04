@@ -38,6 +38,7 @@ class ObjectVariableServiceWorkflowJsonTest {
         when(objectManager.tree()).thenReturn(objectTree);
         when(objectTree.require("root.platform.workflows.trigger-proof")).thenReturn(workflow);
         when(workflow.type()).thenReturn(ObjectType.WORKFLOW);
+        ObjectManagerLockAnswers.install(objectManager);
         ObjectVariableService service = new ObjectVariableService(
                 objectManager, null, null, null, null, null, null, null
         );

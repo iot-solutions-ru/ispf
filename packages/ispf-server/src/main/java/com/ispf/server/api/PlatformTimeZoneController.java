@@ -20,7 +20,7 @@ public class PlatformTimeZoneController {
 
     @GetMapping("/resolve")
     public Map<String, String> resolve(@RequestParam String objectPath) {
-        String timeZone = timeZoneResolver.resolve(objectPath);
+        String timeZone = timeZoneResolver.resolveRequested(objectPath);
         return Map.of("objectPath", objectPath, "timeZone", timeZone);
     }
 }

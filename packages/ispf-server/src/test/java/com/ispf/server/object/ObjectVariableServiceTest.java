@@ -73,6 +73,7 @@ class ObjectVariableServiceTest {
         node = new PlatformObject("pump", PATH, ObjectType.DEVICE, "Pump", "", null);
         objectTree.register(node);
         lenient().when(objectManager.tree()).thenReturn(objectTree);
+        ObjectManagerLockAnswers.install(objectManager);
         lenient().when(objectManager.require(any())).thenAnswer(invocation -> {
             String path = invocation.getArgument(0);
             return objectTree.findByPath(path)

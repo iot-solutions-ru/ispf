@@ -335,8 +335,8 @@ class AutomationOwnerIntegrityApiTest {
     void ownerlessLegacyAutomationIsBackfilledOnceFromLastEditorOrSystemOwner() throws Exception {
         String admin = login("admin", "admin");
         String devicePath = createDevice(admin, "legacy_rules_" + suffix());
-        String editedSched = createTreeSchedule(admin, "legacy_edited_" + suffix(), devicePath);
-        String orphanSched = createTreeSchedule(admin, "legacy_orphan_" + suffix(), devicePath);
+        String editedSched = createTreeSchedule(admin, "legacy_edited_" + suffix());
+        String orphanSched = createTreeSchedule(admin, "legacy_orphan_" + suffix());
 
         mockMvc.perform(put("/api/v1/objects/by-path/binding-rules")
                         .header("Authorization", "Bearer " + admin)
@@ -570,7 +570,7 @@ class AutomationOwnerIntegrityApiTest {
                 .content("{}"));
     }
 
-    private String createTreeSchedule(String adminToken, String scheduleId, String targetPath) throws Exception {
+    private String createTreeSchedule(String adminToken, String scheduleId) throws Exception {
         mockMvc.perform(post("/api/v1/platform-schedules")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -579,11 +579,9 @@ class AutomationOwnerIntegrityApiTest {
                                   "scheduleId": "%s",
                                   "displayName": "Legacy",
                                   "enabled": false,
-                                  "intervalMs": 60000,
-                                  "objectPath": "%s",
-                                  "functionName": "run"
+                                  "intervalMs": 60000
                                 }
-                                """.formatted(scheduleId, targetPath)))
+                                """.formatted(scheduleId)))
                 .andExpect(status().isOk());
         String path = "root.platform.schedules." + scheduleId;
         assertThat(readStringVar(path, "owner")).isEqualTo("admin");

@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import com.ispf.server.api.support.ObjectCollaborationSupport;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -115,6 +118,39 @@ public class ScheduleObjectController {
         );
     }
 
+    /**
+     * One write of {@code actionType} and {@code actionJson}. The pair is checked and stored together.
+     */
+    @PutMapping("/by-path/action")
+    public ScheduleObjectService.ScheduleView replaceAction(
+            @RequestParam String path,
+            @RequestBody ReplaceScheduleActionRequest request,
+            Authentication authentication,
+            @RequestHeader HttpHeaders headers
+    ) {
+        String canonical = canonicalPath(path, authentication);
+        if (tenantScopeService != null) {
+            tenantScopeService.requirePathInScope(canonical, authentication);
+        }
+        if (objectAccessService != null) {
+            objectAccessService.requireWrite(canonical, authentication);
+        }
+        ObjectCollaborationSupport.bindWriteContext(authentication, headers);
+        try {
+            return FunctionInvocationScope.callWithPrincipal(
+                    authentication,
+                    canonical,
+                    null,
+                    () -> {
+                        scheduleObjectService.storeActionPair(canonical, request.actionType(), request.actionJson());
+                        return scheduleObjectService.getByPath(canonical);
+                    }
+            );
+        } finally {
+            ObjectCollaborationSupport.clearContext();
+        }
+    }
+
     private String canonicalPath(String path, Authentication authentication) {
         return tenantVirtualRootService != null
                 ? tenantVirtualRootService.toCanonical(path, authentication)
@@ -131,6 +167,12 @@ public class ScheduleObjectController {
             String timeZone,
             String objectPath,
             String functionName
+    ) {
+    }
+
+    public record ReplaceScheduleActionRequest(
+            String actionType,
+            String actionJson
     ) {
     }
 

@@ -1,4 +1,5 @@
 import { getAuthHeaders } from "../auth/session";
+import { writeHeaders, type ObjectWriteOptions } from "./httpClient";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -51,6 +52,19 @@ export function createSchedule(payload: {
   return request("/api/v1/platform-schedules", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function replaceScheduleAction(
+  path: string,
+  actionType: string,
+  actionJson: string,
+  options?: ObjectWriteOptions,
+): Promise<ScheduleDefinition> {
+  return request(`/api/v1/platform-schedules/by-path/action?path=${encodeURIComponent(path)}`, {
+    method: "PUT",
+    headers: writeHeaders(options),
+    body: JSON.stringify({ actionType, actionJson }),
   });
 }
 

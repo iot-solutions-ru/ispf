@@ -430,7 +430,7 @@
       "intervalMs": 60000,
       "actionType": "invoke_function",
       "action": {
-        "objectPath": "root.platform.devices.mqtt-lab.sensors.sensor-01",
+        "objectPath": "root.platform.singleton-blueprints.lab-mqtt-temperature-hub-v1",
         "functionName": "heartbeat"
       }
     }

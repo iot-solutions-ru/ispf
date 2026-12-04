@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -309,13 +310,27 @@ public class ObjectManager {
     }
 
     private Variable applyRuntimeVariableValue(PlatformObject node, String name, DataRecord value, boolean publishEvent) {
+        String path = node.path();
+        Variable[] written = new Variable[1];
+        variableService.runWithWriteLocks(path, node, name, () ->
+                written[0] = applyRuntimeVariableValueUnderLock(path, name, value, publishEvent));
+        return written[0];
+    }
+
+    /**
+     * {@code reloadFromDatabase} replaces non-root nodes without the variable locks. A runtime
+     * write that waited on those locks must update the node that is in the tree now.
+     */
+    private Variable applyRuntimeVariableValueUnderLock(String path, String name, DataRecord value, boolean publishEvent) {
+        PlatformObject node = objectTree.require(path);
         String canonicalPath = node.path();
+        DataRecord normalized = value == null ? null : variableService.normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name).orElseGet(() -> {
-            Variable created = new Variable(name, value.schema(), true, false, null);
+            Variable created = new Variable(name, normalized != null ? normalized.schema() : value.schema(), true, false, null);
             node.addVariable(created);
             return created;
         });
-        DataRecord stored = value.projectedOnto(variable.schema());
+        DataRecord stored = normalized == null ? null : normalized.projectedOnto(variable.schema());
         variable.setComputedValue(stored);
         if (publishEvent) {
             publish(ObjectChangeEvent.variableUpdated(canonicalPath, name, false, true, null, stored, null));
@@ -504,6 +519,24 @@ public class ObjectManager {
     @Transactional
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         return variableService.setSystemVariableValue(path, name, value);
+    }
+
+    /**
+     * Schedule action pair only ({@code actionType} and {@code actionJson}). Not a general variable write.
+     * The rows are flushed before the live node, including {@code owner} and the revision, changes.
+     * {@code stampOwner} records the caller as {@code owner} in that same write.
+     */
+    @Transactional
+    public void applyPreparedVariableValues(String path, Map<String, DataRecord> values, boolean stampOwner) {
+        variableService.applyPreparedVariableValues(path, values, stampOwner);
+    }
+
+    /**
+     * Holds both schedule action locks, in the same order as a single-field write of either field.
+     * The pair consistency check belongs inside {@code body}.
+     */
+    public void runWithScheduleActionLocks(String path, Runnable body) {
+        variableService.runWithScheduleActionLocks(path, body);
     }
 
     @Transactional

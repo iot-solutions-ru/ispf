@@ -1,5 +1,11 @@
 package com.ispf.server.object;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
 import com.ispf.server.bootstrap.PlatformBootstrap;
 import com.ispf.server.config.BootstrapProperties;
 import com.ispf.server.history.VariableHistoryService;
@@ -18,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,8 +33,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 
 /**
  * F-08 (code analysis 2026-09): per-path follower syncs must not serialize on the
@@ -86,6 +95,44 @@ class ObjectManagerTreeSyncLockTest {
     @AfterEach
     void tearDown() {
         executor.shutdownNow();
+    }
+
+    @Test
+    void runtimeWriteAfterAReloadUpdatesTheLiveNode() {
+        String path = "root.platform.schedules.tick";
+        DataSchema schema = DataSchema.builder("actionJson").field("value", FieldType.STRING).build();
+        DataRecord kept = DataRecord.single(schema, Map.of("value", "{}"));
+        DataRecord incoming = DataRecord.single(schema, Map.of("value", "{\"objectPath\":\"root.a\",\"functionName\":\"tick\"}"));
+        PlatformObject detached = schedule(path, "sched-old", schema, kept);
+        objectManager.tree().register(detached);
+        doAnswer(invocation -> {
+            objectManager.tree().delete(path);
+            objectManager.tree().register(schedule(path, "sched-live", schema, kept));
+            ((Runnable) invocation.getArgument(3)).run();
+            return null;
+        }).when(variableService).runWithWriteLocks(anyString(), any(), anyString(), any());
+        when(variableService.normalizeExternalValue(any(), anyString(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(2));
+
+        objectManager.setRuntimeVariableValue(path, "actionJson", incoming, false);
+
+        PlatformObject live = objectManager.tree().require(path);
+        assertThat(live).isNotSameAs(detached);
+        assertThat(text(live, "actionJson")).isEqualTo("{\"objectPath\":\"root.a\",\"functionName\":\"tick\"}");
+        assertThat(text(detached, "actionJson")).isEqualTo("{}");
+    }
+
+    private static PlatformObject schedule(String path, String id, DataSchema schema, DataRecord value) {
+        PlatformObject node = new PlatformObject(id, path, ObjectType.SCHEDULE, id, "", null);
+        node.addVariable(new Variable("actionJson", schema, true, true, value));
+        return node;
+    }
+
+    private static String text(PlatformObject node, String name) {
+        return node.getVariable(name)
+                .flatMap(Variable::value)
+                .map(record -> String.valueOf(record.firstRow().get("value")))
+                .orElse(null);
     }
 
     @Test

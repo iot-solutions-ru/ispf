@@ -689,7 +689,8 @@ final class AgentTreeTools {
 
             @Override
             public String description() {
-                return "Set variable value on object. Args: path, name, value (string or object map for DataRecord fields).";
+                return "Set variable value on object. Args: path, name, value (string or object map for DataRecord fields). "
+                        + "For a schedule action, pass actionType and actionJson together to configure_platform_schedule.";
             }
 
             @Override

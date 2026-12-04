@@ -28,6 +28,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -117,8 +119,22 @@ class BundleTreeArtifactsApplierDataSourceTest {
                 "fleet-tick",
                 true,
                 1000L,
-                "invoke_function",
-                java.util.Map.of("objectPath", "root.fleet.hub", "functionName", "tick")
+                " invoke_function ",
+                java.util.Map.of("objectPath", " root.fleet.hub ", "functionName", " tick ")
+        );
+        when(scheduleObjectService.storedSchedule(anyString())).thenReturn(
+                new ScheduleObjectService.ScheduleDefinition(
+                        "root.platform.schedules.fleet-tick",
+                        "fleet-tick",
+                        true,
+                        1000L,
+                        "",
+                        "UTC",
+                        "invoke_function",
+                        "{\"objectPath\":\"root.platform.devices.hub\",\"functionName\":\"tick\"}",
+                        null,
+                        null
+                )
         );
         BundleManifest manifest = new BundleManifest(
                 "1.0.0",
@@ -151,17 +167,84 @@ class BundleTreeArtifactsApplierDataSourceTest {
         BundleApplyLog log = BundleApplyLog.empty();
         applier.apply(appId, manifest, false, path, log);
 
-        verify(scheduleObjectService).upsert(org.mockito.ArgumentMatchers.any());
         ArgumentCaptor<PlatformSchedulerService.PlatformSchedule> captor =
                 ArgumentCaptor.forClass(PlatformSchedulerService.PlatformSchedule.class);
-        verify(platformSchedulerService).upsert(captor.capture());
+        org.mockito.InOrder order = inOrder(scheduleObjectService, platformSchedulerService);
+        order.verify(scheduleObjectService).upsertFromBundle(org.mockito.ArgumentMatchers.any());
+        order.verify(scheduleObjectService).requireStoredActionTarget(anyString());
+        order.verify(scheduleObjectService).storedSchedule(anyString());
+        order.verify(platformSchedulerService).upsert(captor.capture());
         assertThat(captor.getValue().scheduleId()).isEqualTo("fleet-tick");
         assertThat(captor.getValue().appId()).isEqualTo(appId);
         assertThat(captor.getValue().enabled()).isTrue();
         assertThat(captor.getValue().intervalMs()).isEqualTo(1000L);
         assertThat(captor.getValue().actionType()).isEqualTo("invoke_function");
-        assertThat(captor.getValue().actionJson()).contains("tick");
+        assertThat(captor.getValue().actionJson())
+                .isEqualTo("{\"objectPath\":\"root.platform.devices.hub\",\"functionName\":\"tick\"}");
+        assertThat(captor.getValue().actionJson()).doesNotContain(" tick ");
         assertThat(log.applied()).contains("schedule:fleet-tick");
+        assertThat(log.errors()).isEmpty();
+    }
+
+    @Test
+    void aMissingScheduleTargetFailsTheBundleInstallAfterTheTreeIsApplied() throws Exception {
+        String appId = "robot-fleet-automation";
+        String path = "root.platform.data-sources.robot-fleet-automation";
+        when(dataSourceObjectService.pathForNodeName(appId)).thenReturn(path);
+        doNothing().when(dataSourceObjectService).ensureDataSource(anyString(), anyString(), anyString(), anyString());
+        when(objectManager.tree()).thenReturn(objectTree);
+        when(objectTree.findByPath(path)).thenReturn(Optional.of(
+                new PlatformObject(appId, path, ObjectType.DATA_SOURCE, "Fleet", "", null)
+        ));
+        when(objectTree.findByPath("root.platform.schedules.fleet-tick")).thenReturn(Optional.of(
+                new PlatformObject("fleet-tick", "root.platform.schedules.fleet-tick", ObjectType.SCHEDULE, "fleet-tick", "", null)
+        ));
+        doThrow(new IllegalArgumentException("Unknown object: root.fleet.hub"))
+                .when(scheduleObjectService).requireStoredActionTarget(anyString());
+        BundleSchedule schedule = new BundleSchedule(
+                "fleet-tick",
+                true,
+                1000L,
+                "invoke_function",
+                java.util.Map.of("objectPath", "root.fleet.hub", "functionName", "tick")
+        );
+        BundleManifest manifest = new BundleManifest(
+                "1.0.0",
+                "Robot Fleet",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                java.util.List.of(schedule),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+
+        BundleApplyLog log = BundleApplyLog.empty();
+        newApplier().apply(appId, manifest, false, path, log);
+
+        assertThat(log.applied()).doesNotContain("schedule:fleet-tick");
+        assertThat(log.errors()).contains("schedule:fleet-tick: Unknown object: root.fleet.hub");
+        verify(platformSchedulerService).disable("fleet-tick");
+        verify(objectManager).delete("root.platform.schedules.fleet-tick");
+        verify(platformSchedulerService, never()).upsert(org.mockito.ArgumentMatchers.any());
+        assertThat(ApplicationBundleDeployService.finalizeDeployStatus(log.applied(), log.errors())).isNotEqualTo("OK");
+        assertThat(ApplicationBundleDeployService.shouldActivateDeploySnapshot(log.errors())).isFalse();
     }
 
     @Test

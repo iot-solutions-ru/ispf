@@ -2541,7 +2541,7 @@
       "intervalMs": 5000,
       "actionType": "invoke_function",
       "action": {
-        "objectPath": "root.platform.devices.mini-tec-plant.station-hub",
+        "objectPath": "root.platform.singleton-blueprints.mini-tec-station-hub-v1",
         "functionName": "mini_tec_sim_tick"
       }
     }

@@ -85,6 +85,8 @@ Cluster layout (hub parent + DEVICE children under `devices.*`) is an **implemen
 
 Do **not** recreate known field footguns. Canonical list (validators + engine limits): `docs/en/anti-patterns.md`. Keep MQTT `eventJournalEnabled` off unless audit + retention (ADR-0061).
 
+A constrained variable (one create/update would reject or rewrite) must be an `ObjectVariableConstraint` bean. `ObjectVariableService` runs that registry on persisted writes and on runtime writes, so REST, agent tools, scripts, and bundle upserts stay on the same rule. Do not add a second check that only the REST controller calls. Member fields that are not variables (for example invoke roles) use the same helper from every upsert path. See `CONTRIBUTING.md`.
+
 ## Stability before features
 
 Harden what shipped; do not widen the surface for scorecard claims. Non-claims and parked work: `docs/en/known-limitations.md`, `docs/en/parked-backlog.md`.

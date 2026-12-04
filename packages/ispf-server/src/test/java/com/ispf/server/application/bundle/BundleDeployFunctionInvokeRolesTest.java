@@ -109,7 +109,7 @@ class BundleDeployFunctionInvokeRolesTest {
                 existingScriptFn.sourceBody(),
                 existingScriptFn.dataSourcePath(),
                 existingScriptFn.version(),
-                List.of("admin", "auditor")
+                List.of("admin", "operator")
         ));
 
         mockMvc.perform(post("/api/v1/applications/roles-hub-app/deploy")
@@ -126,12 +126,12 @@ class BundleDeployFunctionInvokeRolesTest {
         FunctionDescriptor redeployedScriptFn = objectManager.require(HUB_PATH).functions().get("scriptFn");
         assertThat(redeployedScriptFn).isNotNull();
         assertThat(redeployedScriptFn.sourceBody()).contains("OK_V2");
-        assertThat(redeployedScriptFn.invokeRoles()).containsExactly("admin", "auditor");
+        assertThat(redeployedScriptFn.invokeRoles()).containsExactly("admin", "operator");
 
         objectManager.reloadPathFromDatabase(HUB_PATH);
         assertThat(objectManager.require(HUB_PATH).functions().get("bpFn").invokeRoles())
                 .containsExactly("admin");
         assertThat(objectManager.require(HUB_PATH).functions().get("scriptFn").invokeRoles())
-                .containsExactly("admin", "auditor");
+                .containsExactly("admin", "operator");
     }
 }

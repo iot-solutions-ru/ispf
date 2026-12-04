@@ -88,6 +88,22 @@ public class PlatformSchedulerService {
     }
 
     /**
+     * Stops a leftover {@code platform_schedules} row when the tree schedule is removed.
+     * Only a row visible in the caller's tenant scope is changed. {@link #tickLegacySchedules}
+     * runs that row only while the tree no longer owns the id.
+     */
+    public void disable(String scheduleId) {
+        if (scheduleId == null || scheduleId.isBlank()) {
+            return;
+        }
+        TenantOwnedRows.Filter owner = TenantOwnedRows.filter("tenant_id");
+        jdbcTemplate.update(
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND " + owner.sql(),
+                owner.args(false, scheduleId)
+        );
+    }
+
+    /**
      * Rows belong to the tenant of the caller's scope ({@code tenant_id}, {@code NULL} = platform). An existing
      * {@code schedule_id} owned by someone the caller cannot see is refused; an update keeps the row's owner.
      */
@@ -272,12 +288,39 @@ public class PlatformSchedulerService {
 
     private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
             throws Exception {
-        if ("invoke_function".equals(actionType)) {
+        if (hasNoScheduleAction(objectMapper, actionJson)) {
+            return;
+        }
+        if (ScheduleObjectService.ACTION_INVOKE_FUNCTION.equals(actionType)) {
             executeInvokeFunction(actionJson, scheduleRef, tickAt);
             return;
         }
-        if ("write_point".equals(actionType)) {
+        if (ScheduleObjectService.ACTION_WRITE_POINT.equals(actionType)) {
             executeWritePoint(actionJson);
+        }
+    }
+
+    /**
+     * A blank payload, {@code {}}, or an action with no object, function, or point is not a tick.
+     * Unreadable JSON is left for the action runner so the schedule records {@code lastError}.
+     */
+    static boolean hasNoScheduleAction(ObjectMapper objectMapper, String actionJson) {
+        if (actionJson == null || actionJson.isBlank()) {
+            return true;
+        }
+        try {
+            Object parsed = objectMapper.readValue(actionJson, Map.class);
+            if (!(parsed instanceof Map<?, ?> action) || action.isEmpty()) {
+                return true;
+            }
+            String objectPath = action.get("objectPath") instanceof String path ? path.trim() : "";
+            String functionName = action.get("functionName") instanceof String name ? name.trim() : "";
+            String pointId = action.get("pointId") instanceof String point ? point.trim() : "";
+            boolean hasFields = action.get("fields") instanceof Map<?, ?> fields && !fields.isEmpty();
+            return objectPath.isEmpty() && functionName.isEmpty() && pointId.isEmpty()
+                    && !hasFields && action.get("value") == null;
+        } catch (Exception ex) {
+            return false;
         }
     }
 

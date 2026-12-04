@@ -81,6 +81,41 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    void disableStopsALegacyRowThatWouldRunOnceTheTreeScheduleIsGone() {
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of());
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of(dueLegacyRow("fleet-tick", null)));
+        objectTree.register(new PlatformObject(
+                "fleet-tick", "root.platform.schedules.fleet-tick", ObjectType.SCHEDULE, "fleet-tick", "", null));
+
+        scheduler.tickSchedules();
+        verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
+
+        objectTree.delete("root.platform.schedules.fleet-tick");
+        scheduler.tickSchedules();
+        verify(functionService).invoke(eq("objects.a"), eq("run"), any(DataRecordPayloadRequest.class));
+
+        scheduler.disable("fleet-tick");
+        verify(jdbcTemplate).update(
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND 1 = 1",
+                false,
+                "fleet-tick"
+        );
+    }
+
+    @Test
+    void disableDoesNotTouchAnotherTenantsRow() {
+        ObjectTreeTenantContext.runWithTenant("acme", () -> scheduler.disable("fleet-tick"));
+
+        verify(jdbcTemplate).update(
+                "UPDATE platform_schedules SET enabled = ? WHERE schedule_id = ? AND tenant_id = ?",
+                false,
+                "fleet-tick",
+                "acme"
+        );
+    }
+
+    @Test
     void tickSkipsWhenObjectTreeNotReady() {
         when(clusterProperties.isSchedulerActive()).thenReturn(true);
         when(objectManager.isInitialized()).thenReturn(false);
@@ -281,5 +316,46 @@ class PlatformSchedulerServiceGateTest {
 
         verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
         verify(jdbcTemplate, never()).update(contains("last_tick_at"), any(), any());
+    }
+
+    @Test
+    void emptyActionTickDoesNotFailOrRecordLastError() {
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of());
+        for (String actionJson : List.of("", "{}")) {
+            ScheduleDefinition schedule = new ScheduleDefinition(
+                    "root.platform.schedules.idle",
+                    "idle",
+                    true,
+                    60_000L,
+                    "",
+                    "UTC",
+                    "",
+                    actionJson,
+                    null,
+                    null
+            );
+            when(scheduleObjectService.listEnabled()).thenReturn(List.of(schedule));
+
+            scheduler.tickSchedules();
+
+            verify(functionService, never()).invoke(anyString(), anyString(), any(DataRecordPayloadRequest.class));
+            verify(scheduleObjectService, never()).recordError(any(), any());
+            verify(scheduleObjectService).recordTick(eq("root.platform.schedules.idle"), any(), isNull());
+            org.mockito.Mockito.clearInvocations(functionService, scheduleObjectService);
+        }
+    }
+
+    @Test
+    void blankScheduleActionIsNotATick() {
+        ObjectMapper mapper = new ObjectMapper();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{}")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{\"objectPath\":\"\",\"functionName\":\"\"}")).isTrue();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "{")).isFalse();
+        assertThat(PlatformSchedulerService.hasNoScheduleAction(
+                mapper,
+                "{\"objectPath\":\"root.demo\",\"functionName\":\"tick\"}"
+        )).isFalse();
     }
 }

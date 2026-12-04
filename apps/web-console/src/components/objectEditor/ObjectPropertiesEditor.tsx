@@ -33,6 +33,8 @@ import {
   setFieldValue,
 } from "../../utils/ui/record";
 import { applyRemoteVariables } from "../../utils/object/objectPropertiesRemoteSync";
+import { splitScheduleActionPair } from "../../utils/object/scheduleActionSave";
+import { replaceScheduleAction } from "../../api/platformSchedules";
 import IconPicker from "../icons/IconPicker";
 import ObjectTreeIcon from "../icons/ObjectTreeIcon";
 import VariableFieldEditor from "./VariableFieldEditor";
@@ -473,12 +475,29 @@ export default function ObjectPropertiesEditor({
         description: state.description,
         iconId: state.iconId ?? "",
       }, writeOpts);
+      const variableWrites = [];
       for (const variable of editorQuery.data.variables) {
         const current = state.variables[variable.name];
         const base = baseline.variables[variable.name];
         if (variable.writable && current && base && !recordsEqual(current, base)) {
-          await setVariable(path, variable.name, current, writeOpts);
+          variableWrites.push({ name: variable.name, value: current });
         }
+      }
+      const schedulePair = editorQuery.data.object.type === "SCHEDULE"
+        ? splitScheduleActionPair(variableWrites)
+        : { rest: variableWrites, pair: null };
+      for (const write of schedulePair.rest) {
+        await setVariable(path, write.name, write.value, writeOpts);
+      }
+      if (schedulePair.pair) {
+        await replaceScheduleAction(
+          path,
+          schedulePair.pair.actionType,
+          schedulePair.pair.actionJson,
+          writeOpts,
+        );
+      }
+      for (const variable of editorQuery.data.variables) {
         const currentHistory = state.variableHistory[variable.name];
         const baseHistory = baseline.variableHistory[variable.name];
         if (currentHistory && baseHistory && !historyEqual(currentHistory, baseHistory)) {

@@ -41,7 +41,9 @@ import com.ispf.server.workflow.WorkflowService;
 import com.ispf.server.workflow.WorkflowWebhookIndex;
 import com.ispf.server.workflow.WorkflowWebhookIndexUnavailableException;
 import com.ispf.server.persistence.ObjectEntityMapper;
+import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
+import com.ispf.server.persistence.entity.ObjectNodeEntity;
 import com.ispf.server.persistence.entity.ObjectVariableEntity;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +59,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -99,6 +102,9 @@ public class ObjectVariableService {
     private ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider;
     private ObjectProvider<ApplicationFunctionStore> applicationFunctionStoreProvider;
     private ObjectProvider<VariableMemberAccessService> variableMemberAccessServiceProvider;
+    private ObjectVariableConstraintRegistry variableConstraints;
+    private ObjectProvider<com.ispf.server.security.PlatformRoleService> platformRoleService;
+    private ObjectNodeRepository nodeRepository;
 
     private static final Set<ObjectType> OWNED_AUTOMATION_TYPES = Set.of(
             ObjectType.WORKFLOW,
@@ -106,6 +112,9 @@ public class ObjectVariableService {
             ObjectType.SCHEDULE,
             ObjectType.PROCESS_PROGRAM
     );
+
+    /** Caller-supplied names for {@link #applyPreparedVariableValues}. Owner is added by the stamp. */
+    private static final Set<String> SCHEDULE_ACTION_PAIR = Set.of("actionType", "actionJson");
 
     private static final Set<String> OWNED_RUNTIME_VARIABLES = Set.of(
             "instanceState",
@@ -207,6 +216,35 @@ public class ObjectVariableService {
     }
 
     @Autowired(required = false)
+    void setVariableConstraints(ObjectVariableConstraintRegistry variableConstraints) {
+        this.variableConstraints = variableConstraints;
+    }
+
+    @Autowired(required = false)
+    void setNodeRepository(ObjectNodeRepository nodeRepository) {
+        this.nodeRepository = nodeRepository;
+    }
+
+    /**
+     * Optional so a context that is still constructing {@code ObjectManager} can start.
+     * When present, only invoke roles that are not already stored are checked.
+     */
+    @Autowired(required = false)
+    void setPlatformRoleService(ObjectProvider<com.ispf.server.security.PlatformRoleService> platformRoleService) {
+        this.platformRoleService = platformRoleService;
+    }
+
+    /**
+     * Runs the shared constraint registry. Callers that already normalized a value get it back unchanged.
+     */
+    public DataRecord normalizeExternalValue(PlatformObject node, String name, DataRecord value) {
+        if (variableConstraints == null || node == null || name == null || value == null) {
+            return value;
+        }
+        return variableConstraints.normalize(node, name, value);
+    }
+
+    @Autowired(required = false)
     void setFunctionSecurityProviders(
             ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolverProvider,
             ObjectProvider<FunctionInvokeAccessService> invokeAccessServiceProvider,
@@ -260,21 +298,31 @@ public class ObjectVariableService {
             return guardWorkflowWrite(node, name, value, () -> setVariableValue(path, name, value, observedAt));
         }
         String canonicalPath = canonicalPathOf(node, path);
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = setVariableValueUnderLock(path, name, value, observedAt));
+        return written[0];
+    }
+
+    private Variable setVariableValueUnderLock(String path, String name, DataRecord value, Instant observedAt) {
+        PlatformObject node = objectManager.tree().require(path);
+        DataRecord normalized = normalizeExternalValue(node, name, value);
+        String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
         boolean runtimeOnly = OWNED_RUNTIME_VARIABLES.contains(name);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, runtimeOnly);
-        rejectNonPositiveRefreshInterval(node, name, value);
-        rejectNonPositiveCycleInterval(node, name, value);
-        WorkflowStoredJson.rejectUnreadable(node, name, value);
-        rejectInvalidWorkflowCron(node, name, value);
-        rejectInvalidWorkflowRuntimeFields(node, name, value);
-        rejectInvalidProcessProgramExpression(node, name, value);
-        rejectMissingProcessProgramTarget(node, name, value);
-        rejectInvalidReportQuery(node, name, value);
-        rejectNonPositiveReportMaxRows(node, name, value);
+        rejectNonPositiveRefreshInterval(node, name, normalized);
+        rejectNonPositiveCycleInterval(node, name, normalized);
+        WorkflowStoredJson.rejectUnreadable(node, name, normalized);
+        rejectInvalidWorkflowCron(node, name, normalized);
+        rejectInvalidWorkflowRuntimeFields(node, name, normalized);
+        rejectInvalidProcessProgramExpression(node, name, normalized);
+        rejectMissingProcessProgramTarget(node, name, normalized);
+        rejectInvalidReportQuery(node, name, normalized);
+        rejectNonPositiveReportMaxRows(node, name, normalized);
         long revisionBefore = node.revision();
         DataRecord before = node.getVariable(name).flatMap(Variable::value).orElse(null);
-        node.setVariableValue(name, value);
+        node.setVariableValue(name, normalized);
         Variable variable = node.getVariable(name).orElseThrow();
         objectManager.persistVariable(canonicalPath, variable);
         if (!runtimeOnly && !"owner".equals(name)) {
@@ -287,7 +335,7 @@ public class ObjectVariableService {
                 name,
                 revisionBefore,
                 node.revision(),
-                mapper.auditDiff(before, value)
+                mapper.auditDiff(before, normalized)
         );
         objectManager.publishConfigChange(
                 ObjectChangeEvent.variableUpdated(
@@ -296,7 +344,7 @@ public class ObjectVariableService {
                         false,
                         true,
                         observedAt,
-                        value,
+                        normalized,
                         variable.includePreviousValueInEvent() ? before : null
                 ),
                 node
@@ -310,6 +358,12 @@ public class ObjectVariableService {
             throw new IllegalArgumentException("Cannot delete catalog variable: " + name);
         }
         assertUserVariable(name);
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        runWithWriteLocks(canonicalPath, node, name, () -> deleteVariableUnderLock(path, name));
+    }
+
+    private void deleteVariableUnderLock(String path, String name) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
         objectManager.assertExpectedRevision(canonicalPath);
@@ -394,9 +448,32 @@ public class ObjectVariableService {
                     readRoles, writeRoles));
         }
         String canonicalPath = canonicalPathOf(node, path);
+        Variable[] created = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                created[0] = createVariableUnderLock(
+                        path, name, schema, readable, writable, initialValue, historyEnabled, historyRetentionDays,
+                        readRoles, writeRoles));
+        return created[0];
+    }
+
+    private Variable createVariableUnderLock(
+            String path,
+            String name,
+            DataSchema schema,
+            boolean readable,
+            boolean writable,
+            DataRecord initialValue,
+            boolean historyEnabled,
+            Integer historyRetentionDays,
+            List<String> readRoles,
+            List<String> writeRoles
+    ) {
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
         if (node.getVariable(name).isPresent()) {
             throw new IllegalArgumentException("Variable already exists: " + name);
         }
+        DataRecord normalized = initialValue == null ? null : normalizeExternalValue(node, name, initialValue);
         objectManager.assertExpectedRevision(canonicalPath);
         guardOwnedObjectVariableEdit(node, canonicalPath, name, false);
         long revisionBefore = node.revision();
@@ -405,7 +482,7 @@ public class ObjectVariableService {
                 schema,
                 readable,
                 writable,
-                initialValue,
+                normalized,
                 historyEnabled,
                 historyRetentionDays,
                 readRoles,
@@ -674,6 +751,7 @@ public class ObjectVariableService {
                     toSave.runAs()
             );
         }
+        validateNewInvokeRoles(toSave.invokeRoles(), before != null ? before.invokeRoles() : List.of());
         long revisionBefore = node.revision();
         javaFunctionRuntimeService.syncOnSave(canonicalPath, toSave, before);
         node.addFunction(toSave);
@@ -831,6 +909,7 @@ public class ObjectVariableService {
         objectManager.assertExpectedRevision(canonicalPath);
         long revisionBefore = node.revision();
         EventDescriptor before = node.events().get(event.name());
+        validateNewInvokeRoles(event.invokeRoles(), before != null ? before.invokeRoles() : List.of());
         node.addEvent(event);
         objectManager.persistNodeConfig(node, "UPSERT_EVENT", event.name(), mapper.auditDiff(before, event));
         objectManager.publishConfigChange(ObjectChangeType.UPDATED, canonicalPath, revisionBefore);
@@ -927,16 +1006,176 @@ public class ObjectVariableService {
     public Variable setSystemVariableValue(String path, String name, DataRecord value) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = setSystemVariableValueUnderLock(path, name, value));
+        return written[0];
+    }
+
+    private Variable setSystemVariableValueUnderLock(String path, String name, DataRecord value) {
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        DataRecord normalized = normalizeExternalValue(node, name, value);
         Variable variable = node.getVariable(name)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + name));
         if (variable.writable()) {
-            variable.setValue(value);
+            variable.setValue(normalized);
         } else {
-            variable.setComputedValue(value);
+            variable.setComputedValue(normalized);
         }
         objectManager.persistVariable(canonicalPath, variable);
         objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
         return variable;
+    }
+
+    /**
+     * Schedule action pair only. Not a general variable write: the caller map may contain
+     * {@code actionType} and {@code actionJson}. A read-only variable is refused before any row
+     * is saved. {@code stampOwner} adds {@code owner} in the same write.
+     * <p>
+     * Both rows and the node revision are flushed before the live node changes. A failure from
+     * that flush leaves the in-memory node as it was. The surrounding transaction rolls the
+     * database back.
+     */
+    @Transactional
+    void applyPreparedVariableValues(String path, Map<String, DataRecord> values, boolean stampOwner) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        PlatformObject node = objectManager.tree().require(path);
+        String canonicalPath = canonicalPathOf(node, path);
+        LinkedHashMap<String, DataRecord> requested = new LinkedHashMap<>();
+        for (Map.Entry<String, DataRecord> entry : values.entrySet()) {
+            if (!SCHEDULE_ACTION_PAIR.contains(entry.getKey())) {
+                throw new IllegalArgumentException(
+                        "Prepared write only accepts a schedule action pair: " + entry.getKey());
+            }
+            requested.put(entry.getKey(), entry.getValue());
+        }
+        withVariableLocks(canonicalPath, scheduleActionLockNames(stampOwner), () -> {
+            // reloadFromDatabase can replace the node while this write waits for the locks.
+            PlatformObject live = objectManager.tree().require(canonicalPath);
+            for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
+                guardPreparedVariable(live, canonicalPath, entry.getKey(), entry.getValue());
+            }
+            LinkedHashMap<String, DataRecord> normalized = new LinkedHashMap<>();
+            for (Map.Entry<String, DataRecord> entry : requested.entrySet()) {
+                normalized.put(entry.getKey(), normalizeExternalValue(live, entry.getKey(), entry.getValue()));
+            }
+            DataRecord ownerRecord = stampOwner ? ownerStampRecord(live) : null;
+            if (ownerRecord != null) {
+                normalized.putIfAbsent("owner", ownerRecord);
+            }
+            applyPreparedUnderLock(live, canonicalPath, normalized, ownerRecord != null);
+        });
+    }
+
+    private void applyPreparedUnderLock(
+            PlatformObject node,
+            String canonicalPath,
+            Map<String, DataRecord> normalized,
+            boolean stampOwner
+    ) {
+        // After the variable locks: a concurrent edit that landed while we waited is visible here.
+        objectManager.assertExpectedRevision(canonicalPath);
+        Map<String, DataRecord> before = new LinkedHashMap<>();
+        List<Variable> detached = new ArrayList<>();
+        for (Map.Entry<String, DataRecord> entry : normalized.entrySet()) {
+            Variable live = node.getVariable(entry.getKey())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown variable: " + entry.getKey()));
+            if (!live.writable() && !("owner".equals(entry.getKey()) && stampOwner)) {
+                throw new IllegalStateException("Variable is read-only: " + entry.getKey());
+            }
+            before.put(entry.getKey(), live.value().orElse(null));
+            detached.add(detachedWithValue(live, entry.getValue()));
+        }
+        long revisionBefore = node.revision();
+        String changedByBefore = node.lastChangedBy();
+        Instant changedAtBefore = node.lastChangedAt();
+        long nextRevision = revisionBefore + 1;
+        String actor = ObjectRevisionContext.actor();
+        Instant now = Instant.now();
+        PreparedRows rows = writePreparedRows(canonicalPath, detached, nextRevision, actor, now);
+        Map<String, Variable> previousVariables = new LinkedHashMap<>();
+        for (String name : normalized.keySet()) {
+            node.getVariable(name).ifPresent(live -> previousVariables.put(name, snapshotVariable(live)));
+        }
+        node.getVariable("owner").ifPresent(live -> previousVariables.putIfAbsent("owner", snapshotVariable(live)));
+        try {
+            for (Variable copy : detached) {
+                if (rows.storedNames().contains(copy.name())) {
+                    applyDetached(node, copy);
+                }
+            }
+            if (rows.revisionStored()) {
+                node.setRevision(nextRevision);
+                node.setLastChangedBy(actor);
+                node.setLastChangedAt(now);
+            } else {
+                objectManager.bumpRevision(node);
+            }
+            if (rows.deferOwnerStamp()) {
+                stampOwnedObjectAuthorIfAuthenticated(node, canonicalPath);
+            }
+            for (Map.Entry<String, DataRecord> entry : normalized.entrySet()) {
+                if (!rows.storedNames().contains(entry.getKey())) {
+                    continue;
+                }
+                Variable live = node.getVariable(entry.getKey()).orElseThrow();
+                DataRecord stored = live.value().orElse(null);
+                if (!"owner".equals(entry.getKey())) {
+                    objectManager.recordAudit(
+                            canonicalPath,
+                            "SET_VARIABLE_VALUE",
+                            entry.getKey(),
+                            revisionBefore,
+                            node.revision(),
+                            mapper.auditDiff(before.get(entry.getKey()), stored)
+                    );
+                }
+                objectManager.publishConfigChange(
+                        ObjectChangeEvent.variableUpdated(
+                                canonicalPath,
+                                entry.getKey(),
+                                false,
+                                true,
+                                null,
+                                stored,
+                                live.includePreviousValueInEvent() ? before.get(entry.getKey()) : null
+                        ),
+                        node
+                );
+            }
+        } catch (RuntimeException ex) {
+            previousVariables.values().forEach(node::addVariable);
+            node.setRevision(revisionBefore);
+            node.setLastChangedBy(changedByBefore);
+            node.setLastChangedAt(changedAtBefore);
+            rows.restore().run();
+            throw ex;
+        }
+    }
+
+    /**
+     * Same pre-write checks as {@link #setVariableValue} for one already-normalized schedule field.
+     * Workflow slug and status stay on the single-variable path so this write cannot skip that index.
+     */
+    private void guardPreparedVariable(PlatformObject node, String canonicalPath, String name, DataRecord value) {
+        assertUserVariable(name);
+        if (WorkflowService.guardsExternalVariableWrite(node, name)) {
+            throw new IllegalArgumentException("Prepared write cannot change " + name);
+        }
+        boolean runtimeOnly = OWNED_RUNTIME_VARIABLES.contains(name);
+        guardOwnedObjectVariableEdit(node, canonicalPath, name, runtimeOnly);
+        rejectNonPositiveRefreshInterval(node, name, value);
+        rejectNonPositiveCycleInterval(node, name, value);
+        WorkflowStoredJson.rejectUnreadable(node, name, value);
+        rejectInvalidWorkflowCron(node, name, value);
+        rejectInvalidWorkflowRuntimeFields(node, name, value);
+        rejectInvalidProcessProgramExpression(node, name, value);
+        rejectMissingProcessProgramTarget(node, name, value);
+        rejectInvalidReportQuery(node, name, value);
+        rejectNonPositiveReportMaxRows(node, name, value);
     }
 
     @Transactional
@@ -948,25 +1187,46 @@ public class ObjectVariableService {
     ) {
         PlatformObject node = objectManager.tree().require(path);
         String canonicalPath = canonicalPathOf(node, path);
-        synchronized (objectManager.lockForVariable(canonicalPath, name)) {
-            node = objectManager.tree().require(canonicalPath);
-            if (node.getVariable(name).isPresent()) {
-                return setSystemVariableValue(canonicalPath, name, value);
-            }
-            Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
-            if (persisted.isPresent()) {
-                ObjectVariableEntity entity = persisted.get();
-                node.addVariable(mapper.toVariable(entity));
-                return setSystemVariableValue(canonicalPath, name, value);
-            }
-            Variable created = new Variable(name, schema, false, false, value);
-            node.addVariable(created);
-            // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
-            // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.
-            objectManager.persistVariable(canonicalPath, created);
-            objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
-            return created;
+        Variable[] written = new Variable[1];
+        runWithWriteLocks(canonicalPath, node, name, () ->
+                written[0] = upsertSystemVariableUnderLock(canonicalPath, name, schema, value));
+        return written[0];
+    }
+
+    private Variable upsertSystemVariableUnderLock(
+            String canonicalPath,
+            String name,
+            DataSchema schema,
+            DataRecord value
+    ) {
+        PlatformObject node = objectManager.tree().require(canonicalPath);
+        if (node.getVariable(name).isPresent()) {
+            return setSystemVariableValue(canonicalPath, name, value);
         }
+        Optional<ObjectVariableEntity> persisted = variableRepository.findByObjectPathAndName(canonicalPath, name);
+        if (persisted.isPresent()) {
+            ObjectVariableEntity entity = persisted.get();
+            node.addVariable(mapper.toVariable(entity));
+            return setSystemVariableValue(canonicalPath, name, value);
+        }
+        DataRecord normalized = normalizeExternalValue(node, name, value);
+        Variable created = new Variable(name, schema, false, false, normalized);
+        node.addVariable(created);
+        // Do not catch DataIntegrityViolationException here: after a failed IDENTITY insert
+        // Hibernate marks the session unusable; continuing poisons ApplicationReady bootstrap.
+        objectManager.persistVariable(canonicalPath, created);
+        objectManager.publish(ObjectChangeEvent.variableUpdated(canonicalPath, name));
+        return created;
+    }
+
+    private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
+        com.ispf.server.security.PlatformRoleService roles = platformRoleService != null
+                ? platformRoleService.getIfAvailable()
+                : null;
+        if (roles == null) {
+            return;
+        }
+        roles.validateOptionalRoleNames(com.ispf.server.security.PlatformRoleService.rolesNotAlreadyStored(incoming, stored));
     }
 
     private static String canonicalPathOf(PlatformObject node, String fallback) {
@@ -1408,32 +1668,318 @@ public class ObjectVariableService {
         resolver.requireCanModifyOwned(existingOwner, node.type().name().toLowerCase(java.util.Locale.ROOT), canonicalPath);
     }
 
-    private void stampOwnedObjectAuthorIfAuthenticated(PlatformObject node, String canonicalPath) {
+    private DataRecord ownerStampRecord(PlatformObject node) {
         if (node.type() == null || !OWNED_AUTOMATION_TYPES.contains(node.type())) {
-            return;
+            return null;
         }
         AuthorPrincipalResolver resolver = authorPrincipalResolverProvider != null
                 ? authorPrincipalResolverProvider.getIfAvailable()
                 : null;
         if (resolver == null) {
-            return;
+            return null;
         }
         String callerName = resolver.currentAuthorName();
         if (callerName == null || callerName.isBlank()) {
-            return;
+            return null;
         }
         Variable ownerVar = node.getVariable("owner").orElse(null);
         if (ownerVar == null) {
-            return;
+            return null;
         }
         DataSchema ownerSchema = ownerVar.schema() != null
                 ? ownerVar.schema()
                 : DataSchema.builder("stringValue").field("value", FieldType.STRING).build();
-        objectManager.setSystemVariableValue(
-                canonicalPath,
-                "owner",
-                DataRecord.single(ownerSchema, Map.of("value", callerName))
+        return DataRecord.single(ownerSchema, Map.of("value", callerName));
+    }
+
+    private void stampOwnedObjectAuthorIfAuthenticated(PlatformObject node, String canonicalPath) {
+        DataRecord ownerRecord = ownerStampRecord(node);
+        if (ownerRecord == null) {
+            return;
+        }
+        objectManager.setSystemVariableValue(canonicalPath, "owner", ownerRecord);
+    }
+
+    private PreparedRows writePreparedRows(
+            String path,
+            List<Variable> variables,
+            long revision,
+            String actor,
+            Instant changedAt
+    ) {
+        List<Variable> storing = new ArrayList<>();
+        List<ObjectVariableEntity> managed = new ArrayList<>();
+        List<VariableRowSnapshot> before = new ArrayList<>();
+        boolean deferOwner = false;
+        for (Variable variable : variables) {
+            Optional<ObjectVariableEntity> found = variableRepository.findByObjectPathAndName(path, variable.name());
+            if (found == null || found.isEmpty()) {
+                if ("owner".equals(variable.name())) {
+                    deferOwner = true;
+                    continue;
+                }
+                throw new IllegalStateException("Variable is not stored: " + path + " " + variable.name());
+            }
+            ObjectVariableEntity entity = found.get();
+            managed.add(entity);
+            before.add(VariableRowSnapshot.capture(entity));
+            storing.add(variable);
+        }
+        for (int i = 0; i < managed.size(); i++) {
+            mapper.copyVariableFields(managed.get(i), path, storing.get(i));
+        }
+        ObjectNodeEntity nodeEntity = null;
+        NodeRowSnapshot nodeBefore = null;
+        if (nodeRepository != null) {
+            Optional<ObjectNodeEntity> nodeFound = nodeRepository.findByPath(path);
+            nodeEntity = nodeFound == null ? null : nodeFound.orElse(null);
+            if (nodeEntity != null) {
+                nodeBefore = NodeRowSnapshot.capture(nodeEntity);
+                nodeEntity.setRevision(revision);
+                nodeEntity.setLastChangedBy(actor);
+                nodeEntity.setLastChangedAt(changedAt);
+            }
+        }
+        ObjectNodeEntity nodeRow = nodeEntity;
+        NodeRowSnapshot nodeSnapshot = nodeBefore;
+        try {
+            if (!managed.isEmpty()) {
+                variableRepository.saveAll(managed);
+            }
+            if (nodeRow != null) {
+                nodeRepository.save(nodeRow);
+            }
+            // save() queues SQL. Flush now so a constraint or connection failure is thrown
+            // before the live node is updated. One flush covers the shared persistence context.
+            variableRepository.flush();
+        } catch (RuntimeException ex) {
+            for (int i = 0; i < managed.size(); i++) {
+                before.get(i).restore(managed.get(i));
+            }
+            if (nodeRow != null && nodeSnapshot != null) {
+                nodeSnapshot.restore(nodeRow);
+            }
+            throw ex;
+        }
+        LinkedHashSet<String> storedNames = new LinkedHashSet<>();
+        for (Variable variable : storing) {
+            storedNames.add(variable.name());
+        }
+        List<ObjectVariableEntity> rows = List.copyOf(managed);
+        List<VariableRowSnapshot> snapshots = List.copyOf(before);
+        return new PreparedRows(
+                () -> {
+                    for (int i = 0; i < rows.size(); i++) {
+                        snapshots.get(i).restore(rows.get(i));
+                    }
+                    if (nodeRow != null && nodeSnapshot != null) {
+                        nodeSnapshot.restore(nodeRow);
+                    }
+                },
+                nodeRow != null,
+                deferOwner,
+                storedNames
         );
+    }
+
+    /**
+     * Both schedule action fields, in sorted order, so a write of either field waits for the other.
+     * {@code owner} is last when the pair write stamps it, matching a single-field write that stamps
+     * {@code owner} only after it already holds the action locks.
+     */
+    void runWithScheduleActionLocks(String path, Runnable body) {
+        withVariableLocks(path, scheduleActionLockNames(false), body);
+    }
+
+    void runWithWriteLocks(String path, PlatformObject node, String name, Runnable body) {
+        withVariableLocks(path, lockNames(node, name), body);
+    }
+
+    private static List<String> scheduleActionLockNames(boolean includeOwner) {
+        List<String> names = new ArrayList<>(SCHEDULE_ACTION_PAIR);
+        if (includeOwner) {
+            names.add("owner");
+        }
+        return names;
+    }
+
+    private static List<String> lockNames(PlatformObject node, String name) {
+        if (node != null && node.type() == ObjectType.SCHEDULE && SCHEDULE_ACTION_PAIR.contains(name)) {
+            return scheduleActionLockNames(false);
+        }
+        return List.of(name);
+    }
+
+    private void withVariableLocks(String path, List<String> names, Runnable body) {
+        List<String> ordered = new ArrayList<>(new LinkedHashSet<>(names));
+        ordered.sort(String::compareTo);
+        runLocked(path, ordered, 0, body);
+    }
+
+    private void runLocked(String path, List<String> names, int index, Runnable body) {
+        if (index >= names.size()) {
+            body.run();
+            return;
+        }
+        Object lock = objectManager.lockForVariable(path, names.get(index));
+        synchronized (lock) {
+            runLocked(path, names, index + 1, body);
+        }
+    }
+
+    private static Variable snapshotVariable(Variable live) {
+        return live.withDefinition(
+                live.readable(),
+                live.writable(),
+                live.historyEnabled(),
+                live.historyRetentionDays().orElse(null),
+                live.historySampleMode(),
+                live.includePreviousValueInEvent(),
+                live.storageMode(),
+                live.telemetryPublishModeOverride().orElse(null),
+                live.readRoles(),
+                live.writeRoles()
+        );
+    }
+
+    private static Variable detachedWithValue(Variable live, DataRecord value) {
+        Variable copy = snapshotVariable(live);
+        if (copy.writable()) {
+            copy.setValue(value);
+        } else {
+            copy.setComputedValue(value);
+        }
+        return copy;
+    }
+
+    private static void applyDetached(PlatformObject node, Variable copy) {
+        Variable live = node.getVariable(copy.name()).orElseThrow();
+        DataRecord stored = copy.value().orElse(null);
+        if (live.writable()) {
+            live.setValue(stored);
+        } else {
+            live.setComputedValue(stored);
+        }
+    }
+
+    private record PreparedRows(
+            Runnable restore,
+            boolean revisionStored,
+            boolean deferOwnerStamp,
+            Set<String> storedNames
+    ) {
+    }
+
+    private static final class VariableRowSnapshot {
+        private final String objectPath;
+        private final String name;
+        private final String schemaJson;
+        private final String valueJson;
+        private final boolean readable;
+        private final boolean writable;
+        private final Instant updatedAt;
+        private final boolean historyEnabled;
+        private final Integer historyRetentionDays;
+        private final String telemetryPublishMode;
+        private final String historySampleMode;
+        private final boolean includePreviousValueInEvent;
+        private final String storageMode;
+        private final String readRolesJson;
+        private final String writeRolesJson;
+
+        private VariableRowSnapshot(
+                String objectPath,
+                String name,
+                String schemaJson,
+                String valueJson,
+                boolean readable,
+                boolean writable,
+                Instant updatedAt,
+                boolean historyEnabled,
+                Integer historyRetentionDays,
+                String telemetryPublishMode,
+                String historySampleMode,
+                boolean includePreviousValueInEvent,
+                String storageMode,
+                String readRolesJson,
+                String writeRolesJson
+        ) {
+            this.objectPath = objectPath;
+            this.name = name;
+            this.schemaJson = schemaJson;
+            this.valueJson = valueJson;
+            this.readable = readable;
+            this.writable = writable;
+            this.updatedAt = updatedAt;
+            this.historyEnabled = historyEnabled;
+            this.historyRetentionDays = historyRetentionDays;
+            this.telemetryPublishMode = telemetryPublishMode;
+            this.historySampleMode = historySampleMode;
+            this.includePreviousValueInEvent = includePreviousValueInEvent;
+            this.storageMode = storageMode;
+            this.readRolesJson = readRolesJson;
+            this.writeRolesJson = writeRolesJson;
+        }
+
+        private static VariableRowSnapshot capture(ObjectVariableEntity entity) {
+            return new VariableRowSnapshot(
+                    entity.getObjectPath(),
+                    entity.getName(),
+                    entity.getSchemaJson(),
+                    entity.getValueJson(),
+                    entity.isReadable(),
+                    entity.isWritable(),
+                    entity.getUpdatedAt(),
+                    entity.isHistoryEnabled(),
+                    entity.getHistoryRetentionDays(),
+                    entity.getTelemetryPublishMode(),
+                    entity.getHistorySampleMode(),
+                    entity.isIncludePreviousValueInEvent(),
+                    entity.getStorageMode(),
+                    entity.getReadRolesJson(),
+                    entity.getWriteRolesJson()
+            );
+        }
+
+        private void restore(ObjectVariableEntity entity) {
+            entity.setObjectPath(objectPath);
+            entity.setName(name);
+            entity.setSchemaJson(schemaJson);
+            entity.setValueJson(valueJson);
+            entity.setReadable(readable);
+            entity.setWritable(writable);
+            entity.setUpdatedAt(updatedAt);
+            entity.setHistoryEnabled(historyEnabled);
+            entity.setHistoryRetentionDays(historyRetentionDays);
+            entity.setTelemetryPublishMode(telemetryPublishMode);
+            entity.setHistorySampleMode(historySampleMode);
+            entity.setIncludePreviousValueInEvent(includePreviousValueInEvent);
+            entity.setStorageMode(storageMode);
+            entity.setReadRolesJson(readRolesJson);
+            entity.setWriteRolesJson(writeRolesJson);
+        }
+    }
+
+    private static final class NodeRowSnapshot {
+        private final long revision;
+        private final String lastChangedBy;
+        private final Instant lastChangedAt;
+
+        private NodeRowSnapshot(long revision, String lastChangedBy, Instant lastChangedAt) {
+            this.revision = revision;
+            this.lastChangedBy = lastChangedBy;
+            this.lastChangedAt = lastChangedAt;
+        }
+
+        private static NodeRowSnapshot capture(ObjectNodeEntity entity) {
+            return new NodeRowSnapshot(entity.getRevision(), entity.getLastChangedBy(), entity.getLastChangedAt());
+        }
+
+        private void restore(ObjectNodeEntity entity) {
+            entity.setRevision(revision);
+            entity.setLastChangedBy(lastChangedBy);
+            entity.setLastChangedAt(lastChangedAt);
+        }
     }
 
     private void guardVariableAclEdit(String canonicalPath, Variable variable, boolean checkRead) {
