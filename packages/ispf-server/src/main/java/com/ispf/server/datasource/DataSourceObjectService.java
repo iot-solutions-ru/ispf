@@ -338,10 +338,9 @@ public class DataSourceObjectService {
             throw new IllegalArgumentException("poolSize must be positive");
         }
         long pool = number.longValue();
-        if (pool > Integer.MAX_VALUE) {
+        if (pool <= 0 || pool > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("poolSize must be positive");
         }
-        validatePoolSize((int) pool);
     }
 
     /** Null when omitted; blank/unknown values throw. Used by the HTTP controller too. */

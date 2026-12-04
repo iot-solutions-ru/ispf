@@ -87,6 +87,23 @@ class ObjectVariableControllerDataSourcePoolTest {
     }
 
     @Test
+    void poolSizeBelowIntegerMinIsRejected() {
+        when(tenantVirtualRootService.toCanonical(PATH, ADMIN)).thenReturn(PATH);
+        when(objectManager.require(PATH)).thenReturn(dataSource());
+        DataSchema schema = DataSchema.builder("poolSize").field("value", FieldType.LONG).build();
+        DataRecord value = DataRecord.single(schema, Map.of("value", -4294967295L));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller().setVariable(PATH, "poolSize", value, ADMIN, HttpHeaders.EMPTY)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("poolSize must be positive", exception.getReason());
+        verify(objectManager, never()).setVariableValue(eq(PATH), eq("poolSize"), any());
+    }
+
+    @Test
     void positivePoolSizeReachesSetVariableValue() {
         PlatformObject source = dataSource();
         when(tenantVirtualRootService.toCanonical(PATH, ADMIN)).thenReturn(PATH);
