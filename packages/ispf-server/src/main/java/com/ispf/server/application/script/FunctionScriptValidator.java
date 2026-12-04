@@ -14,6 +14,16 @@ import java.util.Set;
 @Component
 public class FunctionScriptValidator {
 
+    /**
+     * Names bound before any step runs. {@code caller} is the signed-in principal, not an input field
+     * and not an object-tree variable, so a reference to it is not an unknown variable.
+     */
+    public static final Set<String> BUILTIN_SCRIPT_VARIABLES = Set.of("input", "app", "caller");
+
+    public static boolean isBuiltinScriptVariable(String name) {
+        return name != null && BUILTIN_SCRIPT_VARIABLES.contains(name);
+    }
+
     private static final Set<String> KNOWN_STEPS = Set.of(
             "selectOne",
             "selectMany",

@@ -63,6 +63,8 @@ describe("PlatformLicenseCard", () => {
       expiresAt: null,
       valid: true,
       message: "AGPL community mode",
+      requireSignedBundles: false,
+      publicKeyConfigured: false,
     });
 
     renderCard();
@@ -99,6 +101,8 @@ describe("PlatformLicenseCard", () => {
       expiresAt: "2027-01-01T00:00:00.000Z",
       valid: false,
       message: "Signature invalid",
+      requireSignedBundles: true,
+      publicKeyConfigured: true,
     });
 
     renderCard();

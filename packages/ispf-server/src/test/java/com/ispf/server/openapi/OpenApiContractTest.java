@@ -203,6 +203,11 @@ class OpenApiContractTest {
         );
         platformSchemas.propertyNames().forEach(name ->
                 assertFalse(adminSchemas.path(name).isMissingNode(), "Admin spec missing platform schema " + name));
+        JsonNode licenseSchema = adminSchemas.path("PlatformLicenseInfo");
+        assertFalse(licenseSchema.isMissingNode(), "Admin spec must publish PlatformLicenseInfo");
+        assertTrue(licenseSchema.path("properties").path("requireSignedBundles").isObject());
+        assertTrue(licenseSchema.path("properties").path("publicKeyConfigured").isObject());
+        assertTrue(licenseSchema.path("properties").path("publicKeyPem").isMissingNode());
 
         // Licensing metadata is dual AGPL / commercial (not Apache) and no hardcoded localhost server is published.
         assertEquals("AGPL-3.0-only OR LicenseRef-ISPF-Commercial", root.path("info").path("license").path("name").asString());

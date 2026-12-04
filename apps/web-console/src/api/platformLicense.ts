@@ -8,6 +8,8 @@ export interface PlatformLicenseInfo {
   expiresAt: string | null;
   valid: boolean;
   message: string;
+  requireSignedBundles: boolean;
+  publicKeyConfigured: boolean;
 }
 
 export function fetchPlatformLicense(): Promise<PlatformLicenseInfo> {

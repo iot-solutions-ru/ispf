@@ -2,6 +2,7 @@ package com.ispf.server.binding;
 
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldDefinition;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTreeTenantContext;
@@ -96,6 +97,7 @@ public class SqlBindingObjectService {
         requirePositiveRefreshInterval(definition.refreshIntervalMs());
         String dataSourcePath = requireDataSource(definition.dataSourcePath());
         String targetObjectPath = requireExistingTarget(definition.targetObjectPath());
+        rejectNonNumericTarget(targetObjectPath, definition.variable());
         String triggerObjectPath = resolveTriggerObjectPath(definition.triggerObjectPath());
         ensureCatalogInternal();
         ApplicationSchemaSupport.validateSelectQuery(definition.query(), "Binding query");
@@ -239,6 +241,38 @@ public class SqlBindingObjectService {
             throw new IllegalArgumentException("Not a data source object: " + trimmed);
         }
         return source.path() != null ? source.path() : trimmed;
+    }
+
+    /**
+     * A binding always writes a DOUBLE {@code value}. An existing non-numeric variable is rejected
+     * before any binding node is created. A missing variable is still created as DOUBLE.
+     */
+    private void rejectNonNumericTarget(String objectPath, String variableName) {
+        if (objectPath == null || objectPath.isBlank() || variableName == null || variableName.isBlank()) {
+            return;
+        }
+        PlatformObject target = objectManager.require(objectPath);
+        Optional<Variable> existing = target.getVariable(variableName);
+        if (existing.isEmpty()) {
+            return;
+        }
+        FieldType type = valueFieldType(existing.get());
+        if (type == FieldType.DOUBLE || type == FieldType.INTEGER || type == FieldType.LONG) {
+            return;
+        }
+        throw new IllegalArgumentException(
+                "SQL binding writes numbers only; variable " + objectPath + "." + variableName
+                        + " has type " + (type == null ? "UNKNOWN" : type.name())
+                        + ". Use a numeric status code, or write it from a function."
+        );
+    }
+
+    private static FieldType valueFieldType(Variable variable) {
+        DataSchema schema = variable.schema();
+        if (schema == null) {
+            return null;
+        }
+        return schema.field("value").map(FieldDefinition::type).orElse(null);
     }
 
     private String requireExistingTarget(String objectPath) {

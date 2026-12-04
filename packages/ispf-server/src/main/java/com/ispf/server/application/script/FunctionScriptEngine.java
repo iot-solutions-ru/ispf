@@ -117,6 +117,8 @@ public class FunctionScriptEngine {
             Map<String, Object> vars = new LinkedHashMap<>();
             vars.put("input", inputMap);
             vars.put("app", Map.of("id", context == null || context.appId() == null ? "" : context.appId()));
+            // Sibling of input, not a field of it: an input property named caller cannot replace this.
+            vars.put("caller", ScriptCaller.current());
             TimestampZone timestampZone = containsSql(steps) ? alignPlatformTimestampZone() : TimestampZone.UNCHANGED;
             try {
                 return executeSteps(steps, vars, outputSchema, context, true);

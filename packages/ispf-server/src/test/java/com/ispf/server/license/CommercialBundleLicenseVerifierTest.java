@@ -13,7 +13,10 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CommercialBundleLicenseVerifierTest {
 
@@ -127,6 +130,41 @@ class CommercialBundleLicenseVerifierTest {
         properties.setRequireSignedBundles(true);
         Map<String, Object> manifest = baseManifest("unsigned-validate");
         assertThrows(CommercialLicenseException.class, () -> verifier.verifyForValidation("unsigned-validate", manifest));
+    }
+
+    @Test
+    void requireSignedBundlesWithoutAKeyNamesTheSelfLock() {
+        properties.setRequireSignedBundles(true);
+        properties.setPublicKeyPem("   ");
+        properties.setEnforce(false);
+        Map<String, Object> manifest = baseManifest("locked-app");
+
+        CommercialLicenseException deploy = assertThrows(
+                CommercialLicenseException.class,
+                () -> verifier.verifyOrWarn("locked-app", manifest)
+        );
+        CommercialLicenseException validation = assertThrows(
+                CommercialLicenseException.class,
+                () -> verifier.verifyForValidation("locked-app", manifest)
+        );
+
+        assertTrue(deploy.getMessage().contains("require-signed-bundles=true"));
+        assertTrue(deploy.getMessage().contains("no ispf.license.public-key-pem"));
+        assertTrue(deploy.getMessage().contains("ISPF_LICENSE_PUBLIC_KEY_PEM"));
+        assertTrue(deploy.getMessage().contains("ISPF_LICENSE_REQUIRE_SIGNED_BUNDLES=false"));
+        assertEquals(deploy.getMessage(), validation.getMessage());
+    }
+
+    @Test
+    void requireSignedBundlesWithAKeyDoesNotBlameAMissingKey() {
+        properties.setRequireSignedBundles(true);
+        properties.setEnforce(false);
+        Map<String, Object> manifest = baseManifest("unsigned-with-key");
+        CommercialLicenseException error = assertThrows(
+                CommercialLicenseException.class,
+                () -> verifier.verifyOrWarn("unsigned-with-key", manifest)
+        );
+        assertFalse(error.getMessage().contains("no ispf.license.public-key-pem"));
     }
 
     private static Map<String, Object> baseManifest(String appId) {

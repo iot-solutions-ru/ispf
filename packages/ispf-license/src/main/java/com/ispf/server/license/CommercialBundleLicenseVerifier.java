@@ -16,6 +16,10 @@ import java.util.Optional;
 public class CommercialBundleLicenseVerifier {
 
     private static final Logger log = LoggerFactory.getLogger(CommercialBundleLicenseVerifier.class);
+    private static final String NO_PUBLIC_KEY_HINT =
+            "; this server has no ispf.license.public-key-pem, so no bundle can be verified. "
+                    + "Set ISPF_LICENSE_PUBLIC_KEY_PEM (single-line PEM) "
+                    + "or set ISPF_LICENSE_REQUIRE_SIGNED_BUNDLES=false.";
 
     private final CommercialLicenseProperties properties;
     private final InstallationIdService installationIdService;
@@ -43,9 +47,7 @@ public class CommercialBundleLicenseVerifier {
         Object licenseRaw = root.get("license");
         if (licenseRaw == null) {
             if (properties.isRequireSignedBundles() && !trustedMarketplaceFreeInstall) {
-                throw new CommercialLicenseException(
-                        "Bundle manifest must include a signed license block (ispf.license.require-signed-bundles=true)"
-                );
+                throw new CommercialLicenseException(signedBundleRequiredMessage());
             }
             return;
         }
@@ -53,7 +55,7 @@ public class CommercialBundleLicenseVerifier {
         BundleLicenseClaims claims = BundleLicenseClaims.fromMap((Map<String, Object>) licenseRaw);
         if (claims == null) {
             if (properties.isRequireSignedBundles()) {
-                throw new CommercialLicenseException("Bundle license block is invalid or incomplete");
+                throw new CommercialLicenseException(incompleteLicenseMessage());
             }
             return;
         }
@@ -72,9 +74,7 @@ public class CommercialBundleLicenseVerifier {
         Object licenseRaw = root.get("license");
         if (licenseRaw == null) {
             if (properties.isRequireSignedBundles()) {
-                throw new CommercialLicenseException(
-                        "Bundle manifest must include a signed license block (ispf.license.require-signed-bundles=true)"
-                );
+                throw new CommercialLicenseException(signedBundleRequiredMessage());
             }
             return;
         }
@@ -82,7 +82,7 @@ public class CommercialBundleLicenseVerifier {
         BundleLicenseClaims claims = BundleLicenseClaims.fromMap((Map<String, Object>) licenseRaw);
         if (claims == null) {
             if (properties.isRequireSignedBundles()) {
-                throw new CommercialLicenseException("Bundle license block is invalid or incomplete");
+                throw new CommercialLicenseException(incompleteLicenseMessage());
             }
             return;
         }
@@ -126,7 +126,11 @@ public class CommercialBundleLicenseVerifier {
 
         String publicKeyPem = properties.getPublicKeyPem();
         if (publicKeyPem == null || publicKeyPem.isBlank()) {
-            throw new CommercialLicenseException("ispf.license.public-key-pem is not configured");
+            String message = "ispf.license.public-key-pem is not configured";
+            if (properties.isRequireSignedBundles()) {
+                message += NO_PUBLIC_KEY_HINT;
+            }
+            throw new CommercialLicenseException(message);
         }
 
         String payload = BundleManifestCanonicalizer.canonicalJson(
@@ -139,6 +143,20 @@ public class CommercialBundleLicenseVerifier {
                 )
         );
         LicensePublicKeySupport.verifyRsaSha256(payload, claims.signature(), publicKeyPem);
+    }
+
+    private String signedBundleRequiredMessage() {
+        return "Bundle manifest must include a signed license block (ispf.license.require-signed-bundles=true)"
+                + missingPublicKeyHint();
+    }
+
+    private String incompleteLicenseMessage() {
+        return "Bundle license block is invalid or incomplete" + missingPublicKeyHint();
+    }
+
+    private String missingPublicKeyHint() {
+        String pem = properties.getPublicKeyPem();
+        return pem == null || pem.isBlank() ? NO_PUBLIC_KEY_HINT : "";
     }
 
     private static void requireField(String value, String name) {
