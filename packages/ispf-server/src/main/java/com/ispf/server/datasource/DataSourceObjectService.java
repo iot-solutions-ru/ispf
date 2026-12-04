@@ -318,6 +318,32 @@ public class DataSourceObjectService {
         }
     }
 
+    /**
+     * Direct variable write. Create and update already reject a non-positive pool.
+     * A stored negative size is clamped to one when a connection opens.
+     */
+    public static void validateExternalPoolSize(PlatformObject node, String name, DataRecord value) {
+        if (node == null
+                || node.type() != ObjectType.DATA_SOURCE
+                || !"poolSize".equals(name)
+                || value == null
+                || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        if (raw == null) {
+            return;
+        }
+        if (!(raw instanceof Number number)) {
+            throw new IllegalArgumentException("poolSize must be positive");
+        }
+        long pool = number.longValue();
+        if (pool > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("poolSize must be positive");
+        }
+        validatePoolSize((int) pool);
+    }
+
     /** Null when omitted; blank/unknown values throw. Used by the HTTP controller too. */
     public static String canonicalConnectionMode(String connectionMode) {
         if (connectionMode == null) {

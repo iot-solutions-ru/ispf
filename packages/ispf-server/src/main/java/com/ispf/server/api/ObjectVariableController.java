@@ -19,6 +19,7 @@ import com.ispf.server.function.FunctionInvocationScope;
 import com.ispf.server.object.ObjectEditLeaseService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableService;
+import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.PlatformUserService;
 import com.ispf.server.security.acl.ObjectAccessService;
@@ -264,6 +265,7 @@ public class ObjectVariableController {
             eventCorrelatorService.validateExternalMinOccurrences(node, name, value);
             eventCorrelatorService.validateExternalActionTarget(node, name, value);
             eventCorrelatorService.validateExternalSourceEvent(node, name, value);
+            DataSourceObjectService.validateExternalPoolSize(node, name, value);
             String writePath = path;
             Variable variable = FunctionInvocationScope.callWithPrincipal(authentication, writePath, null, () -> {
                 Supplier<Variable> write = () -> objectManager.setVariableValue(writePath, name, value);
