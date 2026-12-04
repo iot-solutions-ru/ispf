@@ -350,10 +350,13 @@ public class DataSourceObjectService {
     private static long wholePoolSize(Number number) {
         if (number instanceof Double || number instanceof Float) {
             double d = number.doubleValue();
-            if (!Double.isFinite(d) || d != Math.rint(d)) {
-                throw new IllegalArgumentException("poolSize must be an integer");
+            if (Double.isFinite(d) && d == Math.rint(d) && d >= 1d && d <= Integer.MAX_VALUE) {
+                return (int) d;
             }
-            return (long) d;
+            if (Double.isFinite(d) && d == Math.rint(d)) {
+                throw new IllegalArgumentException("poolSize must be positive");
+            }
+            throw new IllegalArgumentException("poolSize must be an integer");
         }
         if (number instanceof java.math.BigDecimal decimal) {
             try {

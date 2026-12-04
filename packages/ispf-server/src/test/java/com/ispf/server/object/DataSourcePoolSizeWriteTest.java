@@ -8,6 +8,7 @@ import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.application.script.FunctionScriptValidator;
+import com.ispf.server.datasource.DataSourceObjectService;
 import com.ispf.server.datasource.DataSourcePoolSizeConstraint;
 import com.ispf.server.driver.DeviceTelemetryPolicyService;
 import com.ispf.server.function.java.JavaFunctionRuntimeService;
@@ -110,6 +111,27 @@ class DataSourcePoolSizeWriteTest {
     @Test
     void fractionalPoolSizeIsRejectedBeforePersist() {
         assertRejected(DataRecord.single(DOUBLE, Map.of("value", 2.7)), "poolSize must be an integer");
+    }
+
+    @Test
+    void doublePoolSizeAcceptsIntBoundsAndRejectsOnePast() {
+        DataSourceObjectService.validateExternalPoolSize(
+                dataSource,
+                "poolSize",
+                DataRecord.single(DOUBLE, Map.of("value", 1.0))
+        );
+        DataSourceObjectService.validateExternalPoolSize(
+                dataSource,
+                "poolSize",
+                DataRecord.single(DOUBLE, Map.of("value", (double) Integer.MAX_VALUE))
+        );
+
+        assertThatThrownBy(() -> DataSourceObjectService.validateExternalPoolSize(
+                dataSource,
+                "poolSize",
+                DataRecord.single(DOUBLE, Map.of("value", (double) Integer.MAX_VALUE + 1d))
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("poolSize must be positive");
     }
 
     @Test
