@@ -63,6 +63,16 @@ ISPF_SKIP_CHOWN=1 ensure_data_dir_owner "$DATA"
 [[ ! -s "$CHOWN_LOG" ]]
 unset ISPF_SKIP_CHOWN
 
+echo "a nested foreign file still blocks teardown when chown was skipped"
+FAKE_FOREIGN=1
+if refuse_unowned_data_dir "$DATA"; then
+  echo "FAIL: foreign tree was allowed to proceed" >&2
+  exit 1
+fi
+echo "an owned tree may proceed to stop the server"
+FAKE_FOREIGN=0
+refuse_unowned_data_dir "$DATA"
+
 echo "missing Redis key is set to false"
 INSTALL_ROOT="$TMP/install"
 redis_listening_on_localhost() { return 1; }

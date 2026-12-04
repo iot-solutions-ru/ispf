@@ -45,9 +45,21 @@ remove_matching_containers() {
   done <<< "$names"
 }
 
+# First path under data_dir that is not uid 10001, or the directory itself when
+# it is missing. Empty output means the whole tree is owned by 10001.
+data_dir_foreign_path() {
+  local data_dir="$1"
+  if [[ ! -d "$data_dir" ]]; then
+    printf '%s\n' "$data_dir"
+    return 0
+  fi
+  find "$data_dir" ! -uid "$DATA_DIR_UID" -print -quit
+}
+
 # Host data dir must be writable by the container user (uid 10001), including
 # nested trees such as ui-packs and drivers. Idempotent when every entry is
-# already uid 10001. ISPF_SKIP_CHOWN=1 only warns.
+# already uid 10001. ISPF_SKIP_CHOWN=1 only warns; it does not allow the
+# rollout to stop the running server (see refuse_unowned_data_dir).
 ensure_data_dir_owner() {
   local data_dir="$1"
   if [[ -z "$data_dir" ]]; then
@@ -66,7 +78,7 @@ ensure_data_dir_owner() {
     return 1
   fi
   local foreign
-  foreign="$(find "$data_dir" ! -uid "$DATA_DIR_UID" -print -quit)"
+  foreign="$(data_dir_foreign_path "$data_dir")"
   if [[ -z "$foreign" ]]; then
     log "data dir $data_dir is owned by uid $DATA_DIR_UID (no other uid inside)"
     return 0
@@ -77,6 +89,20 @@ ensure_data_dir_owner() {
   fi
   log "chown -R ${DATA_DIR_UID}:${DATA_DIR_GID} $data_dir (found $foreign)"
   chown -R "${DATA_DIR_UID}:${DATA_DIR_GID}" "$data_dir"
+}
+
+# Hard stop before the running server is taken down. ISPF_SKIP_CHOWN and
+# ISPF_SKIP_DATA_DIR_CHECK do not apply: a root-owned file left by tar must
+# not be followed by removing the current container.
+refuse_unowned_data_dir() {
+  local data_dir="$1"
+  local foreign
+  foreign="$(data_dir_foreign_path "$data_dir")"
+  if [[ -n "$foreign" ]]; then
+    echo "ERROR: $foreign is not uid ${DATA_DIR_UID}. Not stopping the running server." >&2
+    echo "Fix: sudo chown -R ${DATA_DIR_UID}:${DATA_DIR_GID} $data_dir" >&2
+    return 1
+  fi
 }
 
 redis_listening_on_localhost() {
@@ -168,7 +194,8 @@ if [[ -n "$STAGING" && -d "$STAGING" ]]; then
   if [[ -f "$STAGING/driver-packs.tar.gz" ]]; then
     install -d "$INSTALL_ROOT/data/drivers"
     tar -xzf "$STAGING/driver-packs.tar.gz" -C "$INSTALL_ROOT/data/drivers"
-    # tar runs as root and would leave uid 0 files after the preflight.
+    # tar runs as root. Fix ownership now; the gate below probes again
+    # before the running server is stopped.
     ensure_data_dir_owner "$INSTALL_ROOT/data"
   fi
   if [[ -n "${STAGING##*/}" ]]; then
@@ -180,6 +207,13 @@ if [[ -n "$STAGING" && -d "$STAGING" ]]; then
     "$REPAIR" "$INSTALL_ROOT/ispf-server.jar" || true
   fi
 fi
+
+# Unpack of driver packs (and a skipped chown) can leave uid 0 files after
+# the first probe. Re-check before systemd stop and container removal.
+log "Data directory owner before stopping the running server"
+ensure_data_dir_owner "$INSTALL_ROOT/data"
+refuse_unowned_data_dir "$INSTALL_ROOT/data"
+run_data_dir_check "$INSTALL_ROOT/data"
 
 log "Stop systemd fallback"
 systemctl stop ispf-server 2>/dev/null || true
