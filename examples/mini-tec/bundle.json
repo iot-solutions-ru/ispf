@@ -2424,7 +2424,7 @@
     {
       "objectPath": "root.platform.devices.mini-tec-plant.gpu-01",
       "variable": "running",
-      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS value FROM gpu_sim WHERE unit_code = 'gpu-01'",
+      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS \"value\" FROM gpu_sim WHERE unit_code = 'gpu-01'",
       "refreshIntervalMs": 2000,
       "enabled": true
     },
@@ -2466,7 +2466,7 @@
     {
       "objectPath": "root.platform.devices.mini-tec-plant.gpu-02",
       "variable": "running",
-      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS value FROM gpu_sim WHERE unit_code = 'gpu-02'",
+      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS \"value\" FROM gpu_sim WHERE unit_code = 'gpu-02'",
       "refreshIntervalMs": 2000,
       "enabled": true
     },
@@ -2508,7 +2508,7 @@
     {
       "objectPath": "root.platform.devices.mini-tec-plant.gpu-03",
       "variable": "running",
-      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS value FROM gpu_sim WHERE unit_code = 'gpu-03'",
+      "query": "SELECT CASE WHEN running THEN 1 ELSE 0 END AS \"value\" FROM gpu_sim WHERE unit_code = 'gpu-03'",
       "refreshIntervalMs": 2000,
       "enabled": true
     },

@@ -193,7 +193,7 @@
             ]
           },
           "readable": true,
-          "writable": false,
+          "writable": true,
           "defaultValue": {
             "schema": {
               "name": "stringValue",

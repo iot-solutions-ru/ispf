@@ -135,6 +135,11 @@ public class ApplicationFunctionRuntime {
         String callerAppId = deployed.appId() == null ? "" : deployed.appId();
         ScriptExecutionContext context = new ScriptExecutionContext() {
             @Override
+            public String callerObjectPath() {
+                return objectPath;
+            }
+
+            @Override
             public String appId() {
                 return callerAppId;
             }
