@@ -2,6 +2,7 @@ package com.ispf.server.application.bundle;
 
 import com.ispf.server.application.bundle.ApplicationBundleDeployService;
 import com.ispf.server.application.data.ApplicationDataStore;
+import com.ispf.server.binding.SqlBindingObjectService;
 import com.ispf.server.migration.MigrationLedger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -368,9 +369,16 @@ class BundleManifestValidatorTest {
                 "BINDING_REFRESH_UNKNOWN".equals(issue.code())
                         && BundleValidationIssue.ERROR.equals(issue.severity())));
 
-        for (String accepted : new String[] {
-                "manual", "on_schedule", "on_event", "on_function_success", "interval", "", "  "
-        }) {
+        for (String accepted : SqlBindingObjectService.acceptedRefreshModes()) {
+            BundleValidationResult result = validator.validate("bind-accepted", bindingManifest(accepted, null));
+            assertFalse(hasCode(result, "BINDING_REFRESH_UNKNOWN"), accepted);
+            assertEquals(
+                    BundleValidationResult.OK,
+                    result.status(),
+                    accepted + " " + String.join("; ", result.errors())
+            );
+        }
+        for (String accepted : new String[] {"", "  "}) {
             BundleValidationResult result = validator.validate("bind-accepted", bindingManifest(accepted, null));
             assertFalse(hasCode(result, "BINDING_REFRESH_UNKNOWN"), accepted);
             assertEquals(
@@ -393,7 +401,10 @@ class BundleManifestValidatorTest {
                         && "bindings[0]".equals(issue.path())
                         && issue.message().contains("'" + refresh + "'")
                         && issue.message().contains(
-                                "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success")));
+                                "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success")
+                        && issue.hint().contains(
+                                "Use an exact token: "
+                                        + String.join(", ", SqlBindingObjectService.acceptedRefreshModes()))));
         assertFalse(hasCode(result, "BINDING_REFRESH_MANUAL"));
         assertFalse(hasCode(result, "BINDING_REFRESH_BLANK_TRIGGER"));
     }

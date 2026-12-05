@@ -3,6 +3,8 @@ package com.ispf.server.binding;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
+
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -43,6 +45,18 @@ class SqlBindingObjectServiceUnknownRefreshTest {
         assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection(" manual "));
         assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("foo"));
         verifyNoInteractions(objectManager);
+    }
+
+    @Test
+    void acceptedRefreshModesAreTheSaveAllowList() {
+        assertEquals(
+                List.of("manual", "on_schedule", "on_event", "on_function_success", "interval"),
+                SqlBindingObjectService.acceptedRefreshModes()
+        );
+        for (String mode : SqlBindingObjectService.acceptedRefreshModes()) {
+            assertNull(SqlBindingObjectService.refreshModeRejection(mode));
+            assertDoesNotThrow(() -> SqlBindingObjectService.requireRefreshMode(mode));
+        }
     }
 
     @ParameterizedTest

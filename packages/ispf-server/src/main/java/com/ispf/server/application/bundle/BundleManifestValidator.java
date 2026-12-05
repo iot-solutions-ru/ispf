@@ -481,8 +481,8 @@ public class BundleManifestValidator {
                     "BINDING_REFRESH_UNKNOWN",
                     path,
                     "bindings[" + index + "] refresh '" + argument + "' is rejected on save: " + rejection,
-                    "Use an exact token: manual, on_schedule, on_event, on_function_success, or interval. "
-                            + "The check is case-sensitive and does not trim. Blank is stored as on_schedule.",
+                    "Use an exact token: " + String.join(", ", SqlBindingObjectService.acceptedRefreshModes())
+                            + ". The check is case-sensitive and does not trim. Blank is stored as on_schedule.",
                     BundleValidationIssue.DOC_BUNDLE
             ));
             return;
