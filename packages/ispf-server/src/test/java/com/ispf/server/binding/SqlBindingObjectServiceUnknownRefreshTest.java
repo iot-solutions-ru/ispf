@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,6 +38,10 @@ class SqlBindingObjectServiceUnknownRefreshTest {
                 unknown.getMessage()
         );
         assertEquals(unknown.getMessage(), manual.getMessage());
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("NO_SUCH"));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("MANUAL"));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection(" manual "));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("foo"));
         verifyNoInteractions(objectManager);
     }
 
@@ -45,6 +50,7 @@ class SqlBindingObjectServiceUnknownRefreshTest {
     @ValueSource(strings = {" ", "manual", "on_schedule", "on_event", "on_function_success", "interval"})
     void acceptedRefreshPassesSaveCheck(String refresh) {
         assertDoesNotThrow(() -> SqlBindingObjectService.requireRefreshMode(refresh));
+        assertNull(SqlBindingObjectService.refreshModeRejection(refresh));
     }
 
     @Test

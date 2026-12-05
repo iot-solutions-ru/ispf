@@ -1,0 +1,4 @@
+### Исправлено
+
+- **Пустой `refresh` SQL-привязки с триггером функции** — запись `bindings[]` пакета с `refresh` `""` или из пробелов и с `triggerFunctionName` даёт предупреждение `BINDING_REFRESH_BLANK_TRIGGER`. Привязка по-прежнему сохраняется как `on_schedule`, имя функции игнорируется, пока `refresh` не станет `on_function_success`. Пропущенный `refresh` по-прежнему даёт `BINDING_REFRESH_MANUAL`. Пустой токен без имени функции молчит. `--strict` не превращает новое предупреждение в ошибку.
+- **Неизвестный `refresh` SQL-привязки** — проверка пакета до выкладки сообщает `BINDING_REFRESH_UNKNOWN`, если `bindings[].refresh` — токен, который сохранение отклонит, в том числе `MANUAL`, ` manual ` и `foo`. Список тот же, что у `requireRefreshMode`: точные `manual`, `on_schedule`, `on_event`, `on_function_success` и псевдоним `interval`. Пустое значение и пробелы по-прежнему принимаются и сохраняются как `on_schedule`.

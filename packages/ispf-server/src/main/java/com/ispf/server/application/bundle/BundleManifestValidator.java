@@ -451,45 +451,75 @@ public class BundleManifestValidator {
                         "BINDING_QUERY_REQUIRED", path, "query is required",
                         "Set bindings[].query to a SELECT.", BundleValidationIssue.DOC_BUNDLE));
             }
-            warnManualBindingRefresh(binding, path, index, builder);
+            validateBindingRefresh(binding, path, index, builder);
             index++;
         }
     }
 
     /**
-     * Warn when deploy would store {@code refresh=manual}.
-     * {@link SqlBindingObjectService#bundleBindingRefreshMode} is that decision:
-     * an omitted field is {@code manual}; a blank or whitespace token is {@code on_schedule}.
+     * Refresh checks for one bundle {@code bindings[]} entry, using the same token deploy passes to save.
+     * {@link SqlBindingObjectService#bundleRefreshArgument} is that token.
+     * {@link SqlBindingObjectService#refreshModeRejection} is {@link SqlBindingObjectService#requireRefreshMode}:
+     * an unknown token is an error, save throws, and nothing is stored.
+     * {@link SqlBindingObjectService#bundleBindingRefreshMode} is the mode save stores when the token is accepted.
+     * An omitted field is {@code manual} ({@code BINDING_REFRESH_MANUAL}).
+     * A blank or whitespace token is {@code on_schedule}; with {@code triggerFunctionName} that name is ignored,
+     * so the check warns {@code BINDING_REFRESH_BLANK_TRIGGER} and points at {@code on_function_success}.
      * Blueprint {@code sqlBindings} have no refresh field and are applied as {@code on_schedule},
-     * so they are not warned here. This warning is not a ship-canon code.
+     * so they are not checked here. Neither warning is a ship-canon code.
      */
-    private static void warnManualBindingRefresh(
+    private static void validateBindingRefresh(
             ApplicationBundleDeployService.BundleSqlBinding binding,
             String path,
             int index,
             BundleValidationResult.Builder builder
     ) {
-        if (!"manual".equals(SqlBindingObjectService.bundleBindingRefreshMode(binding.refresh()))) {
+        String argument = SqlBindingObjectService.bundleRefreshArgument(binding.refresh());
+        String rejection = SqlBindingObjectService.refreshModeRejection(argument);
+        if (rejection != null) {
+            builder.addIssue(BundleValidationIssue.error(
+                    "BINDING_REFRESH_UNKNOWN",
+                    path,
+                    "bindings[" + index + "] refresh '" + argument + "' is rejected on save: " + rejection,
+                    "Use an exact token: manual, on_schedule, on_event, on_function_success, or interval. "
+                            + "The check is case-sensitive and does not trim. Blank is stored as on_schedule.",
+                    BundleValidationIssue.DOC_BUNDLE
+            ));
             return;
         }
-        boolean triggerNamed = !isBlank(binding.triggerFunctionName());
-        String message = triggerNamed
-                ? "bindings[" + index + "] sets triggerFunctionName but refresh is manual: "
-                        + "the variable will not refresh when that function succeeds. "
-                        + "Set refresh=on_function_success."
-                : "bindings[" + index + "] has refresh=manual: the variable will not refresh by itself. "
-                        + "Set refresh=on_schedule (+refreshIntervalMs), on_event or on_function_success.";
-        String hint = triggerNamed
-                ? "Only refresh=on_function_success runs after the named function. "
-                        + "A trigger name on a manual binding is ignored."
-                : "POST /api/v1/sql-bindings/by-path/refresh updates it once.";
-        builder.addIssue(BundleValidationIssue.warning(
-                "BINDING_REFRESH_MANUAL",
-                path,
-                message,
-                hint,
-                BundleValidationIssue.DOC_BUNDLE
-        ));
+        if ("manual".equals(SqlBindingObjectService.bundleBindingRefreshMode(binding.refresh()))) {
+            boolean triggerNamed = !isBlank(binding.triggerFunctionName());
+            String message = triggerNamed
+                    ? "bindings[" + index + "] sets triggerFunctionName but refresh is manual: "
+                            + "the variable will not refresh when that function succeeds. "
+                            + "Set refresh=on_function_success."
+                    : "bindings[" + index + "] has refresh=manual: the variable will not refresh by itself. "
+                            + "Set refresh=on_schedule (+refreshIntervalMs), on_event or on_function_success.";
+            String hint = triggerNamed
+                    ? "Only refresh=on_function_success runs after the named function. "
+                            + "A trigger name on a manual binding is ignored."
+                    : "POST /api/v1/sql-bindings/by-path/refresh updates it once.";
+            builder.addIssue(BundleValidationIssue.warning(
+                    "BINDING_REFRESH_MANUAL",
+                    path,
+                    message,
+                    hint,
+                    BundleValidationIssue.DOC_BUNDLE
+            ));
+            return;
+        }
+        if (argument.isBlank() && !isBlank(binding.triggerFunctionName())) {
+            builder.addIssue(BundleValidationIssue.warning(
+                    "BINDING_REFRESH_BLANK_TRIGGER",
+                    path,
+                    "bindings[" + index + "] sets triggerFunctionName but refresh is blank: "
+                            + "the binding is stored as on_schedule and will not refresh when that function succeeds. "
+                            + "Set refresh=on_function_success.",
+                    "Only refresh=on_function_success runs after the named function. "
+                            + "A blank or whitespace refresh is stored as on_schedule; the trigger name is ignored.",
+                    BundleValidationIssue.DOC_BUNDLE
+            ));
+        }
     }
 
     /**

@@ -311,23 +311,110 @@ class BundleManifestValidatorTest {
         assertFalse(warnsManual(""));
         assertFalse(warnsManual("  "));
         assertFalse(warnsManual("on_schedule"));
-        // requireRefreshMode accepts only the exact token "manual".
-        assertFalse(warnsManual("MANUAL"));
-        assertFalse(warnsManual("Manual"));
+        assertFalse(warnsManual("interval"));
+    }
 
-        BundleValidationResult blankTrigger = validator.validate(
-                "bind-blank-trigger", bindingManifest("", "recalc"));
-        assertEquals(BundleValidationResult.OK, blankTrigger.status(), String.join("; ", blankTrigger.errors()));
-        assertFalse(hasCode(blankTrigger, "BINDING_REFRESH_MANUAL"));
+    @Test
+    void blankRefreshWithTriggerFunctionWarnsAndStrictDoesNotPromoteIt() throws Exception {
+        assertFalse(BundleManifestValidator.SHIP_CANON_CODES.contains("BINDING_REFRESH_BLANK_TRIGGER"));
 
-        BundleValidationResult whitespaceTrigger = validator.validate(
-                "bind-ws-trigger", bindingManifest("  ", "recalc"));
-        assertFalse(hasCode(whitespaceTrigger, "BINDING_REFRESH_MANUAL"));
+        BundleValidationResult blank = validator.validate("bind-blank-trigger", bindingManifest("", "recalc"));
+        assertEquals(BundleValidationResult.OK, blank.status(), String.join("; ", blank.errors()));
+        assertBlankTriggerWarning(blank);
+
+        BundleValidationResult whitespace = validator.validate("bind-ws-trigger", bindingManifest("  ", "recalc"));
+        assertEquals(BundleValidationResult.OK, whitespace.status(), String.join("; ", whitespace.errors()));
+        assertBlankTriggerWarning(whitespace);
+
+        BundleValidationResult strict = validator.validate("bind-blank-trigger", bindingManifest("", "recalc"), true);
+        assertEquals(BundleValidationResult.OK, strict.status(), String.join("; ", strict.errors()));
+        assertBlankTriggerWarning(strict);
+
+        assertFalse(hasCode(validator.validate("bind-blank", bindingManifest("", null)), "BINDING_REFRESH_BLANK_TRIGGER"));
+        assertFalse(hasCode(validator.validate("bind-ws", bindingManifest("  ", null)), "BINDING_REFRESH_BLANK_TRIGGER"));
+
+        BundleValidationResult omittedTrigger = validator.validate("bind-omit-trigger", bindingManifest(null, "recalc"));
+        assertTrue(hasCode(omittedTrigger, "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(omittedTrigger, "BINDING_REFRESH_BLANK_TRIGGER"));
+        assertEquals(BundleValidationResult.OK, omittedTrigger.status(), String.join("; ", omittedTrigger.errors()));
+
+        assertFalse(hasCode(
+                validator.validate("bind-sched-trigger", bindingManifest("on_schedule", "recalc")),
+                "BINDING_REFRESH_BLANK_TRIGGER"));
+        assertFalse(hasCode(
+                validator.validate("bind-fn-trigger", bindingManifest("on_function_success", "recalc")),
+                "BINDING_REFRESH_BLANK_TRIGGER"));
+        assertFalse(hasCode(validator.validate("bind-bp", blueprintSqlBindingManifest()), "BINDING_REFRESH_BLANK_TRIGGER"));
+    }
+
+    @Test
+    void unknownBindingRefreshIsAnErrorBeforeDeploy() throws Exception {
+        assertUnknownRefresh("MANUAL");
+        assertUnknownRefresh("Manual");
+        assertUnknownRefresh(" manual ");
+        assertUnknownRefresh("foo");
+        assertUnknownRefresh("on_schedule ");
+
+        BundleValidationResult withTrigger = validator.validate(
+                "bind-unknown-trigger", bindingManifest("MANUAL", "recalc"));
+        assertEquals(BundleValidationResult.ERROR, withTrigger.status());
+        assertTrue(hasCode(withTrigger, "BINDING_REFRESH_UNKNOWN"));
+        assertFalse(hasCode(withTrigger, "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(withTrigger, "BINDING_REFRESH_BLANK_TRIGGER"));
+
+        BundleValidationResult strict = validator.validate("bind-unknown", bindingManifest("foo", null), true);
+        assertEquals(BundleValidationResult.ERROR, strict.status());
+        assertTrue(strict.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_UNKNOWN".equals(issue.code())
+                        && BundleValidationIssue.ERROR.equals(issue.severity())));
+
+        for (String accepted : new String[] {
+                "manual", "on_schedule", "on_event", "on_function_success", "interval", "", "  "
+        }) {
+            BundleValidationResult result = validator.validate("bind-accepted", bindingManifest(accepted, null));
+            assertFalse(hasCode(result, "BINDING_REFRESH_UNKNOWN"), accepted);
+            assertEquals(
+                    BundleValidationResult.OK,
+                    result.status(),
+                    accepted + " " + String.join("; ", result.errors())
+            );
+        }
+        BundleValidationResult omitted = validator.validate("bind-omitted", bindingManifest(null, null));
+        assertFalse(hasCode(omitted, "BINDING_REFRESH_UNKNOWN"));
+        assertEquals(BundleValidationResult.OK, omitted.status(), String.join("; ", omitted.errors()));
+    }
+
+    private void assertUnknownRefresh(String refresh) throws Exception {
+        BundleValidationResult result = validator.validate("bind-unknown", bindingManifest(refresh, null));
+        assertEquals(BundleValidationResult.ERROR, result.status(), refresh + " " + String.join("; ", result.errors()));
+        assertTrue(result.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_UNKNOWN".equals(issue.code())
+                        && BundleValidationIssue.ERROR.equals(issue.severity())
+                        && "bindings[0]".equals(issue.path())
+                        && issue.message().contains("'" + refresh + "'")
+                        && issue.message().contains(
+                                "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success")));
+        assertFalse(hasCode(result, "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(result, "BINDING_REFRESH_BLANK_TRIGGER"));
+    }
+
+    private static void assertBlankTriggerWarning(BundleValidationResult result) {
+        assertTrue(result.issues().stream().anyMatch(issue ->
+                "BINDING_REFRESH_BLANK_TRIGGER".equals(issue.code())
+                        && BundleValidationIssue.WARNING.equals(issue.severity())
+                        && issue.message().contains("refresh is blank")
+                        && issue.message().contains("on_schedule")
+                        && issue.message().contains("on_function_success")
+                        && issue.hint().contains("on_function_success")));
+        assertFalse(hasCode(result, "BINDING_REFRESH_MANUAL"));
+        assertFalse(hasCode(result, "BINDING_REFRESH_UNKNOWN"));
     }
 
     private boolean warnsManual(String refresh) throws Exception {
         BundleValidationResult result = validator.validate("bind-refresh-mode", bindingManifest(refresh, null));
         assertEquals(BundleValidationResult.OK, result.status(), String.join("; ", result.errors()));
+        assertFalse(hasCode(result, "BINDING_REFRESH_BLANK_TRIGGER"));
+        assertFalse(hasCode(result, "BINDING_REFRESH_UNKNOWN"));
         return hasCode(result, "BINDING_REFRESH_MANUAL");
     }
 

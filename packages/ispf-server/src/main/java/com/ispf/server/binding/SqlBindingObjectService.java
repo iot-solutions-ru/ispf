@@ -576,15 +576,33 @@ public class SqlBindingObjectService {
         ));
     }
 
+    /**
+     * Sentence {@link #requireRefreshMode} throws. One copy, shared with bundle validation.
+     */
+    static final String REFRESH_MODE_REJECTION =
+            "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success";
+
+    /**
+     * Reason {@link #requireRefreshMode} rejects {@code refresh}, or {@code null} when save accepts it.
+     * Null and blank (including whitespace) are accepted and stored as {@code on_schedule}.
+     * Any other token must be an exact member of the save allow-list: {@code manual},
+     * {@code on_schedule}, {@code on_event}, {@code on_function_success}, or the legacy alias
+     * {@code interval}. The check does not trim and is case-sensitive.
+     * {@link #normalizeRefreshMode} is a different step: it maps an accepted token (and a value
+     * already stored) onto a mode, and it does not decide whether save accepts the token.
+     */
+    public static String refreshModeRejection(String refresh) {
+        if (refresh == null || refresh.isBlank() || REFRESH_MODES.contains(refresh)) {
+            return null;
+        }
+        return REFRESH_MODE_REJECTION;
+    }
+
     /** Rejects a refresh token that save cannot store. Blank stays allowed and means on_schedule. */
     static void requireRefreshMode(String refresh) {
-        if (refresh == null || refresh.isBlank()) {
-            return;
-        }
-        if (!REFRESH_MODES.contains(refresh)) {
-            throw new IllegalArgumentException(
-                    "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success"
-            );
+        String rejection = refreshModeRejection(refresh);
+        if (rejection != null) {
+            throw new IllegalArgumentException(rejection);
         }
     }
 
