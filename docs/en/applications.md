@@ -272,9 +272,11 @@ Content-Type: application/json
 | `on_event` | When an object event fires. |
 | `on_function_success` | After the named function commits (`triggerFunctionName`). |
 
-A blank string is not the same as an omitted field. `normalizeRefreshMode` reads a blank token as `on_schedule`. Set `refresh` explicitly.
+A blank string is not the same as an omitted field. `normalizeRefreshMode` reads a blank token as `on_schedule`. Set `refresh` explicitly. A bundle `bindings[]` entry with a blank or whitespace `refresh` and a `triggerFunctionName` warns `BINDING_REFRESH_BLANK_TRIGGER`: the name is ignored and the binding polls on schedule until `refresh` is `on_function_success`. `--strict` does not turn that warning into an error. A blank token with no trigger name stays silent.
 
 A bundle `bindings[]` entry with `refresh` omitted or `manual` is a warning `BINDING_REFRESH_MANUAL`, including when `triggerFunctionName` is set: that name is used only when `refresh` is `on_function_success`. The stored default stays `manual`: the variable keeps its initial value until something refreshes it (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` does not turn that warning into an error. Blueprint `sqlBindings` are applied as `on_schedule` and do not raise it.
+
+A `refresh` value that save rejects is an error `BINDING_REFRESH_UNKNOWN` before deploy. The allow-list is the same as `requireRefreshMode`: the exact tokens `manual`, `on_schedule`, `on_event`, `on_function_success`, and the alias `interval`. The check is case-sensitive and does not trim, so `MANUAL` and ` manual ` fail. Blank stays accepted and is stored as `on_schedule`.
 
 One-shot update: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (the caller needs write access on the binding).
 

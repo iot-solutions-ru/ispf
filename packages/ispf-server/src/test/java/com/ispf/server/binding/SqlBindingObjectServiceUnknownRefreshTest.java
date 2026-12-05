@@ -3,6 +3,8 @@ package com.ispf.server.binding;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
+
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -10,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,7 +40,23 @@ class SqlBindingObjectServiceUnknownRefreshTest {
                 unknown.getMessage()
         );
         assertEquals(unknown.getMessage(), manual.getMessage());
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("NO_SUCH"));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("MANUAL"));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection(" manual "));
+        assertEquals(unknown.getMessage(), SqlBindingObjectService.refreshModeRejection("foo"));
         verifyNoInteractions(objectManager);
+    }
+
+    @Test
+    void acceptedRefreshModesAreTheSaveAllowList() {
+        assertEquals(
+                List.of("manual", "on_schedule", "on_event", "on_function_success", "interval"),
+                SqlBindingObjectService.acceptedRefreshModes()
+        );
+        for (String mode : SqlBindingObjectService.acceptedRefreshModes()) {
+            assertNull(SqlBindingObjectService.refreshModeRejection(mode));
+            assertDoesNotThrow(() -> SqlBindingObjectService.requireRefreshMode(mode));
+        }
     }
 
     @ParameterizedTest
@@ -45,6 +64,7 @@ class SqlBindingObjectServiceUnknownRefreshTest {
     @ValueSource(strings = {" ", "manual", "on_schedule", "on_event", "on_function_success", "interval"})
     void acceptedRefreshPassesSaveCheck(String refresh) {
         assertDoesNotThrow(() -> SqlBindingObjectService.requireRefreshMode(refresh));
+        assertNull(SqlBindingObjectService.refreshModeRejection(refresh));
     }
 
     @Test

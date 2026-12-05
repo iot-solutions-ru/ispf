@@ -1,0 +1,4 @@
+### Fixed
+
+- **Blank SQL binding refresh with a function trigger** — a bundle `bindings[]` entry with `refresh` set to `""` or whitespace and a `triggerFunctionName` warns `BINDING_REFRESH_BLANK_TRIGGER`. The binding is still stored as `on_schedule`, and the trigger name is ignored until `refresh` is `on_function_success`. An omitted `refresh` stays `BINDING_REFRESH_MANUAL`. A blank token with no trigger name stays silent. `--strict` does not turn the new warning into an error.
+- **Unknown SQL binding refresh** — bundle validation reports `BINDING_REFRESH_UNKNOWN` before deploy when `bindings[].refresh` is a token save rejects, including `MANUAL`, ` manual `, and `foo`. The allow-list is `requireRefreshMode`: exact `manual`, `on_schedule`, `on_event`, `on_function_success`, and the alias `interval`. Blank and whitespace stay accepted and are stored as `on_schedule`.

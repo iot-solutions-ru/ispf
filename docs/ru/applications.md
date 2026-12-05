@@ -267,9 +267,11 @@ Content-Type: application/json
 | `on_event` | Когда на объекте публикуется событие. |
 | `on_function_success` | После успешного завершения названной функции (`triggerFunctionName`). |
 
-Пустая строка — не то же самое, что отсутствующее поле. `normalizeRefreshMode` читает пустой токен как `on_schedule`. Задавайте `refresh` явно.
+Пустая строка — не то же самое, что отсутствующее поле. `normalizeRefreshMode` читает пустой токен как `on_schedule`. Задавайте `refresh` явно. Запись `bindings[]` пакета с пустым `refresh` или из пробелов и с `triggerFunctionName` даёт предупреждение `BINDING_REFRESH_BLANK_TRIGGER`: имя игнорируется, привязка опрашивается по расписанию, пока `refresh` не станет `on_function_success`. `--strict` не превращает это предупреждение в ошибку. Пустой токен без имени функции предупреждения не даёт.
 
 У записи `bindings[]` пакета без `refresh` или с `refresh=manual` проверка пакета даёт предупреждение `BINDING_REFRESH_MANUAL`, в том числе если задан `triggerFunctionName`: это имя используется только при `refresh=on_function_success`. Значение по умолчанию остаётся `manual`: после выкладки переменная держит начальное значение, пока её не обновят (`POST /api/v1/sql-bindings/by-path/refresh?path=…`). `--strict` не превращает это предупреждение в ошибку. `sqlBindings` шаблона применяются как `on_schedule` и предупреждения не дают.
+
+Значение `refresh`, которое сохранение отклонит, — ошибка `BINDING_REFRESH_UNKNOWN` до выкладки. Список тот же, что у `requireRefreshMode`: точные токены `manual`, `on_schedule`, `on_event`, `on_function_success` и псевдоним `interval`. Проверка чувствительна к регистру и не обрезает пробелы, поэтому `MANUAL` и ` manual ` не проходят. Пустое значение по-прежнему принимается и сохраняется как `on_schedule`.
 
 Разовое обновление: `POST /api/v1/sql-bindings/by-path/refresh?path=…` (нужно право записи на привязку).
 
