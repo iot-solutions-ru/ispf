@@ -54,6 +54,26 @@ class SqlBindingObjectServiceUnknownRefreshTest {
     }
 
     @Test
+    void bundleBindingRefreshModeMatchesDeploy() {
+        assertEquals("manual", SqlBindingObjectService.bundleRefreshArgument(null));
+        assertEquals("", SqlBindingObjectService.bundleRefreshArgument(""));
+        assertEquals("  ", SqlBindingObjectService.bundleRefreshArgument("  "));
+        assertEquals("manual", SqlBindingObjectService.bundleRefreshArgument("manual"));
+
+        assertEquals("manual", SqlBindingObjectService.bundleBindingRefreshMode(null));
+        assertEquals("manual", SqlBindingObjectService.bundleBindingRefreshMode("manual"));
+        assertEquals("on_schedule", SqlBindingObjectService.bundleBindingRefreshMode(""));
+        assertEquals("on_schedule", SqlBindingObjectService.bundleBindingRefreshMode("  "));
+        assertEquals("on_schedule", SqlBindingObjectService.bundleBindingRefreshMode("on_schedule"));
+        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode(null));
+        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode(""));
+        assertEquals("on_schedule", SqlBindingObjectService.normalizeRefreshMode("  "));
+        // Save accepts only the exact token. Other casings are not stored as manual.
+        assertEquals("on_schedule", SqlBindingObjectService.bundleBindingRefreshMode("MANUAL"));
+        assertEquals("on_schedule", SqlBindingObjectService.bundleBindingRefreshMode("Manual"));
+    }
+
+    @Test
     void updateRejectsUnknownRefresh() {
         PlatformObject node = mock(PlatformObject.class);
         when(node.type()).thenReturn(ObjectType.BINDING);

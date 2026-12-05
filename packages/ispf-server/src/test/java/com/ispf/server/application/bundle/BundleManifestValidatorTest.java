@@ -304,6 +304,33 @@ class BundleManifestValidatorTest {
         assertFalse(hasCode(validator.validate("bind-bp", blueprintSqlBindingManifest()), "BINDING_REFRESH_MANUAL"));
     }
 
+    @Test
+    void bindingRefreshManualWarningMatchesStoredMode() throws Exception {
+        assertTrue(warnsManual(null));
+        assertTrue(warnsManual("manual"));
+        assertFalse(warnsManual(""));
+        assertFalse(warnsManual("  "));
+        assertFalse(warnsManual("on_schedule"));
+        // requireRefreshMode accepts only the exact token "manual".
+        assertFalse(warnsManual("MANUAL"));
+        assertFalse(warnsManual("Manual"));
+
+        BundleValidationResult blankTrigger = validator.validate(
+                "bind-blank-trigger", bindingManifest("", "recalc"));
+        assertEquals(BundleValidationResult.OK, blankTrigger.status(), String.join("; ", blankTrigger.errors()));
+        assertFalse(hasCode(blankTrigger, "BINDING_REFRESH_MANUAL"));
+
+        BundleValidationResult whitespaceTrigger = validator.validate(
+                "bind-ws-trigger", bindingManifest("  ", "recalc"));
+        assertFalse(hasCode(whitespaceTrigger, "BINDING_REFRESH_MANUAL"));
+    }
+
+    private boolean warnsManual(String refresh) throws Exception {
+        BundleValidationResult result = validator.validate("bind-refresh-mode", bindingManifest(refresh, null));
+        assertEquals(BundleValidationResult.OK, result.status(), String.join("; ", result.errors()));
+        return hasCode(result, "BINDING_REFRESH_MANUAL");
+    }
+
     private ApplicationBundleDeployService.BundleManifest migrationManifest(String sql) throws Exception {
         return migrationManifest(sql, null, null);
     }

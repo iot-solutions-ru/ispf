@@ -589,10 +589,32 @@ public class SqlBindingObjectService {
     }
 
     /**
+     * Token passed to {@link #upsert} for a bundle {@code bindings[].refresh}.
+     * An omitted field is {@code manual}. A present token is unchanged, including blank.
+     */
+    public static String bundleRefreshArgument(String refresh) {
+        return refresh != null ? refresh : "manual";
+    }
+
+    /**
+     * Mode {@link #upsert} stores for a bundle {@code bindings[]} entry when save accepts the token.
+     * {@link #bundleRefreshArgument} supplies the omitted-field default, then {@link #normalizeRefreshMode}
+     * maps the token: blank and whitespace are {@code on_schedule}, and only the exact token
+     * {@code manual} is manual. An unknown token is {@code on_schedule} here; {@link #requireRefreshMode}
+     * still rejects it on save and nothing is stored.
+     */
+    public static String bundleBindingRefreshMode(String refresh) {
+        return normalizeRefreshMode(bundleRefreshArgument(refresh));
+    }
+
+    /**
      * Tree deploy historically accepted refresh=interval; scheduler only polls on_schedule.
      * The {@code interval} alias, {@code on_schedule}, and an unknown token already stored all
      * read as on_schedule (the default branch) so KPI SQL bindings actually refresh; save
      * rejects an unknown token in {@link #requireRefreshMode}.
+     * Null and blank (including whitespace) are {@code on_schedule}. Only the exact token
+     * {@code manual} is manual. A bundle field that was omitted is not passed as null:
+     * {@link #bundleRefreshArgument} substitutes {@code manual} first.
      */
     static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {

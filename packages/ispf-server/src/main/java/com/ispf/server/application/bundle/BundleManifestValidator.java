@@ -7,6 +7,7 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.server.application.data.ApplicationDataStore;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.script.FunctionScriptValidator;
+import com.ispf.server.binding.SqlBindingObjectService;
 import com.ispf.server.license.CommercialBundleLicenseVerifier;
 import com.ispf.server.license.CommercialLicenseException;
 import com.ispf.server.migration.MigrationLedger;
@@ -456,10 +457,11 @@ public class BundleManifestValidator {
     }
 
     /**
-     * Bundle {@code bindings[]} with no {@code refresh} are stored as {@code manual}
-     * ({@code BundleTreeArtifactsApplier}). Blueprint {@code sqlBindings} have no refresh
-     * field and are applied as {@code on_schedule}, so they are not warned here.
-     * The default stays {@code manual}: this is a warning, and it is not a ship-canon code.
+     * Warn when deploy would store {@code refresh=manual}.
+     * {@link SqlBindingObjectService#bundleBindingRefreshMode} is that decision:
+     * an omitted field is {@code manual}; a blank or whitespace token is {@code on_schedule}.
+     * Blueprint {@code sqlBindings} have no refresh field and are applied as {@code on_schedule},
+     * so they are not warned here. This warning is not a ship-canon code.
      */
     private static void warnManualBindingRefresh(
             ApplicationBundleDeployService.BundleSqlBinding binding,
@@ -467,9 +469,7 @@ public class BundleManifestValidator {
             int index,
             BundleValidationResult.Builder builder
     ) {
-        String refresh = binding.refresh() == null ? "" : binding.refresh().trim();
-        boolean manual = refresh.isEmpty() || "manual".equals(refresh);
-        if (!manual) {
+        if (!"manual".equals(SqlBindingObjectService.bundleBindingRefreshMode(binding.refresh()))) {
             return;
         }
         boolean triggerNamed = !isBlank(binding.triggerFunctionName());
