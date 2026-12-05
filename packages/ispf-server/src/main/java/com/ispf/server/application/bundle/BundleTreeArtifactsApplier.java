@@ -224,7 +224,7 @@ public class BundleTreeArtifactsApplier {
                             dataSourcePath,
                             binding.query(),
                             binding.valueField(),
-                            binding.refresh() != null ? binding.refresh() : "manual",
+                            SqlBindingObjectService.bundleRefreshArgument(binding.refresh()),
                             binding.refreshIntervalMs() != null ? binding.refreshIntervalMs() : 30_000L,
                             binding.triggerObjectPath() != null ? binding.triggerObjectPath() : "",
                             binding.triggerFunctionName() != null ? binding.triggerFunctionName() : "",
