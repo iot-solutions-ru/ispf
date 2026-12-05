@@ -616,7 +616,7 @@ public class SqlBindingObjectService {
      * {@code manual} is manual. A bundle field that was omitted is not passed as null:
      * {@link #bundleRefreshArgument} substitutes {@code manual} first.
      */
-    public static String normalizeRefreshMode(String refresh) {
+    static String normalizeRefreshMode(String refresh) {
         if (refresh == null || refresh.isBlank()) {
             return "on_schedule";
         }
