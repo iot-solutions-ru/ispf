@@ -1,0 +1,3 @@
+### Fixed
+
+- **ACL cache with Redis.** With `ISPF_REDIS_ENABLED=true` every permission check of a non-admin user failed with HTTP 500 (`ClassCastException: LinkedHashMap cannot be cast to ObjectAclStore$ObjectAclEntry` in `ObjectAccessService.hasPermission`). The Redis cache stores values without type information, so a cached ACL list came back as a list of plain maps. `ObjectAclStore.findEffectiveEntries` now converts such a list to `ObjectAclEntry` and, when the cached value cannot be read, evicts it and reloads the entries from the database. Administrators were not affected because they skip the ACL lookup.

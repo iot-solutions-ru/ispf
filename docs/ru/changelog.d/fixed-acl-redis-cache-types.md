@@ -1,0 +1,3 @@
+### Исправлено
+
+- **Кэш ACL с Redis.** При `ISPF_REDIS_ENABLED=true` любая проверка прав обычного пользователя (не администратора) возвращала HTTP 500 (`ClassCastException: LinkedHashMap cannot be cast to ObjectAclStore$ObjectAclEntry` в `ObjectAccessService.hasPermission`). Кэш Redis хранит значения без типа, поэтому закэшированный список ACL возвращался списком обычных карт. Теперь `ObjectAclStore.findEffectiveEntries` приводит такой список к `ObjectAclEntry`, а если значение прочитать нельзя, удаляет его из кэша и заново читает записи из базы. Администраторы не страдали: для них поиск ACL пропускается.
