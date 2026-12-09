@@ -437,6 +437,117 @@ public class ReportService {
     }
 
     /**
+     * Direct write of one report variable. The stored value and the error text match definition save.
+     * A blank data source, layout, or template format stays allowed: those are the unset defaults.
+     */
+    public void validateExternalReportField(PlatformObject node, String name, DataRecord value) {
+        if (node == null || node.type() != ObjectType.REPORT || !isExternalReportField(name)
+                || value == null || value.rowCount() == 0) {
+            return;
+        }
+        Object raw = value.firstRow().get("value");
+        String text = raw == null ? "" : String.valueOf(raw);
+        switch (name) {
+            case "title" -> requireReportTitle(text);
+            case "columns" -> requireStoredColumns(text);
+            case "parameters" -> requireStoredParameters(text);
+            case "defaultParameters" -> requireStoredDefaults(text);
+            case "layout" -> requireStoredLayout(text);
+            case "templateFormat" -> requireStoredTemplateFormat(text);
+            case "dataSourcePath" -> {
+                if (!text.isBlank()) {
+                    requireExistingDataSourceForSave(text);
+                }
+            }
+            case "devicePathPattern", "variableName" -> requireTreeSelector(node, name, text);
+            default -> {
+            }
+        }
+    }
+
+    public static boolean isExternalReportField(String name) {
+        return name != null && EXTERNAL_REPORT_FIELDS.contains(name);
+    }
+
+    private static final java.util.Set<String> EXTERNAL_REPORT_FIELDS = java.util.Set.of(
+            "title",
+            "columns",
+            "parameters",
+            "defaultParameters",
+            "layout",
+            "templateFormat",
+            "dataSourcePath",
+            "devicePathPattern",
+            "variableName"
+    );
+
+    private void requireStoredColumns(String json) {
+        List<ReportColumn> columns;
+        try {
+            columns = deserializeReportColumns(json);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException("Invalid report columns JSON", ex);
+        }
+        requireColumnFields(columns);
+    }
+
+    private void requireStoredParameters(String json) {
+        List<String> names;
+        try {
+            names = deserializeStringList(json);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException("Invalid report parameters JSON", ex);
+        }
+        requireParameterNames(names);
+    }
+
+    private void requireStoredDefaults(String json) {
+        Map<String, Object> defaults;
+        try {
+            defaults = deserializeObjectMap(json);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException("Invalid defaultParameters JSON", ex);
+        }
+        ReportSqlQuery.requireScalarDefaults(defaults);
+    }
+
+    private void requireStoredLayout(String json) {
+        if (json == null || json.isBlank()) {
+            return;
+        }
+        try {
+            objectMapper.readTree(json);
+        } catch (JacksonException ex) {
+            throw new IllegalArgumentException("Invalid layout JSON", ex);
+        }
+    }
+
+    private static void requireStoredTemplateFormat(String format) {
+        if (format == null || format.isBlank()) {
+            return;
+        }
+        ReportTemplateStore.validateFormat(format);
+    }
+
+    private static void requireTreeSelector(PlatformObject node, String name, String text) {
+        String reportType = node.getVariable("reportType")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
+        if (!REPORT_TYPE_TREE_VARIABLES.equals(reportType)) {
+            return;
+        }
+        if (text != null && !text.isBlank()) {
+            return;
+        }
+        if ("devicePathPattern".equals(name)) {
+            throw new IllegalArgumentException("Report devicePathPattern is required for tree-variables reports");
+        }
+        throw new IllegalArgumentException("Report variableName is required for tree-variables reports");
+    }
+
+    /**
      * The same SELECT/WITH check as definition save.
      * Callers that allow a blank blueprint default must skip blank values before invoking this.
      */
