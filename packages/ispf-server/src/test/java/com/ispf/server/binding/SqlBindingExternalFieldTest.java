@@ -66,6 +66,13 @@ class SqlBindingExternalFieldTest {
                 true,
                 DataRecord.single(STRING, Map.of("value", TARGET))
         ));
+        binding.addVariable(new Variable(
+                "variable",
+                STRING,
+                true,
+                true,
+                DataRecord.single(STRING, Map.of("value", "temp"))
+        ));
         tree.register(binding);
         lenient().when(objectManager.tree()).thenReturn(tree);
         lenient().when(objectManager.require(anyString())).thenAnswer(invocation -> {
@@ -107,6 +114,29 @@ class SqlBindingExternalFieldTest {
     }
 
     @Test
+    void nonNumericIntervalIsRejectedAsNotANumber() {
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "refreshIntervalMs", text("nope")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("refreshIntervalMs must be a number");
+        DataSchema bool = DataSchema.builder("b").field("value", FieldType.BOOLEAN).build();
+        assertThatThrownBy(() -> service.validateExternalBindingField(
+                binding,
+                "refreshIntervalMs",
+                DataRecord.single(bool, Map.of("value", false))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("refreshIntervalMs must be a number");
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "refreshIntervalMs", text("-3")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("refreshIntervalMs must be positive");
+    }
+
+    @Test
+    void numericIntervalStringIsKept() {
+        DataRecord interval = text("60000");
+        assertThat(service.validateExternalBindingField(binding, "refreshIntervalMs", interval)).isSameAs(interval);
+    }
+
+    @Test
     void missingDataSourceIsRejected() {
         assertThatThrownBy(() -> service.validateExternalBindingField(
                 binding, "dataSourcePath", text("root.platform.data-sources.missing")))
@@ -120,6 +150,63 @@ class SqlBindingExternalFieldTest {
                 binding, "targetObjectPath", text("root.platform.devices.missing")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown object: root.platform.devices.missing");
+    }
+
+    @Test
+    void targetChangeToAStringVariableIsRejected() {
+        String other = "root.platform.devices.kit-text";
+        PlatformObject textDevice = new PlatformObject("text", other, ObjectType.DEVICE, "text", "", null);
+        textDevice.addVariable(new Variable("temp", STRING, true, true, text("ok")));
+        tree.register(textDevice);
+
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "targetObjectPath", text(other)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "SQL binding writes numbers only; variable " + other + ".temp has type STRING. "
+                                + "Use a numeric status code, or write it from a function."
+                );
+    }
+
+    @Test
+    void targetChangeToAMissingVariableIsRejected() {
+        String other = "root.platform.devices.kit-empty";
+        tree.register(new PlatformObject("empty", other, ObjectType.DEVICE, "empty", "", null));
+
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "targetObjectPath", text(other)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown variable: temp");
+        assertThat(tree.findByPath(other).orElseThrow().getVariable("temp")).isEmpty();
+    }
+
+    @Test
+    void targetChangeToANumericVariableIsKept() {
+        String other = "root.platform.devices.kit-num";
+        PlatformObject numeric = new PlatformObject("num", other, ObjectType.DEVICE, "num", "", null);
+        numeric.addVariable(new Variable("temp", DOUBLE, true, true, null));
+        tree.register(numeric);
+        DataRecord path = text(other);
+
+        assertThat(service.validateExternalBindingField(binding, "targetObjectPath", path)).isSameAs(path);
+    }
+
+    @Test
+    void unknownTriggerObjectPathIsRejected() {
+        String missing = "root.platform.devices.missing-trigger";
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "triggerObjectPath", text(missing)))
+                .isInstanceOf(ObjectNotFoundException.class)
+                .hasMessage("Object not found: " + missing);
+    }
+
+    @Test
+    void blankTriggerObjectPathIsCleared() {
+        DataRecord cleared = service.validateExternalBindingField(binding, "triggerObjectPath", text(" "));
+        assertThat(cleared.firstRow()).containsEntry("value", "");
+    }
+
+    @Test
+    void existingTriggerObjectPathIsKept() {
+        DataRecord path = text(TARGET);
+        assertThat(service.validateExternalBindingField(binding, "triggerObjectPath", path)).isSameAs(path);
     }
 
     @Test

@@ -124,8 +124,12 @@ public class SqlBindingObjectService {
         }
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
-        setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        // A direct target write reads the variable name already stored on the binding and
+        // rejects a missing or non-numeric variable. Create that variable and point the
+        // binding at its name first, so create and update can still introduce it.
         ensureVariable(targetObjectPath, definition.variable());
+        stageBindingVariableName(canonicalPath, definition.variable());
+        setString(canonicalPath, "targetObjectPath", targetObjectPath);
         setString(canonicalPath, "variable", definition.variable());
         setString(canonicalPath, "dataSourcePath", dataSourcePath);
         setString(canonicalPath, "query", definition.query());
@@ -139,7 +143,8 @@ public class SqlBindingObjectService {
 
     /**
      * Direct write of one binding variable. The stored value and the error text match create and update.
-     * A missing target variable is not created here; {@link #upsert} creates it before this check runs.
+     * A missing target variable is not created here. {@link #upsert} creates it, and points the binding
+     * at that name, before the target path is saved. {@code triggerObjectPath} uses the same lookup as upsert.
      */
     public DataRecord validateExternalBindingField(PlatformObject node, String name, DataRecord value) {
         if (node == null || node.type() != ObjectType.BINDING || !isExternalBindingField(name)
@@ -157,7 +162,12 @@ public class SqlBindingObjectService {
                 yield value;
             }
             case "dataSourcePath" -> withText(value, requireDataSource(textOrNull(raw)));
-            case "targetObjectPath" -> withText(value, requireTargetForWrite(textOrNull(raw)));
+            case "targetObjectPath" -> {
+                String canonical = requireTargetForWrite(textOrNull(raw));
+                requireCurrentVariableOnTarget(node, canonical);
+                yield withText(value, canonical);
+            }
+            case "triggerObjectPath" -> withText(value, resolveTriggerObjectPath(textOrNull(raw)));
             case "refresh" -> {
                 requireRefreshMode(textOrNull(raw));
                 yield value;
@@ -186,6 +196,7 @@ public class SqlBindingObjectService {
             "refreshIntervalMs",
             "dataSourcePath",
             "targetObjectPath",
+            "triggerObjectPath",
             "refresh",
             "variable",
             "valueField"
@@ -207,10 +218,10 @@ public class SqlBindingObjectService {
             try {
                 return Long.parseLong(text.trim());
             } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("refreshIntervalMs must be positive", ex);
+                throw new IllegalArgumentException("refreshIntervalMs must be a number", ex);
             }
         }
-        throw new IllegalArgumentException("refreshIntervalMs must be positive");
+        throw new IllegalArgumentException("refreshIntervalMs must be a number");
     }
 
     private String requireTargetForWrite(String objectPath) {
@@ -232,6 +243,26 @@ public class SqlBindingObjectService {
         if (targetPath.isBlank()) {
             throw new IllegalArgumentException("Unknown object: " + targetPath);
         }
+        requireNumericVariable(targetPath, variableName);
+    }
+
+    /**
+     * A direct target change keeps the binding's current variable. That variable must already
+     * exist on the new target and be numeric, because this write does not create it.
+     * A blank name has nothing to check. {@link #upsert} sets the name before this runs.
+     */
+    private void requireCurrentVariableOnTarget(PlatformObject binding, String targetPath) {
+        if (targetPath == null || targetPath.isBlank()) {
+            return;
+        }
+        String variableName = readString(binding, "variable").orElse("");
+        if (variableName.isBlank()) {
+            return;
+        }
+        requireNumericVariable(targetPath, variableName);
+    }
+
+    private void requireNumericVariable(String targetPath, String variableName) {
         PlatformObject target;
         try {
             target = objectManager.require(targetPath);
@@ -242,6 +273,31 @@ public class SqlBindingObjectService {
             throw new IllegalArgumentException("Unknown variable: " + variableName);
         }
         rejectNonNumericTarget(targetPath, variableName);
+    }
+
+    private void stageBindingVariableName(String bindingPath, String variableName) {
+        if (variableName == null) {
+            return;
+        }
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return;
+        }
+        binding.getVariable("variable").ifPresent(field -> {
+            String stored = field.value()
+                    .map(record -> String.valueOf(record.firstRow().get("value")))
+                    .orElse(null);
+            if (variableName.equals(stored)) {
+                return;
+            }
+            DataSchema schema = field.schema() != null ? field.schema() : STRING_SCHEMA;
+            DataRecord next = DataRecord.single(schema, Map.of("value", variableName));
+            if (field.writable()) {
+                field.setValue(next);
+            } else {
+                field.setComputedValue(next);
+            }
+        });
     }
 
     private static DataRecord withText(DataRecord value, String text) {
