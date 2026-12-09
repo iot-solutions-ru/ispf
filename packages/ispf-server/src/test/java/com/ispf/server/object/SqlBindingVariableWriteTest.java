@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * The binding constraint has to run inside {@link ObjectVariableService}, which is the write
@@ -270,6 +271,64 @@ class SqlBindingVariableWriteTest {
 
         assertThat(stored(binding, "triggerObjectPath")).isEqualTo("");
         verify(objectManager, never()).persistVariable(anyString(), any());
+    }
+
+    @Test
+    void directWriteStoresBlankAndIntervalRefreshAsOnSchedule() {
+        assertThatThrownBy(() -> controller().setVariable(
+                BINDING, "refresh", text("NO_SUCH"), ADMIN, HttpHeaders.EMPTY))
+                .isInstanceOfSatisfying(ResponseStatusException.class, exception -> {
+                    assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(exception.getReason()).isEqualTo(
+                            "SQL binding refresh must be manual, on_schedule, on_event, or on_function_success");
+                });
+        assertThat(stored(binding, "refresh")).isEqualTo("manual");
+
+        controller().setVariable(BINDING, "refresh", text(""), ADMIN, HttpHeaders.EMPTY);
+        assertThat(stored(binding, "refresh")).isEqualTo("on_schedule");
+
+        controller().setVariable(BINDING, "refresh", text("interval"), ADMIN, HttpHeaders.EMPTY);
+        assertThat(stored(binding, "refresh")).isEqualTo("on_schedule");
+
+        controller().setVariable(BINDING, "refresh", text("manual"), ADMIN, HttpHeaders.EMPTY);
+        assertThat(stored(binding, "refresh")).isEqualTo("manual");
+    }
+
+    @Test
+    void failedTargetWriteRestoresTheStagedVariableName() {
+        when(objectManager.setVariableValue(anyString(), anyString(), any(DataRecord.class)))
+                .thenAnswer(invocation -> {
+                    String name = invocation.getArgument(1);
+                    if ("targetObjectPath".equals(name)) {
+                        throw new IllegalArgumentException("target write failed");
+                    }
+                    return variableService.setVariableValue(
+                            invocation.getArgument(0),
+                            invocation.getArgument(1),
+                            invocation.getArgument(2));
+                });
+
+        assertThatThrownBy(() -> bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                null,
+                "restore-bind",
+                TARGET,
+                "fresh",
+                SOURCE,
+                "SELECT 1 AS value",
+                "value",
+                "manual",
+                60_000L,
+                "",
+                "",
+                false,
+                null
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("target write failed");
+
+        PlatformObject created = tree.findByPath("root.platform.bindings.restore-bind").orElseThrow();
+        assertThat(stored(created, "variable")).isEqualTo("value");
+        assertThat(stored(created, "targetObjectPath")).isEqualTo("");
     }
 
     @Test

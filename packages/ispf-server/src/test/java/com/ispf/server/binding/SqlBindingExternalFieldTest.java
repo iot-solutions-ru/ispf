@@ -214,7 +214,21 @@ class SqlBindingExternalFieldTest {
         assertThatThrownBy(() -> service.validateExternalBindingField(binding, "refresh", text("NO_SUCH")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("SQL binding refresh must be manual, on_schedule, on_event, or on_function_success");
-        assertThat(service.validateExternalBindingField(binding, "refresh", text("manual"))).isNotNull();
+        assertThatThrownBy(() -> service.validateExternalBindingField(binding, "refresh", text(" manual ")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("SQL binding refresh must be manual, on_schedule, on_event, or on_function_success");
+        DataRecord manual = text("manual");
+        assertThat(service.validateExternalBindingField(binding, "refresh", manual)).isSameAs(manual);
+    }
+
+    @Test
+    void blankAndIntervalRefreshAreStoredAsOnSchedule() {
+        assertThat(refreshValue("")).isEqualTo("on_schedule");
+        assertThat(refreshValue("  ")).isEqualTo("on_schedule");
+        assertThat(refreshValue("interval")).isEqualTo("on_schedule");
+        assertThat(refreshValue("on_schedule")).isEqualTo("on_schedule");
+        assertThat(refreshValue("on_event")).isEqualTo("on_event");
+        assertThat(refreshValue("on_function_success")).isEqualTo("on_function_success");
     }
 
     @Test
@@ -236,6 +250,10 @@ class SqlBindingExternalFieldTest {
     void selectQueryIsKept() {
         DataRecord query = text("SELECT 1 AS value");
         assertThat(service.validateExternalBindingField(binding, "query", query)).isSameAs(query);
+    }
+
+    private Object refreshValue(String token) {
+        return service.validateExternalBindingField(binding, "refresh", text(token)).firstRow().get("value");
     }
 
     private static DataRecord text(String value) {

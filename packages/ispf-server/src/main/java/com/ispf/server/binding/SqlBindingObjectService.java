@@ -128,8 +128,14 @@ public class SqlBindingObjectService {
         // rejects a missing or non-numeric variable. Create that variable and point the
         // binding at its name first, so create and update can still introduce it.
         ensureVariable(targetObjectPath, definition.variable());
+        DataRecord previousVariableName = bindingVariableValue(canonicalPath);
         stageBindingVariableName(canonicalPath, definition.variable());
-        setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        try {
+            setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        } catch (RuntimeException ex) {
+            restoreBindingVariableName(canonicalPath, previousVariableName);
+            throw ex;
+        }
         setString(canonicalPath, "variable", definition.variable());
         setString(canonicalPath, "dataSourcePath", dataSourcePath);
         setString(canonicalPath, "query", definition.query());
@@ -169,8 +175,9 @@ public class SqlBindingObjectService {
             }
             case "triggerObjectPath" -> withText(value, resolveTriggerObjectPath(textOrNull(raw)));
             case "refresh" -> {
-                requireRefreshMode(textOrNull(raw));
-                yield value;
+                String token = textOrNull(raw);
+                requireRefreshMode(token);
+                yield withText(value, normalizeRefreshMode(token));
             }
             case "variable" -> {
                 requireExistingTargetVariable(node, textOrNull(raw));
@@ -275,6 +282,22 @@ public class SqlBindingObjectService {
         rejectNonNumericTarget(targetPath, variableName);
     }
 
+    private DataRecord bindingVariableValue(String bindingPath) {
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return null;
+        }
+        return binding.getVariable("variable").flatMap(Variable::value).orElse(null);
+    }
+
+    private void restoreBindingVariableName(String bindingPath, DataRecord previous) {
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return;
+        }
+        binding.getVariable("variable").ifPresent(field -> writeField(field, previous));
+    }
+
     private void stageBindingVariableName(String bindingPath, String variableName) {
         if (variableName == null) {
             return;
@@ -291,13 +314,16 @@ public class SqlBindingObjectService {
                 return;
             }
             DataSchema schema = field.schema() != null ? field.schema() : STRING_SCHEMA;
-            DataRecord next = DataRecord.single(schema, Map.of("value", variableName));
-            if (field.writable()) {
-                field.setValue(next);
-            } else {
-                field.setComputedValue(next);
-            }
+            writeField(field, DataRecord.single(schema, Map.of("value", variableName)));
         });
+    }
+
+    private static void writeField(Variable field, DataRecord value) {
+        if (field.writable()) {
+            field.setValue(value);
+        } else {
+            field.setComputedValue(value);
+        }
     }
 
     private static DataRecord withText(DataRecord value, String text) {
