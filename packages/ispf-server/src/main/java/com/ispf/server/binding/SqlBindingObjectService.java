@@ -125,16 +125,135 @@ public class SqlBindingObjectService {
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
         setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        ensureVariable(targetObjectPath, definition.variable());
         setString(canonicalPath, "variable", definition.variable());
         setString(canonicalPath, "dataSourcePath", dataSourcePath);
         setString(canonicalPath, "query", definition.query());
-        setString(canonicalPath, "valueField", definition.valueField());
+        setString(canonicalPath, "valueField", storedValueField(definition.valueField()));
         setString(canonicalPath, "refresh", normalizeRefreshMode(definition.refresh()));
         setInteger(canonicalPath, "refreshIntervalMs", definition.refreshIntervalMs());
         setString(canonicalPath, "triggerObjectPath", triggerObjectPath);
         setString(canonicalPath, "triggerFunctionName", definition.triggerFunctionName());
         setBoolean(canonicalPath, "enabled", definition.enabled());
-        ensureVariable(targetObjectPath, definition.variable());
+    }
+
+    /**
+     * Direct write of one binding variable. The stored value and the error text match create and update.
+     * A missing target variable is not created here; {@link #upsert} creates it before this check runs.
+     */
+    public DataRecord validateExternalBindingField(PlatformObject node, String name, DataRecord value) {
+        if (node == null || node.type() != ObjectType.BINDING || !isExternalBindingField(name)
+                || value == null || value.rowCount() == 0) {
+            return value;
+        }
+        Object raw = value.firstRow().get("value");
+        return switch (name) {
+            case "query" -> {
+                ApplicationSchemaSupport.validateSelectQuery(textOrNull(raw), "Binding query");
+                yield value;
+            }
+            case "refreshIntervalMs" -> {
+                requirePositiveRefreshInterval(readExternalInterval(raw));
+                yield value;
+            }
+            case "dataSourcePath" -> withText(value, requireDataSource(textOrNull(raw)));
+            case "targetObjectPath" -> withText(value, requireTargetForWrite(textOrNull(raw)));
+            case "refresh" -> {
+                requireRefreshMode(textOrNull(raw));
+                yield value;
+            }
+            case "variable" -> {
+                requireExistingTargetVariable(node, textOrNull(raw));
+                yield value;
+            }
+            case "valueField" -> {
+                String field = textOrNull(raw);
+                if (field == null || field.isBlank()) {
+                    throw new IllegalArgumentException("valueField must not be blank");
+                }
+                yield value;
+            }
+            default -> value;
+        };
+    }
+
+    public static boolean isExternalBindingField(String name) {
+        return name != null && EXTERNAL_BINDING_FIELDS.contains(name);
+    }
+
+    private static final Set<String> EXTERNAL_BINDING_FIELDS = Set.of(
+            "query",
+            "refreshIntervalMs",
+            "dataSourcePath",
+            "targetObjectPath",
+            "refresh",
+            "variable",
+            "valueField"
+    );
+
+    private static String storedValueField(String valueField) {
+        return valueField == null || valueField.isBlank() ? "value" : valueField;
+    }
+
+    private static String textOrNull(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static long readExternalInterval(Object raw) {
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof String text) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("refreshIntervalMs must be positive", ex);
+            }
+        }
+        throw new IllegalArgumentException("refreshIntervalMs must be positive");
+    }
+
+    private String requireTargetForWrite(String objectPath) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return "";
+        }
+        try {
+            return requireExistingTarget(objectPath);
+        } catch (ObjectNotFoundException ex) {
+            throw new IllegalArgumentException("Unknown object: " + objectPath.trim(), ex);
+        }
+    }
+
+    private void requireExistingTargetVariable(PlatformObject binding, String variableName) {
+        if (variableName == null || variableName.isBlank()) {
+            throw new IllegalArgumentException("variable is required");
+        }
+        String targetPath = readString(binding, "targetObjectPath").orElse("");
+        if (targetPath.isBlank()) {
+            throw new IllegalArgumentException("Unknown object: " + targetPath);
+        }
+        PlatformObject target;
+        try {
+            target = objectManager.require(targetPath);
+        } catch (ObjectNotFoundException ex) {
+            throw new IllegalArgumentException("Unknown object: " + targetPath, ex);
+        }
+        if (target.getVariable(variableName).isEmpty()) {
+            throw new IllegalArgumentException("Unknown variable: " + variableName);
+        }
+        rejectNonNumericTarget(targetPath, variableName);
+    }
+
+    private static DataRecord withText(DataRecord value, String text) {
+        Object raw = value.firstRow().get("value");
+        if (text.equals(raw)) {
+            return value;
+        }
+        DataSchema schema = value.schema();
+        if (schema == null) {
+            schema = STRING_SCHEMA;
+        }
+        return DataRecord.single(schema, Map.of("value", text));
     }
 
     @Transactional(readOnly = true)
