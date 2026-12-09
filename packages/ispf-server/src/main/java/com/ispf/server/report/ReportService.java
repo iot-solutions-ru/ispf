@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import java.util.Locale;
 @Service
@@ -58,6 +59,19 @@ public class ReportService {
     private static final DataSchema INTEGER_SCHEMA = DataSchema.builder("integerValue")
             .field("value", FieldType.INTEGER)
             .build();
+
+    private static final Set<String> EXTERNAL_REPORT_FIELDS = Set.of(
+            "title",
+            "columns",
+            "parameters",
+            "defaultParameters",
+            "layout",
+            "templateFormat",
+            "dataSourcePath",
+            "devicePathPattern",
+            "variableName",
+            "reportType"
+    );
 
     private final ObjectManager objectManager;
     private final BlueprintRegistry blueprintRegistry;
@@ -437,6 +451,178 @@ public class ReportService {
     }
 
     /**
+     * Direct write of one report variable. The returned record is what gets stored.
+     * Title, data source, tree selectors, and parameter names are trimmed, and template
+     * format is lower case, the same as definition save and template save.
+     * A blank data source, layout, or template format stays allowed: those are the unset defaults.
+     * A layout equal to the value already stored is kept, even when it is not JSON, so definition
+     * save can rewrite that layout while updating other fields.
+     */
+    public DataRecord validateExternalReportField(PlatformObject node, String name, DataRecord value) {
+        if (node == null || node.type() != ObjectType.REPORT || !isExternalReportField(name)
+                || value == null || value.rowCount() == 0) {
+            return value;
+        }
+        Object raw = value.firstRow().get("value");
+        String text = raw == null ? "" : String.valueOf(raw);
+        String stored = switch (name) {
+            case "title" -> requireReportTitle(text);
+            case "columns" -> normalizedColumns(text);
+            case "parameters" -> normalizedParameters(text);
+            case "defaultParameters" -> normalizedDefaults(text);
+            case "layout" -> normalizedLayout(node, text);
+            case "templateFormat" -> normalizedTemplateFormat(text);
+            case "dataSourcePath" -> normalizedDataSource(text);
+            case "devicePathPattern", "variableName" -> normalizedTreeSelector(node, name, text);
+            case "reportType" -> normalizedReportType(node, text);
+            default -> text;
+        };
+        return withText(value, stored);
+    }
+
+    public static boolean isExternalReportField(String name) {
+        return name != null && EXTERNAL_REPORT_FIELDS.contains(name);
+    }
+
+    private String normalizedColumns(String json) {
+        List<Map<String, String>> raw;
+        try {
+            raw = deserializeColumns(json);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException("Invalid report columns JSON", ex);
+        }
+        if (raw == null || raw.stream().anyMatch(column -> column == null)) {
+            throw new IllegalArgumentException("Invalid report columns JSON");
+        }
+        List<ReportColumn> columns = raw.stream()
+                .map(column -> new ReportColumn(column.get("field"), column.get("label")))
+                .toList();
+        requireColumnFields(columns);
+        return json;
+    }
+
+    private String normalizedParameters(String json) {
+        if (json == null || json.isBlank()) {
+            return "";
+        }
+        List<String> names;
+        try {
+            names = objectMapper.readValue(json, new TypeReference<>() {
+            });
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid report parameters JSON", ex);
+        }
+        if (names == null || names.stream().anyMatch(name -> name == null)) {
+            throw new IllegalArgumentException("Invalid report parameters JSON");
+        }
+        return serialize(requireParameterNames(names));
+    }
+
+    private String normalizedDefaults(String json) {
+        if (json == null || json.isBlank()) {
+            return "";
+        }
+        Map<String, Object> defaults;
+        try {
+            defaults = objectMapper.readValue(json, new TypeReference<>() {
+            });
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Invalid defaultParameters JSON", ex);
+        }
+        if (defaults == null) {
+            throw new IllegalArgumentException("Invalid defaultParameters JSON");
+        }
+        ReportSqlQuery.requireScalarDefaults(defaults);
+        return json;
+    }
+
+    /**
+     * Definition save writes {@code layout} on every update, using the request value or the
+     * layout already stored. A value that is already stored is not parsed again.
+     */
+    private String normalizedLayout(PlatformObject node, String json) {
+        String text = json == null ? "" : json;
+        if (text.isBlank() || text.equals(readString(node, "layout").orElse(""))) {
+            return text;
+        }
+        try {
+            objectMapper.readTree(text);
+        } catch (JacksonException ex) {
+            throw new IllegalArgumentException("Invalid layout JSON", ex);
+        }
+        return text;
+    }
+
+    private static String normalizedTemplateFormat(String format) {
+        if (format == null || format.isBlank()) {
+            return "";
+        }
+        ReportTemplateStore.validateFormat(format);
+        return format.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String normalizedDataSource(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        return requireExistingDataSourceForSave(text);
+    }
+
+    private static String normalizedTreeSelector(PlatformObject node, String name, String text) {
+        String trimmed = text == null ? "" : text.trim();
+        requireTreeSelector(node, name, trimmed);
+        return trimmed;
+    }
+
+    /**
+     * A direct write can switch a report to tree-variables without going through definition save.
+     * The selectors already stored on the report have to be usable, the same as that save.
+     */
+    private static String normalizedReportType(PlatformObject node, String text) {
+        String trimmed = text == null ? "" : text.trim();
+        if (REPORT_TYPE_TREE_VARIABLES.equals(trimmed)) {
+            String pattern = readString(node, "devicePathPattern").orElse("");
+            String variableName = readString(node, "variableName").orElse("");
+            if (pattern.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Report devicePathPattern is required for tree-variables reports");
+            }
+            if (variableName.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Report variableName is required for tree-variables reports");
+            }
+        }
+        return trimmed;
+    }
+
+    private static DataRecord withText(DataRecord value, String text) {
+        Object raw = value.firstRow().get("value");
+        if (text.equals(raw)) {
+            return value;
+        }
+        DataSchema schema = value.schema() != null ? value.schema() : STRING_SCHEMA;
+        return DataRecord.single(schema, Map.of("value", text));
+    }
+
+    private static void requireTreeSelector(PlatformObject node, String name, String text) {
+        String reportType = node.getVariable("reportType")
+                .flatMap(Variable::value)
+                .map(record -> record.firstRow().get("value"))
+                .map(Object::toString)
+                .orElse("");
+        if (!REPORT_TYPE_TREE_VARIABLES.equals(reportType)) {
+            return;
+        }
+        if (text != null && !text.isBlank()) {
+            return;
+        }
+        if ("devicePathPattern".equals(name)) {
+            throw new IllegalArgumentException("Report devicePathPattern is required for tree-variables reports");
+        }
+        throw new IllegalArgumentException("Report variableName is required for tree-variables reports");
+    }
+
+    /**
      * The same SELECT/WITH check as definition save.
      * Callers that allow a blank blueprint default must skip blank values before invoking this.
      */
@@ -796,9 +982,11 @@ public class ReportService {
             String layout
     ) {
         setString(path, "title", title);
-        setString(path, "reportType", REPORT_TYPE_TREE_VARIABLES);
+        // Selectors first. A direct write of reportType tree-variables checks the selectors
+        // already stored on the report, and this save does the same after these two writes.
         setString(path, "devicePathPattern", devicePathPattern);
         setString(path, "variableName", variableName);
+        setString(path, "reportType", REPORT_TYPE_TREE_VARIABLES);
         setString(path, "columns", serialize(columns));
         setString(path, "defaultParameters", "{}");
         setInteger(path, "maxRows", maxRows);
