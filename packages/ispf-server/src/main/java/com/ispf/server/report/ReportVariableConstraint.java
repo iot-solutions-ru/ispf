@@ -27,7 +27,6 @@ public class ReportVariableConstraint implements ObjectVariableConstraint {
 
     @Override
     public DataRecord validateAndNormalize(PlatformObject node, String variableName, DataRecord value) {
-        reportService.validateExternalReportField(node, variableName, value);
-        return value;
+        return reportService.validateExternalReportField(node, variableName, value);
     }
 }

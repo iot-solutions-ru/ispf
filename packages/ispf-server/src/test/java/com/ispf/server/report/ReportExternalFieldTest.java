@@ -117,7 +117,7 @@ class ReportExternalFieldTest {
 
     @Test
     void blankTreeSelectorIsRejectedOnlyForTreeReports() {
-        service.validateExternalReportField(report, "devicePathPattern", text("   "));
+        assertEquals("", stored("devicePathPattern", "   "));
         report.addVariable(new Variable(
                 "reportType",
                 STRING,
@@ -135,12 +135,63 @@ class ReportExternalFieldTest {
         );
     }
 
+    @Test
+    void paddedTitleFormatSourceAndParameterNamesAreNormalized() {
+        assertEquals("Kit", stored("title", "  Kit  "));
+        assertEquals("xlsx", stored("templateFormat", "XLSX"));
+        assertEquals("xlsx", stored("templateFormat", "  XLSX  "));
+        assertEquals(SOURCE, stored("dataSourcePath", "  " + SOURCE + "  "));
+        assertEquals("", stored("dataSourcePath", "   "));
+        assertEquals("[\"id\"]", stored("parameters", "[\"  id  \"]"));
+        assertEquals("root.platform.devices.", stored("devicePathPattern", "  root.platform.devices.  "));
+    }
+
+    @Test
+    void jsonNullMetadataIsRejected() {
+        assertEquals("Invalid report columns JSON", rejection("columns", "null"));
+        assertEquals("Invalid report columns JSON", rejection("columns", "[null]"));
+        assertEquals("Invalid report parameters JSON", rejection("parameters", "null"));
+        assertEquals("Invalid report parameters JSON", rejection("parameters", "[null]"));
+        assertEquals("Invalid defaultParameters JSON", rejection("defaultParameters", "null"));
+    }
+
+    @Test
+    void previouslyStoredInvalidLayoutIsKept() {
+        report.addVariable(new Variable("layout", STRING, true, true, text("{")));
+
+        assertEquals("{", stored("layout", "{"));
+        assertEquals("Invalid layout JSON", rejection("layout", "{ "));
+    }
+
+    @Test
+    void treeReportTypeRequiresStoredSelectors() {
+        assertEquals(
+                "Report devicePathPattern is required for tree-variables reports",
+                rejection("reportType", "tree-variables")
+        );
+        assertEquals(
+                "Report devicePathPattern is required for tree-variables reports",
+                rejection("reportType", " tree-variables ")
+        );
+        report.addVariable(new Variable(
+                "devicePathPattern", STRING, true, true, text("root.platform.devices.")));
+        report.addVariable(new Variable("variableName", STRING, true, true, text("temp")));
+
+        assertEquals("tree-variables", stored("reportType", " tree-variables "));
+        assertEquals("sql", stored("reportType", " sql "));
+    }
+
     private String rejection(String name, String value) {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> service.validateExternalReportField(report, name, text(value))
         );
         return exception.getMessage();
+    }
+
+    private String stored(String name, String value) {
+        DataRecord normalized = service.validateExternalReportField(report, name, text(value));
+        return String.valueOf(normalized.firstRow().get("value"));
     }
 
     private static DataRecord text(String value) {
