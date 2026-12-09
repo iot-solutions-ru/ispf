@@ -124,17 +124,218 @@ public class SqlBindingObjectService {
         }
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
-        setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        // A direct target write reads the variable name already stored on the binding and
+        // rejects a missing or non-numeric variable. Create that variable and point the
+        // binding at its name first, so create and update can still introduce it.
+        ensureVariable(targetObjectPath, definition.variable());
+        DataRecord previousVariableName = bindingVariableValue(canonicalPath);
+        stageBindingVariableName(canonicalPath, definition.variable());
+        try {
+            setString(canonicalPath, "targetObjectPath", targetObjectPath);
+        } catch (RuntimeException ex) {
+            restoreBindingVariableName(canonicalPath, previousVariableName);
+            throw ex;
+        }
         setString(canonicalPath, "variable", definition.variable());
         setString(canonicalPath, "dataSourcePath", dataSourcePath);
         setString(canonicalPath, "query", definition.query());
-        setString(canonicalPath, "valueField", definition.valueField());
+        setString(canonicalPath, "valueField", storedValueField(definition.valueField()));
         setString(canonicalPath, "refresh", normalizeRefreshMode(definition.refresh()));
         setInteger(canonicalPath, "refreshIntervalMs", definition.refreshIntervalMs());
         setString(canonicalPath, "triggerObjectPath", triggerObjectPath);
         setString(canonicalPath, "triggerFunctionName", definition.triggerFunctionName());
         setBoolean(canonicalPath, "enabled", definition.enabled());
-        ensureVariable(targetObjectPath, definition.variable());
+    }
+
+    /**
+     * Direct write of one binding variable. The stored value and the error text match create and update.
+     * A missing target variable is not created here. {@link #upsert} creates it, and points the binding
+     * at that name, before the target path is saved. {@code triggerObjectPath} uses the same lookup as upsert.
+     */
+    public DataRecord validateExternalBindingField(PlatformObject node, String name, DataRecord value) {
+        if (node == null || node.type() != ObjectType.BINDING || !isExternalBindingField(name)
+                || value == null || value.rowCount() == 0) {
+            return value;
+        }
+        Object raw = value.firstRow().get("value");
+        return switch (name) {
+            case "query" -> {
+                ApplicationSchemaSupport.validateSelectQuery(textOrNull(raw), "Binding query");
+                yield value;
+            }
+            case "refreshIntervalMs" -> {
+                requirePositiveRefreshInterval(readExternalInterval(raw));
+                yield value;
+            }
+            case "dataSourcePath" -> withText(value, requireDataSource(textOrNull(raw)));
+            case "targetObjectPath" -> {
+                String canonical = requireTargetForWrite(textOrNull(raw));
+                requireCurrentVariableOnTarget(node, canonical);
+                yield withText(value, canonical);
+            }
+            case "triggerObjectPath" -> withText(value, resolveTriggerObjectPath(textOrNull(raw)));
+            case "refresh" -> {
+                String token = textOrNull(raw);
+                requireRefreshMode(token);
+                yield withText(value, normalizeRefreshMode(token));
+            }
+            case "variable" -> {
+                requireExistingTargetVariable(node, textOrNull(raw));
+                yield value;
+            }
+            case "valueField" -> {
+                String field = textOrNull(raw);
+                if (field == null || field.isBlank()) {
+                    throw new IllegalArgumentException("valueField must not be blank");
+                }
+                yield value;
+            }
+            default -> value;
+        };
+    }
+
+    public static boolean isExternalBindingField(String name) {
+        return name != null && EXTERNAL_BINDING_FIELDS.contains(name);
+    }
+
+    private static final Set<String> EXTERNAL_BINDING_FIELDS = Set.of(
+            "query",
+            "refreshIntervalMs",
+            "dataSourcePath",
+            "targetObjectPath",
+            "triggerObjectPath",
+            "refresh",
+            "variable",
+            "valueField"
+    );
+
+    private static String storedValueField(String valueField) {
+        return valueField == null || valueField.isBlank() ? "value" : valueField;
+    }
+
+    private static String textOrNull(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static long readExternalInterval(Object raw) {
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        if (raw instanceof String text) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("refreshIntervalMs must be a number", ex);
+            }
+        }
+        throw new IllegalArgumentException("refreshIntervalMs must be a number");
+    }
+
+    private String requireTargetForWrite(String objectPath) {
+        if (objectPath == null || objectPath.isBlank()) {
+            return "";
+        }
+        try {
+            return requireExistingTarget(objectPath);
+        } catch (ObjectNotFoundException ex) {
+            throw new IllegalArgumentException("Unknown object: " + objectPath.trim(), ex);
+        }
+    }
+
+    private void requireExistingTargetVariable(PlatformObject binding, String variableName) {
+        if (variableName == null || variableName.isBlank()) {
+            throw new IllegalArgumentException("variable is required");
+        }
+        String targetPath = readString(binding, "targetObjectPath").orElse("");
+        if (targetPath.isBlank()) {
+            throw new IllegalArgumentException("Unknown object: " + targetPath);
+        }
+        requireNumericVariable(targetPath, variableName);
+    }
+
+    /**
+     * A direct target change keeps the binding's current variable. That variable must already
+     * exist on the new target and be numeric, because this write does not create it.
+     * A blank name has nothing to check. {@link #upsert} sets the name before this runs.
+     */
+    private void requireCurrentVariableOnTarget(PlatformObject binding, String targetPath) {
+        if (targetPath == null || targetPath.isBlank()) {
+            return;
+        }
+        String variableName = readString(binding, "variable").orElse("");
+        if (variableName.isBlank()) {
+            return;
+        }
+        requireNumericVariable(targetPath, variableName);
+    }
+
+    private void requireNumericVariable(String targetPath, String variableName) {
+        PlatformObject target;
+        try {
+            target = objectManager.require(targetPath);
+        } catch (ObjectNotFoundException ex) {
+            throw new IllegalArgumentException("Unknown object: " + targetPath, ex);
+        }
+        if (target.getVariable(variableName).isEmpty()) {
+            throw new IllegalArgumentException("Unknown variable: " + variableName);
+        }
+        rejectNonNumericTarget(targetPath, variableName);
+    }
+
+    private DataRecord bindingVariableValue(String bindingPath) {
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return null;
+        }
+        return binding.getVariable("variable").flatMap(Variable::value).orElse(null);
+    }
+
+    private void restoreBindingVariableName(String bindingPath, DataRecord previous) {
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return;
+        }
+        binding.getVariable("variable").ifPresent(field -> writeField(field, previous));
+    }
+
+    private void stageBindingVariableName(String bindingPath, String variableName) {
+        if (variableName == null) {
+            return;
+        }
+        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
+        if (binding == null) {
+            return;
+        }
+        binding.getVariable("variable").ifPresent(field -> {
+            String stored = field.value()
+                    .map(record -> String.valueOf(record.firstRow().get("value")))
+                    .orElse(null);
+            if (variableName.equals(stored)) {
+                return;
+            }
+            DataSchema schema = field.schema() != null ? field.schema() : STRING_SCHEMA;
+            writeField(field, DataRecord.single(schema, Map.of("value", variableName)));
+        });
+    }
+
+    private static void writeField(Variable field, DataRecord value) {
+        if (field.writable()) {
+            field.setValue(value);
+        } else {
+            field.setComputedValue(value);
+        }
+    }
+
+    private static DataRecord withText(DataRecord value, String text) {
+        Object raw = value.firstRow().get("value");
+        if (text.equals(raw)) {
+            return value;
+        }
+        DataSchema schema = value.schema();
+        if (schema == null) {
+            schema = STRING_SCHEMA;
+        }
+        return DataRecord.single(schema, Map.of("value", text));
     }
 
     @Transactional(readOnly = true)
