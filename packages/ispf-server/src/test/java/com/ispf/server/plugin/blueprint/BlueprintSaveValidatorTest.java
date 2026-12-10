@@ -128,6 +128,35 @@ class BlueprintSaveValidatorTest {
         assertThrows(RuntimeException.class, () -> validator.validate(instance().alert("{", "")));
         assertThrows(RuntimeException.class, () -> validator.validate(instance().alert("false", "{")));
         assertDoesNotThrow(() -> validator.validate(instance().alert("false", "")));
+        IllegalArgumentException blank = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(instance().alert("", ""))
+        );
+        assertEquals("conditionExpr is required", blank.getMessage());
+    }
+
+    @Test
+    void unchangedStoredFieldDoesNotBlockAnotherEdit() {
+        BlueprintDefinition stored = mixin().suitability("{");
+        BlueprintDefinition renamed = new BlueprintDefinition(
+                stored.id(),
+                stored.name(),
+                "renamed",
+                stored.type(),
+                stored.targetObjectType(),
+                stored.suitabilityExpression(),
+                stored.variables(),
+                stored.events(),
+                stored.functions(),
+                stored.bindingRules(),
+                stored.sqlBindings(),
+                stored.alertRules(),
+                stored.parameters(),
+                stored.createdAt(),
+                Instant.now()
+        );
+        assertDoesNotThrow(() -> validator.validate(renamed, stored));
+        assertThrows(RuntimeException.class, () -> validator.validate(mixin().suitability("nope +"), stored));
     }
 
     @Test

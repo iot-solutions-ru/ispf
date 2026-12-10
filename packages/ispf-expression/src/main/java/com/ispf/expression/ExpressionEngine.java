@@ -280,7 +280,7 @@ public class ExpressionEngine {
      * {@code Boolean.parseBoolean} turns it into false, so reject that type before save.
      */
     public void requireBooleanAlertCondition(String expression) {
-        requireBooleanAlertResult(expression, "Alert condition");
+        requireBooleanExpression(expression, "Alert condition");
     }
 
     /** A stored condition must compile and have a boolean result. A blank expression is left to the caller. */
@@ -290,7 +290,7 @@ public class ExpressionEngine {
 
     /** Deactivate expressions are evaluated the same way as conditions. */
     public void requireBooleanAlertDeactivate(String expression) {
-        requireBooleanAlertResult(expression, "Alert deactivate expression");
+        requireBooleanExpression(expression, "Alert deactivate expression");
     }
 
     private void requireBooleanAlertResult(String expression, String label) {

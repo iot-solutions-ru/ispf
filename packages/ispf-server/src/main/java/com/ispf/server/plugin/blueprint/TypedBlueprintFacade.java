@@ -45,11 +45,6 @@ public class TypedBlueprintFacade {
     private final BlueprintTenantOwnership ownership;
     private final ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
     private BlueprintSaveValidator blueprintSaveValidator;
-
-    @Autowired(required = false)
-    void setBlueprintSaveValidator(BlueprintSaveValidator blueprintSaveValidator) {
-        this.blueprintSaveValidator = blueprintSaveValidator;
-    }
     private PlatformRoleService platformRoleService;
 
     public TypedBlueprintFacade(
@@ -120,6 +115,11 @@ public class TypedBlueprintFacade {
         this.watchMixinIndex = watchMixinIndex;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
         this.functionDeployAuthzService = functionDeployAuthzService;
+    }
+
+    @Autowired(required = false)
+    void setBlueprintSaveValidator(BlueprintSaveValidator blueprintSaveValidator) {
+        this.blueprintSaveValidator = blueprintSaveValidator;
     }
 
     public void setPlatformRoleService(PlatformRoleService platformRoleService) {
@@ -258,7 +258,7 @@ public class TypedBlueprintFacade {
                 Instant.now()
         );
         if (blueprintSaveValidator != null) {
-            blueprintSaveValidator.validate(updated);
+            blueprintSaveValidator.validate(updated, existing);
         }
         try {
             BlueprintDefinition saved = blueprintEngine.updateBlueprint(updated);

@@ -398,6 +398,19 @@ public class BlueprintEngine {
             String description,
             BlueprintType type
     ) {
+        return createBlueprint(draftFromObject(sourcePath, blueprintName, description, type));
+    }
+
+    /**
+     * Snapshot of an object as a blueprint that is not registered yet.
+     * The caller validates the snapshot, then {@link #createBlueprint(BlueprintDefinition)}.
+     */
+    public BlueprintDefinition draftFromObject(
+            String sourcePath,
+            String blueprintName,
+            String description,
+            BlueprintType type
+    ) {
         PlatformObject source = objectTree.require(sourcePath);
         List<BlueprintVariableDefinition> variables = source.variables().values().stream()
                 .filter(v -> !BindingRulesConstants.isReservedVariable(v.name()))
@@ -429,7 +442,7 @@ public class BlueprintEngine {
                 Instant.now(),
                 Instant.now()
         );
-        return createBlueprint(model);
+        return model;
     }
 
     /**

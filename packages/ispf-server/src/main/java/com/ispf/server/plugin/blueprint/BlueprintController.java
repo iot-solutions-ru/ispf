@@ -96,8 +96,12 @@ public class BlueprintController {
     }
 
     private void validateForSave(BlueprintDefinition model) {
+        validateForSave(model, null);
+    }
+
+    private void validateForSave(BlueprintDefinition model, BlueprintDefinition existing) {
         if (blueprintSaveValidator != null) {
-            blueprintSaveValidator.validate(model);
+            blueprintSaveValidator.validate(model, existing);
         }
     }
 
@@ -249,7 +253,7 @@ public class BlueprintController {
                 existing.createdAt(),
                 Instant.now()
         );
-        validateForSave(updated);
+        validateForSave(updated, existing);
         try {
             BlueprintDefinition saved = blueprintEngine.updateBlueprint(updated);
             blueprintPersistence.persist(saved, false);
@@ -333,7 +337,7 @@ public class BlueprintController {
             if (deployAuthz != null) {
                 deployAuthz.assertCanCreateBlueprintFromObject(sourceObject);
             }
-            BlueprintDefinition model = blueprintEngine.createFromObject(
+            BlueprintDefinition model = blueprintEngine.draftFromObject(
                     request.sourcePath(),
                     request.blueprintName(),
                     request.description(),
@@ -353,7 +357,7 @@ public class BlueprintController {
                 );
             }
             validateForSave(model);
-            model = blueprintEngine.updateBlueprint(model);
+            model = blueprintEngine.createBlueprint(model);
             blueprintPersistence.persist(model, false);
             objectManager.persistNodeTree(model.catalogObjectPath());
             return BlueprintDto.from(model);
