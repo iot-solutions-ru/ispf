@@ -7,7 +7,9 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.plugin.blueprint.BlueprintDefinition;
 import com.ispf.plugin.blueprint.BlueprintEngine;
+import com.ispf.plugin.blueprint.BlueprintReevaluation;
 import com.ispf.plugin.blueprint.BlueprintRegistry;
+import com.ispf.plugin.blueprint.BlueprintSqlBindingTemplate;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.object.ObjectManager;
@@ -18,10 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -222,6 +227,116 @@ class BlueprintSaveWritePathTest {
 
         assertEquals("renamed", registry.requireByName("kit-facade-update").description());
         assertEquals("{", registry.requireByName("kit-facade-update").suitabilityExpression());
+
+        assertThrows(RuntimeException.class, () -> facade.update(stored.id(), new TypedBlueprintFacade.UpdatePayload(
+                null,
+                "renamed",
+                null,
+                "nope +",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        )));
+        assertEquals("{", registry.requireByName("kit-facade-update").suitabilityExpression());
+        assertEquals("renamed", registry.requireByName("kit-facade-update").description());
+    }
+
+    @Test
+    void controllerUpdateKeepsEnabledReevaluationWithoutTriggers() {
+        Instant now = Instant.now();
+        BlueprintDefinition stored = new BlueprintDefinition(
+                "reeval-id",
+                "kit-reeval",
+                "stored",
+                BlueprintType.MIXIN,
+                ObjectType.DEVICE,
+                "false",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(BlueprintReevaluation.PARAM_ENABLED, "true"),
+                now,
+                now
+        );
+        registry.register(stored);
+
+        controller.update(stored.id(), new BlueprintController.UpdateModelRequest(
+                null,
+                "renamed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        ));
+
+        BlueprintDefinition saved = registry.requireByName("kit-reeval");
+        assertEquals("renamed", saved.description());
+        assertEquals("true", saved.parameters().get(BlueprintReevaluation.PARAM_ENABLED));
+        assertEquals(null, saved.parameters().get(BlueprintReevaluation.PARAM_TRIGGERS));
+
+        assertThrows(RuntimeException.class, () -> controller.update(stored.id(), new BlueprintController.UpdateModelRequest(
+                null,
+                "renamed",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of(
+                        BlueprintReevaluation.PARAM_ENABLED, "true",
+                        BlueprintReevaluation.PARAM_TRIGGERS, ","
+                )
+        )));
+        assertEquals(null, registry.requireByName("kit-reeval").parameters().get(BlueprintReevaluation.PARAM_TRIGGERS));
+        assertEquals("renamed", registry.requireByName("kit-reeval").description());
+    }
+
+    @Test
+    void controllerCreateRejectsMixinSqlBeforeRegister() {
+        ResponseStatusException rejected = assertThrows(
+                ResponseStatusException.class,
+                () -> controller.create(new BlueprintController.CreateModelRequest(
+                        "kit-mixin-sql",
+                        "kit",
+                        BlueprintType.MIXIN,
+                        ObjectType.DEVICE,
+                        "false",
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(new BlueprintSqlBindingTemplate(
+                                "temp",
+                                "not a select",
+                                "root.platform.data-sources.missing",
+                                60000L,
+                                "value"
+                        )),
+                        null,
+                        null
+                ))
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, rejected.getStatusCode());
+        assertTrue(rejected.getReason().contains("cannot declare sqlBindings"));
+        assertTrue(registry.findByName("kit-mixin-sql").isEmpty());
+        assertTrue(tree.findByPath("root.platform.mixin-blueprints.kit-mixin-sql").isEmpty());
+        verify(blueprintPersistence, never()).persist(any(), any(Boolean.class));
     }
 
     private static BlueprintDefinition storedMixin(String name, String suitability) {

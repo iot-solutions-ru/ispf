@@ -12,15 +12,20 @@ import com.ispf.plugin.blueprint.BlueprintReevaluation;
 import com.ispf.plugin.blueprint.BlueprintSqlBindingTemplate;
 import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
+import com.ispf.plugin.blueprint.MixinReevaluationTrigger;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
 import com.ispf.server.application.script.FunctionScriptValidator;
 import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.function.FunctionExpressionBody;
+import com.ispf.server.function.PulseVariableFunctionHandler;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.query.oq.ObjectQuerySpecParser;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -34,6 +39,8 @@ public class BlueprintSaveValidator {
     private final ObjectManager objectManager;
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final ExpressionFormalVerificationService formalVerificationService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectQuerySpecParser objectQuerySpecParser = new ObjectQuerySpecParser(objectMapper);
 
     public BlueprintSaveValidator(
             ExpressionEngine expressionEngine,
@@ -70,6 +77,7 @@ public class BlueprintSaveValidator {
         }
         requireFunctions(model.functions(), existing);
         requireBindings(model.bindingRules(), existing);
+        // Mixin blueprints cannot declare these. BlueprintEngine rejects them before registration.
         if (model.type() != BlueprintType.MIXIN) {
             requireSqlBindings(model.sqlBindings(), existing);
             requireAlerts(model.alertRules(), existing);
@@ -127,8 +135,9 @@ public class BlueprintSaveValidator {
     }
 
     /**
-     * A raw parameter map can enable reevaluation without the DTO. An empty trigger list is rejected
-     * here. Reading an already stored empty list still uses the historical default.
+     * A raw parameter map can enable reevaluation without the DTO. The list must name a known trigger.
+     * A blank list, commas only, or only unknown names would be stored and then read back as the
+     * historical default. Reading an already stored empty list still uses that default.
      */
     private static void requireReevaluationParameters(BlueprintDefinition model) {
         if (model.parameters() == null) {
@@ -138,12 +147,30 @@ public class BlueprintSaveValidator {
         if (!"true".equalsIgnoreCase(enabled)) {
             return;
         }
-        String triggers = model.parameters().get(BlueprintReevaluation.PARAM_TRIGGERS);
-        if (triggers == null || triggers.isBlank()) {
+        if (!hasKnownTrigger(model.parameters().get(BlueprintReevaluation.PARAM_TRIGGERS))) {
             throw new IllegalArgumentException(
                     "Reevaluation triggers are required when reevaluation is enabled"
             );
         }
+    }
+
+    private static boolean hasKnownTrigger(String triggers) {
+        if (triggers == null || triggers.isBlank()) {
+            return false;
+        }
+        for (String part : triggers.split(",")) {
+            String token = part.trim();
+            if (token.isEmpty()) {
+                continue;
+            }
+            try {
+                MixinReevaluationTrigger.valueOf(token.toUpperCase(Locale.ROOT));
+                return true;
+            } catch (IllegalArgumentException ignored) {
+                // An unknown name does not count as a trigger.
+            }
+        }
+        return false;
     }
 
     private void requireFunctions(List<FunctionDescriptor> functions, BlueprintDefinition existing) {
@@ -159,8 +186,23 @@ public class BlueprintSaveValidator {
                 if ("expression".equalsIgnoreCase(sourceType)) {
                     FunctionExpressionBody body = FunctionExpressionBody.parse(function.sourceBody());
                     BindingExpressionValidator.validateOrThrow(body.expression());
-                } else if (function.hasScriptBody()) {
-                    scriptValidator.validate(function.sourceBody());
+                } else if ("pulse".equalsIgnoreCase(sourceType)) {
+                    PulseVariableFunctionHandler.parseConfig(objectMapper, function.sourceBody());
+                } else if ("object-query".equalsIgnoreCase(sourceType)) {
+                    var spec = objectQuerySpecParser.parse(function.sourceBody());
+                    if (spec.from() == null
+                            || spec.from().sourcePathPattern() == null
+                            || spec.from().sourcePathPattern().isBlank()) {
+                        throw new IllegalArgumentException("from.sourcePathPattern is required");
+                    }
+                } else if ("java".equalsIgnoreCase(sourceType)) {
+                    // A Java function has no expression body. Object save accepts the type.
+                } else if (sourceType.isEmpty() || "script".equalsIgnoreCase(sourceType)) {
+                    if (function.hasScriptBody()) {
+                        scriptValidator.validate(function.sourceBody());
+                    }
+                } else {
+                    throw new IllegalArgumentException("Unknown source type: " + function.sourceType());
                 }
             } catch (RuntimeException ex) {
                 String name = function.name() != null ? function.name() : "";

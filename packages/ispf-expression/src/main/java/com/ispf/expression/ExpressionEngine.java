@@ -283,7 +283,11 @@ public class ExpressionEngine {
         requireBooleanExpression(expression, "Alert condition");
     }
 
-    /** A stored condition must compile and have a boolean result. A blank expression is left to the caller. */
+    /**
+     * Compiles {@code expression} and requires a boolean result. {@code label} names the field
+     * in the error, so suitability and alert checks share this path. A blank expression is left
+     * to the caller.
+     */
     public void requireBooleanExpression(String expression, String label) {
         requireBooleanAlertResult(expression, label);
     }

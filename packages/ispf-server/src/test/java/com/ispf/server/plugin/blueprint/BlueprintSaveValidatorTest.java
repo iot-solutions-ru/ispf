@@ -101,9 +101,27 @@ class BlueprintSaveValidatorTest {
                 )))
         );
         assertEquals("Reevaluation triggers are required when reevaluation is enabled", raw.getMessage());
+        assertEquals(
+                "Reevaluation triggers are required when reevaluation is enabled",
+                message(mixin().parameters(Map.of(
+                        BlueprintReevaluation.PARAM_ENABLED, "true",
+                        BlueprintReevaluation.PARAM_TRIGGERS, ","
+                )))
+        );
+        assertEquals(
+                "Reevaluation triggers are required when reevaluation is enabled",
+                message(mixin().parameters(Map.of(
+                        BlueprintReevaluation.PARAM_ENABLED, "true",
+                        BlueprintReevaluation.PARAM_TRIGGERS, "NO_SUCH"
+                )))
+        );
         assertDoesNotThrow(() -> validator.validate(mixin().parameters(Map.of(
                 BlueprintReevaluation.PARAM_ENABLED, "true",
                 BlueprintReevaluation.PARAM_TRIGGERS, MixinReevaluationTrigger.OBJECT_CREATED.name()
+        ))));
+        assertDoesNotThrow(() -> validator.validate(mixin().parameters(Map.of(
+                BlueprintReevaluation.PARAM_ENABLED, "true",
+                BlueprintReevaluation.PARAM_TRIGGERS, "OBJECT_CREATED,NO_SUCH"
         ))));
     }
 
@@ -121,6 +139,35 @@ class BlueprintSaveValidatorTest {
         assertEquals(true, script.getMessage().startsWith("Function badScript:"));
         assertDoesNotThrow(() -> validator.validate(mixin().function("blank", "script", "")));
         assertDoesNotThrow(() -> validator.validate(mixin().function("ok", "expression", "false")));
+        assertDoesNotThrow(() -> validator.validate(mixin().function("okJava", "java", "{")));
+        IllegalArgumentException pulse = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(mixin().function("badPulse", "pulse", "{"))
+        );
+        assertEquals(true, pulse.getMessage().startsWith("Function badPulse:"));
+        assertDoesNotThrow(() -> validator.validate(mixin().function(
+                "okPulse", "pulse", "{\"variable\":\"cmd\"}"
+        )));
+        IllegalArgumentException query = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(mixin().function("badQuery", "object-query", "{"))
+        );
+        assertEquals(true, query.getMessage().startsWith("Function badQuery:"));
+        IllegalArgumentException missingFrom = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(mixin().function("badQuery", "object-query", "{\"from\":{}}"))
+        );
+        assertEquals(true, missingFrom.getMessage().contains("from.sourcePathPattern is required"));
+        assertDoesNotThrow(() -> validator.validate(mixin().function(
+                "okQuery",
+                "object-query",
+                "{\"from\":{\"sourcePathPattern\":\"root.platform.devices.*\"}}"
+        )));
+        IllegalArgumentException unknown = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(mixin().function("badType", "nope", "1"))
+        );
+        assertEquals(true, unknown.getMessage().contains("Unknown source type: nope"));
     }
 
     @Test
