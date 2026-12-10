@@ -20,6 +20,7 @@ import com.ispf.server.plugin.blueprint.dto.BlueprintAttachmentDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDetachResultDto;
 import com.ispf.server.plugin.blueprint.dto.BlueprintDto;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -43,6 +44,7 @@ public class TypedBlueprintFacade {
     private final WatchMixinIndex watchMixinIndex;
     private final BlueprintTenantOwnership ownership;
     private final ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
+    private BlueprintSaveValidator blueprintSaveValidator;
     private PlatformRoleService platformRoleService;
 
     public TypedBlueprintFacade(
@@ -113,6 +115,11 @@ public class TypedBlueprintFacade {
         this.watchMixinIndex = watchMixinIndex;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
         this.functionDeployAuthzService = functionDeployAuthzService;
+    }
+
+    @Autowired(required = false)
+    void setBlueprintSaveValidator(BlueprintSaveValidator blueprintSaveValidator) {
+        this.blueprintSaveValidator = blueprintSaveValidator;
     }
 
     public void setPlatformRoleService(PlatformRoleService platformRoleService) {
@@ -190,6 +197,9 @@ public class TypedBlueprintFacade {
                 now,
                 now
         );
+        if (blueprintSaveValidator != null) {
+            blueprintSaveValidator.validate(model);
+        }
         try {
             blueprintEngine.releaseOrphanedName(model.name())
                     .ifPresent(old -> blueprintPersistence.delete(old.id()));
@@ -247,6 +257,9 @@ public class TypedBlueprintFacade {
                 existing.createdAt(),
                 Instant.now()
         );
+        if (blueprintSaveValidator != null) {
+            blueprintSaveValidator.validate(updated, existing);
+        }
         try {
             BlueprintDefinition saved = blueprintEngine.updateBlueprint(updated);
             blueprintPersistence.persist(saved, false);

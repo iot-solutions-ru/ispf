@@ -280,12 +280,21 @@ public class ExpressionEngine {
      * {@code Boolean.parseBoolean} turns it into false, so reject that type before save.
      */
     public void requireBooleanAlertCondition(String expression) {
-        requireBooleanAlertResult(expression, "Alert condition");
+        requireBooleanExpression(expression, "Alert condition");
+    }
+
+    /**
+     * Compiles {@code expression} and requires a boolean result. {@code label} names the field
+     * in the error, so suitability and alert checks share this path. A blank expression is left
+     * to the caller.
+     */
+    public void requireBooleanExpression(String expression, String label) {
+        requireBooleanAlertResult(expression, label);
     }
 
     /** Deactivate expressions are evaluated the same way as conditions. */
     public void requireBooleanAlertDeactivate(String expression) {
-        requireBooleanAlertResult(expression, "Alert deactivate expression");
+        requireBooleanExpression(expression, "Alert deactivate expression");
     }
 
     private void requireBooleanAlertResult(String expression, String label) {

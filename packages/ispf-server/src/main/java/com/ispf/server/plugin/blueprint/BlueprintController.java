@@ -64,6 +64,12 @@ public class BlueprintController {
     private final BlueprintBindingRulesMerger blueprintBindingRulesMerger;
     private final BlueprintTenantOwnership ownership;
     private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
+    private BlueprintSaveValidator blueprintSaveValidator;
+
+    @Autowired(required = false)
+    void setBlueprintSaveValidator(BlueprintSaveValidator blueprintSaveValidator) {
+        this.blueprintSaveValidator = blueprintSaveValidator;
+    }
 
     public BlueprintController(
             BlueprintRegistry blueprintRegistry,
@@ -87,6 +93,16 @@ public class BlueprintController {
         this.blueprintAnalyticsFormulaSupport = blueprintAnalyticsFormulaSupport;
         this.blueprintBindingRulesMerger = blueprintBindingRulesMerger;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
+    }
+
+    private void validateForSave(BlueprintDefinition model) {
+        validateForSave(model, null);
+    }
+
+    private void validateForSave(BlueprintDefinition model, BlueprintDefinition existing) {
+        if (blueprintSaveValidator != null) {
+            blueprintSaveValidator.validate(model, existing);
+        }
     }
 
     @Autowired(required = false)
@@ -180,6 +196,7 @@ public class BlueprintController {
                 now,
                 now
         );
+        validateForSave(model);
         try {
             blueprintEngine.releaseOrphanedName(model.name())
                     .ifPresent(old -> blueprintPersistence.delete(old.id()));
@@ -236,6 +253,7 @@ public class BlueprintController {
                 existing.createdAt(),
                 Instant.now()
         );
+        validateForSave(updated, existing);
         try {
             BlueprintDefinition saved = blueprintEngine.updateBlueprint(updated);
             blueprintPersistence.persist(saved, false);
@@ -319,7 +337,7 @@ public class BlueprintController {
             if (deployAuthz != null) {
                 deployAuthz.assertCanCreateBlueprintFromObject(sourceObject);
             }
-            BlueprintDefinition model = blueprintEngine.createFromObject(
+            BlueprintDefinition model = blueprintEngine.draftFromObject(
                     request.sourcePath(),
                     request.blueprintName(),
                     request.description(),
@@ -338,7 +356,8 @@ public class BlueprintController {
                         model.parameters(), model.createdAt(), model.updatedAt()
                 );
             }
-            model = blueprintEngine.updateBlueprint(model);
+            validateForSave(model);
+            model = blueprintEngine.createBlueprint(model);
             blueprintPersistence.persist(model, false);
             objectManager.persistNodeTree(model.catalogObjectPath());
             return BlueprintDto.from(model);
