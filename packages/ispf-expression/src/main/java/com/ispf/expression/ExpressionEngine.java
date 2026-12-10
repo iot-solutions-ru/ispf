@@ -283,6 +283,11 @@ public class ExpressionEngine {
         requireBooleanAlertResult(expression, "Alert condition");
     }
 
+    /** A stored condition must compile and have a boolean result. A blank expression is left to the caller. */
+    public void requireBooleanExpression(String expression, String label) {
+        requireBooleanAlertResult(expression, label);
+    }
+
     /** Deactivate expressions are evaluated the same way as conditions. */
     public void requireBooleanAlertDeactivate(String expression) {
         requireBooleanAlertResult(expression, "Alert deactivate expression");

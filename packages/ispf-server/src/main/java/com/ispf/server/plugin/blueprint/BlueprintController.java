@@ -64,6 +64,12 @@ public class BlueprintController {
     private final BlueprintBindingRulesMerger blueprintBindingRulesMerger;
     private final BlueprintTenantOwnership ownership;
     private ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzService;
+    private BlueprintSaveValidator blueprintSaveValidator;
+
+    @Autowired(required = false)
+    void setBlueprintSaveValidator(BlueprintSaveValidator blueprintSaveValidator) {
+        this.blueprintSaveValidator = blueprintSaveValidator;
+    }
 
     public BlueprintController(
             BlueprintRegistry blueprintRegistry,
@@ -87,6 +93,12 @@ public class BlueprintController {
         this.blueprintAnalyticsFormulaSupport = blueprintAnalyticsFormulaSupport;
         this.blueprintBindingRulesMerger = blueprintBindingRulesMerger;
         this.ownership = ownership != null ? ownership : BlueprintTenantOwnership.NONE;
+    }
+
+    private void validateForSave(BlueprintDefinition model) {
+        if (blueprintSaveValidator != null) {
+            blueprintSaveValidator.validate(model);
+        }
     }
 
     @Autowired(required = false)
@@ -180,6 +192,7 @@ public class BlueprintController {
                 now,
                 now
         );
+        validateForSave(model);
         try {
             blueprintEngine.releaseOrphanedName(model.name())
                     .ifPresent(old -> blueprintPersistence.delete(old.id()));
@@ -236,6 +249,7 @@ public class BlueprintController {
                 existing.createdAt(),
                 Instant.now()
         );
+        validateForSave(updated);
         try {
             BlueprintDefinition saved = blueprintEngine.updateBlueprint(updated);
             blueprintPersistence.persist(saved, false);
@@ -338,6 +352,7 @@ public class BlueprintController {
                         model.parameters(), model.createdAt(), model.updatedAt()
                 );
             }
+            validateForSave(model);
             model = blueprintEngine.updateBlueprint(model);
             blueprintPersistence.persist(model, false);
             objectManager.persistNodeTree(model.catalogObjectPath());

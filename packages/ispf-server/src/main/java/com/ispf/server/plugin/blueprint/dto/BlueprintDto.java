@@ -79,6 +79,11 @@ public record BlueprintDto(
                     .filter(s -> !s.isEmpty())
                     .map(s -> MixinReevaluationTrigger.valueOf(s.toUpperCase(Locale.ROOT)))
                     .toArray(MixinReevaluationTrigger[]::new);
+            if (parsed.length == 0) {
+                throw new IllegalArgumentException(
+                        "Reevaluation triggers are required when reevaluation is enabled"
+                );
+            }
             return BlueprintReevaluation.of(true, parsed);
         }
     }

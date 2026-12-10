@@ -80,9 +80,13 @@ public record BlueprintReevaluation(boolean enabled, Set<MixinReevaluationTrigge
         if (!enabled) {
             return DISABLED;
         }
-        Set<MixinReevaluationTrigger> set = triggers == null || triggers.length == 0
-                ? EnumSet.of(MixinReevaluationTrigger.OBJECT_CREATED, MixinReevaluationTrigger.SERVER_READY)
-                : Arrays.stream(triggers).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (triggers == null || triggers.length == 0) {
+            throw new IllegalArgumentException(
+                    "Reevaluation triggers are required when reevaluation is enabled"
+            );
+        }
+        Set<MixinReevaluationTrigger> set = Arrays.stream(triggers)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         return new BlueprintReevaluation(true, set);
     }
 }
