@@ -68,6 +68,11 @@ class ObjectVariableServiceWorkflowCronTest {
         WorkflowCronDue.requireValid("  ");
         WorkflowCronDue.requireValid("every:5m");
         WorkflowCronDue.requireValid("0 * * * *");
+        IllegalArgumentException zero = assertThrows(
+                IllegalArgumentException.class,
+                () -> WorkflowCronDue.requireValid("every:0m")
+        );
+        assertEquals("cronExpression every: minutes must be positive", zero.getMessage());
     }
 
     private static DataRecord record(String cron) {

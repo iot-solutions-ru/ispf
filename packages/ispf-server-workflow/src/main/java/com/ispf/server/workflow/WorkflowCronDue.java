@@ -29,7 +29,11 @@ public final class WorkflowCronDue {
         if (cron.isBlank()) {
             return;
         }
-        if (EVERY_MINUTES.matcher(cron).matches()) {
+        Matcher every = EVERY_MINUTES.matcher(cron);
+        if (every.matches()) {
+            if (Long.parseLong(every.group(1)) <= 0) {
+                throw new IllegalArgumentException("cronExpression every: minutes must be positive");
+            }
             return;
         }
         parseCron(cron);

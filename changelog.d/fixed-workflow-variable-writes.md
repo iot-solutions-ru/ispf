@@ -1,0 +1,3 @@
+### Fixed
+
+- **Workflow variable writes** — Writing `retryMaxAttempts` or `retryBackoffSeconds` below zero is HTTP 400, and the previous value stays. A non-blank `errorWorkflowPath` must name an existing workflow; a blank path still means there is no error handler. `operatorAppId` must name an existing operator app, including on `PUT /api/v1/workflows/by-path/operator-app`. `status` accepts only `DRAFT`, `ACTIVE`, and `STOPPED`, so an unknown status is HTTP 400 and a later workflow read stays available. `webhookSlug` must be a path token; a blank slug stays allowed. `cronExpression` `every:0m` is HTTP 400; a positive `every:Nm` is still stored. An unreadable `bpmnXml`, including `<not-xml>`, is HTTP 400 and does not replace the stored diagram.
