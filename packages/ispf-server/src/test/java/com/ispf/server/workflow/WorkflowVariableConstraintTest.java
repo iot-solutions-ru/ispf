@@ -6,8 +6,10 @@ import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.server.config.ExpressionFormalVerificationProperties;
+import com.ispf.server.expression.ExpressionFormalVerificationService;
 import com.ispf.server.object.ObjectManager;
-import com.ispf.server.operator.OperatorAppUiStore;
+import com.ispf.server.operator.OperatorAppUiService;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -16,6 +18,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -34,12 +37,25 @@ class WorkflowVariableConstraintTest {
               </process>
             </definitions>
             """;
+    private static final String UNSAFE_BPMN = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:ispf="http://ispf.io/bpmn">
+              <process id="kit" isExecutable="true">
+                <startEvent id="start"/>
+                <endEvent id="end"/>
+                <sequenceFlow id="bad" sourceRef="start" targetRef="end" ispf:condition="self.temp &gt; 100.0 &amp;&amp; self.temp &lt; 50.0"/>
+              </process>
+            </definitions>
+            """;
 
     private final ObjectManager objectManager = mock(ObjectManager.class);
     private final ObjectTree tree = mock(ObjectTree.class);
-    private final OperatorAppUiStore operatorApps = mock(OperatorAppUiStore.class);
-    private final WorkflowVariableConstraint constraint =
-            new WorkflowVariableConstraint(objectManager, operatorApps);
+    private final OperatorAppUiService operatorApps = mock(OperatorAppUiService.class);
+    private final WorkflowVariableConstraint constraint = new WorkflowVariableConstraint(
+            objectManager,
+            operatorApps,
+            new ExpressionFormalVerificationService(new ExpressionFormalVerificationProperties())
+    );
     private final PlatformObject workflow = workflow();
 
     @Test
@@ -77,7 +93,7 @@ class WorkflowVariableConstraintTest {
 
     @Test
     void missingOperatorAppUnknownStatusAndBadSlugAreRejected() {
-        when(operatorApps.findByAppId("missing")).thenReturn(Optional.empty());
+        when(operatorApps.accessibleAppId("missing")).thenReturn(Optional.empty());
         assertEquals(
                 "operatorAppId not found: missing",
                 assertThrows(
@@ -93,11 +109,48 @@ class WorkflowVariableConstraintTest {
                 ).getMessage()
         );
         assertEquals(
+                "workflow status is required",
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> constraint.validateAndNormalize(workflow, "status", text("  "))
+                ).getMessage()
+        );
+        assertEquals(
+                "workflow status is required",
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> constraint.validateAndNormalize(workflow, "status", text(null))
+                ).getMessage()
+        );
+        assertEquals(
                 "webhookSlug must be a path token",
                 assertThrows(
                         IllegalArgumentException.class,
                         () -> constraint.validateAndNormalize(workflow, "webhookSlug", text("bad slug"))
                 ).getMessage()
+        );
+    }
+
+    @Test
+    void bundleInstallMayNameAnOperatorAppBeforeTheStoreHasIt() {
+        when(operatorApps.accessibleAppId("mes-defect-demo")).thenReturn(Optional.empty());
+        when(operatorApps.accessibleAppId("mes-platform")).thenReturn(Optional.empty());
+        DataRecord own = text("mes-defect-demo");
+        OperatorAppInstallScope.allow("mes-defect-demo", () ->
+                assertSame(own, constraint.validateAndNormalize(workflow, "operatorAppId", own)));
+        assertEquals(
+                "operatorAppId not found: mes-defect-demo",
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> constraint.validateAndNormalize(workflow, "operatorAppId", own)
+                ).getMessage()
+        );
+        DataRecord upstream = text("mes-platform");
+        OperatorAppInstallScope.allow(" mes-platform ", () ->
+                assertSame(upstream, constraint.validateAndNormalize(workflow, "operatorAppId", upstream)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> constraint.validateAndNormalize(workflow, "operatorAppId", upstream)
         );
     }
 
@@ -110,6 +163,15 @@ class WorkflowVariableConstraintTest {
         assertEquals("Invalid bpmnXml: Failed to parse BPMN XML", ex.getMessage());
         DataRecord bpmn = text(BPMN);
         assertSame(bpmn, constraint.validateAndNormalize(workflow, "bpmnXml", bpmn));
+    }
+
+    @Test
+    void unsafeSequenceFlowConditionIsRejected() {
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> constraint.validateAndNormalize(workflow, "bpmnXml", text(UNSAFE_BPMN))
+        );
+        assertTrue(ex.getMessage().startsWith("Formal verification rejected sequence flow 'bad' condition:"));
     }
 
     @Test
@@ -127,6 +189,11 @@ class WorkflowVariableConstraintTest {
     }
 
     private static DataRecord text(String value) {
+        if (value == null) {
+            java.util.HashMap<String, Object> row = new java.util.HashMap<>();
+            row.put("value", null);
+            return DataRecord.single(TEXT, row);
+        }
         return DataRecord.single(TEXT, Map.of("value", value));
     }
 }

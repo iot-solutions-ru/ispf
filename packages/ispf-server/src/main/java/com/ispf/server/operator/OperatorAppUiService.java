@@ -315,6 +315,32 @@ public class OperatorAppUiService {
     }
 
     /**
+     * Storage id of {@code appId} when the current caller may use that operator app.
+     * A tenant's short id resolves to {@code <tenantId>__<appId>}. Another tenant's id is empty,
+     * the same as an app that is not stored.
+     */
+    public Optional<String> accessibleAppId(String appId) {
+        if (appId == null || appId.isBlank()) {
+            return Optional.empty();
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String trimmed = appId.trim();
+        String resolved = resolveTenantAppId(trimmed, authentication);
+        OperatorAppUiStore.OperatorAppUiRecord record = store.findByAppId(resolved).orElse(null);
+        if (record == null && !resolved.equals(trimmed)) {
+            record = store.findByAppId(trimmed).orElse(null);
+        }
+        if (record == null || record.appId() == null || record.appId().isBlank()) {
+            return Optional.empty();
+        }
+        Optional<String> tenantId = tenantScopeService.resolveTenantId(authentication);
+        if (tenantId.isPresent() && !belongsToTenant(record, tenantId.get())) {
+            return Optional.empty();
+        }
+        return Optional.of(record.appId());
+    }
+
+    /**
      * Storage id of an operator app for the current caller: a tenant caller's ids are prefixed with
      * {@code <tenantId>__}, so per-app data (documents, agent memory, sessions) keyed by it stays in the tenant.
      */

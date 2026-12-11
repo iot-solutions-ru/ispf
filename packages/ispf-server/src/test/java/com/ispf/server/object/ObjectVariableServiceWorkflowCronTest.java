@@ -73,6 +73,35 @@ class ObjectVariableServiceWorkflowCronTest {
                 () -> WorkflowCronDue.requireValid("every:0m")
         );
         assertEquals("cronExpression every: minutes must be positive", zero.getMessage());
+        IllegalArgumentException huge = assertThrows(
+                IllegalArgumentException.class,
+                () -> WorkflowCronDue.requireValid("every:99999999999999999999m")
+        );
+        assertEquals("cronExpression every: minutes must be a positive integer", huge.getMessage());
+    }
+
+    @Test
+    void hugeEveryMinutesCronIsRejectedBeforeSave() {
+        when(objectManager.tree()).thenReturn(objectTree);
+        when(objectTree.require("root.platform.workflows.cron-proof")).thenReturn(workflow);
+        when(workflow.type()).thenReturn(ObjectType.WORKFLOW);
+        ObjectManagerLockAnswers.install(objectManager);
+        ObjectVariableService service = new ObjectVariableService(
+                objectManager, null, null, null, null, null, null, null
+        );
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.setVariableValue(
+                        "root.platform.workflows.cron-proof",
+                        "cronExpression",
+                        record("every:99999999999999999999m")
+                )
+        );
+
+        assertEquals("cronExpression every: minutes must be a positive integer", ex.getMessage());
+        verify(workflow, never()).setVariableValue(any(), any());
+        verify(objectManager, never()).persistVariable(any(), any());
     }
 
     private static DataRecord record(String cron) {

@@ -35,6 +35,16 @@ class MesDefectDemoBundleSmokeTest {
     private ObjectMapper objectMapper;
 
     @Test
+    void installKeepsTheWorkflowOperatorApp() throws Exception {
+        deployBundle();
+
+        mockMvc.perform(get("/api/v1/workflows/by-path").param("path", WORKFLOW))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.operatorAppId").value("mes-defect-demo"));
+    }
+
+    @Test
     void deploysBundleListsLinesAndRoutesDefect() throws Exception {
         deployBundle();
 

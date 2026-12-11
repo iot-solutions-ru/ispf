@@ -3,12 +3,15 @@ package com.ispf.server.workflow;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
+import com.ispf.plugin.workflow.BpmnProcess;
 import com.ispf.plugin.workflow.WorkflowEngine;
 import com.ispf.plugin.workflow.WorkflowException;
 import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectVariableConstraint;
-import com.ispf.server.operator.OperatorAppUiStore;
+import com.ispf.server.operator.OperatorAppUiService;
+import com.ispf.server.spi.WorkflowConditionCheck;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -17,7 +20,12 @@ import java.util.regex.Pattern;
 
 /**
  * Workflow variable writes use the same checks as workflow save for retry, error path,
- * operator app, status, webhook slug, and BPMN.
+ * operator app, status, webhook slug, and BPMN (parse plus sequence-flow conditions).
+ *
+ * <p>A bundle install may store the {@code operatorAppId} it declares before the operator-app
+ * row exists. That write is marked with {@link OperatorAppInstallScope}. Every other write,
+ * including {@code PUT /api/v1/workflows/by-path/operator-app}, still requires an app the
+ * current caller can use.
  */
 @Component
 public class WorkflowVariableConstraint implements ObjectVariableConstraint {
@@ -34,12 +42,18 @@ public class WorkflowVariableConstraint implements ObjectVariableConstraint {
     private static final Pattern WEBHOOK_SLUG = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
 
     private final ObjectManager objectManager;
-    private final OperatorAppUiStore operatorApps;
+    private final OperatorAppUiService operatorApps;
+    private final WorkflowConditionCheck workflowConditions;
     private final WorkflowEngine workflowEngine = new WorkflowEngine();
 
-    public WorkflowVariableConstraint(ObjectManager objectManager, OperatorAppUiStore operatorApps) {
+    public WorkflowVariableConstraint(
+            ObjectManager objectManager,
+            @Lazy OperatorAppUiService operatorApps,
+            WorkflowConditionCheck workflowConditions
+    ) {
         this.objectManager = objectManager;
         this.operatorApps = operatorApps;
+        this.workflowConditions = workflowConditions;
     }
 
     @Override
@@ -100,15 +114,17 @@ public class WorkflowVariableConstraint implements ObjectVariableConstraint {
         if (appId.isEmpty()) {
             return value;
         }
-        if (operatorApps.findByAppId(appId).isEmpty()) {
-            throw new IllegalArgumentException("operatorAppId not found: " + appId);
+        if (OperatorAppInstallScope.accepts(appId)) {
+            return storeText(value, text, appId);
         }
-        return storeText(value, text, appId);
+        String stored = operatorApps.accessibleAppId(appId)
+                .orElseThrow(() -> new IllegalArgumentException("operatorAppId not found: " + appId));
+        return storeText(value, text, stored);
     }
 
     private static DataRecord requireStatus(Object raw, DataRecord value) {
         if (!(raw instanceof String text) || text.isBlank()) {
-            throw new IllegalArgumentException("Unknown workflow status: " + raw);
+            throw new IllegalArgumentException("workflow status is required");
         }
         String name = text.trim();
         try {
@@ -141,7 +157,8 @@ public class WorkflowVariableConstraint implements ObjectVariableConstraint {
             return value;
         }
         try {
-            workflowEngine.parse(text);
+            BpmnProcess process = workflowEngine.parse(text);
+            WorkflowBpmnValidation.verifySequenceFlowConditions(process, workflowConditions);
         } catch (WorkflowException ex) {
             String detail = ex.getMessage() != null ? ex.getMessage() : "Failed to parse BPMN XML";
             throw new IllegalArgumentException("Invalid bpmnXml: " + detail, ex);

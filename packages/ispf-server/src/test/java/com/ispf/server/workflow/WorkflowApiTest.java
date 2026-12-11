@@ -71,6 +71,27 @@ class WorkflowApiTest {
     }
 
     @Test
+    void putOperatorAppRejectsAMissingAppAndKeepsTheStoredId() throws Exception {
+        mockMvc.perform(put("/api/v1/workflows/by-path/operator-app")
+                        .param("path", DEMO_WORKFLOW)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"operatorAppId\":\"missing-operator-app\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("operatorAppId not found: missing-operator-app")));
+
+        mockMvc.perform(get("/api/v1/workflows/by-path").param("path", DEMO_WORKFLOW))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operatorAppId").value("platform"));
+
+        mockMvc.perform(put("/api/v1/workflows/by-path/operator-app")
+                        .param("path", DEMO_WORKFLOW)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"operatorAppId\":\"platform\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operatorAppId").value("platform"));
+    }
+
+    @Test
     void listsWorkflowModel() throws Exception {
         mockMvc.perform(get("/api/v1/blueprints"))
                 .andExpect(status().isOk())
