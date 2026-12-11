@@ -49,6 +49,11 @@ public final class DashboardWidgetNormalizer {
             }
             if (raw instanceof String stringValue) {
                 if (!stringValue.isBlank()) {
+                    try {
+                        objectMapper.readTree(stringValue);
+                    } catch (JacksonException ex) {
+                        throw new IllegalArgumentException("Invalid widget field " + field, ex);
+                    }
                     normalized.put(field, stringValue);
                 }
                 continue;

@@ -78,6 +78,56 @@ public final class MimicDiagramJsonSupport {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * Canvas width and height, and element x, y, w, h, when present.
+     * A missing field stays allowed. Zero and negative sizes are rejected, as are non-numeric values.
+     */
+    public static void requireBounds(JsonNode doc) {
+        if (doc == null || !doc.isObject()) {
+            return;
+        }
+        requirePositive(doc, "width");
+        requirePositive(doc, "height");
+        JsonNode elements = doc.get("elements");
+        if (elements == null || !elements.isArray()) {
+            return;
+        }
+        for (JsonNode element : elements) {
+            if (element == null || !element.isObject()) {
+                continue;
+            }
+            requireNonNegative(element, "x");
+            requireNonNegative(element, "y");
+            requirePositive(element, "w");
+            requirePositive(element, "h");
+        }
+    }
+
+    private static void requirePositive(JsonNode node, String field) {
+        JsonNode value = requireNumeric(node, field);
+        if (value != null && value.doubleValue() <= 0) {
+            throw new IllegalArgumentException(field + " must be positive");
+        }
+    }
+
+    private static void requireNonNegative(JsonNode node, String field) {
+        JsonNode value = requireNumeric(node, field);
+        if (value != null && value.doubleValue() < 0) {
+            throw new IllegalArgumentException(field + " must not be negative");
+        }
+    }
+
+    private static JsonNode requireNumeric(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new IllegalArgumentException(field + " must be a number");
+        }
+        return value;
+    }
+
     public static ObjectNode parseToObjectNode(Object raw, ObjectMapper objectMapper) {
         if (raw == null) {
             throw new IllegalArgumentException("diagramJson is required");
