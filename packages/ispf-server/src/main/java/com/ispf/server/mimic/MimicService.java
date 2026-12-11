@@ -110,12 +110,19 @@ public class MimicService {
         return new MimicView(path, title, refreshIntervalMs, diagramJson);
     }
 
-    @Transactional
-    public MimicView saveDiagram(String path, String diagramJson) {
+    /** Same parse and size checks as {@link #saveDiagram}, without writing. */
+    public void requireDiagramJson(String diagramJson) {
         if (diagramJson == null || diagramJson.isBlank()) {
             throw new IllegalArgumentException("diagramJson is required");
         }
-        MimicDiagramJsonSupport.parseToObjectNode(diagramJson, DIAGRAM_JSON);
+        MimicDiagramJsonSupport.requireBounds(
+                MimicDiagramJsonSupport.parseToObjectNode(diagramJson, DIAGRAM_JSON)
+        );
+    }
+
+    @Transactional
+    public MimicView saveDiagram(String path, String diagramJson) {
+        requireDiagramJson(diagramJson);
         ensureMimicStructureInternal(path);
         objectManager.setVariableValue(
                 path,

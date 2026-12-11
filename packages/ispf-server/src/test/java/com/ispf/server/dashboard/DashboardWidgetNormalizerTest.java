@@ -53,6 +53,37 @@ class DashboardWidgetNormalizerTest {
     }
 
     @Test
+    void unreadableJsonStringFieldIsRejected() {
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> DashboardWidgetNormalizer.normalizeWidget(
+                        Map.of("id", "w1", "columnsJson", "{"),
+                        objectMapper
+                )
+        );
+        assertEquals("Invalid widget field columnsJson", ex.getMessage());
+    }
+
+    @Test
+    void htmlSnippetAndLabelTextAreKept() {
+        Map<String, Object> normalized = DashboardWidgetNormalizer.normalizeWidget(
+                Map.of("id", "w1", "htmlJson", "<p>Hello</p>", "textJson", "Pump"),
+                objectMapper
+        );
+        assertEquals("<p>Hello</p>", normalized.get("htmlJson"));
+        assertEquals("Pump", normalized.get("textJson"));
+    }
+
+    @Test
+    void readableJsonStringFieldIsKept() {
+        Map<String, Object> normalized = DashboardWidgetNormalizer.normalizeWidget(
+                Map.of("id", "w1", "columnsJson", "[{\"variable\":\"rate\"}]"),
+                objectMapper
+        );
+        assertEquals("[{\"variable\":\"rate\"}]", normalized.get("columnsJson"));
+    }
+
+    @Test
     void invalidLayoutJsonIsNotKept() {
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,

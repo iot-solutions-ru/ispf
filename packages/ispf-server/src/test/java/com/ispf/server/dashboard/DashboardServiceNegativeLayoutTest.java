@@ -95,6 +95,64 @@ class DashboardServiceNegativeLayoutTest {
     }
 
     @Test
+    void nonNumericGridAndWidgetSizeAreRejected() {
+        assertRejected(
+                "{\"columns\":\"nope\",\"rowHeight\":\"nope\",\"widgets\":[]}",
+                "columns must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":\"tall\",\"widgets\":[]}",
+                "rowHeight must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":8,\"widgets\":[{\"x\":\"left\",\"y\":0,\"w\":4,\"h\":2}]}",
+                "x must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":8,\"widgets\":[{\"x\":0,\"y\":\"top\",\"w\":4,\"h\":2}]}",
+                "y must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":8,\"widgets\":[{\"x\":0,\"y\":0,\"w\":\"wide\",\"h\":2}]}",
+                "w must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":8,\"widgets\":[{\"x\":0,\"y\":0,\"w\":4,\"h\":\"tall\",\"minW\":\"wide\",\"minH\":\"tall\"}]}",
+                "h must be a number"
+        );
+        assertRejected(
+                "{\"columns\":12,\"rowHeight\":8,\"widgets\":[{\"x\":0,\"y\":0,\"w\":4,\"h\":2,\"minW\":\"wide\"}]}",
+                "minW must be a number"
+        );
+    }
+
+    @Test
+    void gridSizeThatNormalizesToNonPositiveIsRejected() {
+        assertRejected(
+                "{\"columns\":0.5,\"rowHeight\":8,\"widgets\":[]}",
+                "columns must be positive"
+        );
+        assertRejected(
+                "{\"columns\":84,\"rowHeight\":0.4,\"widgets\":[]}",
+                "rowHeight must be positive"
+        );
+        assertRejected(
+                "{\"columns\":3000000000,\"rowHeight\":8,\"widgets\":[]}",
+                "columns must be positive"
+        );
+    }
+
+    @Test
+    void unreadableLayoutIsRejectedBeforeTheTreeIsRead() {
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.saveLayout(PATH, "{")
+        );
+        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().startsWith("Invalid layout JSON"));
+        verify(objectManager, never()).require(PATH);
+    }
+
+    @Test
     void positiveLayoutReachesTheTree() {
         when(objectManager.require(PATH)).thenThrow(new IllegalStateException("tree"));
         assertThrows(

@@ -36,6 +36,16 @@ public final class DashboardWidgetNormalizer {
             "sheetConfigJson"
     );
 
+    /**
+     * These names sit with the JSON-string fields so an agent object is still stored as text,
+     * but the text itself is not a JSON document. {@code html-snippet} keeps markup in
+     * {@code htmlJson}. A {@code label} keeps its text in {@code textJson}.
+     */
+    private static final Set<String> LITERAL_TEXT_FIELDS = Set.of(
+            "htmlJson",
+            "textJson"
+    );
+
     private DashboardWidgetNormalizer() {
     }
 
@@ -49,6 +59,13 @@ public final class DashboardWidgetNormalizer {
             }
             if (raw instanceof String stringValue) {
                 if (!stringValue.isBlank()) {
+                    if (!LITERAL_TEXT_FIELDS.contains(field)) {
+                        try {
+                            objectMapper.readTree(stringValue);
+                        } catch (JacksonException ex) {
+                            throw new IllegalArgumentException("Invalid widget field " + field, ex);
+                        }
+                    }
                     normalized.put(field, stringValue);
                 }
                 continue;

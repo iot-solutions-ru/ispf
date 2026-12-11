@@ -135,11 +135,26 @@ public class DashboardService {
         return new DashboardView(path, title, refreshIntervalMs, layout, layoutJson);
     }
 
+    /**
+     * Layout text stored by the layout save and by a direct {@code layout} variable write.
+     * A missing grid size is filled with the default. A present non-numeric size is rejected,
+     * as is a size that normalization would store as a non-positive integer.
+     */
+    public String layoutTextForStore(String layoutJson) {
+        if (layoutJson == null) {
+            throw new IllegalArgumentException("Invalid layout JSON");
+        }
+        rejectInvalidLayoutBounds(layoutJson);
+        String normalized = DashboardWidgetNormalizer.normalizeLayoutJson(layoutJson, objectMapper);
+        // intValue() can turn a positive fraction or an oversized integer into a non-positive grid.
+        rejectInvalidLayoutBounds(normalized);
+        validateLayoutJson(normalized);
+        return normalized;
+    }
+
     @Transactional
     public DashboardView saveLayout(String path, String layoutJson) {
-        rejectInvalidLayoutBounds(layoutJson);
-        layoutJson = DashboardWidgetNormalizer.normalizeLayoutJson(layoutJson, objectMapper);
-        validateLayoutJson(layoutJson);
+        layoutJson = layoutTextForStore(layoutJson);
         PlatformObject node = objectManager.require(path);
         if (node.type() != ObjectType.DASHBOARD) {
             throw new IllegalArgumentException("Not a dashboard object: " + path);
@@ -318,8 +333,8 @@ public class DashboardService {
     }
 
     private static void requirePositiveNumber(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null || !value.isNumber()) {
+        JsonNode value = requireNumeric(node, field);
+        if (value == null) {
             return;
         }
         if (value.doubleValue() <= 0) {
@@ -328,13 +343,25 @@ public class DashboardService {
     }
 
     private static void requireNonNegativeNumber(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null || !value.isNumber()) {
+        JsonNode value = requireNumeric(node, field);
+        if (value == null) {
             return;
         }
         if (value.doubleValue() < 0) {
             throw new IllegalArgumentException(field + " must not be negative");
         }
+    }
+
+    /** Absent and JSON null stay allowed. A present value must already be a JSON number. */
+    private static JsonNode requireNumeric(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new IllegalArgumentException(field + " must be a number");
+        }
+        return value;
     }
 
     private static void requireNonNegativeMargin(JsonNode margin) {
