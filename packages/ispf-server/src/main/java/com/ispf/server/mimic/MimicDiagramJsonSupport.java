@@ -77,7 +77,6 @@ public final class MimicDiagramJsonSupport {
         return connections != null && connections.isArray() ? connections.size() : 0;
     }
 
-    @SuppressWarnings("unchecked")
     /**
      * Canvas width and height, and element x, y, w, h, when present.
      * A missing field stays allowed. Zero and negative sizes are rejected, as are non-numeric values.
@@ -128,6 +127,7 @@ public final class MimicDiagramJsonSupport {
         return value;
     }
 
+    @SuppressWarnings("unchecked")
     public static ObjectNode parseToObjectNode(Object raw, ObjectMapper objectMapper) {
         if (raw == null) {
             throw new IllegalArgumentException("diagramJson is required");

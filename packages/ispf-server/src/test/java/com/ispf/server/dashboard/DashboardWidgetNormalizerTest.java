@@ -65,6 +65,16 @@ class DashboardWidgetNormalizerTest {
     }
 
     @Test
+    void htmlSnippetAndLabelTextAreKept() {
+        Map<String, Object> normalized = DashboardWidgetNormalizer.normalizeWidget(
+                Map.of("id", "w1", "htmlJson", "<p>Hello</p>", "textJson", "Pump"),
+                objectMapper
+        );
+        assertEquals("<p>Hello</p>", normalized.get("htmlJson"));
+        assertEquals("Pump", normalized.get("textJson"));
+    }
+
+    @Test
     void readableJsonStringFieldIsKept() {
         Map<String, Object> normalized = DashboardWidgetNormalizer.normalizeWidget(
                 Map.of("id", "w1", "columnsJson", "[{\"variable\":\"rate\"}]"),

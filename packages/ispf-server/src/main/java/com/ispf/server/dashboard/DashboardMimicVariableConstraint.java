@@ -10,7 +10,9 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 
 /**
- * Dashboard and mimic variable writes use the same checks as layout, diagram, and title save.
+ * Dashboard {@code layout} and {@code title} writes, and mimic {@code diagram} and {@code title}
+ * writes, use the same checks as the layout, diagram, and title save. The class lives in the
+ * dashboard package and covers both object types.
  */
 @Component
 public class DashboardMimicVariableConstraint implements ObjectVariableConstraint {

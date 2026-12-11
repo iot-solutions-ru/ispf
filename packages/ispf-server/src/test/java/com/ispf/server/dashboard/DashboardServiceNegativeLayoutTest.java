@@ -127,6 +127,22 @@ class DashboardServiceNegativeLayoutTest {
     }
 
     @Test
+    void gridSizeThatNormalizesToNonPositiveIsRejected() {
+        assertRejected(
+                "{\"columns\":0.5,\"rowHeight\":8,\"widgets\":[]}",
+                "columns must be positive"
+        );
+        assertRejected(
+                "{\"columns\":84,\"rowHeight\":0.4,\"widgets\":[]}",
+                "rowHeight must be positive"
+        );
+        assertRejected(
+                "{\"columns\":3000000000,\"rowHeight\":8,\"widgets\":[]}",
+                "columns must be positive"
+        );
+    }
+
+    @Test
     void unreadableLayoutIsRejectedBeforeTheTreeIsRead() {
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,

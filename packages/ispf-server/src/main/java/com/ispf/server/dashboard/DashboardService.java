@@ -137,7 +137,8 @@ public class DashboardService {
 
     /**
      * Layout text stored by the layout save and by a direct {@code layout} variable write.
-     * A missing grid size may still be filled later; a present non-numeric size is rejected.
+     * A missing grid size is filled with the default. A present non-numeric size is rejected,
+     * as is a size that normalization would store as a non-positive integer.
      */
     public String layoutTextForStore(String layoutJson) {
         if (layoutJson == null) {
@@ -145,6 +146,8 @@ public class DashboardService {
         }
         rejectInvalidLayoutBounds(layoutJson);
         String normalized = DashboardWidgetNormalizer.normalizeLayoutJson(layoutJson, objectMapper);
+        // intValue() can turn a positive fraction or an oversized integer into a non-positive grid.
+        rejectInvalidLayoutBounds(normalized);
         validateLayoutJson(normalized);
         return normalized;
     }
