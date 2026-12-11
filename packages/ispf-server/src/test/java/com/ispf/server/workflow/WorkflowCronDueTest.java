@@ -51,6 +51,7 @@ class WorkflowCronDueTest {
         assertThat(WorkflowCronDue.isDue(now, last, "every:5m")).isTrue();
         assertThat(WorkflowCronDue.isDue(now, last, "every:10m")).isFalse();
         assertThat(WorkflowCronDue.isDue(now, null, "every:1m")).isTrue();
+        assertThat(WorkflowCronDue.isDue(now, null, "every:99999999999999999999m")).isFalse();
     }
 
     @Test

@@ -11,7 +11,6 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.server.spi.WorkflowObjectAccess;
 import com.ispf.plugin.workflow.BpmnProcess;
 import com.ispf.plugin.workflow.InstanceStatus;
-import com.ispf.plugin.workflow.SequenceFlowDefinition;
 import com.ispf.plugin.workflow.UserTaskDefinition;
 import com.ispf.plugin.workflow.WorkflowActionType;
 import com.ispf.plugin.workflow.WorkflowConditionEvaluator;
@@ -179,7 +178,7 @@ public class WorkflowService {
         String canonical = node.path() != null ? node.path() : path;
         guardAndStampOwner(canonical, node);
         BpmnProcess process = workflowEngine.parse(bpmnXml);
-        verifySequenceFlowConditions(process);
+        WorkflowBpmnValidation.verifySequenceFlowConditions(process, formalVerificationService);
         objects.setVariableValue(
                 canonical,
                 "bpmnXml",
@@ -197,7 +196,10 @@ public class WorkflowService {
             String bpmnXml = readString(node, "bpmnXml").orElse("");
             if (!bpmnXml.isBlank()) {
                 try {
-                    verifySequenceFlowConditions(workflowEngine.parse(bpmnXml));
+                    WorkflowBpmnValidation.verifySequenceFlowConditions(
+                            workflowEngine.parse(bpmnXml),
+                            formalVerificationService
+                    );
                 } catch (WorkflowException ex) {
                     throw new IllegalArgumentException("Cannot activate workflow with invalid BPMN: " + ex.getMessage(), ex);
                 }
@@ -221,26 +223,6 @@ public class WorkflowService {
         );
         triggerIndexRefresh.scheduleFullRebuild();
         return getWorkflow(canonical);
-    }
-
-    private void verifySequenceFlowConditions(BpmnProcess process) {
-        for (SequenceFlowDefinition flow : process.sequenceFlows()) {
-            String condition = flow.conditionExpression();
-            if (condition == null || condition.isBlank()) {
-                continue;
-            }
-            try {
-                formalVerificationService.requireSafeCondition(condition.trim());
-            } catch (RuntimeException ex) {
-                throw new IllegalArgumentException(
-                        "Formal verification rejected sequence flow '"
-                                + flow.id()
-                                + "' condition: "
-                                + ex.getMessage(),
-                        ex
-                );
-            }
-        }
     }
 
     @Transactional

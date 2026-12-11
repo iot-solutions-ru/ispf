@@ -6,6 +6,7 @@ import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
 import com.ispf.server.dashboard.DashboardService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectTemplateService;
+import com.ispf.server.workflow.OperatorAppInstallScope;
 import com.ispf.server.workflow.WorkflowService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,7 +115,8 @@ public class ApplicationBundleMetadataService {
             workflowService.updateStatus(workflow.path(), WorkflowLifecycleStatus.valueOf(workflow.status()));
         }
         if (workflow.operatorAppId() != null && !workflow.operatorAppId().isBlank()) {
-            workflowService.updateOperatorAppId(workflow.path(), workflow.operatorAppId());
+            OperatorAppInstallScope.allow(workflow.operatorAppId(), () ->
+                    workflowService.updateOperatorAppId(workflow.path(), workflow.operatorAppId()));
         }
         return DeployOutcome.APPLIED;
     }

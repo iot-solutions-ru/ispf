@@ -29,7 +29,9 @@ public final class WorkflowCronDue {
         if (cron.isBlank()) {
             return;
         }
-        if (EVERY_MINUTES.matcher(cron).matches()) {
+        Matcher every = EVERY_MINUTES.matcher(cron);
+        if (every.matches()) {
+            requirePositiveEveryMinutes(every.group(1));
             return;
         }
         parseCron(cron);
@@ -45,7 +47,12 @@ public final class WorkflowCronDue {
         }
         Matcher every = EVERY_MINUTES.matcher(cron);
         if (every.matches()) {
-            long minutes = Long.parseLong(every.group(1));
+            long minutes;
+            try {
+                minutes = Long.parseLong(every.group(1));
+            } catch (NumberFormatException ex) {
+                return false;
+            }
             long interval = Math.max(1L, minutes) * 60_000L;
             if (lastRunAt == null) {
                 return true;
@@ -59,6 +66,21 @@ public final class WorkflowCronDue {
             return false;
         }
         return !next.toInstant().isAfter(now);
+    }
+
+    private static void requirePositiveEveryMinutes(String digits) {
+        final long minutes;
+        try {
+            minutes = Long.parseLong(digits);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(
+                    "cronExpression every: minutes must be a positive integer",
+                    ex
+            );
+        }
+        if (minutes <= 0) {
+            throw new IllegalArgumentException("cronExpression every: minutes must be positive");
+        }
     }
 
     private static CronExpression parseCron(String raw) {
