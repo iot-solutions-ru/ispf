@@ -224,9 +224,9 @@ subprojects {
     configurations.configureEach {
         resolutionStrategy {
             force(
-                "com.google.protobuf:protobuf-java:4.36.2",
-                "com.google.protobuf:protobuf-java-util:4.36.2",
-                "com.google.protobuf:protobuf-javalite:4.36.2",
+                "com.google.protobuf:protobuf-java:4.37.0",
+                "com.google.protobuf:protobuf-java-util:4.37.0",
+                "com.google.protobuf:protobuf-javalite:4.37.0",
                 "org.bouncycastle:bcprov-jdk18on:1.87",
                 "org.bouncycastle:bcpkix-jdk18on:1.87",
                 "org.bouncycastle:bcutil-jdk18on:1.87",
