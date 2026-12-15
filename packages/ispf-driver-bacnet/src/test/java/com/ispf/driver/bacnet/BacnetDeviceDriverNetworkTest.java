@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -102,6 +103,37 @@ class BacnetDeviceDriverNetworkTest {
         ));
         assertEquals("active", driverObject.variables.get("pump").firstRow().get("value"));
         assertEquals("inactive", driverObject.variables.get("contact").firstRow().get("value"));
+
+        driver.disconnect();
+    }
+
+    @Test
+    @Timeout(10)
+    void readsDesigoPointTypesAndOpenLoop() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(SERVER_DEVICE_ID, serverPort, 18.5f);
+        server.addAnalogInput(62, -20f, BacnetEngineeringUnit.DEGREES_CELSIUS);
+        server.setReliability(BacnetObjectType.ANALOG_INPUT, 62, 4);
+        server.addBinaryOutput(4, false);
+        server.addMultiStateValue(7, 3);
+
+        BacnetDeviceDriverTest.StubDriverObject driverObject = driverObject(serverPort, clientBindPort, Map.of());
+        BacnetDeviceDriver driver = connect(driverObject);
+        driver.readPoints(Map.of(
+                "sensor", "analog-input:62:present-value",
+                "fan", "binary-output:4:present-value",
+                "mode", "multi-state-value:7:present-value"
+        ));
+        assertEquals("-20", driverObject.variables.get("sensor").firstRow().get("value"));
+        assertEquals("open-loop", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        assertEquals("°C", driverObject.variables.get("sensor").firstRow().get("unit"));
+        assertEquals("inactive", driverObject.variables.get("fan").firstRow().get("value"));
+        assertEquals("3", driverObject.variables.get("mode").firstRow().get("value"));
+        assertThrows(Exception.class, () -> driver.writePoint(
+                "fan",
+                DataRecord.single(WRITE_SCHEMA, Map.of("value", 1))
+        ));
 
         driver.disconnect();
     }

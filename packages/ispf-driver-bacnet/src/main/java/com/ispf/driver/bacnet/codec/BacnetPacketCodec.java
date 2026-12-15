@@ -248,16 +248,18 @@ public final class BacnetPacketCodec {
             }
             case BacnetValue.BinaryValue binary -> writeApplicationEnumerated(out, binary.active() ? 1 : 0);
             case BacnetValue.UnsignedValue unsigned -> writeApplicationUnsigned(out, unsigned.value());
+            case BacnetValue.EnumeratedValue enumerated -> writeApplicationEnumerated(out, enumerated.value());
+            case BacnetValue.CharacterStringValue text -> writeApplicationCharacterString(out, text.encoding(), text.octets());
         }
     }
 
     private static BacnetValue readApplicationValue(byte[] packet, Cursor cursor) throws BacnetException {
         int tagByte = readByte(packet, cursor);
         int tag = (tagByte >>> 4) & 0x0F;
-        int length = tagByte & 0x07;
         if ((tagByte & 0x08) != 0) {
             throw new BacnetException("Expected BACnet application tag");
         }
+        int length = readTagLength(packet, cursor, tagByte & 0x07);
         return switch (tag) {
             case 2 -> new BacnetValue.UnsignedValue(readUnsigned(packet, cursor, length));
             case 4 -> {
@@ -266,9 +268,54 @@ public final class BacnetPacketCodec {
                 }
                 yield new BacnetValue.RealValue(Float.intBitsToFloat(readInt(packet, cursor)));
             }
-            case 9 -> new BacnetValue.BinaryValue(readUnsigned(packet, cursor, length) == 1);
+            case 7 -> readCharacterString(packet, cursor, length);
+            case 9 -> new BacnetValue.EnumeratedValue(length == 0 ? 0 : readUnsigned(packet, cursor, length));
             default -> throw new BacnetException("Unsupported BACnet application tag: " + tag);
         };
+    }
+
+    private static int readTagLength(byte[] packet, Cursor cursor, int lengthNibble) throws BacnetException {
+        if (lengthNibble != 5) {
+            return lengthNibble;
+        }
+        int extended = readByte(packet, cursor);
+        if (extended < 254) {
+            return extended;
+        }
+        if (extended == 254) {
+            return readUnsigned(packet, cursor, 2);
+        }
+        return readUnsigned(packet, cursor, 4);
+    }
+
+    private static BacnetValue.CharacterStringValue readCharacterString(byte[] packet, Cursor cursor, int length)
+            throws BacnetException {
+        if (length < 1) {
+            throw new BacnetException("BACnet character string is missing its encoding");
+        }
+        int encoding = readByte(packet, cursor);
+        byte[] octets = new byte[length - 1];
+        for (int i = 0; i < octets.length; i++) {
+            octets[i] = (byte) readByte(packet, cursor);
+        }
+        return new BacnetValue.CharacterStringValue(encoding, octets);
+    }
+
+    private static void writeApplicationCharacterString(ByteArrayOutputStream out, int encoding, byte[] octets) {
+        int length = 1 + octets.length;
+        if (length <= 4) {
+            out.write(0x70 | length);
+        } else if (length < 254) {
+            out.write(0x75);
+            out.write(length);
+        } else {
+            out.write(0x75);
+            out.write(254);
+            out.write((length >>> 8) & 0xFF);
+            out.write(length & 0xFF);
+        }
+        out.write(encoding & 0xFF);
+        out.writeBytes(octets);
     }
 
     private static void writeApplicationUnsigned(ByteArrayOutputStream out, int value) {

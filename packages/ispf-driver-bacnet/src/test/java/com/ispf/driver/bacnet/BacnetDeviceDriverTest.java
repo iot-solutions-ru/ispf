@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,20 +72,73 @@ class BacnetDeviceDriverTest {
     }
 
     @Test
+    @Timeout(10)
     void readsAddressFromBindingConfiguration() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(4242, serverPort, 1f);
         BindingConfigDriverObject object = new BindingConfigDriverObject(Map.of(
-                "host", "192.0.2.55",
-                "port", "47819",
+                "host", LOOPBACK_HOST,
+                "port", String.valueOf(serverPort),
                 "remoteDeviceId", "4242",
                 "bindAddress", LOOPBACK_HOST,
-                "bindPort", "0"
+                "bindPort", String.valueOf(clientBindPort),
+                "timeoutMs", "2000"
         ));
         BacnetDeviceDriver driver = new BacnetDeviceDriver();
         driver.initialize(object);
         driver.connect();
         try {
-            assertTrue(object.lastLog.contains("192.0.2.55:47819"), object.lastLog);
+            assertTrue(driver.isConnected());
+            assertTrue(object.lastLog.contains(LOOPBACK_HOST + ":" + serverPort), object.lastLog);
             assertTrue(object.lastLog.contains("4242"), object.lastLog);
+            assertTrue(object.lastLog.contains("loopback"), object.lastLog);
+            assertFalse(object.lastLog.contains("1001"), object.lastLog);
+        } finally {
+            driver.disconnect();
+        }
+    }
+
+    @Test
+    @Timeout(10)
+    void connectFailsWhenDeviceDoesNotAnswer() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        BindingConfigDriverObject object = new BindingConfigDriverObject(Map.of(
+                "host", LOOPBACK_HOST,
+                "port", String.valueOf(serverPort),
+                "remoteDeviceId", "4242",
+                "bindAddress", LOOPBACK_HOST,
+                "bindPort", String.valueOf(clientBindPort),
+                "timeoutMs", "400"
+        ));
+        BacnetDeviceDriver driver = new BacnetDeviceDriver();
+        driver.initialize(object);
+        assertThrows(DriverException.class, driver::connect);
+        assertFalse(driver.isConnected());
+    }
+
+    @Test
+    @Timeout(10)
+    void readsWindows1251DeviceName() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(REMOTE_DEVICE_ID, serverPort, 1f);
+        server.setDeviceName(5, "Датчик".getBytes(java.nio.charset.Charset.forName("windows-1251")));
+        BindingConfigDriverObject object = new BindingConfigDriverObject(Map.of(
+                "host", LOOPBACK_HOST,
+                "port", String.valueOf(serverPort),
+                "remoteDeviceId", String.valueOf(REMOTE_DEVICE_ID),
+                "bindAddress", LOOPBACK_HOST,
+                "bindPort", String.valueOf(clientBindPort),
+                "timeoutMs", "2000",
+                "characterSet5", "windows-1251"
+        ));
+        BacnetDeviceDriver driver = new BacnetDeviceDriver();
+        driver.initialize(object);
+        driver.connect();
+        try {
+            assertTrue(object.lastLog.contains("Датчик"), object.lastLog);
         } finally {
             driver.disconnect();
         }

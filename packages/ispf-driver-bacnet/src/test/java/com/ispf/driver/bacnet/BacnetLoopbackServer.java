@@ -9,6 +9,7 @@ import com.ispf.driver.bacnet.codec.BacnetPropertyIdentifier;
 import com.ispf.driver.bacnet.codec.BacnetValue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -28,6 +29,8 @@ final class BacnetLoopbackServer implements AutoCloseable {
     private final int deviceId;
     private final DatagramSocket socket;
     private final Map<BacnetObjectIdentifier, LoopbackObject> objects = new ConcurrentHashMap<>();
+    private int deviceNameEncoding = 0;
+    private byte[] deviceNameOctets = "loopback".getBytes(StandardCharsets.US_ASCII);
     private final Thread worker;
     private volatile boolean running = true;
 
@@ -80,6 +83,33 @@ final class BacnetLoopbackServer implements AutoCloseable {
         );
     }
 
+    void addBinaryOutput(int instance, boolean active) {
+        objects.put(
+                new BacnetObjectIdentifier(BacnetObjectType.BINARY_OUTPUT, instance),
+                new LoopbackObject(new BacnetValue.BinaryValue(active), BacnetEngineeringUnit.NO_UNITS, false)
+        );
+    }
+
+    void addMultiStateValue(int instance, int state) {
+        objects.put(
+                new BacnetObjectIdentifier(BacnetObjectType.MULTI_STATE_VALUE, instance),
+                new LoopbackObject(new BacnetValue.EnumeratedValue(state), BacnetEngineeringUnit.NO_UNITS, false)
+        );
+    }
+
+    void setDeviceName(int encoding, byte[] octets) {
+        this.deviceNameEncoding = encoding;
+        this.deviceNameOctets = octets.clone();
+    }
+
+    void setReliability(BacnetObjectType type, int instance, int reliability) {
+        LoopbackObject object = objects.get(new BacnetObjectIdentifier(type, instance));
+        if (object == null) {
+            throw new IllegalArgumentException("No loopback object " + type + ":" + instance);
+        }
+        object.reliability(reliability);
+    }
+
     BacnetValue read(BacnetObjectIdentifier objectId) {
         LoopbackObject object = objects.get(objectId);
         return object == null ? null : object.value();
@@ -115,7 +145,18 @@ final class BacnetLoopbackServer implements AutoCloseable {
 
     private void handleRead(BacnetPacketCodec.ReadPropertyRequestMessage message, SocketAddress sender)
             throws IOException {
-        LoopbackObject object = objects.get(message.request().objectId());
+        BacnetObjectIdentifier objectId = message.request().objectId();
+        if (objectId.type() == BacnetObjectType.DEVICE
+                && objectId.instance() == deviceId
+                && message.request().property() == BacnetPropertyIdentifier.OBJECT_NAME) {
+            send(BacnetPacketCodec.encodeReadPropertyAck(
+                    message.invokeId(),
+                    message.request(),
+                    new BacnetValue.CharacterStringValue(deviceNameEncoding, deviceNameOctets)
+            ), sender);
+            return;
+        }
+        LoopbackObject object = objects.get(objectId);
         if (object == null) {
             return;
         }
@@ -123,7 +164,9 @@ final class BacnetLoopbackServer implements AutoCloseable {
         if (message.request().property() == BacnetPropertyIdentifier.PRESENT_VALUE) {
             value = object.value();
         } else if (message.request().property() == BacnetPropertyIdentifier.UNITS) {
-            value = new BacnetValue.UnsignedValue(object.unit().id());
+            value = new BacnetValue.EnumeratedValue(object.unit().id());
+        } else if (message.request().property() == BacnetPropertyIdentifier.RELIABILITY) {
+            value = new BacnetValue.EnumeratedValue(object.reliability());
         } else {
             return;
         }
@@ -160,6 +203,7 @@ final class BacnetLoopbackServer implements AutoCloseable {
         private volatile BacnetValue value;
         private final BacnetEngineeringUnit unit;
         private final boolean writable;
+        private volatile int reliability;
 
         private LoopbackObject(BacnetValue value, BacnetEngineeringUnit unit, boolean writable) {
             this.value = value;
@@ -181,6 +225,14 @@ final class BacnetLoopbackServer implements AutoCloseable {
 
         private boolean writable() {
             return writable;
+        }
+
+        private int reliability() {
+            return reliability;
+        }
+
+        private void reliability(int reliability) {
+            this.reliability = reliability;
         }
     }
 }
