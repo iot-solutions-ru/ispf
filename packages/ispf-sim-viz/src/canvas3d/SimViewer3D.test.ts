@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SimViewer3D } from "./SimViewer3D.ts";
+import { SimViewer3D } from "./SimViewer3D";
 
 describe("SimViewer3D stub", () => {
   it("constructs and tracks entities", () => {

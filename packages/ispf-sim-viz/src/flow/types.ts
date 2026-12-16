@@ -2,7 +2,8 @@
 export type SimFlowBlock = {
   id: string;
   block: string;
-  next?: string;
+  /** May be a string id, string[], or a branching object — never coerce on drag. */
+  next?: unknown;
   [key: string]: unknown;
 };
 
@@ -43,5 +44,5 @@ export type FlowDiagram = {
 export type FlowStructuralBlock = {
   id: string;
   block: string;
-  next?: string;
+  next?: unknown;
 };

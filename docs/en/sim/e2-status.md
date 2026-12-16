@@ -7,10 +7,10 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | Area | What ships |
 |------|------------|
 | **Schema** | `sim-model-v1` optional `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + validator allow-list). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` with unit tests (message transition, guard no-op). |
-| **Run controls (engine)** | `RunControl` + `InteractiveClock`; `Replication` honors pause **between** events; tests assert `resultsHash` unchanged with speed=1 and pause/resume at boundaries. |
-| **@ispf/sim-viz** | Flow round-trip (`fromSimModel` / `toSimModel`), `SimCanvas2D`, `SimViewer3D` stub, vitest. |
-| **Web console** | `SimModelEditorPanel` tabs: JSON / Flow (`SimFlowEditor` + cytoscape) / Run (local pause/speed/inspect stubs). |
+| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` with unit tests (message transition, guard defer, unmatched drop, spontaneous non-consume). |
+| **Run controls (engine)** | `RunControl` pause **between** events; cancel exits a paused await; tests assert `resultsHash` unchanged with speed=1 and pause/resume at boundaries. |
+| **@ispf/sim-viz** | Flow round-trip (`fromSimModel` / `toSimModel`, preserves non-string `next` on layout drag), `SimCanvas2D`, `SimViewer3D` stub, vitest. |
+| **Web console** | `SimModelEditorPanel` tabs: JSON / Flow (`SimFlowEditor` + cytoscape) / Run (local pause/speed/inspect stubs; button labels are actions). |
 
 ## Not claimed / not done
 
@@ -23,6 +23,14 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | **Live interactive DES from UI** | Run tab controls are **local React state** only; REST/WebSocket stepping not wired. |
 | **Statecharts in DES loop** | ABM runtime is library + tests; not yet bound to `Replication` entity types. |
 | **CEL/expression guards on statecharts** | Guards are string predicates in tests; expression engine binding is future work. |
+| **paceWallClock / InteractiveClock** | Present for E3 interactive viewers; **not** called by the E2 DES event loop. |
+
+## CI coverage
+
+| Suite | Where |
+|-------|--------|
+| `@ispf/sim-viz` vitest | `CI (pr-fast)` → `web-console` job when `apps/web-console/**` or `packages/ispf-sim-viz/**` change (`npm ci` + `npm test` in the package). |
+| ABM + `RunControl` | Backend `:packages:ispf-plugin-sim:test` via `packages/ispf-plugin-*/**` path filter. |
 
 ## Related docs
 

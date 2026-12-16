@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -21,27 +20,49 @@ class RunControlTest {
   void pauseResumePreservesResultsHash() throws Exception {
     Map<String, Object> doc = delayChainDoc();
     CompiledSimModel model = new SimModelCompiler().compile(doc);
-  long seed = 42L;
+    long seed = 42L;
     SimResults baseline = model.run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
 
     RunControl control = new RunControl();
     AtomicReference<String> hashWithPause = new AtomicReference<>();
-    CountDownLatch started = new CountDownLatch(1);
-    CountDownLatch resume = new CountDownLatch(1);
+    // Pause before start so the runner blocks at the first between-event boundary (no race).
+    control.setPaused(true);
     Thread runner =
         new Thread(
             () -> {
-              started.countDown();
-              control.setPaused(true);
               SimResults r =
                   model.run(seed, Map.of(), Map.of(), new AtomicBoolean(false), control);
               hashWithPause.set(r.resultsHash());
-            });
+            },
+            "run-control-pause-resume");
     runner.start();
-    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+    assertThat(awaitAlive(runner, 5, TimeUnit.SECONDS)).isTrue();
+    assertThat(control.isPaused()).isTrue();
+    // Still blocked after a short wait — proves pause is held mid-run, not a finished race.
+    Thread.sleep(50);
+    assertThat(runner.isAlive()).isTrue();
+
     control.setPaused(false);
     runner.join(TimeUnit.SECONDS.toMillis(30));
+    assertThat(runner.isAlive()).isFalse();
     assertThat(hashWithPause.get()).isEqualTo(baseline.resultsHash());
+  }
+
+  @Test
+  void cancelWhilePausedUnblocksAwait() throws Exception {
+    RunControl control = new RunControl();
+    AtomicBoolean cancelled = new AtomicBoolean(false);
+    control.setPaused(true);
+    Thread waiter =
+        new Thread(
+            () -> control.awaitBetweenEvents(cancelled),
+            "run-control-cancel-while-paused");
+    waiter.start();
+    assertThat(awaitAlive(waiter, 5, TimeUnit.SECONDS)).isTrue();
+    cancelled.set(true);
+    waiter.join(TimeUnit.SECONDS.toMillis(5));
+    assertThat(waiter.isAlive()).isFalse();
   }
 
   @Test
@@ -55,6 +76,17 @@ class RunControlTest {
     SimResults withControl =
         model.run(seed, Map.of(), Map.of(), new AtomicBoolean(false), control);
     assertThat(withControl.resultsHash()).isEqualTo(baseline.resultsHash());
+  }
+
+  private static boolean awaitAlive(Thread thread, long timeout, TimeUnit unit) throws InterruptedException {
+    long deadline = System.nanoTime() + unit.toNanos(timeout);
+    while (System.nanoTime() < deadline) {
+      if (thread.isAlive()) {
+        return true;
+      }
+      Thread.sleep(5);
+    }
+    return thread.isAlive();
   }
 
   private static Map<String, Object> delayChainDoc() {

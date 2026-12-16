@@ -1,4 +1,4 @@
-import type { FlowStructuralBlock } from "./types.ts";
+import type { FlowStructuralBlock } from "./types";
 
 export type StructuralDiff = {
   missingInB: FlowStructuralBlock[];
@@ -31,8 +31,14 @@ export function flowStructuralDiff(a: FlowStructuralBlock[], b: FlowStructuralBl
   return { missingInB, missingInA, changed };
 }
 
-function normNext(next: string | undefined): string | undefined {
-  return next === "" ? undefined : next;
+function normNext(next: unknown): string | undefined {
+  if (next == null || next === "") {
+    return undefined;
+  }
+  if (typeof next === "string") {
+    return next;
+  }
+  return JSON.stringify(next);
 }
 
 export function isEmptyStructuralDiff(d: StructuralDiff): boolean {

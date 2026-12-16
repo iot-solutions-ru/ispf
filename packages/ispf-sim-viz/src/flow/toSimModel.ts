@@ -1,5 +1,12 @@
-import type { FlowDiagram, FlowStructuralBlock, SimFlowBlock, SimModelFlowSlice } from "./types.ts";
+import type { FlowDiagram, FlowStructuralBlock, SimFlowBlock, SimModelFlowSlice } from "./types";
 
+/**
+ * Rebuild sim-model flow + diagramJson from a diagram.
+ *
+ * Layout drag only updates coordinates in `diagramJson`. Block fields such as
+ * `next` (including arrays / branching objects) are taken from each node's
+ * `raw` snapshot — never rewritten from the first outgoing edge.
+ */
 export function toSimModel(
   diagram: FlowDiagram,
   base: SimModelFlowSlice = { flow: [] },
@@ -8,9 +15,9 @@ export function toSimModel(
     const raw = { ...n.raw };
     raw.id = n.id;
     raw.block = n.blockType;
-    const edge = diagram.edges.find((e) => e.source === n.id);
-    if (edge) {
-      raw.next = edge.target;
+    // Preserve raw.next (string, array, or other branching). Edges are a view only.
+    if ("next" in n.raw) {
+      raw.next = n.raw.next;
     } else {
       delete raw.next;
     }
@@ -35,6 +42,6 @@ export function extractFlowStructure(doc: SimModelFlowSlice): FlowStructuralBloc
   return (doc.flow ?? []).map((b) => ({
     id: String(b.id),
     block: String(b.block),
-    next: b.next != null ? String(b.next) : undefined,
+    next: b.next,
   }));
 }

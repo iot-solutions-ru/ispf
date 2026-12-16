@@ -384,7 +384,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         <div style={{ flex: 1, border: "1px solid #ddd", padding: 12, fontSize: 13 }}>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" onClick={() => setRunPaused((p) => !p)}>
-              {runPaused ? t("sim.editor.runPlaying") : t("sim.editor.runPaused")}
+              {runPaused ? t("sim.editor.runResume") : t("sim.editor.runPause")}
             </button>
             <label>
               {t("sim.editor.runSpeed")}{" "}

@@ -73,6 +73,7 @@ jobs:
               - 'settings.gradle.kts'
             web_console:
               - 'apps/web-console/**'
+              - 'packages/ispf-sim-viz/**'
               - 'tools/symbol-pack-isa/**'
             tools:
               - 'tools/ai-pack/**'
@@ -249,6 +250,13 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      - name: @ispf/sim-viz unit tests
+        if: needs.changes.outputs.web_console == 'true'
+        working-directory: packages/ispf-sim-viz
+        run: |
+          npm ci
+          npm test
 
       - name: Lint, unit tests, i18n gate, build
         working-directory: apps/web-console

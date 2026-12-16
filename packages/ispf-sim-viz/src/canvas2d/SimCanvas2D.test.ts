@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SimCanvas2D } from "./SimCanvas2D.ts";
+import { SimCanvas2D } from "./SimCanvas2D";
 
 describe("SimCanvas2D", () => {
   it("exposes measureFps API", async () => {

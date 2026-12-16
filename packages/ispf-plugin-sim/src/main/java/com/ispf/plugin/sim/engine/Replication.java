@@ -130,7 +130,10 @@ public final class Replication {
         final long horizon = model.horizonTicks();
         while (!calendar.isEmpty() && !cancelled.get()) {
             if (runControl != null) {
-                runControl.awaitBetweenEvents();
+                runControl.awaitBetweenEvents(cancelled);
+            }
+            if (cancelled.get()) {
+                break;
             }
             if (!calendar.poll(ev)) {
                 break;

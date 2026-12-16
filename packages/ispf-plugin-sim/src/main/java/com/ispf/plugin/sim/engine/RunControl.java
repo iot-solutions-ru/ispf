@@ -12,6 +12,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * Speed multiplier does not change simulation ticks or KPIs; it is for UI wall-clock pacing only
  * ({@link InteractiveClock}). At {@code speedMultiplier == 1} and when pause is never active
  * across an event boundary incorrectly, {@link SimResults#resultsHash()} matches an uncontrolled run.
+ * <p>
+ * {@link #paceWallClock(long)} and {@link InteractiveClock} are reserved for E3 interactive viewers;
+ * the DES event loop does not call them in E2.
  */
 public final class RunControl {
 
@@ -58,14 +61,15 @@ public final class RunControl {
 
     /**
      * Called by {@link Replication} at the start of each event-loop iteration.
+     * Blocks while paused; returns immediately when not paused or when {@code cancelled} is set.
      */
-    public void awaitBetweenEvents() {
+    public void awaitBetweenEvents(AtomicBoolean cancelled) {
         if (!paused.get()) {
             return;
         }
         lock.lock();
         try {
-            while (paused.get()) {
+            while (paused.get() && (cancelled == null || !cancelled.get())) {
                 unpaused.awaitNanos(TimeUnit.MILLISECONDS.toNanos(5));
             }
         } catch (InterruptedException ex) {
@@ -75,7 +79,10 @@ public final class RunControl {
         }
     }
 
-    /** Wall-clock delay scaled by speed (no-op when multiplier is 1). */
+    /**
+     * Wall-clock delay scaled by speed (no-op when multiplier is 1).
+     * Not used by the E2 DES loop — reserved for interactive viewers (E3).
+     */
     public void paceWallClock(long baseDelayMs) {
         if (baseDelayMs <= 0 || speedMultiplier == 1.0) {
             return;

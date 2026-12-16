@@ -1,7 +1,18 @@
-import type { FlowDiagram, FlowDiagramEdge, FlowDiagramNode, SimModelFlowSlice } from "./types.ts";
+import type { FlowDiagram, FlowDiagramEdge, FlowDiagramNode, SimModelFlowSlice } from "./types";
 
 const GRID_X = 140;
 const GRID_Y = 90;
+
+/** Collect string edge targets from a block `next` without coercing arrays/objects. */
+export function nextTargets(next: unknown): string[] {
+  if (typeof next === "string" && next) {
+    return [next];
+  }
+  if (Array.isArray(next)) {
+    return next.filter((x): x is string => typeof x === "string" && x.length > 0);
+  }
+  return [];
+}
 
 export function fromSimModel(doc: SimModelFlowSlice): FlowDiagram {
   const flow = doc.flow ?? [];
@@ -20,8 +31,7 @@ export function fromSimModel(doc: SimModelFlowSlice): FlowDiagram {
   });
   const edges: FlowDiagramEdge[] = [];
   for (const b of flow) {
-    const next = b.next != null ? String(b.next) : "";
-    if (next) {
+    for (const next of nextTargets(b.next)) {
       edges.push({ id: `${b.id}->${next}`, source: b.id, target: next });
     }
   }

@@ -7,10 +7,10 @@
 | Область | Что вошло |
 |---------|-----------|
 | **Схема** | В `sim-model-v1` опциональны `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + allow-list валидатора). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` и unit-тесты (переход по сообщению, no-op при guard). |
-| **Управление прогоном** | `RunControl` + `InteractiveClock`; `Replication` уважает паузу **между** событиями; тесты на неизменность `resultsHash` при speed=1 и pause/resume на границах. |
-| **@ispf/sim-viz** | Round-trip flow, `SimCanvas2D`, заглушка `SimViewer3D`, vitest. |
-| **Web console** | Вкладки JSON / Flow / Run в `SimModelEditorPanel` (Run — локальные заглушки). |
+| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` и unit-тесты (переход по сообщению, defer при guard, drop неподходящего, spontaneous без consume). |
+| **Управление прогоном** | `RunControl` — пауза **между** событиями; cancel выходит из паузы; тесты на неизменность `resultsHash` при speed=1 и pause/resume на границах. |
+| **@ispf/sim-viz** | Round-trip flow (нестроковый `next` сохраняется при перетаскивании), `SimCanvas2D`, заглушка `SimViewer3D`, vitest. |
+| **Web console** | Вкладки JSON / Flow / Run в `SimModelEditorPanel` (Run — локальные заглушки; подписи кнопок — действия). |
 
 ## Не заявлено / не сделано
 
@@ -23,6 +23,14 @@
 | **Живой DES из UI** | Run-вкладка — только локальный state; REST/WS stepping не подключён. |
 | **Statecharts в цикле DES** | ABM пока библиотека + тесты, не привязана к сущностям `Replication`. |
 | **CEL-guard в statecharts** | В тестах — предикаты по строке; движок выражений позже. |
+| **paceWallClock / InteractiveClock** | Зарезервированы под интерактив E3; **не** вызываются циклом DES в Э2. |
+
+## Покрытие CI
+
+| Набор | Где |
+|-------|-----|
+| vitest `@ispf/sim-viz` | `CI (pr-fast)` → джоба `web-console` при изменениях `apps/web-console/**` или `packages/ispf-sim-viz/**`. |
+| ABM + `RunControl` | Backend `:packages:ispf-plugin-sim:test` через фильтр `packages/ispf-plugin-*/**`. |
 
 ## См. также
 

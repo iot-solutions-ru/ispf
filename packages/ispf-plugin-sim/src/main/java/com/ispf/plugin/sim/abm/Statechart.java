@@ -41,7 +41,7 @@ public final class Statechart {
      */
     @SuppressWarnings("unchecked")
     public static Statechart fromMap(Map<String, Object> doc) {
-        String initial = String.valueOf(doc.get("initial"));
+        String initial = requireNonBlank(doc.get("initial"), "initial");
         Set<String> stateNames = new java.util.HashSet<>();
         Object statesObj = doc.get("states");
         if (statesObj instanceof Map<?, ?> sm) {
@@ -59,8 +59,8 @@ public final class Statechart {
                     continue;
                 }
                 Map<String, Object> t = (Map<String, Object>) raw;
-                String from = String.valueOf(t.get("from"));
-                String to = String.valueOf(t.get("to"));
+                String from = requireNonBlank(t.get("from"), "from");
+                String to = requireNonBlank(t.get("to"), "to");
                 stateNames.add(from);
                 stateNames.add(to);
                 String msg = firstNonBlank(t, "message", "on");
@@ -79,6 +79,17 @@ public final class Statechart {
             }
         }
         return new Statechart(initial, stateNames, transitions);
+    }
+
+    private static String requireNonBlank(Object value, String field) {
+        if (value == null) {
+            throw new IllegalArgumentException("statechart requires '" + field + "'");
+        }
+        String s = String.valueOf(value);
+        if (s.isBlank() || "null".equals(s)) {
+            throw new IllegalArgumentException("statechart requires '" + field + "'");
+        }
+        return s;
     }
 
     private static String firstNonBlank(Map<String, Object> t, String... keys) {
