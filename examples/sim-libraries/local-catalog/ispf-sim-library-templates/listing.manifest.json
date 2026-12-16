@@ -1,0 +1,26 @@
+{
+  "slug": "ispf-sim-library-templates",
+  "title": "ISPF Sim library templates (E4)",
+  "description": "TEST FIXTURE / lab catalog entry — free teaching pack with all six industry sim-model templates (rail, road, pto-crane, warehouse-stack, berth-ship, pedestrian) inlined as simModels[]. Not certified domain packs. Not a production vendor listing.",
+  "pricing": "free",
+  "appId": "ispf-sim-library-templates",
+  "vendorName": "ISPF Examples (test fixture)",
+  "vendorLegalName": "Example Vendor LLC (test fixture)",
+  "vendorInn": "0000000000",
+  "vendorSellerKind": "company",
+  "vendorContactPerson": "Test Fixture Contact",
+  "vendorContactEmail": "sim-libraries-fixture@vendor.example.invalid",
+  "vendorContactPhone": "+0 000 000-00-00",
+  "priceCents": 0,
+  "latestVersion": "0.2.0",
+  "minIspfVersion": "0.9.30",
+  "bundleArtifact": "bundle.json",
+  "tags": [
+    "sim",
+    "libraries",
+    "e4",
+    "templates",
+    "fixture"
+  ],
+  "changelog": "0.2.0 — local marketplace listing + six inlined simModels[] templates (lab fixture)"
+}

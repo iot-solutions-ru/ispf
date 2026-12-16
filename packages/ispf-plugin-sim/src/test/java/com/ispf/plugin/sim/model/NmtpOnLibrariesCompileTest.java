@@ -13,29 +13,47 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Slim E4 composition under examples/nmtp-sim/nmtp-on-libraries. */
+/**
+ * E4 composition under examples/nmtp-sim/nmtp-on-libraries.
+ * Asserts real macro expansion stays within −40% of full NMTP (42 → ≤25).
+ */
 class NmtpOnLibrariesCompileTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Full customer-scale NMTP flow size (examples/nmtp-sim/sim-model.json). */
+    private static final int FULL_NMTP_FLOW = 42;
+    /** −40% budget: expanded DES blocks must be ≤ 0.6 × baseline. */
+    private static final int MAX_EXPANDED = (int) Math.floor(FULL_NMTP_FLOW * 0.6);
 
     @Test
-    void slimModelExpandsCompilesAndDeparts() throws Exception {
+    void composedModelExpandsWithinFortyPercentBudgetAndDeparts() throws Exception {
         Path path = resolve("examples/nmtp-sim/nmtp-on-libraries/sim-model.json");
         assertThat(path).exists();
         @SuppressWarnings("unchecked")
         Map<String, Object> doc = MAPPER.readValue(Files.readString(path), Map.class);
 
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> authored = (List<Map<String, Object>>) doc.get("flow");
+        assertThat(authored).as("authored macros").hasSizeGreaterThanOrEqualTo(3);
+        assertThat(authored).anyMatch(b -> "LibNmtpExportSpine".equals(String.valueOf(b.get("block"))));
+
         SimModelCompiler compiler = new SimModelCompiler();
         Map<String, Object> expanded = compiler.expandProviders(doc);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> flow = (List<Map<String, Object>>) expanded.get("flow");
-        assertThat(flow).as("authored macros expand to DES blocks").hasSizeGreaterThan(5);
+        assertThat(flow).as("authored macros expand to DES blocks").hasSizeGreaterThan(authored.size());
         assertThat(flow).noneMatch(b -> String.valueOf(b.get("block")).startsWith("Lib"));
         assertThat(new SimModelValidator().validate(expanded)).isEmpty();
 
-        // Honesty anchor vs full NMTP (42) — slim expanded size stays well below.
-        assertThat(flow.size()).as("expanded slim size").isLessThan(42);
-        assertThat(flow.size()).as("expanded slim size vs six-library sum").isLessThanOrEqualTo(37);
+        int expandedSize = flow.size();
+        // Honesty: measured size must satisfy −40% vs full NMTP (42), i.e. ≤ 25.
+        assertThat(expandedSize)
+                .as("expanded=%d must be ≤ 0.6×%d=%d (measured ratio=%.3f)",
+                        expandedSize, FULL_NMTP_FLOW, MAX_EXPANDED,
+                        expandedSize / (double) FULL_NMTP_FLOW)
+                .isLessThanOrEqualTo(MAX_EXPANDED);
+        // Pin the known measured count so STATUS.md cannot drift silently.
+        assertThat(expandedSize).as("measured expanded element count").isEqualTo(23);
 
         CompiledSimModel model = compiler.compile(doc);
         SimResults results = model.run(20261216L, Map.of(), Map.of(), new AtomicBoolean(false));

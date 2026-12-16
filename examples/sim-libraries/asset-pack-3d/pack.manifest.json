@@ -1,0 +1,28 @@
+{
+  "format": "ispf-sim-asset-pack-3d-v1",
+  "id": "ispf-sim-asset-pack-3d-skeleton",
+  "version": "0.1.0-e4",
+  "displayName": "ISPF Sim 3D asset pack (skeleton)",
+  "status": "skeleton",
+  "certified": false,
+  "description": "Minimal glTF teaching assets for SimViewer3D optional load path. Not a certified industry 3D pack.",
+  "viewer": {
+    "package": "@ispf/sim-viz",
+    "class": "SimViewer3D",
+    "loader": "three/addons/loaders/GLTFLoader.js (dynamic import when available)"
+  },
+  "assets": [
+    {
+      "id": "cube",
+      "kind": "gltf",
+      "path": "models/cube.gltf",
+      "role": "placeholder-primitive",
+      "note": "Unit cube with embedded buffer; use for loader smoke tests only"
+    }
+  ],
+  "nonClaims": [
+    "Not a certified P&ID / plant 3D library",
+    "No LOD / materials / animation packs",
+    "No marketplace listing for this skeleton"
+  ]
+}

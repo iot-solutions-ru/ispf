@@ -16,4 +16,17 @@ describe("SimViewer3D beta", () => {
     expect(viewer.getMode()).not.toBeUndefined();
     viewer.dispose();
   });
+
+  it("loadGltf returns soft failure when WebGL/loader unavailable", async () => {
+    const el = document.createElement("div");
+    const viewer = new SimViewer3D();
+    viewer.create(el);
+    const result = await viewer.loadGltf("examples/sim-libraries/asset-pack-3d/models/cube.gltf");
+    // jsdom typically has no WebGL; without a scene the loader path must not throw.
+    expect(result.ok).toBe(false);
+    expect(result.reason === "no-webgl" || result.reason === "loader-unavailable" || result.reason === "load-failed").toBe(
+      true,
+    );
+    viewer.dispose();
+  });
 });

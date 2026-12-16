@@ -6,6 +6,7 @@ export { BLOCK_PALETTE, isKnownBlockType, nextBlockId } from "./flow/palette";
 export { SimCanvas2D } from "./canvas2d/SimCanvas2D";
 export type { EntityDot } from "./canvas2d/SimCanvas2D";
 export { SimViewer3D } from "./canvas3d/SimViewer3D";
+export type { EntityPose3, GltfLoadResult } from "./canvas3d/SimViewer3D";
 export { framesFromEntityStats, scaleEntitiesToCanvas } from "./run/posesFromTrace";
 export type { AnimationFrame, PoseRow } from "./run/posesFromTrace";
 export { isWagonType, stylePoseEntities, toEntityDots } from "./run/entityStyle";

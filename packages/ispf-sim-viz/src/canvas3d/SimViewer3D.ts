@@ -2,9 +2,16 @@ import * as THREE from "three";
 
 export type EntityPose3 = { id: string | number; x: number; y: number; z?: number };
 
+export type GltfLoadResult = {
+  ok: boolean;
+  reason?: "no-webgl" | "loader-unavailable" | "load-failed" | "disposed";
+  objectName?: string;
+};
+
 /**
  * Beta WebGL viewer (three.js). Simple spheres for entities — not a 30fps SLA claim in CI.
  * When WebGL is unavailable (jsdom / headless), falls back to tracking entities without a scene.
+ * Optional {@link loadGltf} loads a glTF/GLB when `three/addons/loaders/GLTFLoader.js` is available.
  */
 export class SimViewer3D {
   private entities: EntityPose3[] = [];
@@ -14,6 +21,7 @@ export class SimViewer3D {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private meshes = new Map<string, THREE.Mesh>();
+  private gltfRoots = new Map<string, THREE.Object3D>();
   private raf = 0;
   private mode: "beta" | "beta-no-webgl" = "beta-no-webgl";
 
@@ -58,6 +66,65 @@ export class SimViewer3D {
       container.dataset.ispfSimViewer3d = "beta-no-webgl";
       container.textContent = "3D beta (WebGL unavailable in this environment)";
     }
+  }
+
+  /**
+   * Optionally load a glTF/GLB into the scene. Returns `{ ok: false }` when WebGL is
+   * unavailable or `GLTFLoader` cannot be imported — does not claim certified asset packs.
+   */
+  async loadGltf(url: string, options?: { id?: string; clearPrevious?: boolean }): Promise<GltfLoadResult> {
+    if (this.disposed) {
+      return { ok: false, reason: "disposed" };
+    }
+    if (!this.scene || this.mode !== "beta") {
+      return { ok: false, reason: "no-webgl" };
+    }
+    let GLTFLoaderCtor: new () => { loadAsync: (u: string) => Promise<{ scene: THREE.Object3D }> };
+    try {
+      const mod = await import("three/addons/loaders/GLTFLoader.js");
+      GLTFLoaderCtor = (mod as { GLTFLoader: typeof GLTFLoaderCtor }).GLTFLoader;
+      if (!GLTFLoaderCtor) {
+        return { ok: false, reason: "loader-unavailable" };
+      }
+    } catch {
+      return { ok: false, reason: "loader-unavailable" };
+    }
+    if (this.disposed) {
+      return { ok: false, reason: "disposed" };
+    }
+    try {
+      const loader = new GLTFLoaderCtor();
+      const gltf = await loader.loadAsync(url);
+      if (this.disposed || !this.scene) {
+        this.disposeObject3D(gltf.scene);
+        return { ok: false, reason: "disposed" };
+      }
+      const id = options?.id ?? url;
+      if (options?.clearPrevious !== false) {
+        this.clearGltfRoots();
+      } else {
+        const previous = this.gltfRoots.get(id);
+        if (previous) {
+          this.scene.remove(previous);
+          this.disposeObject3D(previous);
+          this.gltfRoots.delete(id);
+        }
+      }
+      const root = gltf.scene;
+      root.name = id;
+      this.scene.add(root);
+      this.gltfRoots.set(id, root);
+      return { ok: true, objectName: root.name };
+    } catch {
+      if (this.disposed) {
+        return { ok: false, reason: "disposed" };
+      }
+      return { ok: false, reason: "load-failed" };
+    }
+  }
+
+  getLoadedGltfIds(): string[] {
+    return [...this.gltfRoots.keys()];
   }
 
   setEntities(entities: EntityPose3[]): void {
@@ -109,6 +176,7 @@ export class SimViewer3D {
       this.scene?.remove(mesh);
     }
     this.meshes.clear();
+    this.clearGltfRoots();
     this.renderer?.dispose();
     this.renderer = null;
     this.scene = null;
@@ -119,5 +187,31 @@ export class SimViewer3D {
     }
     this.container = null;
     this.entities = [];
+  }
+
+  private clearGltfRoots(): void {
+    for (const root of this.gltfRoots.values()) {
+      this.scene?.remove(root);
+      this.disposeObject3D(root);
+    }
+    this.gltfRoots.clear();
+  }
+
+  private disposeObject3D(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) {
+        return;
+      }
+      mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (Array.isArray(material)) {
+        for (const m of material) {
+          m.dispose();
+        }
+      } else if (material) {
+        material.dispose();
+      }
+    });
   }
 }
