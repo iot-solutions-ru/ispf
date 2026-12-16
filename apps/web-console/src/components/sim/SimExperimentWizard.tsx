@@ -110,14 +110,7 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
     setExperimentId("");
     setJobId("");
     try {
-      const document = JSON.parse(documentText) as Record<string, unknown>;
-      await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(modelPath)}`, {
-        method: "PUT",
-        body: JSON.stringify(document),
-      });
-      if (gen !== pollGeneration.current) {
-        return;
-      }
+      // Validate/build the plan first so bad params never rewrite the saved model.
       const plan = buildExperimentEnqueue({
         kind,
         modelPath,
@@ -138,6 +131,14 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
         optMethod,
         optSense,
       });
+      const document = JSON.parse(documentText) as Record<string, unknown>;
+      await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(modelPath)}`, {
+        method: "PUT",
+        body: JSON.stringify(document),
+      });
+      if (gen !== pollGeneration.current) {
+        return;
+      }
       const res = await request<Record<string, unknown>>(plan.path, {
         method: "POST",
         body: JSON.stringify(plan.body),

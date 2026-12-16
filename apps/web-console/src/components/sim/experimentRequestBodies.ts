@@ -150,7 +150,10 @@ export function buildExperimentEnqueue(input: ExperimentEnqueueInput): Experimen
     };
   }
 
-  const name = factorName.trim() || "craneCount";
+  const name = factorName.trim();
+  if (!name) {
+    throw new Error("factor name required");
+  }
   if (optMethod === "GRID") {
     if (factorLevels.length === 0) {
       throw new Error("factor levels required");

@@ -62,10 +62,13 @@ describe("experimentRequestBodies", () => {
     expect(continuousBoundFromLevels("x", [8, 2])).toEqual({ parameterName: "x", min: 2, max: 8 });
   });
 
-  it("rejects empty GRID levels and non-numeric params", () => {
+  it("rejects empty GRID levels, blank factor names, and non-numeric params", () => {
     expect(() =>
       buildExperimentEnqueue({ ...base, kind: "optimizer", optMethod: "GRID", factorLevels: [] }),
     ).toThrow(/levels required/);
+    expect(() =>
+      buildExperimentEnqueue({ ...base, kind: "optimizer", optMethod: "GA", factorName: "  " }),
+    ).toThrow(/factor name required/);
     expect(parseNumberMap('{"craneCount":8}')).toEqual({ craneCount: 8 });
     expect(parseNumberMap('{"craneCount":"8"}')).toEqual({ craneCount: 8 });
     expect(() => parseNumberMap('{"craneCount":"x"}')).toThrow(/finite number/);
