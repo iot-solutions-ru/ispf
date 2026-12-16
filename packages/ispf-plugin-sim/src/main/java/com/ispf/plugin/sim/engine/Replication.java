@@ -4,7 +4,7 @@ import com.ispf.plugin.sim.Entity;
 import com.ispf.plugin.sim.EntityManager;
 import com.ispf.plugin.sim.EventCalendar;
 import com.ispf.plugin.sim.EventKinds;
-import com.ispf.plugin.sim.dist.Distribution;
+import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ResourcePool;
 import com.ispf.plugin.sim.resource.ShiftCalendar;

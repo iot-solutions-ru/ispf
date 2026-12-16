@@ -1,8 +1,8 @@
 package com.ispf.plugin.sim.model;
 
 import com.ispf.expression.ExpressionEngine;
-import com.ispf.plugin.sim.dist.Distribution;
-import com.ispf.plugin.sim.dist.Distributions;
+import com.ispf.plugin.sim.distribution.Distribution;
+import com.ispf.plugin.sim.distribution.Distributions;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
