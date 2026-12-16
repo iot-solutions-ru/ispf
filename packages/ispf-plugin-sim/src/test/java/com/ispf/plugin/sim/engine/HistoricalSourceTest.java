@@ -14,6 +14,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HistoricalSourceTest {
 
     @Test
+    void stringNumericTimesAreAccepted() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "hist-str");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "100m", "tickResolutionMs", 60_000));
+        List<Map<String, Object>> arrivals = new ArrayList<>();
+        arrivals.add(Map.of("t", "5", "tons", 10));
+        arrivals.add(Map.of("minute", "15m", "tons", 20));
+        arrivals.add(Map.of("time", "30", "tons", 30));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", arrivals);
+        src.put("next", "sink");
+        flow.add(src);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("arrivals", 0.0)).isEqualTo(3.0);
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isEqualTo(3.0);
+    }
+
+    @Test
     void tableArrivalsCreateEntitiesAtAbsoluteTimesWithRowAttrs() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");

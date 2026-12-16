@@ -1,0 +1,170 @@
+package com.ispf.plugin.sim.engine;
+
+import com.ispf.plugin.sim.model.SimModelCompiler;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class BatchAndCustomGateTest {
+
+    @Test
+    void batchAccumulatesEntitiesAndEmitsOneLead() {
+        Map<String, Object> doc = baseDoc("batch-acc", "200m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        // 5 arrivals → batchSize 3 ⇒ one lead departs; 2 remain queued in Batch.
+        src.put("arrivals", List.of(
+                Map.of("t", 1, "tons", 10),
+                Map.of("t", 2, "tons", 10),
+                Map.of("t", 3, "tons", 10),
+                Map.of("t", 4, "tons", 10),
+                Map.of("t", 5, "tons", 10)
+        ));
+        src.put("next", "batch");
+        flow.add(src);
+        Map<String, Object> batch = new LinkedHashMap<>();
+        batch.put("id", "batch");
+        batch.put("block", "Batch");
+        batch.put("batchSize", 3);
+        batch.put("next", "sink");
+        flow.add(batch);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("arrivals", 0.0)).isEqualTo(5.0);
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isEqualTo(1.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> passports = (List<Map<String, Object>>) r.entityStats().get("entities");
+        assertThat(passports).hasSize(1);
+        assertThat(((Number) passports.getFirst().get("tons")).doubleValue()).isEqualTo(30.0);
+    }
+
+    @Test
+    void customFalseHoldsClosedGateUntilHorizon() {
+        Map<String, Object> doc = baseDoc("custom-closed", "20m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", List.of(Map.of("t", 0, "tons", 10)));
+        src.put("next", "gate");
+        flow.add(src);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Custom");
+        gate.put("onEnter", "false");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults closed = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(closed.kpi().getOrDefault("departures", 0.0)).isEqualTo(0.0);
+    }
+
+    @Test
+    void customAttrGateHoldsThenOpensOnTick() {
+        Map<String, Object> doc = baseDoc("custom-open-later", "30m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", List.of(Map.of("t", 0, "tons", 10)));
+        src.put("next", "gate");
+        flow.add(src);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Custom");
+        // Bare attr + now: hold until tick ≥ 10, then pass (HOLD_CHECK recheck).
+        gate.put("onEnter", "now >= 10");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isEqualTo(1.0);
+    }
+
+    @Test
+    void customTonsCompareUsesBareAttrRewrite() {
+        Map<String, Object> doc = baseDoc("custom-tons", "20m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", List.of(Map.of("t", 0, "tons", 10)));
+        src.put("next", "gate");
+        flow.add(src);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Custom");
+        gate.put("onEnter", "tons > 50");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults closed = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(closed.kpi().getOrDefault("departures", 0.0)).isEqualTo(0.0);
+    }
+
+    @Test
+    void customTruePassesImmediately() {
+        Map<String, Object> doc = baseDoc("custom-open", "20m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", List.of(Map.of("t", 0, "tons", 70)));
+        src.put("next", "gate");
+        flow.add(src);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Custom");
+        gate.put("onEnter", "tons > 50");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults open = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(open.kpi().getOrDefault("departures", 0.0)).isEqualTo(1.0);
+    }
+
+    @Test
+    void qualifyBareIdentsSkipsKeywordsAndDots() {
+        assertThat(Replication.qualifyBareIdents("tons > 50", "context")).isEqualTo("context.tons > 50");
+        assertThat(Replication.qualifyBareIdents("false", "context")).isEqualTo("false");
+        assertThat(Replication.qualifyBareIdents("context.tons > 50", "context")).isEqualTo("context.tons > 50");
+        assertThat(Replication.qualifyBareIdents("now >= 10", "context")).isEqualTo("context.now >= 10");
+    }
+
+    private static Map<String, Object> baseDoc(String id, String horizon) {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", id);
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", horizon, "tickResolutionMs", 60_000));
+        return doc;
+    }
+}

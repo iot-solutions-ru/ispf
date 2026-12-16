@@ -425,14 +425,7 @@ public final class Replication {
                 }
                 enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
-            case "Batch" -> {
-                // Prefer explicit batchSize/size; fall back to trailerCapacity; else 3.
-                int cap = block.batchSize() > 0 ? block.batchSize()
-                        : (block.transporterCapacity() > 0 ? block.transporterCapacity() : 3);
-                int trailers = entity.get("trailers") instanceof Number n ? n.intValue() : 0;
-                entity.set("trailers", Math.min(Math.max(1, cap), trailers + 1));
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
-            }
+            case "Batch" -> batchEntity(block, entity, ctx, now);
             case "Assembler" -> assembleEntity(block, entity, ctx, now);
             case "Unbatch", "Split" -> splitEntity(block, entity, ctx, now);
             case "Combine", "Match" -> combineEntity(block, entity, ctx, now);
@@ -526,7 +519,18 @@ public final class Replication {
     }
 
     private void combineEntity(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
-        assembleFromQueue(block, entity, ctx, now, Math.max(2, block.batchSize()));
+        assembleFromQueue(block, entity, ctx, now, Math.max(2, block.batchSize() > 0 ? block.batchSize() : 2));
+    }
+
+    /**
+     * Batch accumulates distinct entities until size is reached, then releases one lead with
+     * summed tons (same queue mechanics as Assembler/Combine). Size: batchSize/size, else
+     * trailerCapacity, else 3.
+     */
+    private void batchEntity(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
+        int need = block.batchSize() > 0 ? block.batchSize()
+                : (block.transporterCapacity() > 0 ? block.transporterCapacity() : 3);
+        assembleFromQueue(block, entity, ctx, now, Math.max(1, need));
     }
 
     /** Assembler waits until {@code batchSize} parts arrive, then emits one assembled lead entity. */
@@ -597,8 +601,12 @@ public final class Replication {
     }
 
     /**
-     * Custom block: optional attribute map ({@code set}) plus CEL {@code onEnter} pass-through.
-     * If {@code onEnter} returns a block id string, route there; otherwise continue via next/CEL route.
+     * Custom block: optional attribute map ({@code set}) plus CEL {@code onEnter}.
+     * <ul>
+     *   <li>string block id → route there</li>
+     *   <li>{@code false} → hold and re-evaluate on {@link EventKinds#HOLD_CHECK} each tick</li>
+     *   <li>{@code true} / other → continue via next / CEL route</li>
+     * </ul>
      */
     @SuppressWarnings("unchecked")
     private void enterCustom(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
@@ -611,17 +619,34 @@ public final class Replication {
         String onEnter = block.raw().get("onEnter") instanceof String s ? s : null;
         if (onEnter != null && !onEnter.isBlank()) {
             try {
-                Object out = evalCel(onEnter, entity, ctx);
+                Object out = evalCel(onEnter, entity, ctx, now);
                 if (out instanceof String next && model.indexOf(next) != null) {
+                    entity.set("waitingKind", null);
+                    entity.set("waitingBlock", null);
                     enter(next, entity, ctx, now);
                     return;
                 }
-                // Boolean false (or non-block results) fall through to normal next routing —
-                // soft-hold without a wake path would stall the entity for the whole horizon.
+                if (out instanceof Boolean b && !b) {
+                    Integer idx = model.indexOf(block.id());
+                    entity.set("waitingBlock", block.id());
+                    entity.set("waitingKind", "custom");
+                    if (idx != null) {
+                        ctx.calendar.schedule(
+                                now + Math.max(1L, (long) model.ticksPerMinute()),
+                                EventKinds.HOLD_CHECK,
+                                entity.id(),
+                                idx,
+                                0L
+                        );
+                    }
+                    return;
+                }
             } catch (Exception ignored) {
                 // fall through to normal routing
             }
         }
+        entity.set("waitingKind", null);
+        entity.set("waitingBlock", null);
         enter(resolveNext(block, entity, ctx), entity, ctx, now);
     }
 
@@ -722,7 +747,7 @@ public final class Replication {
         }
         if (p instanceof String s && !s.isBlank()) {
             try {
-                Object v = evalCel(s, entity, ctx);
+                Object v = evalCel(s, entity, ctx, 0L);
                 if (v instanceof Number n) {
                     return n.intValue();
                 }
@@ -981,7 +1006,7 @@ public final class Replication {
     private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
         if (block.conditionCel() != null && !block.conditionCel().isBlank()) {
             try {
-                Object out = evalCel(block.conditionCel(), entity, ctx);
+                Object out = evalCel(block.conditionCel(), entity, ctx, 0L);
                 if (out instanceof Boolean b) {
                     if (b && block.nextCandidates() != null && !block.nextCandidates().isEmpty()) {
                         return block.nextCandidates().getFirst();
@@ -1039,7 +1064,7 @@ public final class Replication {
                 && !cel.startsWith("dist.")
                 && !cel.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
             try {
-                Object v = evalCel(cel, entity, ctx);
+                Object v = evalCel(cel, entity, ctx, 0L);
                 minutes = v instanceof Number n ? n.doubleValue() : ctx.params.getOrDefault("serviceMeanMin", 1.0);
             } catch (Exception ex) {
                 minutes = ctx.params.getOrDefault("serviceMeanMin", 1.0);
@@ -1051,22 +1076,120 @@ public final class Replication {
         return Math.max(1L, Math.round(minutes * model.ticksPerMinute()));
     }
 
+    private static final Set<String> CEL_RESERVED = Set.of(
+            "true", "false", "null", "in", "as", "break", "const", "continue", "else",
+            "for", "function", "if", "import", "let", "loop", "package", "namespace",
+            "return", "var", "void", "while", "context", "self", "parent", "input", "payload"
+    );
+
     /**
-     * Evaluate sim CEL with entity attributes and scenario params under {@code context}/{@code input}
-     * (and also as {@code payload.*} for filter-style expressions).
+     * Evaluate sim CEL with entity attributes and scenario params under {@code context}/{@code input}.
+     * Bare identifiers ({@code tons > 50}) are rewritten to {@code context.tons > 50} so authors
+     * need not prefix every attribute. {@code now} is the current tick.
      */
-    private Object evalCel(String expression, Entity entity, Ctx ctx) {
-        Map<String, Object> vars = new LinkedHashMap<>(ctx.params);
+    private Object evalCel(String expression, Entity entity, Ctx ctx, long now) {
+        Map<String, Object> vars = new LinkedHashMap<>();
+        for (var e : ctx.params.entrySet()) {
+            vars.put(e.getKey(), e.getValue());
+        }
         if (entity != null) {
-            vars.putAll(entity.attrs());
+            for (var e : entity.attrs().entrySet()) {
+                vars.put(e.getKey(), normalizeCelValue(e.getValue()));
+            }
             vars.put("entityType", entity.typeId());
-            vars.put("entityId", entity.id());
+            vars.put("entityId", (double) entity.id());
         }
+        // CEL dyn compares cleanly with doubles (int literals + Integer attrs otherwise fail at runtime).
+        vars.put("now", (double) now);
+        String qualified = qualifyBareIdents(expression, "context");
         try {
-            return model.expressionEngine().evaluate(expression, null, vars);
+            return model.expressionEngine().evaluate(qualified, null, vars);
         } catch (Exception primary) {
-            return model.expressionEngine().evaluateWithPayload(expression, vars);
+            String payloadExpr = qualifyBareIdents(expression, "payload");
+            try {
+                return model.expressionEngine().evaluateWithPayload(payloadExpr, vars);
+            } catch (Exception ignored) {
+                throw primary instanceof RuntimeException re ? re : new RuntimeException(primary);
+            }
         }
+    }
+
+    private static Object normalizeCelValue(Object value) {
+        if (value instanceof Number n) {
+            return n.doubleValue();
+        }
+        return value;
+    }
+
+    /**
+     * Prefix bare CEL identifiers with {@code prefix.} unless already qualified or reserved.
+     * Skips content inside single- or double-quoted string literals.
+     */
+    static String qualifyBareIdents(String expression, String prefix) {
+        if (expression == null || expression.isBlank()) {
+            return expression;
+        }
+        StringBuilder out = new StringBuilder(expression.length() + 16);
+        boolean inSingle = false;
+        boolean inDouble = false;
+        for (int i = 0; i < expression.length(); ) {
+            char c = expression.charAt(i);
+            if (inSingle) {
+                out.append(c);
+                if (c == '\\' && i + 1 < expression.length()) {
+                    out.append(expression.charAt(++i));
+                } else if (c == '\'') {
+                    inSingle = false;
+                }
+                i++;
+                continue;
+            }
+            if (inDouble) {
+                out.append(c);
+                if (c == '\\' && i + 1 < expression.length()) {
+                    out.append(expression.charAt(++i));
+                } else if (c == '"') {
+                    inDouble = false;
+                }
+                i++;
+                continue;
+            }
+            if (c == '\'') {
+                inSingle = true;
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (c == '"') {
+                inDouble = true;
+                out.append(c);
+                i++;
+                continue;
+            }
+            if (Character.isLetter(c) || c == '_') {
+                int start = i;
+                i++;
+                while (i < expression.length()) {
+                    char n = expression.charAt(i);
+                    if (Character.isLetterOrDigit(n) || n == '_') {
+                        i++;
+                    } else {
+                        break;
+                    }
+                }
+                String ident = expression.substring(start, i);
+                boolean afterDot = start > 0 && expression.charAt(start - 1) == '.';
+                if (!afterDot && !CEL_RESERVED.contains(ident)) {
+                    out.append(prefix).append('.').append(ident);
+                } else {
+                    out.append(ident);
+                }
+                continue;
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
     }
 
     private static String zoneOf(CompiledSimModel.BlockDef block) {

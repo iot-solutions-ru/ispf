@@ -7,7 +7,8 @@ import java.util.PriorityQueue;
 
 /**
  * Capacity pool with priority waiters (higher {@code priority} first, then FIFO) and
- * all-or-nothing seize.
+ * all-or-nothing seize. On release, waiters are packed in that order: a request that
+ * does not fit is skipped so a later smaller request can run (anti-HOL for multi-unit).
  */
 public final class ResourcePool {
     private final String id;
@@ -111,13 +112,17 @@ public final class ResourcePool {
 
     /**
      * Release units and start waiters that now fit. Returns entity ids that obtained resources.
+     * <p>
+     * Discipline: sort by priority desc, then FIFO {@code seq}. Grant every waiter that fits in
+     * that order (packing). A large head that does not fit does <em>not</em> block later waiters
+     * that do fit — intentional anti-HOL for multi-unit requests. Within one priority, FIFO order
+     * of consideration is preserved.
      */
     public List<Started> release(int units, long now) {
         advanceTime(now);
         available = Math.min(capacity, available + units);
         seizedNow = Math.max(0, seizedNow - units);
         List<Started> started = new ArrayList<>();
-        // Drain + requeue so a large head-of-line request cannot starve smaller waiters forever.
         if (waiters.isEmpty()) {
             return started;
         }

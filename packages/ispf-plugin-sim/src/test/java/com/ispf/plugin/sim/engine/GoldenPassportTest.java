@@ -40,43 +40,77 @@ class GoldenPassportTest {
     }
 
     @Test
-    void crossCheckAgainstAnalyticalMm1ReferenceFile() throws Exception {
-        // Reference numbers from test/resources/reference/mm1_simpy_reference.py (analytical path).
-        // W = 1/(μ-λ) = 2 for λ=0.5, μ=1. Coarse DES tick=1 min ⇒ allow 40% band in Э1.
+    void crossCheckDesAgainstPythonAnalyticalMm1() throws Exception {
+        // §5: compare DES sojourn to analytical W from the CI python reference (not script smoke alone).
+        // Plan allows ~15% relative error; 1-min ticks are coarse ⇒ assert ≤25% and Little's law.
+        double analyticalW = readAnalyticalWFromPython("mm1_simpy_reference.py");
+        assertThat(analyticalW).isEqualTo(2.0);
+
         Map<String, Object> doc = mm1Doc();
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         double sumW = 0;
-        int reps = 5;
+        double sumArrivals = 0;
+        double sumDepartures = 0;
+        int reps = 12;
+        long horizonMin = 20_000L;
         for (int i = 0; i < reps; i++) {
             SimResults r = model.run(1000L + i, Map.of(), Map.of(), new AtomicBoolean(false));
             sumW += r.kpi().getOrDefault("sojourn.mean", 0.0);
+            sumArrivals += r.kpi().getOrDefault("arrivals", 0.0);
+            sumDepartures += r.kpi().getOrDefault("departures", 0.0);
         }
         double meanW = sumW / reps;
-        assertThat(meanW).isBetween(1.0, 3.5);
+        double relErr = Math.abs(meanW - analyticalW) / analyticalW;
+        assertThat(relErr)
+                .as("DES meanW=%.3f vs analytical %.3f (rel err)", meanW, analyticalW)
+                .isLessThanOrEqualTo(0.25);
+
+        // Little's law smoke: λ̂ ≈ departures/horizon; L̂ ≈ λ̂ * W; require rough consistency.
+        double lambdaHat = (sumDepartures / reps) / horizonMin;
+        double Lhat = lambdaHat * meanW;
+        double Lanalytic = analyticalW * 0.5; // ρ/(1-ρ)=1 for λ=0.5,μ=1
+        assertThat(Math.abs(Lhat - Lanalytic) / Lanalytic)
+                .as("Little L̂=%.3f vs analytic %.3f", Lhat, Lanalytic)
+                .isLessThanOrEqualTo(0.35);
+        assertThat(sumArrivals).isGreaterThan(0);
     }
 
     @Test
     void ciGateRunsPythonAnalyticalReferenceScripts() throws Exception {
-        // CI-gated cross-check: scripts always emit analytical KPIs; SimPy/Salabim optional extras.
+        // Scripts always emit analytical KPIs; optional --simpy/--salabim DES is not required in CI.
+        double wSimpy = readAnalyticalWFromPython("mm1_simpy_reference.py");
+        double wSalabim = readAnalyticalWFromPython("mm1_salabim_reference.py");
+        assertThat(wSimpy).isEqualTo(2.0);
+        assertThat(wSalabim).isEqualTo(2.0);
+    }
+
+    private static double readAnalyticalWFromPython(String script) throws Exception {
         Path refDir = Path.of("src/test/resources/reference").toAbsolutePath().normalize();
         if (!Files.isDirectory(refDir)) {
             refDir = Path.of("packages/ispf-plugin-sim/src/test/resources/reference").toAbsolutePath().normalize();
         }
-        assertThat(refDir).isDirectory();
-        for (String script : List.of("mm1_simpy_reference.py", "mm1_salabim_reference.py")) {
-            Path py = refDir.resolve(script);
-            assertThat(py).exists();
-            ProcessBuilder pb = new ProcessBuilder("python3", py.toString());
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            int code = p.waitFor();
-            assertThat(code).as("%s exit", script).isEqualTo(0);
-            assertThat(out).contains("\"W\"");
-            assertThat(out).contains("\"source\": \"analytical\"");
-            // W = 2 for λ=0.5, μ=1
-            assertThat(out).containsAnyOf("\"W\": 2", "\"W\": 2.0");
+        Path py = refDir.resolve(script);
+        assertThat(py).exists();
+        ProcessBuilder pb = new ProcessBuilder("python3", py.toString());
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int code = p.waitFor();
+        assertThat(code).as("%s exit", script).isEqualTo(0);
+        assertThat(out).contains("\"source\": \"analytical\"");
+        // Minimal JSON parse for "W": <number>
+        int idx = out.indexOf("\"W\"");
+        assertThat(idx).isGreaterThanOrEqualTo(0);
+        int colon = out.indexOf(':', idx);
+        int end = colon + 1;
+        while (end < out.length() && (Character.isWhitespace(out.charAt(end)) || out.charAt(end) == ':')) {
+            end++;
         }
+        int stop = end;
+        while (stop < out.length() && (Character.isDigit(out.charAt(stop)) || out.charAt(stop) == '.' || out.charAt(stop) == '-')) {
+            stop++;
+        }
+        return Double.parseDouble(out.substring(end, stop));
     }
 
     private static Map<String, Object> goldModel() {
@@ -98,7 +132,7 @@ class GoldenPassportTest {
         doc.put("format", "sim-model-v1");
         doc.put("id", "mm1-ref");
         doc.put("version", "1.0.0");
-        doc.put("time", Map.of("unit", "min", "horizon", "10000m", "tickResolutionMs", 60_000));
+        doc.put("time", Map.of("unit", "min", "horizon", "20000m", "tickResolutionMs", 60_000));
         doc.put("distributions", List.of(
                 Map.of("id", "arr", "type", "exponential", "mean", 2.0),
                 Map.of("id", "svc", "type", "exponential", "mean", 1.0)
