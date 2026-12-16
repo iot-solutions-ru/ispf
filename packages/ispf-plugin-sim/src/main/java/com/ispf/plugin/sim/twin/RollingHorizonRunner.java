@@ -12,27 +12,32 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntFunction;
 
 /**
- * Executes a {@link RollingHorizonPlan} as <strong>independent seeded replications</strong>
- * — one {@link Replication#run} per window, each starting at model time 0 with the compiled
- * model horizon (not the window duration).
+ * Executes a {@link RollingHorizonPlan} with per-window horizon override and optional
+ * warm-start: each window's DES horizon is {@link RollingHorizonWindow#durationMinutes()},
+ * and end-of-window store levels (plus resource capacities as {@code {id}Count} params)
+ * seed the next window's {@code initState}/{@code params}.
  * <p>
- * Window {@code durationMinutes} / {@code startOffsetMinutes} are schedule metadata and
- * seed mix inputs only in this foundation; end-of-window state is <strong>not</strong>
- * carried into the next window. True rolling-horizon (window duration override + warm-start)
- * needs DES run-control changes beyond this library slice — see {@code docs/en/sim/e5-status.md}.
+ * Model time still restarts at 0 each window (no calendar wall-clock sync). When both
+ * warm-start carry and live-state inputs are present, live fills missing keys and
+ * warm-start wins on collisions (so a repeated snapshot cannot wipe carried stores).
  */
 public final class RollingHorizonRunner {
 
     private final CompiledSimModel model;
+    private final boolean warmStart;
 
     public RollingHorizonRunner(CompiledSimModel model) {
+        this(model, true);
+    }
+
+    public RollingHorizonRunner(CompiledSimModel model, boolean warmStart) {
         this.model = model;
+        this.warmStart = warmStart;
     }
 
     /**
-     * Runs each window as an independent replication; {@code liveStateAtWindow} may return null
-     * to use model defaults only. Does not truncate to {@link RollingHorizonWindow#durationMinutes()}
-     * or chain store/entity state across windows.
+     * Runs each window with horizon = window {@code durationMinutes}.
+     * When warm-start is enabled, window {@code i+1} inherits store/resource state from window {@code i}.
      */
     public List<WindowRunResult> run(
             RollingHorizonPlan plan,
@@ -41,6 +46,7 @@ public final class RollingHorizonRunner {
     ) {
         List<WindowRunResult> results = new ArrayList<>();
         Replication replication = new Replication(model);
+        WarmStartState carry = null;
         for (int i = 0; i < plan.windowCount(); i++) {
             if (cancel != null && cancel.get()) {
                 break;
@@ -49,15 +55,41 @@ public final class RollingHorizonRunner {
             LiveStateMapper.LiveStateRunInputs inputs = liveStateAtWindow != null
                     ? liveStateAtWindow.apply(i)
                     : null;
-            Map<String, Double> params = inputs != null ? inputs.params() : Map.of();
-            Map<String, Object> init = inputs != null ? inputs.initState() : Map.of();
-            SimResults sim = replication.run(seed, params, init, cancel);
-            results.add(new WindowRunResult(i, plan.window(i), seed, sim));
+            Map<String, Double> liveParams = inputs != null ? inputs.params() : Map.of();
+            Map<String, Object> liveInit = inputs != null ? inputs.initState() : Map.of();
+            boolean usedCarry = warmStart && carry != null && !carry.isEmpty();
+            Map<String, Double> params;
+            Map<String, Object> init;
+            if (usedCarry) {
+                // Carry wins on collisions so a repeated live snapshot cannot wipe stores.
+                WarmStartState merged = carry.mergeOverlay(liveParams, liveInit);
+                params = merged.params();
+                init = merged.initState();
+            } else {
+                params = liveParams;
+                init = liveInit;
+            }
+            double horizonMinutes = plan.window(i).durationMinutes();
+            SimResults sim = replication.run(seed, params, init, cancel, null, horizonMinutes);
+            results.add(new WindowRunResult(i, plan.window(i), seed, sim, usedCarry));
+            if (warmStart) {
+                carry = WarmStartState.fromResults(sim);
+            }
         }
         return List.copyOf(results);
     }
 
-    public record WindowRunResult(int windowIndex, RollingHorizonWindow window, long forecastSeed, SimResults results) {
+    public record WindowRunResult(
+            int windowIndex,
+            RollingHorizonWindow window,
+            long forecastSeed,
+            SimResults results,
+            boolean warmStarted
+    ) {
+
+        public WindowRunResult(int windowIndex, RollingHorizonWindow window, long forecastSeed, SimResults results) {
+            this(windowIndex, window, forecastSeed, results, false);
+        }
 
         public Map<String, Object> summaryStub() {
             Map<String, Object> out = new LinkedHashMap<>();
@@ -66,7 +98,9 @@ public final class RollingHorizonRunner {
             out.put("startOffsetMinutes", window.startOffsetMinutes());
             out.put("durationMinutes", window.durationMinutes());
             out.put("kpi", results.kpi());
-            out.put("independentSeededRun", true);
+            out.put("horizonTicks", results.horizonTicks());
+            out.put("warmStarted", warmStarted);
+            out.put("independentSeededRun", !warmStarted);
             return Map.copyOf(out);
         }
     }

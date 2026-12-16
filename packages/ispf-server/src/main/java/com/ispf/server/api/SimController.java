@@ -8,6 +8,7 @@ import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunSessionRegistry;
+import com.ispf.server.sim.SimTwinService;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,7 @@ public class SimController {
     private final SimModelService modelService;
     private final SimExperimentService experimentService;
     private final SimExperimentDesignService experimentDesignService;
+    private final SimTwinService twinService;
     private final ObjectAccessService objectAccessService;
     private final SimRunSessionRegistry sessionRegistry;
     private TenantScopeService tenantScopeService;
@@ -48,12 +50,14 @@ public class SimController {
             SimModelService modelService,
             SimExperimentService experimentService,
             SimExperimentDesignService experimentDesignService,
+            SimTwinService twinService,
             ObjectAccessService objectAccessService,
             SimRunSessionRegistry sessionRegistry
     ) {
         this.modelService = modelService;
         this.experimentService = experimentService;
         this.experimentDesignService = experimentDesignService;
+        this.twinService = twinService;
         this.objectAccessService = objectAccessService;
         this.sessionRegistry = sessionRegistry;
     }
@@ -297,6 +301,57 @@ public class SimController {
         }
     }
 
+    /**
+     * Map a live-state snapshot through a twin mapping document.
+     * Body: {@code mapping}, {@code snapshot}; optional {@code modelPath} for ACL.
+     */
+    @PostMapping("/twin/map")
+    public Map<String, Object> twinMapLiveState(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        requireReadStub(body, authentication);
+        try {
+            return twinService.mapLiveState(canonicalizeModelPath(body, authentication));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Run a rolling-horizon schedule (per-window duration + optional warm-start).
+     * Body: {@code plan}; {@code modelPath} OR {@code document}; optional mapping/snapshot, {@code warmStart}.
+     */
+    @PostMapping("/twin/rolling-horizon")
+    public Map<String, Object> twinRollingHorizon(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        requireWriteStub(body, authentication);
+        try {
+            return twinService.runRollingHorizon(canonicalizeModelPath(body, authentication));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Compare forecast vs fact KPI rows (MES plan/fact stub).
+     * Body: {@code forecast[]}, {@code fact[]}; optional {@code spec}, {@code modelPath}.
+     */
+    @PostMapping("/twin/plan-fact")
+    public Map<String, Object> twinPlanFact(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        requireReadStub(body, authentication);
+        try {
+            return twinService.comparePlanFact(canonicalizeModelPath(body, authentication));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
     @PostMapping("/experiments")
     public Map<String, Object> startExperiment(
             @RequestBody StartExperimentRequest request,
@@ -427,6 +482,54 @@ public class SimController {
         String canonical = canonicalPath(modelPath, authentication);
         requireScope(canonical, authentication);
         objectAccessService.requireWrite(canonical, authentication);
+    }
+
+    /** Stub write endpoints: always require auth; when {@code modelPath} is present, same write ACL. */
+    private void requireWriteStub(Map<String, Object> body, Authentication authentication) {
+        requireAuthenticated(authentication);
+        Object rawPath = body != null ? body.get("modelPath") : null;
+        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
+            String canonical = canonicalPath(modelPath, authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireWrite(canonical, authentication);
+        }
+    }
+
+    /** Twin read endpoints: always require auth; when {@code modelPath} is present, read ACL. */
+    private void requireReadStub(Map<String, Object> body, Authentication authentication) {
+        requireAuthenticated(authentication);
+        Object rawPath = body != null ? body.get("modelPath") : null;
+        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
+            String canonical = canonicalPath(modelPath, authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireRead(canonical, authentication);
+        }
+    }
+
+    private static void requireAuthenticated(Authentication authentication) {
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+    }
+
+    /** Rewrites {@code modelPath} to canonical form when tenant virtual roots are active. */
+    private Map<String, Object> canonicalizeModelPath(Map<String, Object> body, Authentication authentication) {
+        if (body == null) {
+            return Map.of();
+        }
+        Object rawPath = body.get("modelPath");
+        if (!(rawPath instanceof String modelPath) || modelPath.isBlank()) {
+            return body;
+        }
+        String canonical = canonicalPath(modelPath, authentication);
+        if (canonical.equals(modelPath)) {
+            return body;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(body);
+        copy.put("modelPath", canonical);
+        return copy;
     }
 
     private String canonicalPath(String path, Authentication authentication) {

@@ -11,12 +11,25 @@ import java.util.Objects;
  */
 public final class LiveStateMapper {
 
+    public static final String DEFAULT_INIT_TARGET_SUFFIX = ".tons";
+
     private final List<ParameterBinding> parameters;
     private final List<InitStoreBinding> initStores;
+    /** Suffix appended to storeId for {@link #initMapRows} (default {@code .tons}). */
+    private final String initTargetSuffix;
 
     public LiveStateMapper(List<ParameterBinding> parameters, List<InitStoreBinding> initStores) {
+        this(parameters, initStores, DEFAULT_INIT_TARGET_SUFFIX);
+    }
+
+    public LiveStateMapper(
+            List<ParameterBinding> parameters,
+            List<InitStoreBinding> initStores,
+            String initTargetSuffix
+    ) {
         this.parameters = List.copyOf(parameters);
         this.initStores = List.copyOf(initStores);
+        this.initTargetSuffix = normalizeSuffix(initTargetSuffix);
     }
 
     public List<ParameterBinding> parameters() {
@@ -25,6 +38,10 @@ public final class LiveStateMapper {
 
     public List<InitStoreBinding> initStores() {
         return initStores;
+    }
+
+    public String initTargetSuffix() {
+        return initTargetSuffix;
     }
 
     @SuppressWarnings("unchecked")
@@ -48,7 +65,17 @@ public final class LiveStateMapper {
                 }
             }
         }
-        return new LiveStateMapper(params, inits);
+        String suffix = DEFAULT_INIT_TARGET_SUFFIX;
+        Object rawSuffix = doc.containsKey("initTargetSuffix")
+                ? doc.get("initTargetSuffix")
+                : doc.get("initTarget");
+        if (rawSuffix != null) {
+            suffix = String.valueOf(rawSuffix).trim();
+            if (suffix.isEmpty() || "null".equals(suffix)) {
+                throw new IllegalArgumentException("initTargetSuffix must be non-blank");
+            }
+        }
+        return new LiveStateMapper(params, inits, suffix);
     }
 
     /** Produces merged run inputs for {@link com.ispf.plugin.sim.engine.Replication#run}. */
@@ -74,9 +101,8 @@ public final class LiveStateMapper {
 
     /**
      * Builds {@code sim-model-v1} {@code init.map} rows for model compilation overlays.
-     * <p>
-     * Targets use the Store mass field suffix {@code .tons} hardcoded for this foundation
-     * ({@code storeId + ".tons"}). Other store fields / units are not configurable here yet.
+     * Target = {@code storeId + effectiveSuffix} where effectiveSuffix is per-binding override
+     * or the mapper {@link #initTargetSuffix()} (default {@code .tons}).
      */
     public List<Map<String, Object>> initMapRows(LiveStateSnapshot snapshot) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -86,11 +112,56 @@ public final class LiveStateMapper {
                 continue;
             }
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("target", binding.storeId() + ".tons");
+            row.put("target", binding.initMapTarget(initTargetSuffix));
             row.put("value", v);
             rows.add(row);
         }
         return List.copyOf(rows);
+    }
+
+    /**
+     * Reports how many mapping bindings resolved against the snapshot.
+     * {@code coveragePct} = 100 * bound / total (0 when no bindings).
+     */
+    public CompletenessReport completeness(LiveStateSnapshot snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        List<String> bound = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (ParameterBinding binding : parameters) {
+            String label = "param:" + binding.paramName();
+            if (binding.resolve(snapshot) != null) {
+                bound.add(label);
+            } else {
+                missing.add(label);
+            }
+        }
+        for (InitStoreBinding binding : initStores) {
+            String label = "store:" + binding.storeId();
+            if (binding.resolve(snapshot) != null) {
+                bound.add(label);
+            } else {
+                missing.add(label);
+            }
+        }
+        int total = bound.size() + missing.size();
+        double coveragePct = total == 0 ? 0.0 : (100.0 * bound.size() / total);
+        return new CompletenessReport(coveragePct, List.copyOf(missing), List.copyOf(bound), total);
+    }
+
+    public record CompletenessReport(
+            double coveragePct,
+            List<String> missing,
+            List<String> bound,
+            int totalBindings
+    ) {
+        public Map<String, Object> toMap() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("coveragePct", coveragePct);
+            out.put("missing", missing);
+            out.put("bound", bound);
+            out.put("totalBindings", totalBindings);
+            return Map.copyOf(out);
+        }
     }
 
     public record LiveStateRunInputs(Map<String, Double> params, Map<String, Object> initState) {
@@ -188,22 +259,39 @@ public final class LiveStateMapper {
         }
     }
 
-    public record InitStoreBinding(String storeId, SourceBinding source) {
+    public record InitStoreBinding(String storeId, SourceBinding source, String targetSuffix) {
+
+        public InitStoreBinding(String storeId, SourceBinding source) {
+            this(storeId, source, null);
+        }
 
         static InitStoreBinding parse(Map<String, Object> doc) {
             Object storeRaw = doc.containsKey("storeId") ? doc.get("storeId") : doc.get("toStore");
             String storeId = requireText(storeRaw, "storeId");
+            String suffix = null;
+            Object rawSuffix = doc.get("targetSuffix");
+            if (rawSuffix != null) {
+                suffix = String.valueOf(rawSuffix).trim();
+                if (suffix.isEmpty() || "null".equals(suffix)) {
+                    throw new IllegalArgumentException("targetSuffix must be non-blank");
+                }
+            }
             Map<String, Object> from;
             if (doc.get("from") instanceof Map<?, ?> nested) {
                 from = new LinkedHashMap<>((Map<String, Object>) nested);
             } else {
                 from = new LinkedHashMap<>(doc);
             }
-            return new InitStoreBinding(storeId, SourceBinding.parse(from));
+            return new InitStoreBinding(storeId, SourceBinding.parse(from), suffix);
         }
 
         Double resolve(LiveStateSnapshot snapshot) {
             return source.resolve(snapshot);
+        }
+
+        String initMapTarget(String mapperDefaultSuffix) {
+            String suffix = targetSuffix != null ? targetSuffix : mapperDefaultSuffix;
+            return storeId + normalizeSuffix(suffix);
         }
     }
 
@@ -214,6 +302,17 @@ public final class LiveStateMapper {
         String s = String.valueOf(raw).trim();
         if (s.isEmpty() || "null".equals(s)) {
             throw new IllegalArgumentException(fieldName + " must be non-blank");
+        }
+        return s;
+    }
+
+    static String normalizeSuffix(String suffix) {
+        if (suffix == null || suffix.isBlank()) {
+            return DEFAULT_INIT_TARGET_SUFFIX;
+        }
+        String s = suffix.trim();
+        if (!s.startsWith(".")) {
+            s = "." + s;
         }
         return s;
     }

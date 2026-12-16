@@ -204,7 +204,7 @@ public final class CompiledSimModel {
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
-        return run(seed, params, initState, cancel, null);
+        return run(seed, params, initState, cancel, null, null);
     }
 
     public SimResults run(
@@ -214,7 +214,21 @@ public final class CompiledSimModel {
             AtomicBoolean cancel,
             RunControl runControl
     ) {
-        return new Replication(this).run(seed, params, initState, cancel, runControl);
+        return run(seed, params, initState, cancel, runControl, null);
+    }
+
+    /**
+     * @param horizonMinutes optional per-run horizon override in model minutes (see {@link Replication#run})
+     */
+    public SimResults run(
+            long seed,
+            Map<String, Double> params,
+            Map<String, Object> initState,
+            AtomicBoolean cancel,
+            RunControl runControl,
+            Double horizonMinutes
+    ) {
+        return new Replication(this).run(seed, params, initState, cancel, runControl, horizonMinutes);
     }
 
     /** One flow block. */

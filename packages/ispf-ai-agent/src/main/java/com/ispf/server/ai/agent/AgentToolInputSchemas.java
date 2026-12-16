@@ -1085,6 +1085,37 @@ public final class AgentToolInputSchemas {
                 req("appId"),
                 true
         ));
+        catalog.put("sim_map_live_state", objectSchema(
+                props(
+                        "mapping", objectProp("Live-state mapping document (parameters / initStores)"),
+                        "snapshot", objectProp("Live-state snapshot (object-tree or table)"),
+                        "modelPath", stringProp("Optional sim-model path for ACL")
+                ),
+                req("mapping", "snapshot"),
+                true
+        ));
+        catalog.put("sim_run_rolling_horizon", objectSchema(
+                props(
+                        "plan", objectProp("RollingHorizonPlan document (windows, baseSeed)"),
+                        "modelPath", stringProp("Sim-model object path (or omit when document is set)"),
+                        "document", objectProp("Inline sim-model-v1 document"),
+                        "mapping", objectProp("Optional live-state mapping"),
+                        "snapshot", objectProp("Optional live-state snapshot"),
+                        "warmStart", booleanProp("Carry store/resource state between windows (default true)")
+                ),
+                req("plan"),
+                true
+        ));
+        catalog.put("sim_compare_plan_fact", objectSchema(
+                props(
+                        "forecast", arrayProp("Planned KPI rows [{kpiId, value, uom?}]"),
+                        "fact", arrayProp("Actual KPI rows [{kpiId, value, uom?}]"),
+                        "spec", objectProp("Optional {relativeTolerance, absoluteTolerance}"),
+                        "modelPath", stringProp("Optional sim-model path for ACL")
+                ),
+                req("forecast", "fact"),
+                true
+        ));
         catalog.put("update_workflow_status", objectSchema(
                 props(
                         "path", stringProp("Object tree path"),

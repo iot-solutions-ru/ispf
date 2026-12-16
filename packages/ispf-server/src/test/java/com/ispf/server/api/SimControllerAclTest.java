@@ -6,6 +6,7 @@ import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunSessionRegistry;
+import com.ispf.server.sim.SimTwinService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ class SimControllerAclTest {
     private SimModelService modelService;
     private SimExperimentService experimentService;
     private SimExperimentDesignService experimentDesignService;
+    private SimTwinService twinService;
     private ObjectAccessService objectAccessService;
     private SimRunSessionRegistry sessionRegistry;
     private SimController controller;
@@ -47,12 +49,14 @@ class SimControllerAclTest {
         modelService = mock(SimModelService.class);
         experimentService = mock(SimExperimentService.class);
         experimentDesignService = mock(SimExperimentDesignService.class);
+        twinService = mock(SimTwinService.class);
         objectAccessService = mock(ObjectAccessService.class);
         sessionRegistry = mock(SimRunSessionRegistry.class);
         controller = new SimController(
                 modelService,
                 experimentService,
                 experimentDesignService,
+                twinService,
                 objectAccessService,
                 sessionRegistry);
         operator = new UsernamePasswordAuthenticationToken("operator", "n/a", List.of());
@@ -269,6 +273,32 @@ class SimControllerAclTest {
     void calibrationRequiresWriteWhenModelPathPresent() {
         denyWrite(CLOSED);
         assertForbidden(() -> controller.calibration(Map.of("modelPath", CLOSED), operator));
+    }
+
+    @Test
+    void twinMapRequiresReadWhenModelPathPresent() {
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.twinMapLiveState(
+                Map.of("modelPath", CLOSED, "mapping", Map.of(), "snapshot", Map.of()), operator));
+        verify(twinService, never()).mapLiveState(any());
+    }
+
+    @Test
+    void twinRollingHorizonRequiresWriteWhenModelPathPresent() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.twinRollingHorizon(
+                Map.of("modelPath", CLOSED, "plan", Map.of("windows", List.of())), operator));
+        verify(twinService, never()).runRollingHorizon(any());
+    }
+
+    @Test
+    void twinPlanFactRequiresAuthentication() {
+        assertThatThrownBy(() -> controller.twinPlanFact(
+                Map.of("forecast", List.of(), "fact", List.of()), null))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(twinService, never()).comparePlanFact(any());
     }
 
     @Test

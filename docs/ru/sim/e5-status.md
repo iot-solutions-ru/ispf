@@ -1,41 +1,37 @@
 # ISPF Sim Э5 — digital twin connector (честно)
 
-Э5 добавляет **библиотечные** hooks в `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`): live-state mapping, **расписание** rolling horizon и интерфейс план/факт MES. **Отраслевой Java** в ядро `ispf-server` **не** добавляется.
+Э5 добавляет hooks цифрового двойника в `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) и тонкие серверные фасады (`SimTwinService`, `/api/v1/sim/twin/*`, agent tools). **Отраслевой / ERP Java** в ядро `ispf-server` **не** добавляется.
 
 ## Реализовано
 
 | Область | Содержимое |
 |---------|------------|
-| **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок object-tree или таблицы → `params` и `initState`. Неизвестный `format` и пустые поля mapping отклоняются. `initMapRows` всегда пишет `storeId + ".tons"`. |
-| **Rolling horizon (расписание + независимые прогоны)** | `RollingHorizonPlan`, `RollingHorizonRunner` — окна, re-seed прогноза, hook live-state по индексу окна. |
-| **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%); `docs/ru/sim/mes-plan-fact-compare-stub.md`. |
-| **Тесты** | `LiveStateMapperTest`, `RollingHorizonPlanTest`, `PlanFactKpiComparatorTest`. |
+| **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
+| **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
+| **Init target** | `initTarget` / `initTargetSuffix` (по умолчанию `.tons`); override `targetSuffix` на store. |
+| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. |
+| **Horizon override** | Перегрузка `Replication#run(..., horizonMinutes)`. |
+| **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%). |
+| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` + ACL. |
+| **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact`. |
+| **Тесты** | `LiveStateMapperTest`, `RollingHorizonPlanTest`, `PlanFactKpiComparatorTest`, ACL twin. |
 
 ## Rolling horizon — честно
 
-`RollingHorizonRunner` делает **N независимых прогонов с разными сидами**, а не настоящий скользящий горизонт с переносом состояния:
-
-| Ожидание | Факт в Э5 |
-|----------|-----------|
-| Длительность окна задаёт горизонт DES | **Нет** — каждый прогон на `horizonTicks` модели |
+| Ожидание | Факт |
+|----------|------|
+| Длительность окна задаёт горизонт DES | **Да** |
+| Состояние конца окна i → окно i+1 | **Да** при `warmStart=true`; warm-start **побеждает** повторный live snapshot |
 | Смещение окна двигает модельное время | **Нет** — каждый прогон с нуля |
-| Состояние конца окна i → окно i+1 | **Нет** |
-| `durationMinutes` / `startOffsetMinutes` | Метаданные расписания и mix для сида |
-
-Настоящий rolling horizon (override длительности + warm-start) потребует доработок `Replication` вне этого среза.
+| Синхронизация со сменами MES | **Нет** |
 
 ## Не заявлено / не сделано
 
 | Тема | Честность |
 |------|-----------|
-| **Адаптеры ERP заказчика** | **Не заявлены** — JSON поставляет интегратор. |
-| **AI agent tools** | **Не заявлены** — нет новых MCP/tools для twin/plan-fact. |
-| **Полнота** | Отчёт **только на уровне библиотеки**; прод-контур — bundle + historian + эксплуатация. |
-| **Опрос object-tree** | Нет фонового job ISPF; только push snapshot в библиотеку. |
-| **Синхронизация с календарём MES** | Смещения окон — минуты модели, не смены. |
-| **REST** | Нет `/api/v1/sim/twin/*` в этом срезе. |
-| **Сертифицированная точность** | Правила mapping задаёт интегратор. |
-| **Настоящий rolling horizon** | См. таблицу выше — только независимые seeded runs. |
+| **Адаптеры ERP** | JSON поставляет интегратор. |
+| **Опрос object-tree** | Нет фонового job ISPF. |
+| **Перенос сущностей/очередей** | Только уровни store и capacity ресурсов. |
 
 ## См. также
 

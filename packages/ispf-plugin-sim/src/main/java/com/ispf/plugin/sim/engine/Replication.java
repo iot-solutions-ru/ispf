@@ -38,7 +38,7 @@ public final class Replication {
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
-        return run(seed, params, initState, cancel, null);
+        return run(seed, params, initState, cancel, null, null);
     }
 
     public SimResults run(
@@ -47,6 +47,21 @@ public final class Replication {
             Map<String, Object> initState,
             AtomicBoolean cancel,
             RunControl runControl
+    ) {
+        return run(seed, params, initState, cancel, runControl, null);
+    }
+
+    /**
+     * @param horizonMinutes when non-null, overrides the compiled model horizon for this run
+     *                       ({@code round(horizonMinutes * ticksPerMinute)}); must be positive and finite
+     */
+    public SimResults run(
+            long seed,
+            Map<String, Double> params,
+            Map<String, Object> initState,
+            AtomicBoolean cancel,
+            RunControl runControl,
+            Double horizonMinutes
     ) {
         AtomicBoolean cancelled = cancel != null ? cancel : new AtomicBoolean(false);
         Map<String, Double> effective = new LinkedHashMap<>(model.defaultParams());
@@ -126,9 +141,10 @@ public final class Replication {
         long lastWeatherTick = 0L;
         boolean warmupCleared = model.warmupTicks() <= 0;
         EventCalendar.Event ev = new EventCalendar.Event();
+        final long horizon = resolveHorizonTicks(model, horizonMinutes);
         Ctx ctx = new Ctx(calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
                 zoneTrace, poseTrace, entityPassports, waitersBySignal, combineQueues, weather, effective, traceZones,
-                tracePoses, statecharts, runControl);
+                tracePoses, statecharts, runControl, horizon);
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
@@ -145,7 +161,6 @@ public final class Replication {
         final boolean hasWeather = weather != null;
         final long weatherStep = hasWeather ? Math.max(1L, (long) (60 * model.ticksPerMinute())) : 0L;
         final long warmupTicks = model.warmupTicks();
-        final long horizon = model.horizonTicks();
         while (!calendar.isEmpty() && !cancelled.get()) {
             if (runControl != null) {
                 runControl.awaitBetweenEvents(cancelled);
@@ -242,12 +257,26 @@ public final class Replication {
         for (var e : resourceQueueAtEnd.entrySet()) {
             entityStats.put("resource." + e.getKey() + ".queue", e.getValue());
         }
+        for (var e : pools.entrySet()) {
+            entityStats.put("resource." + e.getKey() + ".capacity", e.getValue().capacity());
+        }
         for (var e : storeTons.entrySet()) {
             entityStats.put("store." + e.getKey() + ".tons", e.getValue());
         }
 
         return new SimResults(seed, now, stats.eventsProcessed(), kpi, statisticsAtEnd, entityStats, zoneTrace,
                 model.modelSha256());
+    }
+
+    /** Resolves an optional per-run horizon override in model minutes. */
+    static long resolveHorizonTicks(CompiledSimModel model, Double horizonMinutes) {
+        if (horizonMinutes == null) {
+            return model.horizonTicks();
+        }
+        if (!Double.isFinite(horizonMinutes) || horizonMinutes <= 0.0) {
+            throw new IllegalArgumentException("horizonMinutes must be a positive finite number");
+        }
+        return Math.max(1L, Math.round(horizonMinutes * model.ticksPerMinute()));
     }
 
     private void scheduleNextArrival(Ctx ctx, CompiledSimModel.BlockDef source, long now) {
@@ -271,7 +300,7 @@ public final class Replication {
             ShiftCalendar cal = model.calendars().get(source.untilCalendar());
             if (cal != null && !cal.isOpen(now)) {
                 long retry = now + Math.max(1L, (long) model.ticksPerMinute());
-                if (retry <= model.horizonTicks()) {
+                if (retry <= ctx.horizonTicks) {
                     // arg1=-1 marks a calendar wake (must not create an entity).
                     ctx.calendar.schedule(retry, EventKinds.ARRIVAL, model.indexOf(source.id()), -1, 0L);
                 }
@@ -283,7 +312,7 @@ public final class Replication {
                 : Math.max(1e-9, -Math.log(Math.max(1e-16, r.nextDouble())) * meanMin);
         long dt = Math.max(1L, Math.round(minutes * model.ticksPerMinute()));
         long tick = now + dt;
-        if (tick <= model.horizonTicks()) {
+        if (tick <= ctx.horizonTicks) {
             ctx.calendar.schedule(tick, EventKinds.ARRIVAL, model.indexOf(source.id()));
         }
     }
@@ -349,7 +378,7 @@ public final class Replication {
         }
         int scheduled = 0;
         for (HistArrival ha : parsed.rows()) {
-            if (ha.tick() > model.horizonTicks()) {
+            if (ha.tick() > ctx.horizonTicks) {
                 continue;
             }
             // arg1 = original table row index (attrs); arg2 = tick echo.
@@ -373,7 +402,7 @@ public final class Replication {
             ShiftCalendar cal = source.untilCalendar() != null ? model.calendars().get(source.untilCalendar()) : null;
             if (cal != null && !cal.isOpen(now)) {
                 long retry = now + Math.max(1L, (long) model.ticksPerMinute());
-                if (retry <= model.horizonTicks()) {
+                if (retry <= ctx.horizonTicks) {
                     ctx.calendar.schedule(retry, EventKinds.ARRIVAL, model.indexOf(source.id()), -1, 0L);
                 }
                 return;
@@ -994,7 +1023,7 @@ public final class Replication {
         if (wake <= now) {
             wake = now + Math.max(1L, (long) model.ticksPerMinute());
         }
-        if (wake <= model.horizonTicks()) {
+        if (wake <= ctx.horizonTicks) {
             ctx.calendar.schedule(wake, EventKinds.RESOURCE_CALENDAR_WAKE, entityId, blockIdx, 0L);
         }
     }
@@ -1791,6 +1820,8 @@ public final class Replication {
         final boolean tracePoses;
         final Map<Integer, StatechartRuntime> statecharts;
         final RunControl runControl;
+        /** Effective horizon for this replication (compiled or per-run override). */
+        final long horizonTicks;
         long now;
 
         Ctx(
@@ -1813,7 +1844,8 @@ public final class Replication {
                 boolean traceZones,
                 boolean tracePoses,
                 Map<Integer, StatechartRuntime> statecharts,
-                RunControl runControl
+                RunControl runControl,
+                long horizonTicks
         ) {
             this.calendar = calendar;
             this.entities = entities;
@@ -1835,6 +1867,7 @@ public final class Replication {
             this.tracePoses = tracePoses;
             this.statecharts = statecharts;
             this.runControl = runControl;
+            this.horizonTicks = horizonTicks;
         }
     }
 }

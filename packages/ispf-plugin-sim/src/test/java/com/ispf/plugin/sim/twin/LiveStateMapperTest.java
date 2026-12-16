@@ -146,4 +146,68 @@ class LiveStateMapperTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("unsupported live-state format");
     }
+
+    @Test
+    void completenessReportsBoundAndMissingBindings() {
+        Map<String, Object> snapshot = Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of(
+                        Map.of("objectPath", "root.twin.plant", "variableName", "craneCount", "value", 2)
+                )
+        );
+        LiveStateMapper mapper = LiveStateMapper.fromDocument(Map.of(
+                "parameters", List.of(
+                        Map.of(
+                                "toParam", "craneCount",
+                                "from", Map.of("kind", "variable", "objectPath", "root.twin.plant", "variableName", "craneCount")
+                        ),
+                        Map.of(
+                                "toParam", "missingParam",
+                                "from", Map.of("kind", "variable", "objectPath", "root.twin.plant", "variableName", "nope")
+                        )
+                ),
+                "initStores", List.of(Map.of(
+                        "storeId", "yard",
+                        "from", Map.of("kind", "variable", "objectPath", "root.twin.yard", "variableName", "tons")
+                ))
+        ));
+        LiveStateMapper.CompletenessReport report = mapper.completeness(LiveStateSnapshot.fromDocument(snapshot));
+        assertThat(report.totalBindings()).isEqualTo(3);
+        assertThat(report.bound()).containsExactly("param:craneCount");
+        assertThat(report.missing()).containsExactly("param:missingParam", "store:yard");
+        assertThat(report.coveragePct()).isEqualTo(100.0 / 3.0);
+        assertThat(report.toMap()).containsKeys("coveragePct", "missing", "bound", "totalBindings");
+    }
+
+    @Test
+    void initMapTargetSuffixIsConfigurable() {
+        Map<String, Object> snapshot = Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of(
+                        Map.of("objectPath", "root.twin.yard", "variableName", "level", "value", 42)
+                )
+        );
+        LiveStateMapper mapper = LiveStateMapper.fromDocument(Map.of(
+                "initTargetSuffix", "level",
+                "initStores", List.of(Map.of(
+                        "storeId", "yard",
+                        "from", Map.of("kind", "variable", "objectPath", "root.twin.yard", "variableName", "level")
+                ))
+        ));
+        assertThat(mapper.initTargetSuffix()).isEqualTo(".level");
+        assertThat(mapper.initMapRows(LiveStateSnapshot.fromDocument(snapshot)))
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("target")).isEqualTo("yard.level"));
+
+        LiveStateMapper perBinding = LiveStateMapper.fromDocument(Map.of(
+                "initStores", List.of(Map.of(
+                        "storeId", "silo",
+                        "targetSuffix", "m3",
+                        "from", Map.of("kind", "variable", "objectPath", "root.twin.yard", "variableName", "level")
+                ))
+        ));
+        assertThat(perBinding.initMapRows(LiveStateSnapshot.fromDocument(snapshot)))
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("target")).isEqualTo("silo.m3"));
+    }
 }

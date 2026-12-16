@@ -22,6 +22,7 @@ import com.ispf.server.driver.DeviceProvisioningService;
 import com.ispf.server.driver.DriverCatalog;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.event.EventService;
+import com.ispf.server.sim.SimTwinService;
 import com.ispf.server.federation.FederationBindService;
 import com.ispf.server.function.FunctionDeployAuthzService;
 import com.ispf.server.function.FunctionInvokeAccessService;
@@ -157,7 +158,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             FunctionTestRunner functionTestRunner,
             PlatformScriptBridge platformScriptBridge,
             AlertRuleService alertRuleService,
-            EventJournalStore eventJournalStore
+            EventJournalStore eventJournalStore,
+            SimTwinService simTwinService
     ) {
         this(
                 contextPackSearchService,
@@ -221,7 +223,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 platformScriptBridge,
                 alertRuleService,
                 eventJournalStore,
-                null
+                null,
+                simTwinService
         );
     }
 
@@ -288,7 +291,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             PlatformScriptBridge platformScriptBridge,
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore,
-            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzServiceProvider
+            ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzServiceProvider,
+            SimTwinService simTwinService
     ) {
         this.operatorAgentToolPolicy = operatorAgentToolPolicy;
         this.workflowService = workflowService;
@@ -459,6 +463,13 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 operatorAgentMemoryService,
                 operatorAppDocumentService
         ));
+        if (simTwinService != null) {
+            tools.addAll(AgentSimTwinTools.all(
+                    simTwinService,
+                    objectAccessService,
+                    tenantScopeService
+            ));
+        }
         Map<String, PlatformAgentTool> index = new LinkedHashMap<>();
         for (PlatformAgentTool tool : tools) {
             index.put(tool.name(), tool);

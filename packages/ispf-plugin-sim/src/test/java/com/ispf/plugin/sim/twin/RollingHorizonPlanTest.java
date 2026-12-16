@@ -92,7 +92,7 @@ class RollingHorizonPlanTest {
     }
 
     @Test
-    void runnerExecutesOneIndependentReplicationPerWindow() throws Exception {
+    void runnerExecutesOneIndependentReplicationPerWindowWhenWarmStartOff() throws Exception {
         Map<String, Object> doc = MAPPER.readValue("""
                 {
                   "format": "sim-model-v1",
@@ -118,13 +118,73 @@ class RollingHorizonPlanTest {
                 new RollingHorizonWindow(0, 10),
                 new RollingHorizonWindow(10, 10)
         ));
-        RollingHorizonRunner runner = new RollingHorizonRunner(model);
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, false);
         List<RollingHorizonRunner.WindowRunResult> runs = runner.run(plan, null, new AtomicBoolean(false));
         assertThat(runs).hasSize(2);
         assertThat(runs.get(0).results().kpi()).containsKey("departures");
         assertThat(runs.get(1).forecastSeed()).isEqualTo(plan.forecastSeedForWindow(1));
         assertThat(runs.get(0).summaryStub()).containsEntry("independentSeededRun", true);
-        // Window duration is schedule metadata only — DES still uses the compiled 10m horizon.
-        assertThat(runs.get(0).results().horizonTicks()).isEqualTo(model.horizonTicks());
+        assertThat(runs.get(0).results().horizonTicks()).isLessThanOrEqualTo(model.horizonTicks());
+    }
+
+    @Test
+    void horizonOverrideAndWarmStartCarryStoreBetweenWindows() throws Exception {
+        Map<String, Object> doc = MAPPER.readValue("""
+                {
+                  "format": "sim-model-v1",
+                  "id": "rh-warm",
+                  "version": "0.0.1",
+                  "time": { "unit": "min", "horizon": "60m", "warmup": "0m" },
+                  "resources": [ { "id": "cranes", "capacity": 1 } ],
+                  "distributions": [
+                    { "id": "arr", "type": "exponential", "mean": 100 },
+                    { "id": "svc", "type": "exponential", "mean": 1 }
+                  ],
+                  "init": { "map": [ { "target": "yard.tons", "value": 100 } ] },
+                  "flow": [
+                    { "id": "src", "block": "Source", "agent": "Truck", "interarrival": "dist.arr", "next": "store" },
+                    { "id": "store", "block": "Store", "storeId": "yard", "capacityTons": 5000, "next": "svc" },
+                    { "id": "svc", "block": "Service", "seize": "cranes", "delay": "dist.svc", "next": "sink" },
+                    { "id": "sink", "block": "Sink" }
+                  ],
+                  "outputs": { "kpi": ["departures"] }
+                }
+                """, new tools.jackson.core.type.TypeReference<>() {
+        });
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        long compiledHorizon = model.horizonTicks();
+        RollingHorizonPlan plan = new RollingHorizonPlan(7L, 1L, List.of(
+                new RollingHorizonWindow(0, 5),
+                new RollingHorizonWindow(5, 5)
+        ));
+        // Window 1 would re-seed yard=999 from live; warm-start carry must win (keep 100).
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, true);
+        List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
+                plan,
+                idx -> new LiveStateMapper.LiveStateRunInputs(
+                        Map.of(),
+                        Map.of("yard", idx == 0 ? 100.0 : 999.0)
+                ),
+                new AtomicBoolean(false)
+        );
+        assertThat(runs).hasSize(2);
+
+        long overrideTicks = Math.round(5 * model.ticksPerMinute());
+        assertThat(runs.get(0).results().horizonTicks()).isLessThanOrEqualTo(overrideTicks);
+        assertThat(overrideTicks).isLessThan(compiledHorizon);
+
+        Number w0Tons = (Number) runs.get(0).results().entityStats().get("store.yard.tons");
+        Number w1Tons = (Number) runs.get(1).results().entityStats().get("store.yard.tons");
+        assertThat(w0Tons.doubleValue()).isEqualTo(100.0);
+        assertThat(w1Tons.doubleValue()).isEqualTo(100.0);
+        assertThat(runs.get(0).summaryStub()).containsEntry("warmStarted", false);
+        assertThat(runs.get(1).summaryStub()).containsEntry("warmStarted", true);
+        assertThat(runs.get(1).summaryStub()).containsEntry("independentSeededRun", false);
+
+        WarmStartState carry = WarmStartState.fromResults(runs.get(0).results());
+        assertThat(carry.initState()).containsEntry("yard", 100.0);
+        assertThat(carry.params()).containsEntry("cranesCount", 1.0);
+        WarmStartState merged = carry.mergeOverlay(Map.of(), Map.of("yard", 999.0));
+        assertThat(merged.initState()).containsEntry("yard", 100.0);
     }
 }
