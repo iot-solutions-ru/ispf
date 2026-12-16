@@ -17,20 +17,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * §5 DES cross-check vs SimPy / Salabim.
+ * §5 DES cross-check vs SimPy / Salabim (all five models + M/M/1).
  * <p>
- * Packages are installed in the backend CI job ({@code pip install simpy salabim}).
+ * Packages are installed in the backend CI job ({@code pip install simpy salabim greenlet}).
  * Missing packages FAIL the test (not Assumptions.abort).
  * <p>
- * JaamSim is not wired: no headless Maven/PyPI artifact suitable for pr-fast
- * (desktop Java app, large download, GUI-centric). See
- * {@code src/test/resources/reference/README.md}.
+ * JaamSim: see {@link JaamSimHeadlessProbeTest} and {@code reference/README.md}
+ * (concrete {@code HeadlessException} under {@code -Djava.awt.headless=true}).
  */
 class DesCrossCheckTest {
 
     private static final long SEED0 = 1000L;
     private static final int SEEDS = 8;
     private static final double HORIZON = 8_000.0;
+    /**
+     * Practical two-sample KS effect-size gate on sojourn samples (one seed each).
+     * Asymptotic p-values at n≈4 000 reject tiny D≈0.05–0.07 under independent RNGs even
+     * when process means agree (Welch passes) — so p is reported, not gated. See README.
+     */
+    private static final double KS_D_MAX = 0.15;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Test
@@ -75,7 +80,7 @@ class DesCrossCheckTest {
     }
 
     @Test
-    void salabimMm1AndBankWelchAndCi() throws Exception {
+    void salabimFiveSection5ModelsWelchAndCi() throws Exception {
         requirePackage("salabim");
         crossCheck("mm1", "salabim", mm1Doc(), List.of(
                 "python3", resolveScript("des_models_salabim.py").toString(),
@@ -89,6 +94,26 @@ class DesCrossCheckTest {
                 "--lambda", "0.5", "--mu", "1.0", "--servers", "3",
                 "--horizon", String.valueOf(HORIZON)
         ));
+        crossCheck("jobshop", "salabim", jobshopDoc(), List.of(
+                "python3", resolveScript("des_models_salabim.py").toString(),
+                "--model", "jobshop", "--des",
+                "--horizon", String.valueOf(HORIZON)
+        ));
+        crossCheck("berth", "salabim", berthDoc(), List.of(
+                "python3", resolveScript("des_models_salabim.py").toString(),
+                "--model", "berth", "--des",
+                "--horizon", String.valueOf(HORIZON)
+        ));
+        crossCheck("conveyor", "salabim", conveyorDoc(), List.of(
+                "python3", resolveScript("des_models_salabim.py").toString(),
+                "--model", "conveyor", "--des",
+                "--horizon", String.valueOf(HORIZON)
+        ));
+        crossCheck("assembly", "salabim", assemblyDoc(), List.of(
+                "python3", resolveScript("des_models_salabim.py").toString(),
+                "--model", "assembly", "--des",
+                "--horizon", String.valueOf(HORIZON)
+        ));
     }
 
     private void crossCheck(String model, String engine, Map<String, Object> doc, List<String> pyBase)
@@ -96,6 +121,8 @@ class DesCrossCheckTest {
         CompiledSimModel compiled = new SimModelCompiler().compile(doc);
         List<Double> ispf = new ArrayList<>();
         List<Double> ref = new ArrayList<>();
+        List<Double> ispfSojourns = null;
+        List<Double> refSojourns = null;
         for (int i = 0; i < SEEDS; i++) {
             long seed = SEED0 + i;
             SimResults r = compiled.run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
@@ -106,22 +133,63 @@ class DesCrossCheckTest {
             JsonNode node = runPython(cmd);
             assertThat(node.path("source").asText()).contains(engine);
             ref.add(node.path("W").asDouble());
+            if (i == 0) {
+                ispfSojourns = extractPassportSojourns(r);
+                refSojourns = extractJsonSojourns(node);
+            }
         }
-        assertEnginesAgree(model + "/" + engine, ispf, ref);
+        assertEnginesAgree(model + "/" + engine, ispf, ref, ispfSojourns, refSojourns);
     }
 
-    private static void assertEnginesAgree(String label, List<Double> a, List<Double> b) {
+    @SuppressWarnings("unchecked")
+    private static List<Double> extractPassportSojourns(SimResults r) {
+        Object entities = r.entityStats().get("entities");
+        List<Double> out = new ArrayList<>();
+        if (!(entities instanceof List<?> list)) {
+            return out;
+        }
+        for (Object row : list) {
+            if (!(row instanceof Map<?, ?> m)) {
+                continue;
+            }
+            Object disp = m.get("disposition");
+            Object s = m.get("sojournMin");
+            // Sink completions only — skip horizon leftovers / absorbed followers.
+            if ("sink".equals(disp) && s instanceof Number n) {
+                out.add(n.doubleValue());
+            }
+        }
+        return out;
+    }
+
+    private static List<Double> extractJsonSojourns(JsonNode node) {
+        List<Double> out = new ArrayList<>();
+        JsonNode arr = node.path("sojourns");
+        if (!arr.isArray()) {
+            return out;
+        }
+        for (JsonNode v : arr) {
+            out.add(v.asDouble());
+        }
+        return out;
+    }
+
+    private static void assertEnginesAgree(
+            String label,
+            List<Double> a,
+            List<Double> b,
+            List<Double> sojournA,
+            List<Double> sojournB
+    ) {
         double meanA = mean(a);
         double meanB = mean(b);
         double[] ciA = meanCi95(a);
         double[] ciB = meanCi95(b);
         boolean overlap = ciA[1] >= ciB[0] && ciB[1] >= ciA[0];
         double welchP = welchPValue(a, b);
-        // Distribution of seed means: KS on the 8-point empirical CDFs.
-        double ks = ksTwoSample(a, b);
         System.out.printf(
-                "DES %s: ISPF mean=%.4f CI[%.4f,%.4f] ref mean=%.4f CI[%.4f,%.4f] Welch_p=%.4f KS=%.4f%n",
-                label, meanA, ciA[0], ciA[1], meanB, ciB[0], ciB[1], welchP, ks);
+                "DES %s: ISPF mean=%.4f CI[%.4f,%.4f] ref mean=%.4f CI[%.4f,%.4f] Welch_p=%.4f%n",
+                label, meanA, ciA[0], ciA[1], meanB, ciB[0], ciB[1], welchP);
         assertThat(overlap)
                 .as("%s 95%% t-CI of mean W must overlap ISPF[%.4f,%.4f] vs ref[%.4f,%.4f]",
                         label, ciA[0], ciA[1], ciB[0], ciB[1])
@@ -129,10 +197,22 @@ class DesCrossCheckTest {
         assertThat(Math.min(1.0, welchP))
                 .as("%s Welch two-sample p=%.4f (need >0.05); ISPF=%.4f ref=%.4f", label, welchP, meanA, meanB)
                 .isGreaterThan(0.05);
-        // Soft distribution check: KS on seed means should not explode (D < 0.75 for n=8).
-        assertThat(ks)
-                .as("%s KS on seed-mean samples D=%.4f", label, ks)
-                .isLessThan(0.75);
+
+        // Real distribution comparison: two-sample KS on sojourn samples (one seed each),
+        // not KS on n=8 seed means (which barely constrains anything at D<0.75).
+        // Limitation: independent RNGs → asymptotic p≪0.01 at n≈4k for small D; gate is D.
+        assertThat(sojournA).as("%s ISPF sink sojourns", label).isNotEmpty();
+        assertThat(sojournB).as("%s ref sojourns", label).isNotEmpty();
+        double d = ksTwoSample(sojournA, sojournB);
+        double p = ksTwoSamplePValue(d, sojournA.size(), sojournB.size());
+        System.out.printf(
+                "DES %s sojourn KS: n_ispf=%d n_ref=%d D=%.4f p≈%.4g (gate D≤%.2f; p not gated)%n",
+                label, sojournA.size(), sojournB.size(), d, p, KS_D_MAX);
+        assertThat(d)
+                .as("%s two-sample KS on sojourn samples D=%.4f (need ≤ %.2f); p≈%.4g n=%d/%d "
+                                + "[p not gated: independent RNGs reject tiny D at large n]",
+                        label, d, KS_D_MAX, p, sojournA.size(), sojournB.size())
+                .isLessThanOrEqualTo(KS_D_MAX);
     }
 
     private static void requirePackage(String pkg) throws Exception {
@@ -226,6 +306,30 @@ class DesCrossCheckTest {
             d = Math.max(d, Math.abs(i / (double) x.length - j / (double) y.length));
         }
         return d;
+    }
+
+    /**
+     * Asymptotic two-sample Kolmogorov–Smirnov p-value (Marsaglia / Smirnov series).
+     * Valid for moderate-to-large n; with independent RNGs of the same process the
+     * sojourn laws should agree even when seed-mean KS on n=8 is underpowered.
+     */
+    private static double ksTwoSamplePValue(double d, int n1, int n2) {
+        if (n1 < 1 || n2 < 1 || d <= 0) {
+            return 1.0;
+        }
+        double ne = Math.sqrt(n1 * (double) n2 / (n1 + n2));
+        double z = (ne + 0.12 + 0.11 / ne) * d;
+        double sum = 0;
+        double sign = 1;
+        for (int k = 1; k <= 100; k++) {
+            double term = Math.exp(-2.0 * k * k * z * z);
+            sum += sign * term;
+            if (term < 1e-12) {
+                break;
+            }
+            sign = -sign;
+        }
+        return Math.max(0.0, Math.min(1.0, 2.0 * sum));
     }
 
     /** Approximate t critical value for two-sided 95% (df≥1). */

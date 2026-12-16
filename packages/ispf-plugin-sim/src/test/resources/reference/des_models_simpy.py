@@ -24,6 +24,18 @@ def require_simpy():
         raise SystemExit(f"SimPy not installed: {ex}") from ex
 
 
+def _pack(model: str, sojourns: list[float], seed: int) -> dict:
+    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
+    return {
+        "source": "simpy",
+        "model": model,
+        "W": w,
+        "departures": len(sojourns),
+        "seed": seed,
+        "sojourns": sojourns[:5000],
+    }
+
+
 def bank(simpy, lam: float, mu: float, c: int, horizon: float, seed: int) -> dict:
     rng = random.Random(seed)
     sojourns: list[float] = []
@@ -44,8 +56,7 @@ def bank(simpy, lam: float, mu: float, c: int, horizon: float, seed: int) -> dic
 
     env.process(arrivals(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "bank", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("bank", sojourns, seed)
 
 
 def jobshop(simpy, horizon: float, seed: int) -> dict:
@@ -72,8 +83,7 @@ def jobshop(simpy, horizon: float, seed: int) -> dict:
 
     env.process(arrivals(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "jobshop", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("jobshop", sojourns, seed)
 
 
 def berth(simpy, horizon: float, seed: int) -> dict:
@@ -99,8 +109,7 @@ def berth(simpy, horizon: float, seed: int) -> dict:
 
     env.process(arrivals(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "berth", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("berth", sojourns, seed)
 
 
 def conveyor(simpy, horizon: float, seed: int) -> dict:
@@ -131,8 +140,7 @@ def conveyor(simpy, horizon: float, seed: int) -> dict:
 
     env.process(arrivals(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "conveyor", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("conveyor", sojourns, seed)
 
 
 def assembly(simpy, horizon: float, seed: int) -> dict:
@@ -161,8 +169,7 @@ def assembly(simpy, horizon: float, seed: int) -> dict:
     env.process(part_stream(env))
     env.process(part_stream(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "assembly", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("assembly", sojourns, seed)
 
 
 def mm1(simpy, lam: float, mu: float, horizon: float, seed: int) -> dict:
@@ -185,8 +192,7 @@ def mm1(simpy, lam: float, mu: float, horizon: float, seed: int) -> dict:
 
     env.process(arrivals(env))
     env.run(until=horizon)
-    w = sum(sojourns) / len(sojourns) if sojourns else float("nan")
-    return {"source": "simpy", "model": "mm1", "W": w, "departures": len(sojourns), "seed": seed}
+    return _pack("mm1", sojourns, seed)
 
 
 def main() -> None:

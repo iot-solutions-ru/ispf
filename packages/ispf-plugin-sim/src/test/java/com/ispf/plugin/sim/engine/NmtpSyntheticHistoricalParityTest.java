@@ -2,9 +2,11 @@ package com.ispf.plugin.sim.engine;
 
 import com.ispf.plugin.sim.model.SimModelCompiler;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -12,28 +14,33 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Э1 historical-mode acceptance on SYNTHETIC data (not customer data).
+ * Э1 historical-mode acceptance on SYNTHETIC data against the <strong>real NMTP</strong>
+ * DES model ({@code examples/nmtp-sim/sim-model-historical.json}), not a 3-block twin.
  * <p>
- * Compares DES historical mode to the reconstructed aggregate baseline
- * ({@link NmtpAggregateBaseline}), not to stochastic DES and not to the
- * missing customer {@code nm_simulate}. Guide: |rel| ≤ 10% on daily loading
- * and ship dwell; DES must be no worse than aggregate on those KPIs.
- * <p>
- * Does not replace a later check on customer reference periods.
+ * Aggregate side is {@link NmtpAggregateBaseline} (reconstructed NMTP process with shunt /
+ * laycan / weather factors) — not customer {@code nm_simulate}, not a clone of a toy DES.
+ * Guide: |rel| ≤ 10%; DES no worse. Threshold is not loosened if NMTP DES misses.
+ * Does not replace a later customer-period check.
  */
 class NmtpSyntheticHistoricalParityTest {
 
     private static final double REL_TOL = 0.10;
+    private static final double STACK_INIT = 5000.0;
 
     @Test
-    void syntheticHistoricalDesWithinTenPercentOfReconstructedAggregate() {
-        NmtpAggregateBaseline.Kpis agg = NmtpAggregateBaseline.run();
+    void nmtpHistoricalSyntheticWithinTenPercentOfNmtpAggregate() throws Exception {
+        final long seed = 1L;
+        // Same master seed so weather Markov stream "weather" is comparable (not identical path).
+        NmtpAggregateBaseline.Kpis agg = NmtpAggregateBaseline.run(seed);
         assertThat(agg.shipsCompleted()).as("aggregate must complete ships").isGreaterThan(0);
-        assertThat(agg.dailyLoadingTonsPerDay()).isGreaterThan(0);
+
+        Map<String, Object> nmtp = loadNmtpHistoricalWithSyntheticPeriod();
+        assertThat(nmtp.get("id")).as("must keep NMTP model id").isEqualTo("nmtp-metals-export-historical");
+        assertFlowKeepsNmtpBlocks(nmtp);
 
         SimResults des = new SimModelCompiler()
-                .compile(syntheticHistoricalDoc())
-                .run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+                .compile(nmtp)
+                .run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
 
         double desDaily = desDailyLoading(des);
         double desDwell = desShipDwell(des);
@@ -42,42 +49,89 @@ class NmtpSyntheticHistoricalParityTest {
         double dwellRel = relDev(desDwell, agg.shipDwellMeanMin());
 
         boolean desNoWorseLoading = desDaily >= agg.dailyLoadingTonsPerDay() * (1.0 - REL_TOL);
-        boolean desNoWorseDwell = desDwell <= agg.shipDwellMeanMin() * (1.0 + REL_TOL);
+        boolean desNoWorseDwell = !Double.isNaN(desDwell)
+                && desDwell <= agg.shipDwellMeanMin() * (1.0 + REL_TOL);
 
         System.out.printf(
-                "SYNTHETIC hist parity (not customer data; not nm_simulate):%n"
+                "SYNTHETIC NMTP hist parity (real sim-model-historical.json + synthetic tables;%n"
+                        + "  not customer data; aggregate=NmtpAggregateBaseline reconstructed, not nm_simulate):%n"
                         + "  dailyLoading t/d  DES=%.2f  AGG=%.2f  |rel|=%.4f  desNoWorse=%s%n"
                         + "  shipDwell min    DES=%.2f  AGG=%.2f  |rel|=%.4f  desNoWorse=%s%n"
-                        + "  inboundTons AGG=%.0f  shipsCompleted DES≈passports AGG=%d%n",
+                        + "  events=%d  shipsCompleted AGG=%d%n",
                 desDaily, agg.dailyLoadingTonsPerDay(), loadRel, desNoWorseLoading,
                 desDwell, agg.shipDwellMeanMin(), dwellRel, desNoWorseDwell,
-                agg.inboundTons(), agg.shipsCompleted()
+                des.eventsProcessed(), agg.shipsCompleted()
         );
 
         assertThat(loadRel)
-                .as("daily loading |DES-AGG|/AGG=%.4f must be ≤ %.2f (SYNTHETIC; reconstructed aggregate)",
+                .as("NMTP daily loading |DES-AGG|/AGG=%.4f must be ≤ %.2f (SYNTHETIC; do not loosen)",
                         loadRel, REL_TOL)
                 .isLessThanOrEqualTo(REL_TOL);
         assertThat(dwellRel)
-                .as("ship dwell |DES-AGG|/AGG=%.4f must be ≤ %.2f (SYNTHETIC; reconstructed aggregate)",
+                .as("NMTP ship dwell |DES-AGG|/AGG=%.4f must be ≤ %.2f (SYNTHETIC; do not loosen)",
                         dwellRel, REL_TOL)
                 .isLessThanOrEqualTo(REL_TOL);
-        assertThat(desNoWorseLoading)
-                .as("DES daily loading must be no worse than aggregate (within 10%)")
-                .isTrue();
-        assertThat(desNoWorseDwell)
-                .as("DES ship dwell must be no worse than aggregate (within 10%)")
-                .isTrue();
+        assertThat(desNoWorseLoading).as("DES daily loading no worse than aggregate").isTrue();
+        assertThat(desNoWorseDwell).as("DES ship dwell no worse than aggregate").isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> loadNmtpHistoricalWithSyntheticPeriod() throws Exception {
+        Path path = resolve("examples/nmtp-sim/sim-model-historical.json");
+        assertThat(path).exists();
+        Map<String, Object> doc = new ObjectMapper().readValue(Files.readString(path), Map.class);
+        Map<String, Object> time = (Map<String, Object>) doc.get("time");
+        time.put("horizon", NmtpSyntheticPeriod.HORIZON_MIN + "m");
+        time.put("warmup", "0");
+
+        // Keep full NMTP flow; only replace Source arrival modes/tables for the 7d synthetic period.
+        List<Map<String, Object>> flow = (List<Map<String, Object>>) doc.get("flow");
+        for (Map<String, Object> block : flow) {
+            String id = String.valueOf(block.get("id"));
+            if ("wagonSrc".equals(id)) {
+                block.put("mode", "historical");
+                block.put("arrivals", NmtpSyntheticPeriod.wagonArrivals());
+                block.remove("interarrival");
+            } else if ("truckSrc".equals(id)) {
+                block.put("mode", "historical");
+                block.put("arrivals", NmtpSyntheticPeriod.truckArrivals());
+                block.remove("interarrival");
+            } else if ("shipSrc".equals(id)) {
+                block.put("mode", "historical");
+                block.put("arrivals", NmtpSyntheticPeriod.shipArrivals());
+                block.remove("interarrival");
+            }
+        }
+        Map<String, Object> outputs = (Map<String, Object>) doc.computeIfAbsent("outputs", k -> new java.util.LinkedHashMap<>());
+        outputs.put("zoneTrace", false);
+        return doc;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertFlowKeepsNmtpBlocks(Map<String, Object> doc) {
+        List<Map<String, Object>> flow = (List<Map<String, Object>>) doc.get("flow");
+        List<String> ids = flow.stream().map(b -> String.valueOf(b.get("id"))).toList();
+        assertThat(ids).contains(
+                "wagonSrc", "shuntHold", "railMove", "crewShiftGate", "wagonKindSelect",
+                "gondolaUnload", "hopperUnload", "toStack",
+                "truckSrc", "kpp", "shipSrc", "laycan", "berthSvc", "megaHaul"
+        );
+        assertThat(doc.get("calendars")).isInstanceOf(Map.class);
+        assertThat(doc.get("weather")).isInstanceOf(Map.class);
+        assertThat(doc.get("networks")).isInstanceOf(Map.class);
     }
 
     private static double relDev(double des, double agg) {
         return Math.abs(des - agg) / Math.max(1e-9, Math.abs(agg));
     }
 
+    /**
+     * Daily loading = net tons added to stackW1 over the period / 7
+     * (init 5000 in NMTP historical model).
+     */
     private static double desDailyLoading(SimResults r) {
-        // Tons credited to stack from wagon+truck stores (initial empty in synthetic model).
         double stack = storeTons(r, "stackW1");
-        return stack / NmtpSyntheticPeriod.DAYS;
+        return Math.max(0.0, stack - STACK_INIT) / NmtpSyntheticPeriod.DAYS;
     }
 
     private static double desShipDwell(SimResults r) {
@@ -88,6 +142,7 @@ class NmtpSyntheticHistoricalParityTest {
             if (!"Ship".equals(row.get("type"))) {
                 continue;
             }
+            // sink or horizon_flush — prefer completed sinks
             if (!"sink".equals(row.get("disposition"))) {
                 continue;
             }
@@ -96,7 +151,7 @@ class NmtpSyntheticHistoricalParityTest {
                 dwells.add(n.doubleValue());
             }
         }
-        assertThat(dwells).as("DES must complete some ships with sink passports").isNotEmpty();
+        assertThat(dwells).as("NMTP DES must complete some ships at Sink").isNotEmpty();
         return dwells.stream().mapToDouble(d -> d).average().orElse(Double.NaN);
     }
 
@@ -105,107 +160,11 @@ class NmtpSyntheticHistoricalParityTest {
         return v instanceof Number n ? n.doubleValue() : 0.0;
     }
 
-    /**
-     * Minimal historical DES twin of the synthetic period: fixed arrivals,
-     * constant delays, always-open calendars — SYNTHETIC, not customer data.
-     */
-    static Map<String, Object> syntheticHistoricalDoc() {
-        Map<String, Object> doc = new LinkedHashMap<>();
-        doc.put("format", "sim-model-v1");
-        doc.put("id", "nmtp-synthetic-historical-7d");
-        doc.put("version", "1.0.0-e1-synthetic");
-        doc.put("time", Map.of(
-                "unit", "min",
-                "horizon", NmtpSyntheticPeriod.HORIZON_MIN + "m",
-                "warmup", "0",
-                "tickResolutionMs", 60_000
-        ));
-        doc.put("distributions", Map.of(
-                "wagonUnload", Map.of("type", "constant", "value", (double) NmtpSyntheticPeriod.WAGON_UNLOAD_MIN),
-                "truckHandle", Map.of("type", "constant", "value", (double) NmtpSyntheticPeriod.TRUCK_HANDLE_MIN),
-                "shipBerth", Map.of("type", "constant", "value", (double) NmtpSyntheticPeriod.SHIP_BERTH_MIN)
-        ));
-        // Separate pools so DES matches the reconstructed aggregate (no cross-stream HOL).
-        doc.put("resources", List.of(
-                Map.of("id", "wagonSlots", "capacity", 4),
-                Map.of("id", "truckSlots", "capacity", 2),
-                Map.of("id", "berths", "capacity", NmtpSyntheticPeriod.BERTHS)
-        ));
-        doc.put("agents", Map.of(
-                "Wagon", Map.of("defaults", Map.of("tons", 65)),
-                "Truck", Map.of("defaults", Map.of("tons", 25)),
-                "Ship", Map.of("defaults", Map.of("tons", 1, "cargoTons", 2000))
-        ));
-        List<Map<String, Object>> flow = new ArrayList<>();
-        flow.add(Map.of(
-                "id", "wagonSrc",
-                "block", "Source",
-                "agent", "Wagon",
-                "mode", "historical",
-                "arrivals", NmtpSyntheticPeriod.wagonArrivals(),
-                "next", "wagonUnload"
-        ));
-        flow.add(Map.of(
-                "id", "wagonUnload",
-                "block", "Service",
-                "seize", List.of("wagonSlots"),
-                "delay", "dist.wagonUnload",
-                "next", "wagonStore"
-        ));
-        flow.add(Map.of(
-                "id", "wagonStore",
-                "block", "Store",
-                "storage", "stackW1",
-                "capacityTons", 500_000,
-                "next", "wagonSink"
-        ));
-        flow.add(Map.of("id", "wagonSink", "block", "Sink"));
-
-        flow.add(Map.of(
-                "id", "truckSrc",
-                "block", "Source",
-                "agent", "Truck",
-                "mode", "historical",
-                "arrivals", NmtpSyntheticPeriod.truckArrivals(),
-                "next", "truckHandle"
-        ));
-        flow.add(Map.of(
-                "id", "truckHandle",
-                "block", "Service",
-                "seize", List.of("truckSlots"),
-                "delay", "dist.truckHandle",
-                "next", "truckStore"
-        ));
-        flow.add(Map.of(
-                "id", "truckStore",
-                "block", "Store",
-                "storage", "stackW1",
-                "capacityTons", 500_000,
-                "next", "truckSink"
-        ));
-        flow.add(Map.of("id", "truckSink", "block", "Sink"));
-
-        flow.add(Map.of(
-                "id", "shipSrc",
-                "block", "Source",
-                "agent", "Ship",
-                "mode", "historical",
-                "arrivals", NmtpSyntheticPeriod.shipArrivals(),
-                "next", "shipBerth"
-        ));
-        flow.add(Map.of(
-                "id", "shipBerth",
-                "block", "Service",
-                "seize", List.of("berths"),
-                "delay", "dist.shipBerth",
-                "next", "shipSink"
-        ));
-        flow.add(Map.of("id", "shipSink", "block", "Sink"));
-        doc.put("flow", flow);
-        doc.put("outputs", Map.of(
-                "zoneTrace", false,
-                "kpi", List.of("departures", "sojourn.mean", "arrivals.Ship", "arrivals.Wagon", "arrivals.Truck")
-        ));
-        return doc;
+    private static Path resolve(String relative) {
+        Path path = Path.of("../../" + relative).toAbsolutePath().normalize();
+        if (!Files.exists(path)) {
+            path = Path.of(relative).toAbsolutePath().normalize();
+        }
+        return path;
     }
 }
