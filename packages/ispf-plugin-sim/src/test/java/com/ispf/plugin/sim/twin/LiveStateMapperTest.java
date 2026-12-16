@@ -5,11 +5,13 @@ import com.ispf.plugin.sim.model.SimModelCompiler;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LiveStateMapperTest {
 
@@ -98,5 +100,50 @@ class LiveStateMapperTest {
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         var result = model.run(7L, Map.of(), inputs.initState(), null);
         assertThat(((Number) result.entityStats().get("store.yard.tons")).doubleValue()).isGreaterThanOrEqualTo(880.0);
+    }
+
+    @Test
+    void rejectsBlankMappingFields() {
+        Map<String, Object> from = new HashMap<>();
+        from.put("kind", "variable");
+        from.put("objectPath", null);
+        from.put("variableName", "x");
+        Map<String, Object> mapping = Map.of(
+                "parameters", List.of(Map.of("toParam", "p", "from", from))
+        );
+        assertThatThrownBy(() -> LiveStateMapper.fromDocument(mapping))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("objectPath");
+
+        assertThatThrownBy(() -> LiveStateMapper.fromDocument(Map.of(
+                "parameters", List.of(Map.of(
+                        "toParam", "",
+                        "from", Map.of("kind", "variable", "objectPath", "a", "variableName", "b")
+                ))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("toParam");
+
+        assertThatThrownBy(() -> LiveStateMapper.fromDocument(Map.of(
+                "initStores", List.of(Map.of(
+                        "storeId", "yard",
+                        "from", Map.of(
+                                "kind", "table",
+                                "table", "",
+                                "matchColumn", "c",
+                                "matchValue", "v",
+                                "valueColumn", "x"
+                        )
+                ))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("table");
+    }
+
+    @Test
+    void rejectsUnknownSnapshotFormat() {
+        assertThatThrownBy(() -> LiveStateSnapshot.fromDocument(Map.of("format", "mystery-v9")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unsupported live-state format");
     }
 }

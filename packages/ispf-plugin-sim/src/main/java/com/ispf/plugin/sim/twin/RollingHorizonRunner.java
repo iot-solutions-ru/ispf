@@ -12,8 +12,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntFunction;
 
 /**
- * Executes a {@link RollingHorizonPlan} by re-running the compiled model once per window with re-seeded RNG
- * and optional live-state inputs per window index.
+ * Executes a {@link RollingHorizonPlan} as <strong>independent seeded replications</strong>
+ * — one {@link Replication#run} per window, each starting at model time 0 with the compiled
+ * model horizon (not the window duration).
+ * <p>
+ * Window {@code durationMinutes} / {@code startOffsetMinutes} are schedule metadata and
+ * seed mix inputs only in this foundation; end-of-window state is <strong>not</strong>
+ * carried into the next window. True rolling-horizon (window duration override + warm-start)
+ * needs DES run-control changes beyond this library slice — see {@code docs/en/sim/e5-status.md}.
  */
 public final class RollingHorizonRunner {
 
@@ -24,7 +30,9 @@ public final class RollingHorizonRunner {
     }
 
     /**
-     * Runs each window; {@code liveStateAtWindow} may return null to use model defaults only.
+     * Runs each window as an independent replication; {@code liveStateAtWindow} may return null
+     * to use model defaults only. Does not truncate to {@link RollingHorizonWindow#durationMinutes()}
+     * or chain store/entity state across windows.
      */
     public List<WindowRunResult> run(
             RollingHorizonPlan plan,
@@ -58,6 +66,7 @@ public final class RollingHorizonRunner {
             out.put("startOffsetMinutes", window.startOffsetMinutes());
             out.put("durationMinutes", window.durationMinutes());
             out.put("kpi", results.kpi());
+            out.put("independentSeededRun", true);
             return Map.copyOf(out);
         }
     }

@@ -5,15 +5,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Normalized live plant snapshot from object-tree export or tabular MES/ERP read models.
- * Parsing is format-tolerant; callers supply mapping rules in {@link LiveStateMapper}.
+ * Parsing is format-tolerant within supported formats; callers supply mapping rules in {@link LiveStateMapper}.
  */
 public final class LiveStateSnapshot {
 
     public static final String FORMAT_OBJECT_TREE = "ispf-object-tree-snapshot-v1";
     public static final String FORMAT_TABLE = "ispf-table-snapshot-v1";
+
+    private static final Set<String> SUPPORTED_FORMATS = Set.of(FORMAT_OBJECT_TREE, FORMAT_TABLE);
 
     private final String format;
     private final String capturedAt;
@@ -55,17 +58,25 @@ public final class LiveStateSnapshot {
         return tableRows;
     }
 
-  /**
-   * Parses a snapshot document. Supported {@code format} values:
-   * <ul>
-   *   <li>{@value #FORMAT_OBJECT_TREE} — {@code nodes[]} or flat {@code variables[]}</li>
-   *   <li>{@value #FORMAT_TABLE} — {@code table}, {@code rows[]}</li>
-   * </ul>
-   */
+    /**
+     * Parses a snapshot document. Supported {@code format} values:
+     * <ul>
+     *   <li>{@value #FORMAT_OBJECT_TREE} — {@code nodes[]} or flat {@code variables[]}</li>
+     *   <li>{@value #FORMAT_TABLE} — {@code table}, {@code rows[]}</li>
+     * </ul>
+     *
+     * @throws IllegalArgumentException when {@code format} is present but not supported
+     */
     @SuppressWarnings("unchecked")
     public static LiveStateSnapshot fromDocument(Map<String, Object> doc) {
         Objects.requireNonNull(doc, "doc");
         String format = String.valueOf(doc.getOrDefault("format", FORMAT_OBJECT_TREE));
+        if (!SUPPORTED_FORMATS.contains(format)) {
+            throw new IllegalArgumentException(
+                    "unsupported live-state format: " + format
+                            + " (expected " + FORMAT_OBJECT_TREE + " or " + FORMAT_TABLE + ")"
+            );
+        }
         String capturedAt = doc.get("capturedAt") != null ? String.valueOf(doc.get("capturedAt")) : null;
 
         if (FORMAT_TABLE.equals(format)) {
@@ -98,13 +109,14 @@ public final class LiveStateSnapshot {
                     continue;
                 }
                 Object pathRaw = nodeMap.containsKey("path") ? nodeMap.get("path") : nodeMap.get("objectPath");
-                String objectPath = String.valueOf(pathRaw != null ? pathRaw : "");
+                String objectPath = pathRaw != null ? String.valueOf(pathRaw) : "";
                 Object nodeVars = nodeMap.get("variables");
                 if (nodeVars instanceof List<?> vlist) {
                     for (Object item : vlist) {
                         if (item instanceof Map<?, ?> m) {
                             Map<String, Object> vm = (Map<String, Object>) m;
-                            String name = String.valueOf(vm.getOrDefault("name", vm.get("variableName")));
+                            Object nameRaw = vm.containsKey("name") ? vm.get("name") : vm.get("variableName");
+                            String name = nameRaw != null ? String.valueOf(nameRaw) : "";
                             vars.add(new ObjectTreeVariable(objectPath, name, vm.get("value")));
                         }
                     }
@@ -117,8 +129,10 @@ public final class LiveStateSnapshot {
     public record ObjectTreeVariable(String objectPath, String variableName, Object value) {
 
         static ObjectTreeVariable fromMap(Map<String, Object> m) {
-            String path = String.valueOf(m.getOrDefault("objectPath", m.getOrDefault("path", "")));
-            String name = String.valueOf(m.getOrDefault("variableName", m.getOrDefault("name", "")));
+            Object pathRaw = m.containsKey("objectPath") ? m.get("objectPath") : m.getOrDefault("path", "");
+            Object nameRaw = m.containsKey("variableName") ? m.get("variableName") : m.getOrDefault("name", "");
+            String path = pathRaw != null ? String.valueOf(pathRaw) : "";
+            String name = nameRaw != null ? String.valueOf(nameRaw) : "";
             return new ObjectTreeVariable(path, name, m.get("value"));
         }
 

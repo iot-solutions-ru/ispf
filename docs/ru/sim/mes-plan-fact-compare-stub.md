@@ -9,7 +9,7 @@
 | Тип | Назначение |
 |-----|------------|
 | `PlanFactKpiRow` | id KPI, ЕИ, числовое значение |
-| `PlanFactCompareSpec` | Относительный и абсолютный допуск |
+| `PlanFactCompareSpec` | Относительный и абсолютный допуск (`defaults()` = 5% относительный, абсолютный **0** — безопасно для долей OEE) |
 | `PlanFactCompareResult` | `OK` или `MISMATCH` и дельты по KPI |
 
 Референс: `PlanFactKpiComparator.DefaultStub` — join по `kpiId`, только допуски. Отсутствие факта = mismatch.

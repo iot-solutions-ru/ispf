@@ -7,8 +7,11 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Rolling-horizon schedule: ordered windows with deterministic forecast re-seed per window.
+ * Rolling-horizon <em>schedule</em>: ordered windows with deterministic forecast re-seed per window.
  * Library API only — integration with live-state refresh is via caller-supplied hooks.
+ * <p>
+ * {@link RollingHorizonRunner} treats each window as an independent seeded replication in this
+ * foundation (window duration does not override the compiled model horizon).
  */
 public final class RollingHorizonPlan {
 
@@ -22,6 +25,9 @@ public final class RollingHorizonPlan {
         this.windows = List.copyOf(windows);
         if (this.windows.isEmpty()) {
             throw new IllegalArgumentException("at least one horizon window required");
+        }
+        for (RollingHorizonWindow w : this.windows) {
+            validateWindow(w);
         }
     }
 
@@ -45,7 +51,7 @@ public final class RollingHorizonPlan {
         return windows;
     }
 
-    /** Total model minutes covered (sum of window durations). */
+    /** Total scheduled model minutes (sum of window durations; schedule metadata only). */
     public long totalDurationMinutes() {
         long sum = 0L;
         for (RollingHorizonWindow w : windows) {
@@ -61,8 +67,12 @@ public final class RollingHorizonPlan {
         if (windowIndex < 0 || windowIndex >= windows.size()) {
             throw new IndexOutOfBoundsException("windowIndex=" + windowIndex);
         }
-        long mix = baseSeed ^ (reseedSalt * 31L * (windowIndex + 1));
-        return mix ^ (windows.get(windowIndex).startOffsetMinutes() << 16);
+        // Additive mix avoids XOR collisions between salt*index and startOffset<<16.
+        RollingHorizonWindow w = windows.get(windowIndex);
+        return baseSeed
+                + reseedSalt * 31L * (windowIndex + 1L)
+                + w.startOffsetMinutes() * 1_000_003L
+                + w.durationMinutes() * 17L;
     }
 
     @SuppressWarnings("unchecked")
@@ -79,11 +89,13 @@ public final class RollingHorizonPlan {
                     continue;
                 }
                 Map<String, Object> wm = (Map<String, Object>) m;
-                long duration = number(wm.get("durationMinutes"), number(wm.get("duration"), 60L)).longValue();
+                long duration = resolveDurationMinutes(wm);
                 long start = wm.containsKey("startOffsetMinutes")
                         ? number(wm.get("startOffsetMinutes"), cursor).longValue()
                         : cursor;
-                windows.add(new RollingHorizonWindow(start, duration));
+                RollingHorizonWindow window = new RollingHorizonWindow(start, duration);
+                validateWindow(window);
+                windows.add(window);
                 cursor = Math.max(cursor, start + duration);
             }
         }
@@ -108,12 +120,35 @@ public final class RollingHorizonPlan {
         return Map.copyOf(out);
     }
 
+    private static void validateWindow(RollingHorizonWindow w) {
+        if (w.durationMinutes() <= 0) {
+            throw new IllegalArgumentException("durationMinutes must be > 0, got " + w.durationMinutes());
+        }
+        if (w.startOffsetMinutes() < 0) {
+            throw new IllegalArgumentException("startOffsetMinutes must be >= 0, got " + w.startOffsetMinutes());
+        }
+    }
+
+    private static long resolveDurationMinutes(Map<String, Object> wm) {
+        if (wm.containsKey("durationMinutes")) {
+            return number(wm.get("durationMinutes"), 60L).longValue();
+        }
+        if (wm.containsKey("duration")) {
+            return number(wm.get("duration"), 60L).longValue();
+        }
+        return 60L;
+    }
+
     private static Number number(Object raw, Number defaultValue) {
         if (raw instanceof Number n) {
             return n;
         }
         if (raw instanceof String s && !s.isBlank()) {
-            return Double.parseDouble(s.trim());
+            try {
+                return Double.parseDouble(s.trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("expected number, got: " + s, ex);
+            }
         }
         return defaultValue;
     }

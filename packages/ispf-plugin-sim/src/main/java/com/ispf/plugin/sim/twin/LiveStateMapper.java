@@ -108,9 +108,12 @@ public final class LiveStateMapper {
     public record ObjectVariableSource(String objectPath, String variableName) implements SourceBinding {
 
         static ObjectVariableSource parse(Map<String, Object> from) {
-            String path = String.valueOf(from.getOrDefault("objectPath", from.get("path")));
-            String name = String.valueOf(from.getOrDefault("variableName", from.get("name")));
-            return new ObjectVariableSource(path, name);
+            Object pathRaw = from.containsKey("objectPath") ? from.get("objectPath") : from.get("path");
+            Object nameRaw = from.containsKey("variableName") ? from.get("variableName") : from.get("name");
+            return new ObjectVariableSource(
+                    requireText(pathRaw, "objectPath"),
+                    requireText(nameRaw, "variableName")
+            );
         }
 
         @Override
@@ -129,10 +132,10 @@ public final class LiveStateMapper {
 
         static TableColumnSource parse(Map<String, Object> from) {
             return new TableColumnSource(
-                    String.valueOf(from.get("table")),
-                    String.valueOf(from.get("matchColumn")),
-                    String.valueOf(from.get("matchValue")),
-                    String.valueOf(from.get("valueColumn"))
+                    requireText(from.get("table"), "table"),
+                    requireText(from.get("matchColumn"), "matchColumn"),
+                    requireText(from.get("matchValue"), "matchValue"),
+                    requireText(from.get("valueColumn"), "valueColumn")
             );
         }
 
@@ -164,7 +167,8 @@ public final class LiveStateMapper {
     public record ParameterBinding(String paramName, SourceBinding source) {
 
         static ParameterBinding parse(Map<String, Object> doc) {
-            String param = String.valueOf(doc.getOrDefault("toParam", doc.get("param")));
+            Object paramRaw = doc.containsKey("toParam") ? doc.get("toParam") : doc.get("param");
+            String param = requireText(paramRaw, "toParam");
             Map<String, Object> from;
             if (doc.get("from") instanceof Map<?, ?> nested) {
                 from = new LinkedHashMap<>((Map<String, Object>) nested);
@@ -182,7 +186,8 @@ public final class LiveStateMapper {
     public record InitStoreBinding(String storeId, SourceBinding source) {
 
         static InitStoreBinding parse(Map<String, Object> doc) {
-            String storeId = String.valueOf(doc.getOrDefault("storeId", doc.get("toStore")));
+            Object storeRaw = doc.containsKey("storeId") ? doc.get("storeId") : doc.get("toStore");
+            String storeId = requireText(storeRaw, "storeId");
             Map<String, Object> from;
             if (doc.get("from") instanceof Map<?, ?> nested) {
                 from = new LinkedHashMap<>((Map<String, Object>) nested);
@@ -195,5 +200,16 @@ public final class LiveStateMapper {
         Double resolve(LiveStateSnapshot snapshot) {
             return source.resolve(snapshot);
         }
+    }
+
+    static String requireText(Object raw, String fieldName) {
+        if (raw == null) {
+            throw new IllegalArgumentException(fieldName + " required");
+        }
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty() || "null".equals(s)) {
+            throw new IllegalArgumentException(fieldName + " must be non-blank");
+        }
+        return s;
     }
 }

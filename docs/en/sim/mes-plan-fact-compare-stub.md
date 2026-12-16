@@ -9,7 +9,7 @@ Java interface: `com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator`
 | Type | Role |
 |------|------|
 | `PlanFactKpiRow` | One KPI id, unit of measure, numeric value |
-| `PlanFactCompareSpec` | Relative + absolute tolerance |
+| `PlanFactCompareSpec` | Relative + absolute tolerance (`defaults()` = 5% relative, **0** absolute — safe for OEE-like fractions) |
 | `PlanFactCompareResult` | `OK` or `MISMATCH` plus per-KPI deltas |
 
 Reference implementation: `PlanFactKpiComparator.DefaultStub` — joins on `kpiId` and applies tolerances only. Missing fact keys count as mismatch.

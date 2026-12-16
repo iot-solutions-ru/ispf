@@ -1,15 +1,28 @@
 # ISPF Sim E5 — digital twin connector status (honest)
 
-E5 adds **library-level** digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`): live-state mapping, rolling-horizon scheduling stubs, and a MES plan/fact comparison interface. **No industry Java** is added to `ispf-server` core.
+E5 adds **library-level** digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`): live-state mapping, rolling-horizon **scheduling** stubs, and a MES plan/fact comparison interface. **No industry Java** is added to `ispf-server` core.
 
 ## Implemented in this foundation
 
 | Area | What ships |
 |------|------------|
-| **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — parse object-tree or table snapshot JSON → `params` + store `initState` for `Replication#run`. |
-| **Rolling horizon** | `RollingHorizonPlan`, `RollingHorizonWindow`, `RollingHorizonRunner` — window schedule, per-window forecast re-seed, optional live-state hook per index. |
-| **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; doc `docs/en/sim/mes-plan-fact-compare-stub.md`. |
+| **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — parse object-tree or table snapshot JSON → `params` + store `initState` for `Replication#run`. Unknown snapshot `format` and blank mapping fields are rejected. |
+| **Rolling horizon (schedule + seeded runs)** | `RollingHorizonPlan`, `RollingHorizonWindow`, `RollingHorizonRunner` — window schedule, per-window forecast re-seed, optional live-state hook per index. |
+| **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; default absolute tolerance is **0** (relative 5%); doc `docs/en/sim/mes-plan-fact-compare-stub.md`. |
 | **Tests** | `LiveStateMapperTest`, `RollingHorizonPlanTest`, `PlanFactKpiComparatorTest`. |
+
+## Rolling horizon — honesty
+
+`RollingHorizonRunner` runs **N independent seeded replications**, not a true warm-started rolling horizon:
+
+| Claim people might read | Actual behavior in E5 |
+|-------------------------|------------------------|
+| Window duration drives the DES horizon | **No** — each window uses the compiled model `horizonTicks` |
+| Window start offset advances model time | **No** — every run starts at model time 0 |
+| End-of-window state seeds the next window | **No** — stores/entities are not carried across windows |
+| `durationMinutes` / `startOffsetMinutes` | Schedule metadata + seed mix inputs only |
+
+True rolling horizon (per-window duration override + state carry) needs DES `Replication` changes beyond this library slice.
 
 ## Not claimed / not done
 
@@ -22,6 +35,7 @@ E5 adds **library-level** digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plu
 | **Horizon ↔ wall clock** | Window offsets are model minutes, not calendar sync with MES shifts. |
 | **REST endpoints** | No new `/api/v1/sim/twin/*` routes; E5 is embeddable Java first. |
 | **Certified twin accuracy** | Mapping rules are integrator-defined; no validation against a reference plant. |
+| **True rolling horizon** | See table above — independent seeded runs only. |
 
 ## Related
 
@@ -37,5 +51,6 @@ var inputs = connector.connect(snapshotDoc);
 model.run(seed, inputs.params(), inputs.initState(), cancel);
 
 RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
+// Each window = independent Replication with a distinct forecast seed
 new RollingHorizonRunner(model).run(plan, idx -> inputs, cancel);
 ```
