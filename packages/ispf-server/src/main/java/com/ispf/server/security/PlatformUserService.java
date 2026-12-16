@@ -95,38 +95,6 @@ public class PlatformUserService {
         objectTreeService.syncAll();
     }
 
-    /** True when at least one row exists in {@code platform_users}. */
-    public boolean hasAnyUsers() {
-        return userStore.exists();
-    }
-
-    /** Sync user/role tree nodes without seeding default passwords. */
-    @Transactional
-    public void syncUserTree() {
-        objectTreeService.syncAll();
-    }
-
-    /**
-     * First-run bootstrap for hardened portable installs: create the initial admin when
-     * {@code platform_users} is empty. Refuses if any user already exists.
-     */
-    @Transactional
-    public Map<String, Object> completeFirstRunSetup(String username, String displayName, String password) {
-        if (userStore.exists()) {
-            throw new IllegalStateException("Setup already completed");
-        }
-        if (password == null || password.length() < 8) {
-            throw new IllegalArgumentException("Password must be at least 8 characters");
-        }
-        String name = username == null || username.isBlank() ? "admin" : username.trim();
-        String display = displayName == null || displayName.isBlank() ? "Administrator" : displayName.trim();
-        Map<String, Object> created = createUser(name, display, password, List.of(IspfRoles.ADMIN));
-        objectTreeService.syncAll();
-        Map<String, Object> out = new LinkedHashMap<>(created);
-        out.put("setupCompleted", true);
-        return out;
-    }
-
     @Transactional
     public void ensureUser(String username, String displayName, String password, List<String> roles) {
         String normalized = normalizeUsername(username);

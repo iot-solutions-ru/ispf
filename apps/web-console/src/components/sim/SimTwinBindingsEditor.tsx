@@ -28,39 +28,108 @@ type Props = {
   onPopulationChange: (next: SimPopulationRow[]) => void;
 };
 
-const OBJECT_TYPE_OPTIONS = ["CUSTOM", "INSTANCE", "SINGLETON", "FOLDER", "DEVICE"] as const;
+/** Preferred twin-host types for population (DEVICE is never a twin host). */
+const OBJECT_TYPE_OPTIONS = ["CUSTOM", "INSTANCE", "SINGLETON", "FOLDER"] as const;
 
-function platformRefParts(from: SimBindingRow["from"]): { objectPath: string; variableName: string } {
+type BindingParts = {
+  kind: string;
+  objectPath: string;
+  variableName: string;
+  field: string;
+  editablePathVar: boolean;
+};
+
+function bindingParts(from: SimBindingRow["from"]): BindingParts {
   if (typeof from === "string") {
     const parsed = parsePlatformRef(from);
     if (!parsed || parsed.kind !== "variable") {
-      return { objectPath: "", variableName: "" };
+      return { kind: "platformRef", objectPath: "", variableName: "", field: "value", editablePathVar: true };
     }
     const objectPath = !parsed.object || parsed.object === "@" ? "" : parsed.object;
-    return { objectPath, variableName: parsed.name };
+    return {
+      kind: "platformRef",
+      objectPath,
+      variableName: parsed.name,
+      field: parsed.field ?? "value",
+      editablePathVar: true,
+    };
   }
   if (from && typeof from === "object") {
     const kind = String(from.kind ?? "platformRef");
     if (kind === "platformRef" || kind === "ref") {
       const ref = String(from.ref ?? from.platformRef ?? "");
-      return platformRefParts(ref);
+      if (ref.trim()) {
+        return bindingParts(ref);
+      }
+      // Draft / incomplete picker state (path chosen before variable).
+      return {
+        kind: "platformRef",
+        objectPath: String(from.objectPath ?? ""),
+        variableName: String(from.variableName ?? ""),
+        field: String(from.field ?? "value") || "value",
+        editablePathVar: true,
+      };
     }
     if (kind === "historyAggregate") {
       return {
+        kind,
         objectPath: String(from.objectPath ?? ""),
         variableName: String(from.variableName ?? ""),
+        field: String(from.fieldName ?? from.field ?? "value") || "value",
+        editablePathVar: true,
       };
     }
+    // queryAggregate / other structured kinds: path+variable editors must not rewrite `from`.
+    return {
+      kind,
+      objectPath: "",
+      variableName: "",
+      field: "value",
+      editablePathVar: false,
+    };
   }
-  return { objectPath: "", variableName: "" };
+  return { kind: "platformRef", objectPath: "", variableName: "", field: "value", editablePathVar: true };
 }
 
-function toPlatformRef(objectPath: string, variableName: string): string {
-  if (!variableName.trim()) {
-    return "";
+/**
+ * Update object path / variable for a binding without destroying structured sources
+ * (historyAggregate) or non-default PlatformRef fields.
+ */
+function withPathAndVariable(
+  existing: SimBindingRow["from"],
+  objectPath: string,
+  variableName: string,
+): SimBindingRow["from"] {
+  const parts = bindingParts(existing);
+  if (!parts.editablePathVar) {
+    return existing;
+  }
+  const field = parts.field || "value";
+  if (parts.kind === "historyAggregate" && existing && typeof existing === "object") {
+    return {
+      ...existing,
+      kind: "historyAggregate",
+      objectPath,
+      variableName,
+      fieldName: String((existing as Record<string, unknown>).fieldName ?? field),
+    };
   }
   const object = !objectPath.trim() || objectPath.trim() === "self" ? "@" : objectPath.trim();
-  return formatPlatformRef({ object, kind: "variable", name: variableName.trim(), field: "value" });
+  if (!variableName.trim()) {
+    // Keep path while variable is still empty (controlled ObjectPathField must not clear).
+    return {
+      kind: "platformRef",
+      objectPath,
+      variableName: "",
+      field,
+    };
+  }
+  return formatPlatformRef({
+    object,
+    kind: "variable",
+    name: variableName.trim(),
+    field,
+  });
 }
 
 /**
@@ -112,7 +181,7 @@ export function SimTwinBindingsEditor({
           <div style={{ color: "#888", fontSize: 13 }}>{t("sim.bindings.empty")}</div>
         ) : (
           bindingRows.map((row, index) => {
-            const parts = platformRefParts(row.from);
+            const parts = bindingParts(row.from);
             return (
               <div
                 key={`binding-${index}`}
@@ -142,30 +211,41 @@ export function SimTwinBindingsEditor({
                     placeholder="store.inventory"
                   />
                 </label>
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <ObjectPathField
-                    label={t("sim.bindings.objectPath")}
-                    value={parts.objectPath}
-                    allowManual
-                    onChange={(path) =>
-                      updateBinding(index, {
-                        from: toPlatformRef(path, parts.variableName),
-                      })
-                    }
-                  />
-                </div>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
-                  <span>{t("sim.bindings.variableName")}</span>
-                  <input
-                    value={parts.variableName}
-                    onChange={(e) =>
-                      updateBinding(index, {
-                        from: toPlatformRef(parts.objectPath, e.target.value),
-                      })
-                    }
-                    placeholder="temperature"
-                  />
-                </label>
+                {parts.editablePathVar ? (
+                  <>
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <ObjectPathField
+                        label={t("sim.bindings.objectPath")}
+                        value={parts.objectPath}
+                        allowManual
+                        onChange={(path) =>
+                          updateBinding(index, {
+                            from: withPathAndVariable(row.from, path, parts.variableName),
+                          })
+                        }
+                      />
+                    </div>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>
+                      <span>{t("sim.bindings.variableName")}</span>
+                      <input
+                        value={parts.variableName}
+                        onChange={(e) =>
+                          updateBinding(index, {
+                            from: withPathAndVariable(row.from, parts.objectPath, e.target.value),
+                          })
+                        }
+                        placeholder="temperature"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <p style={{ gridColumn: "1 / -1", margin: 0, color: "#666", fontSize: 13 }}>
+                    {t("sim.bindings.structuredSourceHint", {
+                      defaultValue: `Structured source (${parts.kind}) — edit via JSON or keep as-is.`,
+                      kind: parts.kind,
+                    })}
+                  </p>
+                )}
                 <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "space-between", gap: 8 }}>
                   <code style={{ fontSize: 12, color: "#555" }}>
                     {typeof row.from === "string" ? row.from : JSON.stringify(row.from ?? "")}
@@ -210,6 +290,9 @@ export function SimTwinBindingsEditor({
         ) : (
           populationRows.map((row, index) => {
             const objectTypes = row.from?.objectTypes ?? [];
+            const listed = new Set<string>(OBJECT_TYPE_OPTIONS);
+            const extraTypes = objectTypes.filter((t) => !listed.has(t) && t !== "DEVICE");
+            const options = [...OBJECT_TYPE_OPTIONS, ...extraTypes];
             return (
               <div
                 key={`population-${index}`}
@@ -251,14 +334,20 @@ export function SimTwinBindingsEditor({
                   <span>{t("sim.population.objectTypes")}</span>
                   <select
                     multiple
-                    value={objectTypes}
+                    value={objectTypes.filter((t) => t !== "DEVICE")}
                     onChange={(e) => {
                       const selected = Array.from(e.target.selectedOptions).map((o) => o.value);
-                      updatePopulationFrom(index, { objectTypes: selected });
+                      // Keep unknown types that are not listed in the picker (except DEVICE).
+                      const hiddenPreserved = objectTypes.filter(
+                        (t) => t !== "DEVICE" && !options.includes(t),
+                      );
+                      updatePopulationFrom(index, {
+                        objectTypes: [...new Set([...hiddenPreserved, ...selected])],
+                      });
                     }}
                     style={{ minHeight: 72 }}
                   >
-                    {OBJECT_TYPE_OPTIONS.map((type) => (
+                    {options.map((type) => (
                       <option key={type} value={type}>
                         {type}
                       </option>

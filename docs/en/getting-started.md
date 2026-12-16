@@ -46,8 +46,6 @@ To reset the database, stop ISPF and delete `data/` only. Leave `drivers/` in pl
 
 3. Open **http://localhost:8080** in your browser and sign in with **`admin` / `admin`**. Continue from [Step 2 — Sign in](#2-sign-in-local-profile) below (using port `8080`).
 
-**Bundled JRE variant:** `ispf-*-portable-jre.zip` ships a jlink JRE 25 and does **not** use `admin`/`admin` — first boot uses `POST /api/v1/auth/setup`. Build/run notes (including RED OS honesty): [Portable zip with bundled JRE 25](deployment/portable-jre.md). The classic `ispf-*-portable.zip` above is unchanged.
-
 ### Option B — Container (Docker)
 
 ```bash
