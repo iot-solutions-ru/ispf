@@ -74,6 +74,68 @@ class NmtpSloTest {
         assertThat(histArr).isLessThanOrEqualTo(stoArr + 1.0);
     }
 
+    /**
+     * Synthetic daily tons: compare store delta / stored tons between historical and stochastic peers.
+     * Completeness of the hist run is required; magnitude bands are loose.
+     * Customer aggregate parity is NOT claimed.
+     */
+    @Test
+    void historicalVsStochasticDailyTonsStoredComparableOnSyntheticData() throws Exception {
+        Path hist = resolve("examples/nmtp-sim/sim-model-historical.json");
+        assertThat(hist).exists();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> histDoc = new ObjectMapper().readValue(Files.readString(hist), Map.class);
+        Map<String, Object> stoDoc = loadNmtp();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ht = (Map<String, Object>) histDoc.get("time");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> st = (Map<String, Object>) stoDoc.get("time");
+        ht.put("horizon", "1d");
+        st.put("horizon", "1d");
+
+        SimResults histR = new SimModelCompiler().compile(histDoc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        SimResults stoR = new SimModelCompiler().compile(stoDoc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+
+        assertThat(histR.eventsProcessed())
+                .as("historical run must complete with events (customer aggregate parity is NOT claimed)")
+                .isGreaterThan(0);
+        assertThat(stoR.eventsProcessed()).isGreaterThan(0);
+
+        double histStack = storeTons(histR, "stackW1");
+        double stoStack = storeTons(stoR, "stackW1");
+        double histInit = 5000.0;
+        double stoInit = 5000.0;
+        double histLoaded = Math.max(0.0, histStack - histInit);
+        double stoLoaded = Math.max(0.0, stoStack - stoInit);
+
+        System.out.printf(
+                "synthetic daily tons stored: hist stack=%.0f (delta≈%.0f) sto stack=%.0f (delta≈%.0f) — customer aggregate parity is NOT claimed%n",
+                histStack, histLoaded, stoStack, stoLoaded);
+
+        // Both should have stored some wagon/truck tons into stackW1 on a 1d synthetic run.
+        assertThat(histStack)
+                .as("hist stackW1 tons after 1d (customer aggregate parity is NOT claimed)")
+                .isGreaterThan(histInit);
+        assertThat(stoStack)
+                .as("sto stackW1 tons after 1d (customer aggregate parity is NOT claimed)")
+                .isGreaterThan(stoInit);
+
+        // Magnitudes on synthetic data: hist is a fixed ~24×65t sample; sto is open-ended —
+        // require same order of magnitude (not equality). Customer aggregate parity is NOT claimed.
+        double ratio = stoLoaded <= 1e-9 ? Double.POSITIVE_INFINITY : histLoaded / stoLoaded;
+        assertThat(ratio)
+                .as("synthetic hist/sto loaded-tons ratio=%.3f (customer aggregate parity is NOT claimed)", ratio)
+                .isBetween(0.05, 20.0);
+    }
+
+    private static double storeTons(SimResults r, String storeId) {
+        Object v = r.entityStats().get("store." + storeId + ".tons");
+        if (v instanceof Number n) {
+            return n.doubleValue();
+        }
+        return 0.0;
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> loadNmtp() throws Exception {
         Path path = resolve("examples/nmtp-sim/sim-model.json");
