@@ -244,10 +244,17 @@ public final class Replication {
                 if (t == null) {
                     t = m.get("time");
                 }
-                if (!(t instanceof Number n)) {
+                Double parsed = coerceMinutes(t);
+                if (parsed == null) {
                     continue;
                 }
-                minutes = n.doubleValue();
+                minutes = parsed;
+            } else if (row instanceof String s) {
+                Double parsed = coerceMinutes(s);
+                if (parsed == null) {
+                    continue;
+                }
+                minutes = parsed;
             } else {
                 continue;
             }
@@ -335,6 +342,27 @@ public final class Replication {
     private record HistArrival(long tick, int rowIndex) {
     }
 
+    private static Double coerceMinutes(Object raw) {
+        if (raw instanceof Number n) {
+            return n.doubleValue();
+        }
+        if (raw instanceof String s) {
+            String t = s.trim();
+            if (t.isEmpty()) {
+                return null;
+            }
+            if (t.endsWith("m") || t.endsWith("min")) {
+                t = t.endsWith("min") ? t.substring(0, t.length() - 3) : t.substring(0, t.length() - 1);
+            }
+            try {
+                return Double.parseDouble(t.trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     private void enter(String blockId, Entity entity, Ctx ctx, long now) {
         if (entity == null || entity.isDisposed()) {
             return;
@@ -398,11 +426,11 @@ public final class Replication {
                 enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
             case "Batch" -> {
-                // Trailer/batch counter capped by transporterCapacity (legacy Batch semantics).
-                int cap = Math.max(1, block.transporterCapacity() > 0 ? block.transporterCapacity()
-                        : (block.batchSize() > 0 ? block.batchSize() : 3));
+                // Prefer explicit batchSize/size; fall back to trailerCapacity; else 3.
+                int cap = block.batchSize() > 0 ? block.batchSize()
+                        : (block.transporterCapacity() > 0 ? block.transporterCapacity() : 3);
                 int trailers = entity.get("trailers") instanceof Number n ? n.intValue() : 0;
-                entity.set("trailers", Math.min(cap, trailers + 1));
+                entity.set("trailers", Math.min(Math.max(1, cap), trailers + 1));
                 enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
             case "Assembler" -> assembleEntity(block, entity, ctx, now);
@@ -825,7 +853,14 @@ public final class Replication {
         waiter.set("seizedResource", got.getFirst());
         waiter.set("seizedUnits", units);
         if ("service".equals(kind) || "Service".equals(wb.type()) || "ResourceTask".equals(wb.type())) {
-            ctx.calendar.schedule(now + delayTicks(wb, waiter, ctx), EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            long delay = delayTicks(wb, waiter, ctx);
+            int prio = resolveQueuePriority(wb, waiter, ctx);
+            if ("ResourceTask".equals(wb.type()) && prio != 0) {
+                ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                        EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            } else {
+                ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            }
         } else {
             enter(resolveNext(wb, waiter, ctx), waiter, ctx, now);
         }

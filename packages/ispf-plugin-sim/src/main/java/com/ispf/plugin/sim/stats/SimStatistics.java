@@ -8,13 +8,21 @@ public final class SimStatistics {
     private final Map<String, TimeWeightedStat> timeWeighted = new LinkedHashMap<>();
     private final Map<String, Long> counters = new LinkedHashMap<>();
     private long eventsProcessed;
+    /** Warmup boundary tick applied to newly created time-weighted series. */
+    private long warmupBaselineTick;
 
     public ObservationStat observation(String name) {
         return observations.computeIfAbsent(name, n -> new ObservationStat(n, 20, 0, 100));
     }
 
     public TimeWeightedStat timeWeighted(String name) {
-        return timeWeighted.computeIfAbsent(name, TimeWeightedStat::new);
+        return timeWeighted.computeIfAbsent(name, n -> {
+            TimeWeightedStat s = new TimeWeightedStat(n);
+            if (warmupBaselineTick > 0) {
+                s.resetAccumulators(warmupBaselineTick);
+            }
+            return s;
+        });
     }
 
     public void increment(String name) {
@@ -38,9 +46,11 @@ public final class SimStatistics {
 
     /**
      * Warmup boundary: clear observation/counter KPI while resetting time-weighted
-     * accumulators in place so live store/queue levels survive.
+     * accumulators in place so live store/queue levels survive. New series created
+     * after this call inherit {@code now} as their baseline.
      */
     public void resetForWarmup(long now) {
+        warmupBaselineTick = now;
         observations.clear();
         counters.clear();
         for (TimeWeightedStat s : timeWeighted.values()) {

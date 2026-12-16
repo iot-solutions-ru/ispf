@@ -299,20 +299,25 @@ public final class SimModelCompiler {
             String networkId = b.get("network") != null ? String.valueOf(b.get("network")) : null;
             String fromNode = b.get("from") != null ? String.valueOf(b.get("from")) : null;
             String toNode = b.get("to") != null ? String.valueOf(b.get("to")) : null;
-            int transporterCap = b.get("trailerCapacity") instanceof Number n ? n.intValue() : 3;
+            // 0 means "unset" so Batch can prefer batchSize; Transporter still defaults at runtime.
+            int transporterCap = b.get("trailerCapacity") instanceof Number n ? n.intValue() : 0;
             String zone = b.get("zone") != null ? String.valueOf(b.get("zone")) : bid;
             String conditionCel = b.get("condition") instanceof String cond ? cond : null;
             String weatherGate = b.get("weather") != null ? String.valueOf(b.get("weather"))
                     : (b.get("weatherGate") != null ? String.valueOf(b.get("weatherGate")) : null);
-            // Wait/Signal without an explicit signal/name share the conventional "default" channel
-            // so a bare Wait/Signal pair in a model actually rendezvous.
-            String signalName = b.get("signal") != null ? String.valueOf(b.get("signal"))
-                    : (b.get("name") != null ? String.valueOf(b.get("name"))
-                    : (("Wait".equals(type) || "Signal".equals(type)) ? "default" : null));
+            // Wait/Signal: signal/name fields, else conventional "default" channel so bare pairs rendezvous.
+            // Do not treat display `name` on unrelated blocks as a signal channel.
+            String signalName = null;
+            if ("Wait".equals(type) || "Signal".equals(type)) {
+                signalName = b.get("signal") != null ? String.valueOf(b.get("signal"))
+                        : (b.get("name") != null ? String.valueOf(b.get("name")) : "default");
+            } else if (b.get("signal") != null) {
+                signalName = String.valueOf(b.get("signal"));
+            }
             int splitCount = b.get("copies") instanceof Number n ? n.intValue()
                     : (b.get("count") instanceof Number n2 ? n2.intValue() : 2);
             int batchSize = b.get("batchSize") instanceof Number n ? n.intValue()
-                    : (b.get("size") instanceof Number n2 ? n2.intValue() : 2);
+                    : (b.get("size") instanceof Number n2 ? n2.intValue() : 0);
 
             // Warm CEL for route/delay/priority/Custom onEnter (compiled once, cached in ExpressionEngine).
             if (conditionCel != null) {

@@ -209,7 +209,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       a.href = url;
       a.download = `sim-run-${String(runId)}.xlsx`;
       a.click();
-      URL.revokeObjectURL(url);
+      // Defer revoke so Firefox/Safari finish the download navigation.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
       setStatus(t("sim.editor.excelReady"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
