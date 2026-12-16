@@ -159,14 +159,23 @@ public class SimExperimentDesignService {
         return rows.getFirst();
     }
 
+    /**
+     * Marks an experiment cancelled only while it is still QUEUED/RUNNING.
+     * No-ops when status is already COMPLETED or FAILED so a late cancel cannot overwrite a terminal result.
+     */
     void markExperimentCancelled(UUID experimentId, UUID jobId) {
-        jdbcTemplate.update(
-                "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+        int updated = jdbcTemplate.update(
+                """
+                        UPDATE sim_experiments SET status = ?, updated_at = ?
+                        WHERE experiment_id = ? AND status IN (?, ?)
+                        """,
                 "CANCELLED",
                 Timestamp.from(Instant.now()),
-                experimentId
+                experimentId,
+                "QUEUED",
+                "RUNNING"
         );
-        if (jobId != null) {
+        if (jobId != null && updated > 0) {
             jobService.updateProgress(jobId, 0, "cancelled");
         }
     }

@@ -130,9 +130,14 @@ public final class ExperimentSpec {
         }
 
         public Builder primaryKpi(String primaryKpi) {
-            if (primaryKpi != null && !primaryKpi.isBlank()) {
-                this.primaryKpi = primaryKpi;
+            if (primaryKpi == null) {
+                // Omitted: keep default (sojourn.mean).
+                return this;
             }
+            if (primaryKpi.isBlank()) {
+                throw new IllegalArgumentException("primaryKpi must not be blank");
+            }
+            this.primaryKpi = primaryKpi;
             return this;
         }
 

@@ -73,7 +73,18 @@ public class SimExperimentDesignJobExecutor {
                     jobService,
                     cancel
             );
-            if (cancel.get() || jobService.isCancelRequested(job.jobId())) {
+            // If the design job already wrote COMPLETED, ignore a late cancel so status is not overwritten.
+            if ("COMPLETED".equals(String.valueOf(result.get("status")))) {
+                jobService.updateProgress(job.jobId(), 100, "completed");
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("status", "COMPLETED");
+                out.put("experimentId", experimentId.toString());
+                out.put("result", result);
+                return out;
+            }
+            if (cancel.get()
+                    || jobService.isCancelRequested(job.jobId())
+                    || "CANCELLED".equals(String.valueOf(result.get("status")))) {
                 jobService.cancelJob(job.jobId(), "cancelled by request");
                 designService.markExperimentCancelled(experimentId, job.jobId());
                 Map<String, Object> out = new LinkedHashMap<>();

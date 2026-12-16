@@ -84,4 +84,21 @@ class SimExperimentDesignServiceSpecTest {
         assertThat(SimExperimentDesignService.resolveReplicationCount(null, 30)).isEqualTo(30);
         assertThat(SimExperimentDesignService.resolveReplicationCount(null, null)).isEqualTo(10);
     }
+
+    @Test
+    void toSpecRejectsBlankPrimaryKpi() {
+        var request = new SimExperimentDesignService.MonteCarloDesignRequest(
+                null, null, null, null, null, null, "   ", null, 5, 5, null);
+        assertThatThrownBy(() -> SimExperimentDesignService.toSpec(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("primaryKpi must not be blank");
+    }
+
+    @Test
+    void toSpecKeepsDefaultWhenPrimaryKpiOmitted() {
+        var request = new SimExperimentDesignService.MonteCarloDesignRequest(
+                null, null, null, null, null, null, null, null, 5, 5, null);
+        ExperimentSpec spec = SimExperimentDesignService.toSpec(request);
+        assertThat(spec.primaryKpi()).isEqualTo("sojourn.mean");
+    }
 }
