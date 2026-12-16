@@ -6,8 +6,9 @@ import com.ispf.core.model.FieldType;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
-import com.ispf.server.object.ObjectManager;
+import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.server.platform.PlatformJobService;
+import com.ispf.server.spi.SimObjectAccess;
 import tools.jackson.databind.ObjectMapper;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -32,20 +33,23 @@ public class SimExperimentService {
     private final ObjectMapper objectMapper;
     private final PlatformJobService jobService;
     private final SimModelService modelService;
-    private final ObjectManager objectManager;
+    private final SimObjectAccess simObjectAccess;
+    private final SimTwinBindingService bindingService;
 
     public SimExperimentService(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             PlatformJobService jobService,
             SimModelService modelService,
-            ObjectManager objectManager
+            SimObjectAccess simObjectAccess,
+            SimTwinBindingService bindingService
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.jobService = jobService;
         this.modelService = modelService;
-        this.objectManager = objectManager;
+        this.simObjectAccess = simObjectAccess;
+        this.bindingService = bindingService;
     }
 
     @Transactional
@@ -128,9 +132,17 @@ public class SimExperimentService {
             AtomicBoolean cancel,
             RunControl runControl
     ) {
-        CompiledSimModel compiled = modelService.compilePath(modelPath);
-        // init.map is compiled into the model; callers may still pass run-time overrides via a future API.
-        return compiled.run(seed, params, Map.of(), cancel, runControl);
+        Map<String, Object> document = modelService.getModelDocument(modelPath);
+        SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
+        Map<String, Double> effectiveParams = new LinkedHashMap<>(resolved.params());
+        if (params != null) {
+            effectiveParams.putAll(params);
+        }
+        List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
+        Map<String, Object> expandedDoc = SimPopulationExpander.expand(document, units);
+        CompiledSimModel compiled = modelService.compileDocument(expandedDoc);
+        Map<String, Object> initState = new LinkedHashMap<>(resolved.initState());
+        return compiled.run(seed, effectiveParams, initState, cancel, runControl);
     }
 
     @Transactional
@@ -410,22 +422,21 @@ public class SimExperimentService {
     }
 
     public void publishHubProgress(String modelPath, double pct, String message) {
-        // Best-effort: write progress onto model variables if present (visible via /ws/objects).
+        // Best-effort: system write onto model variables (visible via /ws/objects). Via SimObjectAccess.
         try {
-            if (objectManager.tree().findByPath(modelPath).isEmpty()) {
+            if (simObjectAccess.findByPath(modelPath).isEmpty()) {
                 return;
             }
             DataSchema schema = DataSchema.builder("stringValue").field("value", FieldType.STRING).build();
-            objectManager.setVariableValue(
+            simObjectAccess.setSystemVariableValue(
                     modelPath,
                     "runProgressPct",
                     DataRecord.single(schema, Map.of("value", String.valueOf(pct)))
             );
-            DataSchema s2 = DataSchema.builder("stringValue").field("value", FieldType.STRING).build();
-            objectManager.setVariableValue(
+            simObjectAccess.setSystemVariableValue(
                     modelPath,
                     "runProgressMessage",
-                    DataRecord.single(s2, Map.of("value", message != null ? message : ""))
+                    DataRecord.single(schema, Map.of("value", message != null ? message : ""))
             );
         } catch (Exception ignored) {
             // progress vars may not exist yet on older objects

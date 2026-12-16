@@ -22,6 +22,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
     private final SimModelService modelService;
     private final SimTwinBindingService bindingService;
     private final SimWriteBackService writeBackService;
+    private final SimRunResultMirror resultMirror;
     private final SimRunEventPublisher eventPublisher;
     private final PlatformJobService jobService;
     private final SimRunSessionRegistry sessionRegistry;
@@ -31,6 +32,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             SimModelService modelService,
             SimTwinBindingService bindingService,
             SimWriteBackService writeBackService,
+            SimRunResultMirror resultMirror,
             SimRunEventPublisher eventPublisher,
             PlatformJobService jobService,
             SimRunSessionRegistry sessionRegistry
@@ -39,6 +41,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         this.modelService = modelService;
         this.bindingService = bindingService;
         this.writeBackService = writeBackService;
+        this.resultMirror = resultMirror;
         this.eventPublisher = eventPublisher;
         this.jobService = jobService;
         this.sessionRegistry = sessionRegistry;
@@ -150,6 +153,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
                 return out;
             }
             experimentService.completeRun(runId, job.jobId(), results, null);
+            resultMirror.mirrorCompleted(modelPath, runId, results);
             SimWriteBackService.WriteBackReport writeBack =
                     writeBackService.apply(document, modelPath, runId, results);
             eventPublisher.publishCompleted(modelPath, runId, results);
@@ -164,6 +168,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             return out;
         } catch (Exception ex) {
             experimentService.completeRun(runId, job.jobId(), null, ex.getMessage());
+            resultMirror.mirrorFailed(modelPath, runId, ex.getMessage());
             eventPublisher.publishFailed(modelPath, runId, ex.getMessage());
             experimentService.publishHubProgress(modelPath, 0, "failed: " + ex.getMessage());
             throw ex;

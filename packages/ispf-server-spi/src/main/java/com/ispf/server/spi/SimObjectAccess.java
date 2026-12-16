@@ -44,6 +44,35 @@ public interface SimObjectAccess {
     /** ACL-gated write of a variable value. */
     void setAuthorizedVariableValue(String objectPath, String variableName, DataRecord value);
 
+    /**
+     * System write (job progress / run mirrors) — same seam as {@link WorkflowObjectAccess#setSystemVariableValue}.
+     * Prefer {@link #setAuthorizedVariableValue} for user-driven twin write-back.
+     */
+    default void setSystemVariableValue(String objectPath, String variableName, DataRecord value) {
+        setAuthorizedVariableValue(objectPath, variableName, value);
+    }
+
+    /** Create a child node (used by sim-model authoring). */
+    default PlatformObject create(
+            String parentPath,
+            String name,
+            ObjectType type,
+            String displayName,
+            String description,
+            String templateId
+    ) {
+        throw new UnsupportedOperationException("create not supported");
+    }
+
+    /** Resolve {@code parent.name} without creating. */
+    default String resolveChildPath(String parentPath, String name) {
+        String parent = parentPath == null ? "" : parentPath.trim();
+        if (parent.isEmpty() || "root".equals(parent)) {
+            return name;
+        }
+        return parent.endsWith(".") ? parent + name : parent + "." + name;
+    }
+
     void requireAuthorizedVariableRead(String objectPath, String variableName);
 
     void requireAuthorizedVariableWrite(String objectPath, String variableName);

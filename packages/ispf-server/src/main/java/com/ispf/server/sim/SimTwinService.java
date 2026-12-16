@@ -1,16 +1,20 @@
 package com.ispf.server.sim;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
-import com.ispf.plugin.sim.twin.LiveStateConnector;
 import com.ispf.plugin.sim.twin.LiveStateMapper;
 import com.ispf.plugin.sim.twin.LiveStateSnapshot;
 import com.ispf.plugin.sim.twin.RollingHorizonPlan;
 import com.ispf.plugin.sim.twin.RollingHorizonRunner;
+import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.plugin.sim.twin.WarmStartCollisionMode;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareResult;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareSpec;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiRow;
+import com.ispf.server.spi.SimObjectAccess;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -20,66 +24,107 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Thin server façade over E5 twin library hooks (no ERP adapters).
+ * Twin façades that resolve live inputs from the object tree ({@link SimTwinBindingService}).
+ * Caller JSON snapshots are accepted only as a thin import into tree variables, never as a
+ * parallel engine channel.
  */
 @Service
 public class SimTwinService {
 
+    private static final DataSchema STRING_VALUE = DataSchema.builder("stringValue")
+            .field("value", FieldType.STRING)
+            .build();
+    private static final DataSchema DOUBLE_VALUE = DataSchema.builder("doubleValue")
+            .field("value", FieldType.DOUBLE)
+            .build();
+
     private final SimModelService modelService;
+    private final SimTwinBindingService bindingService;
+    private final SimObjectAccess simObjectAccess;
     private final PlanFactKpiComparator planFactComparator = new PlanFactKpiComparator.DefaultStub();
 
-    public SimTwinService(SimModelService modelService) {
+    public SimTwinService(
+            SimModelService modelService,
+            SimTwinBindingService bindingService,
+            SimObjectAccess simObjectAccess
+    ) {
         this.modelService = modelService;
+        this.bindingService = bindingService;
+        this.simObjectAccess = simObjectAccess;
     }
 
+    /**
+     * Resolve live params/init from the tree via model {@code bindings}.
+     * Optional {@code snapshot} (object-tree format only) is a thin import: values are written
+     * into tree variables through {@link SimObjectAccess}, then resolution runs from the tree.
+     * Table-format snapshots and mapping-only (no modelPath) are rejected.
+     */
     @SuppressWarnings("unchecked")
     public Map<String, Object> mapLiveState(Map<String, Object> body) {
-        Map<String, Object> mapping = requireMap(body, "mapping");
-        Map<String, Object> snapshotDoc = requireMap(body, "snapshot");
-        LiveStateConnector connector = LiveStateConnector.fromMappingDocument(mapping);
-        LiveStateSnapshot snapshot = LiveStateSnapshot.fromDocument(snapshotDoc);
-        LiveStateMapper.LiveStateRunInputs inputs = connector.mapper().map(snapshot);
-        LiveStateMapper.CompletenessReport completeness = connector.mapper().completeness(snapshot);
+        String modelPath = requireModelPath(body);
+        if (body.get("mapping") instanceof Map<?, ?> && body.get("snapshot") == null) {
+            throw new IllegalArgumentException(
+                    "mapping without snapshot is not a live-state channel; use model bindings "
+                            + "or provide snapshot as a thin tree import (object-tree format)");
+        }
+        if (body.get("snapshot") instanceof Map<?, ?>) {
+            importSnapshotIntoTree((Map<String, Object>) body.get("snapshot"));
+        }
+        Map<String, Object> document = body.get("document") instanceof Map<?, ?> doc
+                ? (Map<String, Object>) doc
+                : modelService.getModelDocument(modelPath);
+        Map<String, Object> preview = bindingService.preview(document, modelPath);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("params", inputs.params());
-        out.put("initState", inputs.initState());
-        out.put("initMap", connector.mapper().initMapRows(snapshot));
-        out.put("completeness", completeness.toMap());
+        out.put("params", preview.get("params"));
+        out.put("initState", preview.get("initState"));
+        out.put("initMap", toInitMapRows(preview));
+        out.put("completeness", Map.of(
+                "source", TreeLiveStateAdapter.ID,
+                "warnings", preview.getOrDefault("warnings", List.of()),
+                "matchedUnitCount", preview.getOrDefault("matchedUnitCount", 0)
+        ));
+        out.put("snapshot", preview.get("snapshot"));
+        out.put("adapterId", TreeLiveStateAdapter.ID);
         return out;
     }
 
     /**
-     * Sync rolling-horizon run. Plan caps ({@link RollingHorizonPlan#MAX_WINDOWS} etc.) reject oversized
-     * schedules with {@link IllegalArgumentException} (REST → 400). Cancel is a no-op local flag here;
-     * callers that need cooperative cancel (job executor / agent) must use
-     * {@link #runRollingHorizon(Map, AtomicBoolean)}.
+     * Sync rolling-horizon run. Live inputs come from tree bindings on {@code modelPath}
+     * (not from a caller JSON snapshot).
      */
     public Map<String, Object> runRollingHorizon(Map<String, Object> body) {
         return runRollingHorizon(body, new AtomicBoolean(false));
     }
 
-    /**
-     * Same as {@link #runRollingHorizon(Map)} with a shared cancel flag (settable by the caller).
-     * Checked between windows and inside each DES replication.
-     */
     @SuppressWarnings("unchecked")
     public Map<String, Object> runRollingHorizon(Map<String, Object> body, AtomicBoolean cancel) {
-        CompiledSimModel model = resolveModel(body);
+        if (body.get("snapshot") instanceof Map<?, ?> || body.get("mapping") instanceof Map<?, ?>) {
+            throw new IllegalArgumentException(
+                    "rolling-horizon live state must come from the object tree (model bindings); "
+                            + "mapping/snapshot is not a parallel channel — import via /twin/map first "
+                            + "or set bindings on the SIM_MODEL");
+        }
+        String modelPath = requireModelPath(body);
+        Map<String, Object> document = body.get("document") instanceof Map<?, ?> doc
+                ? (Map<String, Object>) doc
+                : modelService.getModelDocument(modelPath);
+        SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
+        List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
+        Map<String, Object> expanded = SimPopulationExpander.expand(document, units);
+        CompiledSimModel model = modelService.compileDocument(expanded);
         Map<String, Object> planDoc = requireMap(body, "plan");
         RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
         boolean warmStart = body.get("warmStart") instanceof Boolean b ? b : true;
         WarmStartCollisionMode collisionMode = resolveCollisionMode(body);
-        LiveStateMapper.LiveStateRunInputs sharedInputs = null;
-        if (body.get("mapping") instanceof Map<?, ?> && body.get("snapshot") instanceof Map<?, ?>) {
-            LiveStateConnector connector = LiveStateConnector.fromMappingDocument((Map<String, Object>) body.get("mapping"));
-            sharedInputs = connector.connect((Map<String, Object>) body.get("snapshot"));
-        }
-        LiveStateMapper.LiveStateRunInputs fixed = sharedInputs;
+        LiveStateMapper.LiveStateRunInputs fixed = new LiveStateMapper.LiveStateRunInputs(
+                resolved.params(),
+                resolved.initState()
+        );
         RollingHorizonRunner runner = new RollingHorizonRunner(model, warmStart, collisionMode);
         AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
         List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
                 plan,
-                fixed == null ? null : idx -> fixed,
+                idx -> fixed,
                 effectiveCancel
         );
         List<Map<String, Object>> windows = new ArrayList<>();
@@ -95,6 +140,8 @@ public class SimTwinService {
         out.put("windowCount", windows.size());
         out.put("windows", windows);
         out.put("cancelled", effectiveCancel.get());
+        out.put("adapterId", TreeLiveStateAdapter.ID);
+        out.put("bindingWarnings", resolved.warnings());
         return out;
     }
 
@@ -151,16 +198,55 @@ public class SimTwinService {
         return out;
     }
 
-    @SuppressWarnings("unchecked")
-    private CompiledSimModel resolveModel(Map<String, Object> body) {
-        if (body.get("document") instanceof Map<?, ?> doc) {
-            return modelService.compileDocument((Map<String, Object>) doc);
+    /**
+     * Thin import: object-tree snapshot variables → tree via {@link SimObjectAccess}.
+     * Table snapshots are rejected (would be a parallel live-state channel).
+     */
+    void importSnapshotIntoTree(Map<String, Object> snapshotDoc) {
+        LiveStateSnapshot snapshot = LiveStateSnapshot.fromDocument(snapshotDoc);
+        if (LiveStateSnapshot.FORMAT_TABLE.equals(snapshot.format())) {
+            throw new IllegalArgumentException(
+                    "table-format snapshot is not a live-state channel; use object-tree format "
+                            + "to import into tree variables, then resolve via bindings");
         }
-        Object path = body.get("modelPath");
-        if (path instanceof String modelPath && !modelPath.isBlank()) {
-            return modelService.compilePath(modelPath);
+        for (LiveStateSnapshot.ObjectTreeVariable v : snapshot.objectTreeVariables()) {
+            if (v.objectPath() == null || v.objectPath().isBlank()
+                    || v.variableName() == null || v.variableName().isBlank()) {
+                continue;
+            }
+            Object value = v.value();
+            DataRecord record;
+            if (value instanceof Number n) {
+                record = DataRecord.single(DOUBLE_VALUE, Map.of("value", n.doubleValue()));
+            } else {
+                record = DataRecord.single(STRING_VALUE, Map.of("value", value != null ? String.valueOf(value) : ""));
+            }
+            simObjectAccess.setAuthorizedVariableValue(v.objectPath(), v.variableName(), record);
         }
-        throw new IllegalArgumentException("modelPath or document is required");
+    }
+
+    private static String requireModelPath(Map<String, Object> body) {
+        Object path = body != null ? body.get("modelPath") : null;
+        if (!(path instanceof String modelPath) || modelPath.isBlank()) {
+            throw new IllegalArgumentException(
+                    "modelPath is required — live state is resolved from the object tree");
+        }
+        return modelPath;
+    }
+
+    private static List<Map<String, Object>> toInitMapRows(Map<String, Object> preview) {
+        Object init = preview.get("initState");
+        if (!(init instanceof Map<?, ?> m) || m.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("to", String.valueOf(e.getKey()));
+            row.put("value", e.getValue());
+            rows.add(row);
+        }
+        return rows;
     }
 
     @SuppressWarnings("unchecked")

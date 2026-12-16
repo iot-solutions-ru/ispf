@@ -6,10 +6,10 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 
 | Area | What ships |
 |------|------------|
-| **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — object-tree or table snapshot JSON → `params` + store `initState`. Unknown snapshot `format` and blank mapping fields are rejected. |
-| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab: `SyntheticLiveStateAdapter`. Platform: **`TreeLiveStateAdapter`** reads CUSTOM twins via **`SimObjectAccess`** (ACL + tenant isolation). **No** SAP/1C/MTL drivers in `ispf-server`. |
-| **Bindings / population** | sim-model-v1 root `bindings` (PlatformRef / OQ aggregate / history aggregate) and `population` (OQ `from`, stable id = object path, optional `templateId`). Resolved by `SimTwinBindingService`; input snapshot persisted on `sim_runs.input_snapshot_json`. |
-| **Write-back (opt-in)** | `writeBack.enabled` default **false**; capped writes; CUSTOM / `sim-forecast-v1` MIXIN only — **never DEVICE**. Current-time values only (no future historian ts). |
+| **Live-state connector** | **Tree is the source.** Production resolve uses `SimTwinBindingService` (PlatformRef / Object Query / `VariableHistoryService` via `SimObjectAccess`). Library `LiveStateMapper` remains for lab/tests. REST `/twin/map` requires `modelPath`; optional object-tree `snapshot` is a **thin import into tree variables**, then resolve from the tree. Table-format snapshots and mapping/snapshot as a parallel engine channel are **rejected**. |
+| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab: `SyntheticLiveStateAdapter`. Platform: **`TreeLiveStateAdapter`** + **`SimTwinBindingService`** (ACL + tenant isolation). **No** SAP/1C/MTL drivers in `ispf-server`. |
+| **Bindings / population** | sim-model-v1 root `bindings` (PlatformRef / OQ aggregate / history aggregate) and `population` (OQ `from`, stable id = object path, optional `templateId`). Resolved by `SimTwinBindingService`; reproducibility blob on `sim_runs.input_snapshot_json` (audit copy of tree-resolved inputs). |
+| **Results on objects** | Every completed/failed `sim_run` mirrors status/KPI/forecast onto the SIM_MODEL hub (`simLastRunStatus`, `simKpiJson`, `simForecastValue`, …) via `SimRunResultMirror`. Opt-in `writeBack` still targets CUSTOM twins / `sim-forecast-v1` — **never DEVICE**. |
 | **Events / jobs** | `runCompleted` / `runFailed` / `forecastDeviation` via `EventService`. `PlatformJobExecutor` extension; sim jobs use `callForOwnerPath`. |
 | **Completeness report** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Configurable init target** | Mapper `initTarget` / `initTargetSuffix` (default `.tons`); per-store `targetSuffix` override for `initMapRows`. |
@@ -17,7 +17,7 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 | **preferLive / collision mode** | `WarmStartCollisionMode`: **CARRY_WINS** (default) or **LIVE_WINS**. REST/agent: `preferLive` boolean or `warmStartCollision`. Wired through `WarmStartState.mergeOverlay`, `RollingHorizonRunner`, `SimTwinService`, agent schema. |
 | **Horizon override** | `Replication#run(..., Double horizonMinutes)` / `CompiledSimModel#run` overload. |
 | **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; default absolute tolerance **0** (relative 5%); `docs/en/sim/mes-plan-fact-compare-stub.md`. |
-| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact`, `/twin/bind-preview` via twin services + ACL (`modelPath` when present). |
+| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact`, `/twin/bind-preview` — **`modelPath` required** for map/rolling-horizon/bind-preview; ACL on that path. |
 | **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact`, **`sim_bind_preview`**. |
 | **Console** | Inspector **Simulation** tab (CUSTOM / INSTANCE / SIM_MODEL); model editor Twin tab for bindings/population pickers (en/ru/de/zh). |
 | **Tests** | `LiveStateMapperTest`, `SyntheticLiveStateAdapterTest`, `RollingHorizonPlanTest` (CARRY_WINS + LIVE_WINS), `PlanFactKpiComparatorTest`, `SimControllerAclTest` twin cases. |
@@ -61,11 +61,11 @@ new RollingHorizonRunner(model, true, WarmStartCollisionMode.LIVE_WINS)
     .run(plan, idx -> inputs, cancel);
 ```
 
-REST (auth required; ACL when `modelPath` is set):
+REST (auth required; `modelPath` required for tree live-state):
 
 ```
-POST /api/v1/sim/twin/map
-POST /api/v1/sim/twin/rolling-horizon   # body may include preferLive / warmStartCollision
+POST /api/v1/sim/twin/map              # modelPath required; optional object-tree snapshot = thin import
+POST /api/v1/sim/twin/rolling-horizon  # modelPath required; tree bindings; preferLive / warmStartCollision
 POST /api/v1/sim/twin/plan-fact
 POST /api/v1/sim/twin/bind-preview     # resolve bindings/population against live tree
 ```

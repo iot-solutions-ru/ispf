@@ -4,10 +4,10 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.PlatformObject;
-import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.spi.SimObjectAccess;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +32,7 @@ public class SimRunFunctionHandler implements FunctionHandler {
             .field("status", FieldType.STRING)
             .build();
 
-    private final ObjectManager objectManager;
+    private final SimObjectAccess simObjectAccess;
     private final SimExperimentService experimentService;
     private final ObjectAccessService objectAccessService;
     private final AuthorPrincipalResolver authorPrincipalResolver;
@@ -40,12 +40,12 @@ public class SimRunFunctionHandler implements FunctionHandler {
     private TenantVirtualRootService tenantVirtualRootService;
 
     public SimRunFunctionHandler(
-            ObjectManager objectManager,
+            SimObjectAccess simObjectAccess,
             SimExperimentService experimentService,
             ObjectAccessService objectAccessService,
             AuthorPrincipalResolver authorPrincipalResolver
     ) {
-        this.objectManager = objectManager;
+        this.simObjectAccess = simObjectAccess;
         this.experimentService = experimentService;
         this.objectAccessService = objectAccessService;
         this.authorPrincipalResolver = authorPrincipalResolver;
@@ -65,7 +65,7 @@ public class SimRunFunctionHandler implements FunctionHandler {
         if (!"sim_run".equals(functionName) && !"simRun".equals(functionName)) {
             return false;
         }
-        PlatformObject node = objectManager.tree().findByPath(objectPath).orElse(null);
+        PlatformObject node = simObjectAccess.findByPath(objectPath).orElse(null);
         return node != null && node.functions().containsKey(functionName);
     }
 

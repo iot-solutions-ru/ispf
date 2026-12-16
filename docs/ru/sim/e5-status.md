@@ -6,10 +6,10 @@
 
 | Область | Содержимое |
 |---------|------------|
-| **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
-| **LiveStateAdapter SPI** | `SyntheticLiveStateAdapter` (лаборатория). Платформа: **`TreeLiveStateAdapter`** читает CUSTOM-двойники через **`SimObjectAccess`** (ACL + tenant). **Нет** драйверов ERP в `ispf-server`. |
-| **bindings / population** | Корневые секции sim-model-v1: PlatformRef / OQ / history; population из Object Query (`templateId` опционален); снимок входа в `sim_runs.input_snapshot_json`. |
-| **writeBack (opt-in)** | По умолчанию выкл.; лимит записей; только CUSTOM / MIXIN `sim-forecast-v1` — **никогда DEVICE**. Только текущее время (без будущих ts в history). |
+| **Live-state** | **Источник — дерево.** Прод resolve через `SimTwinBindingService` + `SimObjectAccess`. `/twin/map` требует `modelPath`; object-tree `snapshot` — только тонкий импорт в переменные дерева (table snapshot отвергается). |
+| **LiveStateAdapter SPI** | `SyntheticLiveStateAdapter` (лаборатория). Платформа: **`TreeLiveStateAdapter`** / bindings через **`SimObjectAccess`** (ACL + tenant). **Нет** драйверов ERP в `ispf-server`. |
+| **bindings / population** | Корневые секции sim-model-v1: PlatformRef / OQ / history; population из Object Query (`templateId` опционален); audit-снимок в `sim_runs.input_snapshot_json`. |
+| **Результаты на объектах** | Каждый `sim_run` зеркалит статус/KPI на переменные SIM_MODEL (`SimRunResultMirror`). Opt-in `writeBack` — на CUSTOM / `sim-forecast-v1`, **никогда DEVICE**. |
 | **События / jobs** | `runCompleted` / `runFailed` / `forecastDeviation`. `PlatformJobExecutor`; sim jobs через `callForOwnerPath`. |
 | **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Rolling horizon** | План окон + `WarmStartState`; лимиты 48 / 1440 / 10080. |

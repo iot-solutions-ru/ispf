@@ -323,6 +323,7 @@ class SimControllerAclTest {
                 new IllegalArgumentException("unknown warmStartCollision 'NOPE'"));
         assertThatThrownBy(() -> controller.twinRollingHorizon(
                 Map.of(
+                        "modelPath", MODEL,
                         "document", Map.of("format", "sim-model-v1"),
                         "plan", Map.of("windows", List.of(Map.of("durationMinutes", 1))),
                         "warmStartCollision", "NOPE"

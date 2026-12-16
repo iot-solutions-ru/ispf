@@ -9,8 +9,8 @@ import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.model.SimModelCompiler;
 import com.ispf.plugin.sim.model.SimModelValidator;
 import com.ispf.plugin.sim.model.SimValidationError;
-import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
+import com.ispf.server.spi.SimObjectAccess;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -30,25 +30,25 @@ public class SimModelService {
             .field("value", FieldType.STRING)
             .build();
 
-    private final ObjectManager objectManager;
+    private final SimObjectAccess simObjectAccess;
     private final SystemObjectStructureService structureService;
     private final ObjectMapper objectMapper;
     private final SimModelValidator validator = new SimModelValidator();
     private final SimModelCompiler compiler = new SimModelCompiler();
 
     public SimModelService(
-            ObjectManager objectManager,
+            SimObjectAccess simObjectAccess,
             SystemObjectStructureService structureService,
             ObjectMapper objectMapper
     ) {
-        this.objectManager = objectManager;
+        this.simObjectAccess = simObjectAccess;
         this.structureService = structureService;
         this.objectMapper = objectMapper;
     }
 
     @Transactional
     public void ensureSimModelStructure(String path) {
-        PlatformObject node = objectManager.require(path);
+        PlatformObject node = simObjectAccess.require(path);
         if (node.type() != ObjectType.SIM_MODEL) {
             throw new IllegalArgumentException("Not a SIM_MODEL: " + path);
         }
@@ -57,7 +57,7 @@ public class SimModelService {
 
     public Map<String, Object> getModelDocument(String path) {
         ensureSimModelStructure(path);
-        PlatformObject node = objectManager.require(path);
+        PlatformObject node = simObjectAccess.require(path);
         String json = node.getVariable(MODEL_JSON_VAR)
                 .flatMap(v -> v.value())
                 .map(record -> record.firstRow().get("value"))
@@ -82,7 +82,8 @@ public class SimModelService {
         } catch (Exception ex) {
             throw new IllegalArgumentException("Cannot serialize model JSON", ex);
         }
-        objectManager.setVariableValue(path, MODEL_JSON_VAR, DataRecord.single(STRING_VALUE, Map.of("value", json)));
+        simObjectAccess.setAuthorizedVariableValue(
+                path, MODEL_JSON_VAR, DataRecord.single(STRING_VALUE, Map.of("value", json)));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", path);
         out.put("valid", true);
@@ -141,9 +142,9 @@ public class SimModelService {
     public String createModel(String parentPath, String name, String displayName, Map<String, Object> document) {
         validateModelName(name);
         String parent = parentPath != null && !parentPath.isBlank() ? parentPath : SIM_MODELS_ROOT;
-        String path = objectManager.tree().resolveChildPath(parent, name);
-        if (objectManager.tree().findByPath(path).isEmpty()) {
-            objectManager.create(parent, name, ObjectType.SIM_MODEL,
+        String path = simObjectAccess.resolveChildPath(parent, name);
+        if (simObjectAccess.findByPath(path).isEmpty()) {
+            simObjectAccess.create(parent, name, ObjectType.SIM_MODEL,
                     displayName != null ? displayName : name, "", "sim-model-v1");
         }
         ensureSimModelStructure(path);

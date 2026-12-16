@@ -66,9 +66,10 @@ final class AgentSimTwinTools {
 
             @Override
             public String description() {
-                return "Map a live-state snapshot through a twin mapping document to sim params/initState "
-                        + "and a completeness report. Args: mapping (object), snapshot (object); "
-                        + "optional modelPath for ACL. Returns params, initState, initMap, completeness.";
+                return "Resolve sim live params/initState from the object tree via model bindings. "
+                        + "Args: modelPath (required); optional document; optional object-tree snapshot "
+                        + "as a thin import into tree variables (not a parallel engine channel). "
+                        + "Returns params, initState, initMap, completeness.";
             }
 
             @Override
@@ -103,9 +104,10 @@ final class AgentSimTwinTools {
             @Override
             public String description() {
                 return "Run a rolling-horizon schedule (per-window duration + warm-start). "
-                        + "Args: plan (object); modelPath OR document; optional mapping+snapshot, warmStart, "
-                        + "preferLive (bool) or warmStartCollision (CARRY_WINS|LIVE_WINS; default CARRY_WINS). "
-                        + "Write ACL when modelPath is set. Plan caps: max 48 windows / 10080 total minutes.";
+                        + "Live inputs come from tree bindings. Args: plan (object); modelPath (required); "
+                        + "optional document, warmStart, preferLive or warmStartCollision "
+                        + "(CARRY_WINS|LIVE_WINS; default CARRY_WINS). mapping/snapshot rejected. "
+                        + "Write ACL on modelPath. Plan caps: max 48 windows / 10080 total minutes.";
             }
 
             @Override

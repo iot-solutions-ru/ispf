@@ -317,17 +317,24 @@ public class SimController {
     }
 
     /**
-     * Map a live-state snapshot through a twin mapping document.
-     * Body: {@code mapping}, {@code snapshot}; optional {@code modelPath} for ACL.
+     * Resolve live params/init from the object tree via model {@code bindings}.
+     * Body: {@code modelPath} (required); optional {@code document}; optional object-tree
+     * {@code snapshot} as a thin import into tree variables (never a parallel engine channel).
      */
     @PostMapping("/twin/map")
     public Map<String, Object> twinMapLiveState(
             @RequestBody Map<String, Object> body,
             Authentication authentication
     ) {
-        requireReadStub(body, authentication);
+        Map<String, Object> canonical = canonicalizeModelPath(body != null ? body : Map.of(), authentication);
+        Object pathObj = canonical.get("modelPath");
+        if (pathObj == null || String.valueOf(pathObj).isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
+        }
+        requireScope(String.valueOf(pathObj), authentication);
+        objectAccessService.requireRead(String.valueOf(pathObj), authentication);
         try {
-            return twinService.mapLiveState(canonicalizeModelPath(body, authentication));
+            return twinService.mapLiveState(canonical);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }
@@ -363,17 +370,24 @@ public class SimController {
 
     /**
      * Run a rolling-horizon schedule (per-window duration + optional warm-start).
-     * Body: {@code plan}; {@code modelPath} OR {@code document}; optional mapping/snapshot,
-     * {@code warmStart}, {@code preferLive} / {@code warmStartCollision} (CARRY_WINS|LIVE_WINS).
+     * Live inputs come from tree bindings on {@code modelPath} (required). Body: {@code plan};
+     * optional {@code document}, {@code warmStart}, {@code preferLive} / {@code warmStartCollision}.
+     * Caller {@code mapping}/{@code snapshot} is rejected (not a parallel live-state channel).
      */
     @PostMapping("/twin/rolling-horizon")
     public Map<String, Object> twinRollingHorizon(
             @RequestBody Map<String, Object> body,
             Authentication authentication
     ) {
-        requireWriteStub(body, authentication);
+        Map<String, Object> canonical = canonicalizeModelPath(body != null ? body : Map.of(), authentication);
+        Object pathObj = canonical.get("modelPath");
+        if (pathObj == null || String.valueOf(pathObj).isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
+        }
+        requireScope(String.valueOf(pathObj), authentication);
+        objectAccessService.requireWrite(String.valueOf(pathObj), authentication);
         try {
-            return twinService.runRollingHorizon(canonicalizeModelPath(body, authentication));
+            return twinService.runRollingHorizon(canonical);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }

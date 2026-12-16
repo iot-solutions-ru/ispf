@@ -4,12 +4,11 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.FunctionDescriptor;
-import com.ispf.core.object.ObjectTree;
 import com.ispf.core.object.PlatformObject;
-import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.spi.SimObjectAccess;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +39,7 @@ class SimRunFunctionHandlerAclTest {
     private static final String MODEL = "root.platform.sim-models.secret";
     private static final String VIRTUAL = "t.secret";
 
-    private ObjectManager objectManager;
+    private SimObjectAccess simObjectAccess;
     private SimExperimentService experimentService;
     private ObjectAccessService objectAccessService;
     private AuthorPrincipalResolver authorPrincipalResolver;
@@ -51,14 +50,14 @@ class SimRunFunctionHandlerAclTest {
 
     @BeforeEach
     void setUp() {
-        objectManager = mock(ObjectManager.class);
+        simObjectAccess = mock(SimObjectAccess.class);
         experimentService = mock(SimExperimentService.class);
         objectAccessService = mock(ObjectAccessService.class);
         authorPrincipalResolver = mock(AuthorPrincipalResolver.class);
         tenantVirtualRootService = mock(TenantVirtualRootService.class);
         tenantScopeService = mock(TenantScopeService.class);
         handler = new SimRunFunctionHandler(
-                objectManager, experimentService, objectAccessService, authorPrincipalResolver);
+                simObjectAccess, experimentService, objectAccessService, authorPrincipalResolver);
         handler.setTenantServices(tenantScopeService, tenantVirtualRootService);
         caller = new UsernamePasswordAuthenticationToken("operator", "n/a");
         when(authorPrincipalResolver.currentAuthentication()).thenReturn(caller);
@@ -119,10 +118,8 @@ class SimRunFunctionHandlerAclTest {
 
     @Test
     void supportsChecksFunctionPresence() {
-        ObjectTree tree = mock(ObjectTree.class);
         PlatformObject node = mock(PlatformObject.class);
-        when(objectManager.tree()).thenReturn(tree);
-        when(tree.findByPath(HUB)).thenReturn(Optional.of(node));
+        when(simObjectAccess.findByPath(HUB)).thenReturn(Optional.of(node));
         when(node.functions()).thenReturn(Map.of("simRun", mock(FunctionDescriptor.class)));
         assertThat(handler.supports(HUB, "simRun")).isTrue();
         assertThat(handler.supports(HUB, "other")).isFalse();

@@ -6,8 +6,8 @@ import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
-import com.ispf.server.object.ObjectManager;
 import com.ispf.server.plugin.blueprint.SystemObjectStructureService;
+import com.ispf.server.spi.SimObjectAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,17 +37,17 @@ class SimModelServiceMacroValidateTest {
             .field("value", FieldType.STRING)
             .build();
 
-    private ObjectManager objectManager;
+    private SimObjectAccess simObjectAccess;
     private SystemObjectStructureService structureService;
     private SimModelService service;
     private ObjectMapper mapper;
 
     @BeforeEach
     void setUp() {
-        objectManager = mock(ObjectManager.class);
+        simObjectAccess = mock(SimObjectAccess.class);
         structureService = mock(SystemObjectStructureService.class);
         mapper = new ObjectMapper();
-        service = new SimModelService(objectManager, structureService, mapper);
+        service = new SimModelService(simObjectAccess, structureService, mapper);
     }
 
     @Test
@@ -77,14 +77,15 @@ class SimModelServiceMacroValidateTest {
                 "lib-demo", PATH, ObjectType.SIM_MODEL, "lib-demo", "", "sim-model-v1");
         node.addVariable(new Variable("modelJson", STRING_VALUE, true, true,
                 DataRecord.single(STRING_VALUE, Map.of("value", "{}"))));
-        when(objectManager.require(PATH)).thenReturn(node);
+        when(simObjectAccess.require(PATH)).thenReturn(node);
         doNothing().when(structureService).ensureSimModelStructure(PATH);
 
         Map<String, Object> doc = libRailDocument();
         assertThatCode(() -> service.saveModelDocument(PATH, doc)).doesNotThrowAnyException();
 
         ArgumentCaptor<DataRecord> captor = ArgumentCaptor.forClass(DataRecord.class);
-        verify(objectManager).setVariableValue(eq(PATH), eq(SimModelService.MODEL_JSON_VAR), captor.capture());
+        verify(simObjectAccess).setAuthorizedVariableValue(
+                eq(PATH), eq(SimModelService.MODEL_JSON_VAR), captor.capture());
         String stored = String.valueOf(captor.getValue().firstRow().get("value"));
         assertThat(stored).contains("\"LibRailShunt\"");
         assertThat(stored).doesNotContain("\"Service\"");

@@ -128,6 +128,28 @@ public class SimObjectAccessService implements SimObjectAccess {
     }
 
     @Override
+    public void setSystemVariableValue(String objectPath, String variableName, DataRecord value) {
+        objectManager.setSystemVariableValue(objectPath, variableName, value);
+    }
+
+    @Override
+    public PlatformObject create(
+            String parentPath,
+            String name,
+            ObjectType type,
+            String displayName,
+            String description,
+            String templateId
+    ) {
+        return objectManager.create(parentPath, name, type, displayName, description, templateId);
+    }
+
+    @Override
+    public String resolveChildPath(String parentPath, String name) {
+        return objectManager.tree().resolveChildPath(parentPath, name);
+    }
+
+    @Override
     public void requireAuthorizedVariableRead(String objectPath, String variableName) {
         VariableMemberAccessService vars = variableAccess.getIfAvailable();
         if (vars == null) {

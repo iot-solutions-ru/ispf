@@ -1087,25 +1087,23 @@ public final class AgentToolInputSchemas {
         ));
         catalog.put("sim_map_live_state", objectSchema(
                 props(
-                        "mapping", objectProp("Live-state mapping document (parameters / initStores)"),
-                        "snapshot", objectProp("Live-state snapshot (object-tree or table)"),
-                        "modelPath", stringProp("Optional sim-model path for ACL")
+                        "modelPath", stringProp("Sim-model path (tree bindings are the live-state source)"),
+                        "document", objectProp("Optional inline sim-model-v1 document override"),
+                        "snapshot", objectProp("Optional object-tree snapshot as thin import into tree variables")
                 ),
-                req("mapping", "snapshot"),
+                req("modelPath"),
                 true
         ));
         catalog.put("sim_run_rolling_horizon", objectSchema(
                 props(
                         "plan", objectProp("RollingHorizonPlan document (windows, baseSeed)"),
-                        "modelPath", stringProp("Sim-model object path (or omit when document is set)"),
+                        "modelPath", stringProp("Sim-model object path (tree bindings supply live inputs)"),
                         "document", objectProp("Inline sim-model-v1 document"),
-                        "mapping", objectProp("Optional live-state mapping"),
-                        "snapshot", objectProp("Optional live-state snapshot"),
                         "warmStart", booleanProp("Carry store/resource state between windows (default true)"),
-                        "preferLive", booleanProp("When true, live snapshot wins warm-start collisions (LIVE_WINS)"),
+                        "preferLive", booleanProp("When true, live tree inputs win warm-start collisions (LIVE_WINS)"),
                         "warmStartCollision", stringProp("CARRY_WINS (default) or LIVE_WINS; overrides preferLive when set")
                 ),
-                req("plan"),
+                req("plan", "modelPath"),
                 true
         ));
         catalog.put("sim_compare_plan_fact", objectSchema(

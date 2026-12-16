@@ -129,6 +129,12 @@ public class SystemObjectStructureService {
         }
         ensureStringVariable(path, "runProgressPct", "0");
         ensureStringVariable(path, "runProgressMessage", "");
+        // Platform-visible run mirrors (always written by SimRunResultMirror; sim_* tables remain SoR).
+        ensureStringVariable(path, "simLastRunStatus", "");
+        ensureStringVariable(path, "simKpiJson", "{}");
+        ensureStringVariable(path, "simLastRunId", "");
+        ensureStringVariable(path, "simLastResultsHash", "");
+        ensureDoubleVariable(path, "simForecastValue", 0.0);
         ensureOwnerVariable(path);
     }
 
@@ -193,6 +199,17 @@ public class SystemObjectStructureService {
             return;
         }
         DataSchema schema = DataSchema.builder(name).field("value", FieldType.STRING).build();
+        DataRecord record = DataRecord.single(schema, java.util.Map.of("value", defaultValue));
+        PlatformObject node = objectManager.require(path);
+        node.addVariable(new Variable(name, schema, true, true, record));
+        objectManager.persistNodeTree(path);
+    }
+
+    private void ensureDoubleVariable(String path, String name, double defaultValue) {
+        if (objectManager.require(path).getVariable(name).isPresent()) {
+            return;
+        }
+        DataSchema schema = DataSchema.builder(name).field("value", FieldType.DOUBLE).build();
         DataRecord record = DataRecord.single(schema, java.util.Map.of("value", defaultValue));
         PlatformObject node = objectManager.require(path);
         node.addVariable(new Variable(name, schema, true, true, record));
