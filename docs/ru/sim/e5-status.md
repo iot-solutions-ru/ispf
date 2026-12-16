@@ -9,7 +9,7 @@
 | **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
 | **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Init target** | `initTarget` / `initTargetSuffix` (по умолчанию `.tons`); override `targetSuffix` на store. |
-| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. Синхронные лимиты: макс. **48** окон, **1440** мин/окно, **10080** мин суммарно. |
+| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. Синхронные лимиты: макс. **48** окон, **1440** мин/окно, **10080** мин суммарно (сверх → 400). Cancel: `AtomicBoolean` через runner/`SimTwinService.runRollingHorizon(body, cancel)`. |
 | **Horizon override** | Перегрузка `Replication#run(..., horizonMinutes)`. |
 | **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%). |
 | **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` + ACL. |
@@ -21,7 +21,7 @@
 | Ожидание | Факт |
 |----------|------|
 | Длительность окна задаёт горизонт DES | **Да** |
-| Состояние конца окна i → окно i+1 | **Да** при `warmStart=true`; warm-start **побеждает** повторный live snapshot |
+| Состояние конца окна i → окно i+1 | **Да** при `warmStart=true`; warm-start **побеждает** повторный live snapshot (коллизии live игнорируются — флаг «предпочесть live» отложен) |
 | Смещение окна двигает модельное время | **Нет** — каждый прогон с нуля |
 | Синхронизация со сменами MES | **Нет** |
 

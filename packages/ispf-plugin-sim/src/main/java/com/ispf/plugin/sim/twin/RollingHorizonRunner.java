@@ -38,6 +38,7 @@ public final class RollingHorizonRunner {
     /**
      * Runs each window with horizon = window {@code durationMinutes}.
      * When warm-start is enabled, window {@code i+1} inherits store/resource state from window {@code i}.
+     * {@code cancel} may be set by the caller at any time; checked before each window and inside DES.
      */
     public List<WindowRunResult> run(
             RollingHorizonPlan plan,

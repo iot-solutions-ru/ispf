@@ -9,7 +9,7 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 | **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — object-tree or table snapshot JSON → `params` + store `initState`. Unknown snapshot `format` and blank mapping fields are rejected. |
 | **Completeness report** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Configurable init target** | Mapper `initTarget` / `initTargetSuffix` (default `.tons`); per-store `targetSuffix` override for `initMapRows`. |
-| **Rolling horizon** | `RollingHorizonPlan` / `RollingHorizonWindow` / `RollingHorizonRunner` + `WarmStartState`. Per-window DES horizon = `durationMinutes`; optional warm-start carries `store.*.tons` and `resource.*.capacity` → next window. Sync caps: max **48** windows, **1440** min/window, **10080** min total. |
+| **Rolling horizon** | `RollingHorizonPlan` / `RollingHorizonWindow` / `RollingHorizonRunner` + `WarmStartState`. Per-window DES horizon = `durationMinutes`; optional warm-start carries `store.*.tons` and `resource.*.capacity` → next window. Sync caps: max **48** windows, **1440** min/window, **10080** min total (over → 400). Cancel: `AtomicBoolean` plumbed through runner/`SimTwinService.runRollingHorizon(body, cancel)`. |
 | **Horizon override** | `Replication#run(..., Double horizonMinutes)` / `CompiledSimModel#run` overload. |
 | **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; default absolute tolerance **0** (relative 5%); `docs/en/sim/mes-plan-fact-compare-stub.md`. |
 | **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` via `SimTwinService` + ACL (`modelPath` when present). |

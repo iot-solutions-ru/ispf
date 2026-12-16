@@ -47,8 +47,22 @@ public class SimTwinService {
         return out;
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * Sync rolling-horizon run. Plan caps ({@link RollingHorizonPlan#MAX_WINDOWS} etc.) reject oversized
+     * schedules with {@link IllegalArgumentException} (REST → 400). Cancel is a no-op local flag here;
+     * callers that need cooperative cancel (job executor / agent) must use
+     * {@link #runRollingHorizon(Map, AtomicBoolean)}.
+     */
     public Map<String, Object> runRollingHorizon(Map<String, Object> body) {
+        return runRollingHorizon(body, new AtomicBoolean(false));
+    }
+
+    /**
+     * Same as {@link #runRollingHorizon(Map)} with a shared cancel flag (settable by the caller).
+     * Checked between windows and inside each DES replication.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> runRollingHorizon(Map<String, Object> body, AtomicBoolean cancel) {
         CompiledSimModel model = resolveModel(body);
         Map<String, Object> planDoc = requireMap(body, "plan");
         RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
@@ -60,11 +74,11 @@ public class SimTwinService {
         }
         LiveStateMapper.LiveStateRunInputs fixed = sharedInputs;
         RollingHorizonRunner runner = new RollingHorizonRunner(model, warmStart);
-        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
         List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
                 plan,
                 fixed == null ? null : idx -> fixed,
-                cancel
+                effectiveCancel
         );
         List<Map<String, Object>> windows = new ArrayList<>();
         for (RollingHorizonRunner.WindowRunResult run : runs) {
@@ -76,6 +90,7 @@ public class SimTwinService {
         out.put("warmStart", warmStart);
         out.put("windowCount", windows.size());
         out.put("windows", windows);
+        out.put("cancelled", effectiveCancel.get());
         return out;
     }
 

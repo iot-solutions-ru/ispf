@@ -118,6 +118,51 @@ class RollingHorizonPlanTest {
     }
 
     @Test
+    void cancelFlagStopsFurtherWindows() throws Exception {
+        Map<String, Object> doc = MAPPER.readValue("""
+                {
+                  "format": "sim-model-v1",
+                  "id": "rh-cancel",
+                  "version": "0.0.1",
+                  "time": { "unit": "min", "horizon": "10m", "warmup": "0m" },
+                  "resources": [ { "id": "s", "capacity": 1 } ],
+                  "distributions": [
+                    { "id": "arr", "type": "exponential", "mean": 2 },
+                    { "id": "svc", "type": "exponential", "mean": 0.5 }
+                  ],
+                  "flow": [
+                    { "id": "src", "block": "Source", "agent": "Cust", "interarrival": "dist.arr", "next": "svc" },
+                    { "id": "svc", "block": "Service", "seize": "s", "delay": "dist.svc", "next": "sink" },
+                    { "id": "sink", "block": "Sink" }
+                  ],
+                  "outputs": { "kpi": ["departures"] }
+                }
+                """, new tools.jackson.core.type.TypeReference<>() {
+        });
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        RollingHorizonPlan plan = new RollingHorizonPlan(42L, 9L, List.of(
+                new RollingHorizonWindow(0, 10),
+                new RollingHorizonWindow(10, 10),
+                new RollingHorizonWindow(20, 10)
+        ));
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, false);
+        List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
+                plan,
+                idx -> {
+                    if (idx == 0) {
+                        cancel.set(true);
+                    }
+                    return null;
+                },
+                cancel
+        );
+        // Window 0 still runs (cancel set during its live-state hook); windows 1+ are skipped.
+        assertThat(runs).hasSize(1);
+        assertThat(cancel.get()).isTrue();
+    }
+
+    @Test
     void runnerExecutesOneIndependentReplicationPerWindowWhenWarmStartOff() throws Exception {
         Map<String, Object> doc = MAPPER.readValue("""
                 {
