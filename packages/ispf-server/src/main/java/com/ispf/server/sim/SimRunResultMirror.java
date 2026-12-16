@@ -46,8 +46,7 @@ public class SimRunResultMirror {
         if (modelPath == null || modelPath.isBlank() || results == null) {
             return;
         }
-        try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
+        mirrorWithTerminal(modelPath, "COMPLETED", () -> {
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH,
@@ -63,18 +62,14 @@ public class SimRunResultMirror {
                     "runId", runId == null ? "" : runId.toString(), "key", key, "valid", valid,
                     "unit", java.util.Objects.toString(outputs.get("forecastUnit"), ""),
                     "horizonTicks", results.horizonTicks())));
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "COMPLETED");
-        } catch (RuntimeException ex) {
-            log.warn("sim result mirror skipped for {}: {}", modelPath, ex.toString());
-        }
+        });
     }
 
     public void mirrorFailed(String modelPath, UUID runId, String error) {
         if (modelPath == null || modelPath.isBlank()) {
             return;
         }
-        try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
+        mirrorWithTerminal(modelPath, "FAILED", () -> {
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             Map<String, Object> kpi = new LinkedHashMap<>();
@@ -83,26 +78,38 @@ public class SimRunResultMirror {
             // Clear stale success mirrors so FAILED is not shown with a prior forecast/hash.
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
             clearForecast(modelPath);
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "FAILED");
-        } catch (RuntimeException ex) {
-            log.warn("sim failure mirror skipped for {}: {}", modelPath, ex.toString());
-        }
+        });
     }
 
     public void mirrorCancelled(String modelPath, UUID runId) {
         if (modelPath == null || modelPath.isBlank()) {
             return;
         }
-        try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
+        mirrorWithTerminal(modelPath, "CANCELLED", () -> {
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, "{}");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
             clearForecast(modelPath);
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "CANCELLED");
+        });
+    }
+
+    /**
+     * Writes PUBLISHING, runs body updates, then always attempts the terminal status
+     * so a mid-mirror failure cannot leave the hub stuck on PUBLISHING.
+     */
+    private void mirrorWithTerminal(String modelPath, String terminalStatus, Runnable body) {
+        try {
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
+            body.run();
+            writeString(modelPath, VAR_LAST_RUN_STATUS, terminalStatus);
         } catch (RuntimeException ex) {
-            log.warn("sim cancel mirror skipped for {}: {}", modelPath, ex.toString());
+            log.warn("sim result mirror incomplete for {} (forcing {}): {}", modelPath, terminalStatus, ex.toString());
+            try {
+                writeString(modelPath, VAR_LAST_RUN_STATUS, terminalStatus);
+            } catch (RuntimeException ignored) {
+                log.warn("sim result mirror could not set terminal status {} for {}", terminalStatus, modelPath);
+            }
         }
     }
 

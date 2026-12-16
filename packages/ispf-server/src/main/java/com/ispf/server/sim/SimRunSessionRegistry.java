@@ -57,8 +57,9 @@ public class SimRunSessionRegistry {
         if (control == null) {
             var holder = runId == null ? Optional.<String>empty() : owner(runId);
             if (holder.isPresent()) {
+                // Do not expose holderId (internal worker id) to clients — localControl=false is enough.
                 return Map.of("active", false, "running", true, "localControl", false,
-                        "holderId", holder.get(), "runId", runId.toString());
+                        "runId", runId.toString());
             }
             return Map.of("active", false, "runId", runId != null ? runId.toString() : "");
         }
