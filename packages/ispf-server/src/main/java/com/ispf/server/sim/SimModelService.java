@@ -101,9 +101,23 @@ public class SimModelService {
     /**
      * Expands {@code SimBlockProvider} macros, then runs structural validation.
      * Does not mutate {@code document} ({@link SimModelCompiler#expandProviders} copies).
+     * Expansion failures become validation errors (not uncaught server exceptions).
      */
     private List<SimValidationError> validateExpanded(Map<String, Object> document) {
-        Map<String, Object> expanded = compiler.expandProviders(document);
+        Map<String, Object> expanded;
+        try {
+            expanded = compiler.expandProviders(document);
+        } catch (RuntimeException ex) {
+            String hint = ex.getMessage() == null || ex.getMessage().isBlank()
+                    ? ex.getClass().getSimpleName()
+                    : ex.getMessage();
+            return List.of(new SimValidationError(
+                    "EXPAND_FAILED",
+                    "$.flow",
+                    "SimBlockProvider expansion failed: " + hint,
+                    "docs/en/sim/e4-status.md"
+            ));
+        }
         return validator.validate(expanded);
     }
 

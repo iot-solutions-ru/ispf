@@ -5,10 +5,9 @@ on:
     branches: [main]
 
 concurrency:
-  # Include head SHA so a hung runner that ignored cancel-in-progress cannot
-  # block the next push on the same PR (seen on #1060: backend job stuck on
-  # b44295618 while newer heads stayed pending).
-  group: ci-pr-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  # One active pr-fast run per PR so cancel-in-progress works across pushes.
+  # Long jobs also set timeout-minutes so a stuck runner cannot pin the group.
+  group: ci-pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -87,6 +86,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.drivers == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -141,6 +141,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -233,6 +234,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web_console == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -341,6 +343,7 @@ jobs:
 
   agent-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
