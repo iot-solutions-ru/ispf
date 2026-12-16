@@ -1,4 +1,4 @@
-# ADR-0064: Собственное ядро DES (ISPF Sim)
+# ADR-0082: Собственное ядро DES (ISPF Sim)
 
 ## Статус
 
@@ -20,5 +20,5 @@
 
 ## Связанное
 
-- [0065-sim-model-v1-format](0065-sim-model-v1-format.md)
+- [0083-sim-model-v1-format](0083-sim-model-v1-format.md)
 - [docs/ru/sim/validation-plan.md](../sim/validation-plan.md)

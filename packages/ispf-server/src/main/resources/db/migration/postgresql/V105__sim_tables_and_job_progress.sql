@@ -1,8 +1,13 @@
 -- ISPF Sim Э1: experiment/run metadata + job progress/cancel support
+-- Separate ALTER statements for H2 (PostgreSQL MODE) compatibility.
 
 ALTER TABLE platform_jobs
-    ADD COLUMN IF NOT EXISTS progress_pct DOUBLE PRECISION,
-    ADD COLUMN IF NOT EXISTS progress_message VARCHAR(512),
+    ADD COLUMN IF NOT EXISTS progress_pct DOUBLE PRECISION;
+
+ALTER TABLE platform_jobs
+    ADD COLUMN IF NOT EXISTS progress_message VARCHAR(512);
+
+ALTER TABLE platform_jobs
     ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS sim_experiments (

@@ -1,4 +1,4 @@
-# ADR-0065: Формат sim-model-v1
+# ADR-0083: Формат sim-model-v1
 
 ## Статус
 
@@ -15,4 +15,4 @@
 
 ## Связанное
 
-- [0064-custom-des-sim-engine](0064-custom-des-sim-engine.md)
+- [0082-custom-des-sim-engine](0082-custom-des-sim-engine.md)

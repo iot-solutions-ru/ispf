@@ -49,7 +49,7 @@ class BenchmarkTest {
                 "ISPF Sim benchmark: %.0f events/s over %d events in %.3fs on %s (nproc hint=%s)%n",
                 eps, r.eventsProcessed(), seconds, cpu, Runtime.getRuntime().availableProcessors()
         );
-        // Do not fail CI if below 1e6 — report honestly (ADR-0064).
+        // Do not fail CI if below 1e6 — report honestly (ADR-0082).
         org.junit.jupiter.api.Assertions.assertTrue(r.eventsProcessed() > 1000);
     }
 }

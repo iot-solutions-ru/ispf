@@ -77,9 +77,21 @@ public final class SimModelCompiler {
         }
 
         Map<String, Distribution> distributions = new LinkedHashMap<>();
-        Map<String, Object> distMap = map(doc.get("distributions"));
-        for (var e : distMap.entrySet()) {
-            distributions.put(e.getKey(), Distributions.fromSpec(map(e.getValue())));
+        Object distributionsObj = doc.get("distributions");
+        if (distributionsObj instanceof List<?> distList) {
+            for (Object item : distList) {
+                Map<String, Object> spec = map(item);
+                Object idObj = spec.get("id");
+                if (idObj == null || String.valueOf(idObj).isBlank()) {
+                    continue;
+                }
+                distributions.put(String.valueOf(idObj), Distributions.fromSpec(spec));
+            }
+        } else {
+            Map<String, Object> distMap = map(distributionsObj);
+            for (var e : distMap.entrySet()) {
+                distributions.put(e.getKey(), Distributions.fromSpec(map(e.getValue())));
+            }
         }
 
         Map<String, Integer> resourceCapacities = new LinkedHashMap<>();
@@ -209,6 +221,10 @@ public final class SimModelCompiler {
                 }
             } else if (delay instanceof Number n) {
                 delayConst = n.doubleValue();
+            } else if (delay instanceof Map<?, ?> dm) {
+                String inlineId = bid + "__delay";
+                distributions.put(inlineId, Distributions.fromSpec(map(dm)));
+                delayDist = inlineId;
             }
             // Source interarrival
             if ("Source".equals(type)) {
@@ -221,6 +237,10 @@ public final class SimModelCompiler {
                     delayDist = s.substring("dist.".length());
                 } else if (inter instanceof Number n) {
                     delayConst = n.doubleValue();
+                } else if (inter instanceof Map<?, ?> im) {
+                    String inlineId = bid + "__interarrival";
+                    distributions.put(inlineId, Distributions.fromSpec(map(im)));
+                    delayDist = inlineId;
                 }
                 Object schedule = b.get("schedule");
                 if (schedule instanceof String s && s.startsWith("dist.")) {

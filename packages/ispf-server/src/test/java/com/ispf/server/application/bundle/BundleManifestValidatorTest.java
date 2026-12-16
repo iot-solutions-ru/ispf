@@ -12,6 +12,7 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -97,6 +98,7 @@ class BundleManifestValidatorTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
         BundleValidationResult result = validator.validate("invalid", manifest);
@@ -151,6 +153,7 @@ class BundleManifestValidatorTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
         BundleValidationResult result = validator.validate("java-fn", manifest);
@@ -183,6 +186,7 @@ class BundleManifestValidatorTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
         BundleValidationResult result = validator.validate("ai-generated", manifest);
@@ -232,6 +236,7 @@ class BundleManifestValidatorTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
     }

@@ -1,4 +1,4 @@
-# ADR-0064: Custom DES simulation engine (ISPF Sim)
+# ADR-0082: Custom DES simulation engine (ISPF Sim)
 
 ## Status
 
@@ -18,8 +18,9 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 4. **Execution:** replications run as `platform_jobs` type `sim_run` on replicas with the `jobs` capability (`compute` / `unified`). Progress: job `result`/payload progress fields + hub variables on the experiment SINGLETON (visible over `/ws/objects`). Cancellation: job status `CANCELLED` + cooperative cancel flag. Extend RUNNING reclaim via heartbeat/`expires_at` refresh (default TTL 1800 s is too short for long horizons without heartbeat).
 5. **AuthZ:** reuse `ObjectAccessService` + function `invokeRoles`; **no** new `sim-*` platform roles in Э1.
 6. **Storage:** platform tables `sim_*` in PostgreSQL (H2 inherits the PG Flyway pack). ClickHouse is **not** required for Э1.
-7. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly).
-8. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
+7. **Package naming:** distribution code lives in `com.ispf.plugin.sim.distribution` (not `…sim.dist`) because repository `.gitignore` excludes `dist/` directories.
+8. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly).
+9. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
 
 ## Consequences
 
@@ -38,7 +39,7 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 
 ## Related
 
-- [0065-sim-model-v1-format](0065-sim-model-v1-format.md)
+- [0083-sim-model-v1-format](0083-sim-model-v1-format.md)
 - [docs/en/sim/validation-plan.md](../sim/validation-plan.md)
 - [0001-app-platform-boundary](0001-app-platform-boundary.md)
 - [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md)

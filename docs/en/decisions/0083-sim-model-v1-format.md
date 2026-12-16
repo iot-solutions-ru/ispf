@@ -1,4 +1,4 @@
-# ADR-0065: sim-model-v1 declarative format
+# ADR-0083: sim-model-v1 declarative format
 
 ## Status
 
@@ -26,5 +26,5 @@ ISPF Sim needs a strict, AI-friendly, versioned model document stored on `SIM_MO
 
 ## Related
 
-- [0064-custom-des-sim-engine](0064-custom-des-sim-engine.md)
+- [0082-custom-des-sim-engine](0082-custom-des-sim-engine.md)
 - Schema: `packages/ispf-plugin-sim/src/main/resources/schema/sim-model-v1.schema.json`
