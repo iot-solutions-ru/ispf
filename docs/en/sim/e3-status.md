@@ -15,6 +15,7 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | **REST (sync library)** | `POST .../calibration` (write ACL when `modelPath` set; auth required otherwise). **Not STUB.** Library callers may still call `OptimizerApi.optimize(...)` in-process. |
 | **Enqueue caps** | Monte Carlo / CRN: `maxReplications` ≤ 10 000. Sensitivity: ≤ 1 000 reps/level, ≤ 32 factors, ≤ 50 levels/factor, and Σ(levels)×reps ≤ 50 000. |
 | **E1 single run** | `POST /api/v1/sim/experiments` (one `sim_run`) unchanged — async-only on REST. |
+| **Console wizard** | SIM_MODEL editor **Experiments** tab (`SimExperimentWizard`): steps for Monte Carlo / sensitivity / CRN / optimizer enqueue via the REST designs above; polls `GET /api/v1/sim/experiments/{id}` until terminal. Native controls match the editor (console accent `#2563eb`). |
 
 ## Not claimed / not done
 
@@ -23,7 +24,6 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | **32-core SSP ≤ 1h / lab efficiency** | **Not claimed.** `useParallel` uses a bounded in-JVM pool on one host; no efficiency or wall-clock guarantee for a 32-core lab SSP. |
 | **Full CMA-ES** | Basic diagonal update only — document GA as the primary continuous metaheuristic; CMA_ES is an optional lab method. |
 | **Cross-node fan-out** | Multi-replica child-job split / merge idempotency is **not** production-hardened. |
-| **Console UI** | No experiment wizard; API/library first. |
 | **Cross-node CRN guarantees** | CRN is deterministic per replication index in-process; cluster-wide stream alignment is unproven. |
 
 ## Related docs

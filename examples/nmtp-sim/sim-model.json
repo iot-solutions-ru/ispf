@@ -769,7 +769,8 @@
       "util.cranes",
       "util.tractors"
     ],
-    "step": "1min"
+    "step": "1min",
+    "poseTrace": true
   },
   "scenarios": [
     {

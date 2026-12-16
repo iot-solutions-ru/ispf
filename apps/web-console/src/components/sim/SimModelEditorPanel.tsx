@@ -3,12 +3,16 @@ import {
   SimViewer3D,
   framesFromEntityStats,
   scaleEntitiesToCanvas,
+  stylePoseEntities,
   type SimModelFlowSlice,
 } from "@ispf/sim-viz";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
+import { SimExperimentWizard } from "./SimExperimentWizard";
 import { SimFlowEditor } from "./SimFlowEditor";
+
+const TAB_ACCENT = "#2563eb";
 
 type Props = {
   path: string;
@@ -19,7 +23,7 @@ type Props = {
 
 type Scenario = { id: string; name: string; params: Record<string, number>; seed: number };
 
-type EditorTab = "json" | "flow" | "run";
+type EditorTab = "json" | "flow" | "run" | "experiments";
 
 const FALLBACK_SCENARIOS: Scenario[] = [
   { id: "base", name: "base", params: {}, seed: 1 },
@@ -108,6 +112,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     Array<{ t: number; entities: Array<{ id: number | string; x: number; y: number; type?: string }> }>
   >([]);
   const [poseFrameIndex, setPoseFrameIndex] = useState(0);
+  const [wagonsOnly, setWagonsOnly] = useState(false);
   const pollAbort = useRef<AbortController | null>(null);
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const viewer3dRef = useRef<HTMLDivElement | null>(null);
@@ -351,9 +356,10 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       simCanvasRef.current.setEntities([]);
       return;
     }
-    const scaled = scaleEntitiesToCanvas(frame.entities, canvas.width, canvas.height);
+    const styled = stylePoseEntities(frame.entities, { wagonsOnly });
+    const scaled = scaleEntitiesToCanvas(styled, canvas.width, canvas.height);
     simCanvasRef.current.setEntities(scaled);
-  }, [activeTab, poseFrames, poseFrameIndex]);
+  }, [activeTab, poseFrames, poseFrameIndex, wagonsOnly]);
 
   useEffect(() => {
     if (activeTab !== "run") return;
@@ -365,10 +371,9 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       simViewer3dRef.current = viewer;
     }
     const frame = poseFrames[Math.min(poseFrameIndex, Math.max(0, poseFrames.length - 1))];
-    simViewer3dRef.current.setEntities(
-      (frame?.entities ?? []).map((e) => ({ id: e.id, x: e.x, y: e.y, z: 0 })),
-    );
-  }, [activeTab, poseFrames, poseFrameIndex]);
+    const styled = stylePoseEntities(frame?.entities ?? [], { wagonsOnly });
+    simViewer3dRef.current.setEntities(styled.map((e) => ({ id: e.id, x: e.x, y: e.y, z: 0 })));
+  }, [activeTab, poseFrames, poseFrameIndex, wagonsOnly]);
 
   useEffect(() => {
     return () => {
@@ -518,19 +523,25 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         ) : null}
       </div>
       <div style={{ color: "#666", fontSize: 13 }}>{status}</div>
-      <div style={{ display: "flex", gap: 6 }}>
-        {(["json", "flow", "run"] as const).map((tab) => (
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {(["json", "flow", "run", "experiments"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
-            disabled={tab !== "json" && !parsedDoc}
+            disabled={tab !== "json" && tab !== "experiments" && !parsedDoc}
             onClick={() => setActiveTab(tab)}
             style={{
               fontWeight: activeTab === tab ? 600 : 400,
-              borderBottom: activeTab === tab ? "2px solid #4f46e5" : "2px solid transparent",
+              borderBottom: activeTab === tab ? `2px solid ${TAB_ACCENT}` : "2px solid transparent",
             }}
           >
-            {tab === "json" ? t("sim.editor.tabJson") : tab === "flow" ? t("sim.editor.tabFlow") : t("sim.editor.tabRun")}
+            {tab === "json"
+              ? t("sim.editor.tabJson")
+              : tab === "flow"
+                ? t("sim.editor.tabFlow")
+                : tab === "run"
+                  ? t("sim.editor.tabRun")
+                  : t("sim.editor.tabExperiments")}
           </button>
         ))}
       </div>
@@ -601,6 +612,17 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             </span>
           </div>
           <p style={{ color: "#666", marginTop: 12 }}>{t("sim.editor.runControlHint")}</p>
+          <p style={{ color: "#666", marginTop: 4 }}>{t("sim.editor.wagonPoseHint")}</p>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+            <label style={{ fontSize: 12, color: "#444" }}>
+              <input
+                type="checkbox"
+                checked={wagonsOnly}
+                onChange={(e) => setWagonsOnly(e.target.checked)}
+              />{" "}
+              {t("sim.editor.wagonsOnly")}
+            </label>
+          </div>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
             <canvas ref={canvas2dRef} width={420} height={240} style={{ border: "1px solid #ccc", background: "#1a1a2e" }} />
             <div
@@ -644,6 +666,14 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             )}
           </pre>
         </div>
+      ) : null}
+      {activeTab === "experiments" ? (
+        <SimExperimentWizard
+          modelPath={path}
+          busy={busy}
+          setBusy={setBusy}
+          onStatus={setStatus}
+        />
       ) : null}
       {activeTab === "json" ? (
       <div style={{ border: "1px solid #ddd", padding: 8, fontSize: 12 }}>
