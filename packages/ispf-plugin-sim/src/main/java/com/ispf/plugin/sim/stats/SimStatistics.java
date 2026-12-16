@@ -36,6 +36,18 @@ public final class SimStatistics {
         counters.clear();
     }
 
+    /**
+     * Warmup boundary: clear observation/counter KPI while resetting time-weighted
+     * accumulators in place so live store/queue levels survive.
+     */
+    public void resetForWarmup(long now) {
+        observations.clear();
+        counters.clear();
+        for (TimeWeightedStat s : timeWeighted.values()) {
+            s.resetAccumulators(now);
+        }
+    }
+
     public Map<String, Object> snapshot(long now) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eventsProcessed", eventsProcessed);

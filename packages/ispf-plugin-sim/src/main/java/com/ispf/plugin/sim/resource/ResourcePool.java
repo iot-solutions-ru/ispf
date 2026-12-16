@@ -13,6 +13,7 @@ public final class ResourcePool {
     private final Deque<Waiter> waiters = new ArrayDeque<>();
     private long busyTicksAccum;
     private long lastTick;
+    private long baselineTick;
     private int seizedNow;
 
     public ResourcePool(String id, int capacity) {
@@ -44,9 +45,20 @@ public final class ResourcePool {
         }
     }
 
+    /**
+     * Drop busy-time accumulators at the warmup boundary while keeping current occupancy.
+     * Subsequent {@link #utilization(long)} is relative to {@code now}.
+     */
+    public void resetBusyBaseline(long now) {
+        advanceTime(now);
+        busyTicksAccum = 0;
+        lastTick = now;
+        baselineTick = now;
+    }
+
     public double utilization(long now) {
         advanceTime(now);
-        long horizon = Math.max(1L, now);
+        long horizon = Math.max(1L, now - baselineTick);
         return busyTicksAccum / (double) (capacity * horizon);
     }
 

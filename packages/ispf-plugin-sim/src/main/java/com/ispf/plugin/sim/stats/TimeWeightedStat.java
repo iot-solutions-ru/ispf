@@ -4,6 +4,7 @@ public final class TimeWeightedStat {
     private final String name;
     private double level;
     private long lastTick;
+    private long baselineTick;
     private double area;
     private double maxLevel;
 
@@ -27,9 +28,21 @@ public final class TimeWeightedStat {
         }
     }
 
+    /**
+     * Drop accumulated area at the warmup boundary while keeping the current level.
+     */
+    public void resetAccumulators(long now) {
+        advanceTo(now);
+        area = 0;
+        lastTick = now;
+        baselineTick = now;
+        maxLevel = level;
+    }
+
     public double average(long now) {
         advanceTo(now);
-        return now <= 0 ? 0 : area / now;
+        long horizon = Math.max(1L, now - baselineTick);
+        return area / horizon;
     }
 
     public double level() { return level; }

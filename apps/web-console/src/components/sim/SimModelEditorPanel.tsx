@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { request } from "../../api/httpClient";
+import { request, requestResponse } from "../../api/httpClient";
 
 type Props = {
   path: string;
@@ -36,7 +36,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         `/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`,
       );
       setText(JSON.stringify(res.document ?? {}, null, 2));
-      setStatus(t("action.loading"));
+      setStatus(t("sim.editor.loaded"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -84,7 +84,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   async function pollRun(runId: string): Promise<Record<string, unknown>> {
     pollAbort.current?.abort();
     pollAbort.current = new AbortController();
-    for (let i = 0; i < 120; i++) {
+    // NMTP 15-day runs and busy CI workers can exceed two minutes; poll up to 30 minutes.
+    for (let i = 0; i < 1800; i++) {
       if (pollAbort.current.signal.aborted) {
         throw new Error("poll aborted");
       }
@@ -166,14 +167,29 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     }
   }
 
-  function downloadExcel() {
+  async function downloadExcel() {
     const parsed = runResult ? (JSON.parse(runResult) as Record<string, unknown>) : null;
     const runId = parsed?.run_id ?? parsed?.runId;
     if (!runId) {
       setStatus(t("sim.editor.needRun"));
       return;
     }
-    window.open(`/api/v1/sim/runs/${String(runId)}/export.xlsx`, "_blank");
+    setBusy(true);
+    try {
+      const response = await requestResponse(`/api/v1/sim/runs/${String(runId)}/export.xlsx`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sim-run-${String(runId)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus(t("sim.editor.excelReady"));
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -195,7 +211,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         <button type="button" disabled={busy} onClick={() => void compareScenarios()}>
           {t("action.compareScenarios")}
         </button>
-        <button type="button" disabled={busy} onClick={() => downloadExcel()}>
+        <button type="button" disabled={busy} onClick={() => void downloadExcel()}>
           {t("action.excel")}
         </button>
         {onOpenProperties ? (

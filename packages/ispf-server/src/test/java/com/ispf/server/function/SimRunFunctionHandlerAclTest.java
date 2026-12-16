@@ -10,6 +10,8 @@ import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -36,11 +38,14 @@ class SimRunFunctionHandlerAclTest {
 
     private static final String HUB = "root.platform.singleton-blueprints.nmtp-sim-hub-v1";
     private static final String MODEL = "root.platform.sim-models.secret";
+    private static final String VIRTUAL = "t.secret";
 
     private ObjectManager objectManager;
     private SimExperimentService experimentService;
     private ObjectAccessService objectAccessService;
     private AuthorPrincipalResolver authorPrincipalResolver;
+    private TenantVirtualRootService tenantVirtualRootService;
+    private TenantScopeService tenantScopeService;
     private SimRunFunctionHandler handler;
     private Authentication caller;
 
@@ -50,22 +55,30 @@ class SimRunFunctionHandlerAclTest {
         experimentService = mock(SimExperimentService.class);
         objectAccessService = mock(ObjectAccessService.class);
         authorPrincipalResolver = mock(AuthorPrincipalResolver.class);
+        tenantVirtualRootService = mock(TenantVirtualRootService.class);
+        tenantScopeService = mock(TenantScopeService.class);
         handler = new SimRunFunctionHandler(
                 objectManager, experimentService, objectAccessService, authorPrincipalResolver);
+        handler.setTenantServices(tenantScopeService, tenantVirtualRootService);
         caller = new UsernamePasswordAuthenticationToken("operator", "n/a");
         when(authorPrincipalResolver.currentAuthentication()).thenReturn(caller);
         when(authorPrincipalResolver.authorName(caller)).thenReturn("operator");
+        when(tenantVirtualRootService.toCanonical(anyString(), any())).thenAnswer(inv -> {
+            String path = inv.getArgument(0);
+            return VIRTUAL.equals(path) ? MODEL : path;
+        });
     }
 
     @Test
-    void invokeRequiresWriteOnModelPath() {
+    void invokeRequiresWriteOnCanonicalModelPath() {
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "denied"))
                 .when(objectAccessService).requireWrite(eq(MODEL), any());
         DataSchema inSchema = DataSchema.builder("in").field("modelPath", FieldType.STRING).build();
-        DataRecord input = DataRecord.single(inSchema, Map.of("modelPath", MODEL));
+        DataRecord input = DataRecord.single(inSchema, Map.of("modelPath", VIRTUAL));
 
         assertThatThrownBy(() -> handler.invoke(HUB, "simRun", input))
                 .isInstanceOf(ResponseStatusException.class);
+        verify(tenantScopeService).requirePathInScope(eq(MODEL), any());
         verify(experimentService, never()).createAndQueueRun(anyString(), any(), any(), anyString(), anyBoolean());
     }
 

@@ -377,12 +377,20 @@
             ],
             "delay": "dist.preShift",
             "zone": "crew",
+            "next": "weatherGateUnload"
+          },
+          {
+            "id": "weatherGateUnload",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "unload",
             "next": "unload"
           },
           {
             "id": "unload",
             "block": "Service",
             "seize": [
+              "crews",
               "cranes"
             ],
             "seizeUnits": 1,
@@ -477,13 +485,22 @@
             "block": "Hold",
             "calendar": "shifts-2x12",
             "zone": "roadstead",
+            "next": "weatherGateBerth"
+          },
+          {
+            "id": "weatherGateBerth",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "berth",
             "next": "berthSvc"
           },
           {
             "id": "berthSvc",
             "block": "Service",
             "seize": [
-              "berths"
+              "berths",
+              "cranes",
+              "crews"
             ],
             "delay": "dist.craneCycle",
             "zone": "berth",
@@ -517,7 +534,8 @@
             "to": "mega",
             "trailerCapacity": 3,
             "seize": [
-              "tractors"
+              "tractors",
+              "loaders"
             ],
             "zone": "pto",
             "next": "megaStore"

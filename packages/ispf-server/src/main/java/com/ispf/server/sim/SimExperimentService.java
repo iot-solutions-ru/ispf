@@ -155,7 +155,7 @@ public class SimExperimentService {
         if (error != null) {
             boolean cancelled = "cancelled".equalsIgnoreCase(error) || "CANCELLED".equalsIgnoreCase(error);
             if (cancelled) {
-                jdbcTemplate.update(
+                int updated = jdbcTemplate.update(
                         """
                                 UPDATE sim_runs
                                 SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
@@ -170,15 +170,22 @@ public class SimExperimentService {
                         "RUNNING",
                         "CANCELLED"
                 );
-                jdbcTemplate.update(
-                        """
-                                UPDATE sim_experiments SET status = ?, updated_at = ?
-                                WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
-                                """,
-                        "CANCELLED",
-                        Timestamp.from(now),
-                        runId
-                );
+                // Only flip the experiment when this call actually cancelled a live/queued run
+                // (do not overwrite COMPLETED when a late cancel completes).
+                if (updated > 0) {
+                    jdbcTemplate.update(
+                            """
+                                    UPDATE sim_experiments SET status = ?, updated_at = ?
+                                    WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
+                                      AND status NOT IN (?, ?)
+                                    """,
+                            "CANCELLED",
+                            Timestamp.from(now),
+                            runId,
+                            "COMPLETED",
+                            "FAILED"
+                    );
+                }
             } else {
                 // Do not overwrite an already-CANCELLED run with FAILED.
                 int updated = jdbcTemplate.update(

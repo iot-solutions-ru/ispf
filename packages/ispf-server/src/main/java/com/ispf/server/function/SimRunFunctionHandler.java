@@ -8,6 +8,9 @@ import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +36,8 @@ public class SimRunFunctionHandler implements FunctionHandler {
     private final SimExperimentService experimentService;
     private final ObjectAccessService objectAccessService;
     private final AuthorPrincipalResolver authorPrincipalResolver;
+    private TenantScopeService tenantScopeService;
+    private TenantVirtualRootService tenantVirtualRootService;
 
     public SimRunFunctionHandler(
             ObjectManager objectManager,
@@ -44,6 +49,15 @@ public class SimRunFunctionHandler implements FunctionHandler {
         this.experimentService = experimentService;
         this.objectAccessService = objectAccessService;
         this.authorPrincipalResolver = authorPrincipalResolver;
+    }
+
+    @Autowired(required = false)
+    void setTenantServices(
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
+        this.tenantScopeService = tenantScopeService;
+        this.tenantVirtualRootService = tenantVirtualRootService;
     }
 
     @Override
@@ -63,9 +77,16 @@ public class SimRunFunctionHandler implements FunctionHandler {
             throw new IllegalArgumentException("modelPath is required");
         }
         Authentication caller = authorPrincipalResolver.currentAuthentication();
+        String canonical = modelPath;
+        if (tenantVirtualRootService != null) {
+            canonical = tenantVirtualRootService.toCanonical(modelPath, caller);
+        }
+        if (tenantScopeService != null && canonical != null && !canonical.isBlank()) {
+            tenantScopeService.requirePathInScope(canonical, caller);
+        }
         // Invoke ACL on the hub is enforced by the function pipeline; starting a run needs write on the model
         // (progress variables + compute queue), same bar as REST POST /experiments.
-        objectAccessService.requireWrite(modelPath, caller);
+        objectAccessService.requireWrite(canonical, caller);
 
         boolean async = !Boolean.FALSE.equals(in.get("async"));
         if (!async) {
@@ -78,7 +99,7 @@ public class SimRunFunctionHandler implements FunctionHandler {
         if (createdBy == null || createdBy.isBlank()) {
             createdBy = "anonymous";
         }
-        Map<String, Object> result = experimentService.createAndQueueRun(modelPath, params, seed, createdBy, true);
+        Map<String, Object> result = experimentService.createAndQueueRun(canonical, params, seed, createdBy, true);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("error_code", "OK");
         out.put("error_message", "");

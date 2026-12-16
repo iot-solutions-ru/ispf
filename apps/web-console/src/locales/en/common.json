@@ -26,6 +26,8 @@
   "sim.editor.queued": "Queued {{status}} runId={{runId}}",
   "sim.editor.compareDone": "Compared {{count}} scenarios",
   "sim.editor.needRun": "Run a job first to export Excel",
+  "sim.editor.loaded": "Loaded",
+  "sim.editor.excelReady": "Excel download started",
   "sim.editor.zonePlaybackHint": "Zone playback uses zoneTrace from run results. Full legacy nmtp-sim SPA is not in this repository — this panel is the in-repo E1 UI (scenarios/compare/Excel via REST).",
   "action.view": "View",
   "action.open": "Open",

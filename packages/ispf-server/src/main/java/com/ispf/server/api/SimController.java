@@ -78,7 +78,11 @@ public class SimController {
         requireScope(canonical, authentication);
         objectAccessService.requireRead(canonical, authentication);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("path", canonical);
+        String visible = canonical;
+        if (tenantVirtualRootService != null) {
+            visible = tenantVirtualRootService.toVirtual(canonical, authentication);
+        }
+        out.put("path", visible);
         out.put("document", modelService.getModelDocument(canonical));
         return out;
     }

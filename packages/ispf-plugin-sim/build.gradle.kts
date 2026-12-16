@@ -12,5 +12,8 @@ dependencies {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        // 2M-event calendar microbench — keep out of pr-fast; run with -PincludeTags=benchmark
+        excludeTags("benchmark")
+    }
 }

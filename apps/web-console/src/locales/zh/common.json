@@ -39,6 +39,8 @@
   "sim.editor.queued": "已排队 {{status}} runId={{runId}}",
   "sim.editor.compareDone": "已对比 {{count}} 个场景",
   "sim.editor.needRun": "请先运行任务再导出 Excel",
+  "sim.editor.loaded": "已加载",
+  "sim.editor.excelReady": "已开始下载 Excel",
   "sim.editor.zonePlaybackHint": "分区回放使用运行结果中的 zoneTrace。完整的旧版 nmtp-sim SPA 不在本仓库中——此面板是仓库内的 E1 UI（通过 REST 的场景/对比/Excel）。",
   "action.undo": "撤销",
   "action.redo": "重做",

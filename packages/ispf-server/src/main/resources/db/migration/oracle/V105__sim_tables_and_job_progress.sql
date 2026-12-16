@@ -31,7 +31,7 @@ CREATE TABLE sim_runs (
     kpi_json          CLOB,
     entity_stats_json CLOB,
     results_hash      VARCHAR2(64 CHAR),
-    error_message     VARCHAR2(4096 CHAR),
+    error_message     CLOB,
     created_at        TIMESTAMP(6)       NOT NULL,
     started_at        TIMESTAMP(6),
     completed_at      TIMESTAMP(6),

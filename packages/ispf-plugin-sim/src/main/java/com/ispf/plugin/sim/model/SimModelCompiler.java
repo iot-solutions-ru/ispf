@@ -274,9 +274,11 @@ public final class SimModelCompiler {
             String conditionCel = b.get("condition") instanceof String cond ? cond : null;
             String weatherGate = b.get("weather") != null ? String.valueOf(b.get("weather"))
                     : (b.get("weatherGate") != null ? String.valueOf(b.get("weatherGate")) : null);
+            // Wait/Signal without an explicit signal/name share the conventional "default" channel
+            // so a bare Wait/Signal pair in a model actually rendezvous.
             String signalName = b.get("signal") != null ? String.valueOf(b.get("signal"))
-                    : (b.get("name") != null && ("Wait".equals(type) || "Signal".equals(type))
-                    ? String.valueOf(b.get("name")) : null);
+                    : (b.get("name") != null ? String.valueOf(b.get("name"))
+                    : (("Wait".equals(type) || "Signal".equals(type)) ? "default" : null));
             int splitCount = b.get("copies") instanceof Number n ? n.intValue()
                     : (b.get("count") instanceof Number n2 ? n2.intValue() : 2);
             int batchSize = b.get("batchSize") instanceof Number n ? n.intValue()

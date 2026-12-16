@@ -39,6 +39,8 @@
   "sim.editor.queued": "В очереди {{status}} runId={{runId}}",
   "sim.editor.compareDone": "Сравнено сценариев: {{count}}",
   "sim.editor.needRun": "Сначала запустите job, чтобы выгрузить Excel",
+  "sim.editor.loaded": "Загружено",
+  "sim.editor.excelReady": "Выгрузка Excel начата",
   "sim.editor.zonePlaybackHint": "Проигрывание зон использует zoneTrace из результатов прогона. Полный SPA legacy nmtp-sim в этом репозитории отсутствует — эта панель является in-repo UI для E1 (сценарии/сравнение/Excel через REST).",
   "action.undo": "Отменить",
   "action.redo": "Повторить",

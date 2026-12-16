@@ -1,10 +1,13 @@
 package com.ispf.plugin.sim;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+@Tag("benchmark")
 class EventCalendarBenchmarkTest {
 
     @Test
+    @Tag("benchmark")
     void reportCalendarThroughput() {
         EventCalendar cal = new EventCalendar();
         EventCalendar.Event ev = new EventCalendar.Event();
