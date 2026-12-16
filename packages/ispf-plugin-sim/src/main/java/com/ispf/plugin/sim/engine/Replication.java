@@ -84,7 +84,12 @@ public final class Replication {
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Store".equals(b.type()) || "Inventory".equals(b.type())) {
                 String sid = b.storeId() != null ? b.storeId() : b.id();
-                storeCap.put(sid, b.storeCapacityTons());
+                double cap = b.storeCapacityTons();
+                String storeParam = model.storeCapacityParams().get(sid);
+                if (storeParam != null && effective.containsKey(storeParam)) {
+                    cap = effective.get(storeParam);
+                }
+                storeCap.put(sid, cap);
                 storeTons.put(sid, 0.0);
             }
             blockQueues.put(b.id(), new ArrayDeque<>());

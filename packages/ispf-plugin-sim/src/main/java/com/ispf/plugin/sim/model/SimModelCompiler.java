@@ -100,6 +100,7 @@ public final class SimModelCompiler {
 
         Map<String, Integer> resourceCapacities = new LinkedHashMap<>();
         Map<String, String> resourceCapacityParams = new LinkedHashMap<>();
+        Map<String, String> storeCapacityParams = new LinkedHashMap<>();
         Map<String, String> resourceCalendars = new LinkedHashMap<>();
         Object resourcesObj = doc.get("resources");
         if (resourcesObj instanceof List<?> list) {
@@ -329,8 +330,17 @@ public final class SimModelCompiler {
             }
             String storeId = b.get("storage") != null ? String.valueOf(b.get("storage"))
                     : (b.get("storeId") != null ? String.valueOf(b.get("storeId")) : bid);
-            double storeCap = b.get("capacityTons") instanceof Number n ? n.doubleValue()
-                    : (b.get("capacity") instanceof Number n2 ? n2.doubleValue() : 0);
+            Object storeCapRaw = b.get("capacityTons") != null ? b.get("capacityTons") : b.get("capacity");
+            double storeCap = 0;
+            if (storeCapRaw instanceof Number n) {
+                storeCap = n.doubleValue();
+            } else if (storeCapRaw instanceof String s && s.startsWith("param.")) {
+                String pn = s.substring("param.".length());
+                storeCap = defaultParams.getOrDefault(pn, 0.0);
+                if ("Store".equals(type) || "Inventory".equals(type)) {
+                    storeCapacityParams.put(storeId, pn);
+                }
+            }
             String networkId = b.get("network") != null ? String.valueOf(b.get("network")) : null;
             String fromNode = b.get("from") != null ? String.valueOf(b.get("from")) : null;
             String toNode = b.get("to") != null ? String.valueOf(b.get("to")) : null;
@@ -438,9 +448,9 @@ public final class SimModelCompiler {
 
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
-                distributions, resourceCapacities, resourceCapacityParams, resourceCalendars, calendars, networks,
-                defaultParams, agentDefaults, agentStatecharts, statecharts, initStoreTons, outputs, weatherFactory,
-                expressionEngine
+                distributions, resourceCapacities, resourceCapacityParams, storeCapacityParams, resourceCalendars,
+                calendars, networks, defaultParams, agentDefaults, agentStatecharts, statecharts, initStoreTons,
+                outputs, weatherFactory, expressionEngine
         );
     }
 

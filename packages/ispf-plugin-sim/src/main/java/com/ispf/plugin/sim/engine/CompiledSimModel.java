@@ -30,6 +30,8 @@ public final class CompiledSimModel {
     private final Map<String, Integer> resourceCapacities;
     /** resourceId -> parameter name that overrides capacity at run time (from capacity: "param.X"). */
     private final Map<String, String> resourceCapacityParams;
+    /** storeId -> parameter name that overrides Store/Inventory capacityTons at run time (from capacityTons: "param.X"). */
+    private final Map<String, String> storeCapacityParams;
     /** resourceId -> calendar id (shift gating for seize). */
     private final Map<String, String> resourceCalendars;
     private final Map<String, ShiftCalendar> calendars;
@@ -59,6 +61,7 @@ public final class CompiledSimModel {
             Map<String, Distribution> distributions,
             Map<String, Integer> resourceCapacities,
             Map<String, String> resourceCapacityParams,
+            Map<String, String> storeCapacityParams,
             Map<String, String> resourceCalendars,
             Map<String, ShiftCalendar> calendars,
             Map<String, SimNetwork> networks,
@@ -86,6 +89,7 @@ public final class CompiledSimModel {
         this.distributions = Map.copyOf(distributions);
         this.resourceCapacities = Map.copyOf(resourceCapacities);
         this.resourceCapacityParams = resourceCapacityParams == null ? Map.of() : Map.copyOf(resourceCapacityParams);
+        this.storeCapacityParams = storeCapacityParams == null ? Map.of() : Map.copyOf(storeCapacityParams);
         this.resourceCalendars = resourceCalendars == null ? Map.of() : Map.copyOf(resourceCalendars);
         this.calendars = Map.copyOf(calendars);
         this.networks = Map.copyOf(networks);
@@ -149,6 +153,10 @@ public final class CompiledSimModel {
 
     public Map<String, String> resourceCapacityParams() {
         return resourceCapacityParams;
+    }
+
+    public Map<String, String> storeCapacityParams() {
+        return storeCapacityParams;
     }
 
     public Map<String, String> resourceCalendars() {

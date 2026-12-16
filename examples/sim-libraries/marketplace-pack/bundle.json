@@ -1,10 +1,12 @@
 {
-  "version": "0.1.0-e4-skeleton",
-  "displayName": "ISPF Sim library pack — rail yard templates (marketplace skeleton)",
+  "version": "0.1.0-e4-draft",
+  "displayName": "ISPF Sim library pack — draft skeleton (rail inlined only)",
   "tablePrefix": "simlib_",
   "schemaName": "app_sim_library_pack",
   "metadata": {
-    "purpose": "E4 sketch: ship industry sim-model templates as an application bundle (simModels[]), not as ispf-server Java. Full multi-library packs would inline or fetch each template listed below.",
+    "draft": true,
+    "status": "draft",
+    "purpose": "E4 draft sketch: ship industry sim-model templates as an application bundle (simModels[]), not as ispf-server Java. Only rail is inlined below; templateRoots lists sibling files that a future packager would merge.",
     "packKind": "sim-library-templates",
     "templateRoots": [
       "examples/sim-libraries/rail/sim-model.json",
@@ -19,17 +21,11 @@
       "examples/sim-libraries/road/symbols"
     ],
     "marketplace": {
-      "listingSlug": "ispf-sim-rail-yard-templates",
+      "listingSlug": "ispf-sim-library-templates-draft",
       "pricing": "free",
-      "installNote": "NOT wired end-to-end in E4 — use bundle deploy API manually; marketplace install UX is future work."
+      "installNote": "DRAFT — listingSlug is illustrative; only rail is inlined in simModels[]. Sibling templates in templateRoots are not packaged. NOT wired to marketplace install in E4; use bundle deploy API manually."
     }
   },
-  "migrations": [
-    {
-      "id": "simlib_pack_marker",
-      "sql": "CREATE TABLE IF NOT EXISTS simlib_pack_install (id VARCHAR(64) PRIMARY KEY, installed_at TIMESTAMPTZ DEFAULT NOW(), note VARCHAR(512));"
-    }
-  ],
   "objects": [
     {
       "parentPath": "root.platform.sim-models",

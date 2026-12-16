@@ -56,6 +56,15 @@
           "lengthM": 200,
           "speedMps": 10,
           "capacity": 3
+        },
+        {
+          "id": "g2pExpress",
+          "from": "gate",
+          "to": "plant",
+          "lengthM": 320,
+          "speedMps": 12,
+          "capacity": 2,
+          "comment": "Express bypass geometry (skips weigh)"
         }
       ]
     }
@@ -131,10 +140,13 @@
     },
     {
       "id": "expressBypass",
-      "block": "Delay",
-      "delay": 1,
+      "block": "MoveTo",
+      "network": "siteRoad",
+      "from": "gate",
+      "to": "plant",
       "zone": "road",
-      "next": "toPlant"
+      "comment": "Uses g2pExpress segment (gate→plant), not a fake Delay on the weigh path",
+      "next": "truckSink"
     },
     {
       "id": "toPlant",

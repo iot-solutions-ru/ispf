@@ -21,7 +21,8 @@ class InitAndCapacityTest {
                   "version": "0.0.1",
                   "time": { "unit": "min", "horizon": "1h", "warmup": "0m" },
                   "parameters": [
-                    { "name": "craneCount", "default": 2 }
+                    { "name": "craneCount", "default": 2 },
+                    { "name": "maxTons", "default": 1000 }
                   ],
                   "resources": [
                     { "id": "cranes", "capacity": "param.craneCount" }
@@ -35,7 +36,7 @@ class InitAndCapacityTest {
                   },
                   "flow": [
                     { "id": "src", "block": "Source", "agent": "Truck", "interarrival": "dist.arr", "next": "store" },
-                    { "id": "store", "block": "Store", "storeId": "yard", "capacityTons": 1000, "next": "svc" },
+                    { "id": "store", "block": "Store", "storeId": "yard", "capacityTons": "param.maxTons", "next": "svc" },
                     { "id": "svc", "block": "Service", "seize": "cranes", "delay": "dist.svc", "next": "sink" },
                     { "id": "sink", "block": "Sink" }
                   ],
@@ -46,8 +47,13 @@ class InitAndCapacityTest {
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         assertThat(model.initStoreTons()).containsEntry("yard", 42.0);
         assertThat(model.resourceCapacityParams()).containsEntry("cranes", "craneCount");
+        assertThat(model.storeCapacityParams()).containsEntry("yard", "maxTons");
+        assertThat(model.blocks().stream().filter(b -> "store".equals(b.id())).findFirst())
+                .get()
+                .extracting(CompiledSimModel.BlockDef::storeCapacityTons)
+                .isEqualTo(1000.0);
 
-        SimResults r = model.run(1L, Map.of("craneCount", 5.0), Map.of(), null);
+        SimResults r = model.run(1L, Map.of("craneCount", 5.0, "maxTons", 500.0), Map.of(), null);
         assertThat(r.entityStats().get("store.yard.tons")).isInstanceOf(Number.class);
         // After arrivals may add tons; starting from 42 means level stayed at least that early on.
         assertThat(((Number) r.entityStats().get("store.yard.tons")).doubleValue()).isGreaterThanOrEqualTo(42.0);

@@ -21,6 +21,7 @@ These run on a local ISPF with the evaluation driver set. No programmable contro
 | Temperatures over MQTT (needs a broker) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | The shape of a driver pack (manifest only) | [driver-pack-sample](driver-pack-sample/) |
 | NMTP metals-export DES model (ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
+| Industry sim-model template libraries (ISPF Sim Э4) | [sim-libraries](sim-libraries/) |
 
 The built-in `demo-sensor-01` is not in this folder. It ships with the server. See [Getting started](../docs/en/getting-started.md).
 
@@ -41,6 +42,7 @@ The built-in `demo-sensor-01` is not in this folder. It ships with the server. S
 | Температуры по MQTT (нужен брокер) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | Как устроен пакет драйвера (только манифест) | [driver-pack-sample](driver-pack-sample/) |
 | DES-модель НМТП (экспорт металлов, ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
+| Отраслевые шаблоны sim-model (ISPF Sim Э4) | [sim-libraries](sim-libraries/) |
 
 Встроенный `demo-sensor-01` лежит не здесь, а в поставке сервера. См. [Быстрый старт](../docs/ru/getting-started.md).
 
@@ -136,6 +138,7 @@ These are hosted pages at `/apps/<appId>/`. Where the row names an application, 
 | [mssql-single-engine](mssql-single-engine/) | Opt-in env for metadata + JDBC journal/history on one SQL Server DB (Prod Yes B2 on Evaluation = capped JDBC, DELETE+90d; not product SWITCH / 10y / 20s) |
 | [mysql-single-engine](mysql-single-engine/) | Opt-in env for metadata + JDBC journal/history on one MySQL Community 8.4 DB (Prod Yes B2 = capped JDBC, DELETE+90d; not active-active, rollups or partitions) |
 | [oracle-single-engine](oracle-single-engine/) | Opt-in env for metadata + JDBC journal/history on one Oracle Database Free DB (B2; operator ojdbc; not A-A, rollups or partitions) |
+| [sim-libraries](sim-libraries/) | ISPF Sim Э4 industry template libraries (`sim-model-v1` + SVG stubs); marketplace pack is a draft skeleton |
 | [solution-tck](solution-tck/) | Scripts that score a lab server. Not an application bundle |
 
 `python tools/examples-index/check_examples_index.py` checks this page against the folders on disk.

@@ -9,7 +9,7 @@ These folders are **starter `sim-model-v1` templates** for common logistics patt
 | [`pto-crane/`](pto-crane/) | Crane `Service`, `Transporter` haul, `Store` stacking |
 | [`warehouse-stack/`](warehouse-stack/) | Inbound `Store`, stack capacity, outbound dispatch |
 | [`berth-ship/`](berth-ship/) | Vessel laycan `Hold`, berth pool, ship loading path |
-| [`pedestrian/`](pedestrian/) | Walker `MoveTo` + `Match` merge at a choke point |
+| [`pedestrian/`](pedestrian/) | Walker `MoveTo` + `Match` (`batchSize` 2) at a choke point |
 
 Each library includes:
 

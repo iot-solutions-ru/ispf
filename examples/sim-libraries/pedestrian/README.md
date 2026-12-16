@@ -1,5 +1,5 @@
 # Pedestrian / walkway template
 
-Dual walker **`Source` streams → `MoveTo` → `Match` (choke pairing) → turnstile `Service` → `MoveTo` → `Sink`.**
+Dual walker **`Source` streams → `MoveTo` → `Match` (`batchSize` 2 pairing) → turnstile `Service` → `MoveTo` → `Sink`.**
 
-Illustrates people-flow primitives at a coarse DES level — not a certified crowd-safety model.
+`Match` here is count-based batching of two walkers at the choke — not typed A+B rendezvous. Illustrates people-flow primitives at a coarse DES level — not a certified crowd-safety model.
