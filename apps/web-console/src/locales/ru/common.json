@@ -45,6 +45,8 @@
   "sim.editor.zonePrev": "Назад",
   "sim.editor.zoneNext": "Вперёд",
   "sim.editor.zonePlaybackHint": "Проигрывание шагает по entity_stats.zoneTrace завершённого прогона (также лист Excel ZoneTrace). Исходников полного SPA legacy nmtp-sim в репозитории нет — эта панель является in-repo UI для E1 (сценарии/сравнение/Excel/зоны через REST).",
+  "sim.editor.scenarios": "Сценарии",
+  "sim.editor.scenariosHint": "Из document.scenarios[] если есть; иначе base / moreCranes. Править JSON ниже или в документе модели.",
   "action.undo": "Отменить",
   "action.redo": "Повторить",
   "action.save": "Сохранить",

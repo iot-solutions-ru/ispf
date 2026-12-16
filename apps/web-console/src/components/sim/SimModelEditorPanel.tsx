@@ -11,6 +11,39 @@ type Props = {
 
 type Scenario = { id: string; name: string; params: Record<string, number>; seed: number };
 
+const FALLBACK_SCENARIOS: Scenario[] = [
+  { id: "base", name: "base", params: {}, seed: 1 },
+  { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
+];
+
+function parseScenariosFromDocument(raw: string): Scenario[] {
+  try {
+    const doc = JSON.parse(raw) as { scenarios?: unknown };
+    if (!Array.isArray(doc.scenarios) || doc.scenarios.length === 0) {
+      return FALLBACK_SCENARIOS;
+    }
+    const parsed: Scenario[] = [];
+    for (const item of doc.scenarios) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      const id = String(row.id ?? row.name ?? "");
+      const name = String(row.name ?? row.id ?? "");
+      if (!id && !name) continue;
+      const params: Record<string, number> = {};
+      if (row.params && typeof row.params === "object") {
+        for (const [k, v] of Object.entries(row.params as Record<string, unknown>)) {
+          if (typeof v === "number") params[k] = v;
+        }
+      }
+      const seed = typeof row.seed === "number" ? row.seed : 1;
+      parsed.push({ id: id || name, name: name || id, params, seed });
+    }
+    return parsed.length > 0 ? parsed : FALLBACK_SCENARIOS;
+  } catch {
+    return FALLBACK_SCENARIOS;
+  }
+}
+
 /**
  * E1 MVP editor: JSON document + validate/compile/run with job polling,
  * scenario compare, Excel download, and zoneTrace preview.
@@ -24,12 +57,16 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [zoneRows, setZoneRows] = useState<Array<Record<string, unknown>>>([]);
   const [zoneIndex, setZoneIndex] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [scenarios] = useState<Scenario[]>([
-    { id: "base", name: "base", params: {}, seed: 1 },
-    { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
-  ]);
+  const [scenarios, setScenarios] = useState<Scenario[]>(FALLBACK_SCENARIOS);
+  const [scenariosJson, setScenariosJson] = useState(() => JSON.stringify(FALLBACK_SCENARIOS, null, 2));
   const [compareText, setCompareText] = useState("");
   const pollAbort = useRef<AbortController | null>(null);
+
+  const applyScenariosFromText = useCallback((documentText: string) => {
+    const next = parseScenariosFromDocument(documentText);
+    setScenarios(next);
+    setScenariosJson(JSON.stringify(next, null, 2));
+  }, []);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -37,14 +74,16 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       const res = await request<{ document: unknown }>(
         `/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`,
       );
-      setText(JSON.stringify(res.document ?? {}, null, 2));
+      const nextText = JSON.stringify(res.document ?? {}, null, 2);
+      setText(nextText);
+      applyScenariosFromText(nextText);
       setStatus(t("sim.editor.loaded"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, [path, t]);
+  }, [path, t, applyScenariosFromText]);
 
   useEffect(() => {
     void load();
@@ -255,10 +294,50 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       <div style={{ color: "#666", fontSize: 13 }}>{status}</div>
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          const v = e.target.value;
+          setText(v);
+          applyScenariosFromText(v);
+        }}
         spellCheck={false}
         style={{ flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
       />
+      <div style={{ border: "1px solid #ddd", padding: 8, fontSize: 12 }}>
+        <div style={{ marginBottom: 4 }}>
+          <strong>{t("sim.editor.scenarios")}</strong>
+          <span style={{ marginLeft: 8, color: "#666" }}>{t("sim.editor.scenariosHint")}</span>
+        </div>
+        <div style={{ marginBottom: 6, color: "#444" }}>
+          {scenarios.map((s) => s.name).join(" · ") || "—"}
+        </div>
+        <textarea
+          value={scenariosJson}
+          onChange={(e) => {
+            const v = e.target.value;
+            setScenariosJson(v);
+            try {
+              const parsed = JSON.parse(v) as unknown;
+              if (Array.isArray(parsed)) {
+                const next = parseScenariosFromDocument(JSON.stringify({ scenarios: parsed }));
+                setScenarios(next);
+                // Mirror into the model document when it is valid JSON.
+                try {
+                  const doc = JSON.parse(text) as Record<string, unknown>;
+                  doc.scenarios = next;
+                  setText(JSON.stringify(doc, null, 2));
+                } catch {
+                  // document textarea may be mid-edit; keep scenarios local only
+                }
+              }
+            } catch {
+              // allow invalid JSON while typing
+            }
+          }}
+          spellCheck={false}
+          rows={5}
+          style={{ width: "100%", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 11 }}
+        />
+      </div>
       {runResult ? (
         <pre style={{ maxHeight: 160, overflow: "auto", background: "#f6f6f6", padding: 8, fontSize: 12 }}>
           {runResult}
@@ -302,9 +381,6 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         </pre>
       ) : null}
       <div style={{ fontSize: 12, color: "#666" }}>{t("sim.editor.zonePlaybackHint")}</div>
-      <div style={{ fontSize: 11, color: "#888" }}>
-        {scenarios.map((s) => s.name).join(" vs ")}
-      </div>
     </div>
   );
 }
