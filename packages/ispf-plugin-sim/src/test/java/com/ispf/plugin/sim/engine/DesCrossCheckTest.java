@@ -18,7 +18,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * §5 DES cross-check vs SimPy / Salabim (all five models + M/M/1).
+ * §5 DES <strong>validation</strong> vs SimPy / Salabim (all five models + M/M/1).
+ * <p>
+ * <strong>Independent RNGs:</strong> ISPF uses LXM {@code SimRandom} streams; SimPy/Salabim use
+ * Python {@code random.Random} / their own engines. Replication indices use <em>different</em>
+ * integer seeds ({@link #ispfSeed} vs {@link #refSeed}) so agreement cannot be explained by a
+ * shared draw schedule. Gates are statistical (95% CI overlap, Welch p, KS D on sojourns) plus
+ * analytical M/M/1 scripts — not bit-identical sequences.
+ * <p>
+ * Same-integer-seed / same-stream cross-engine CRN is <strong>not</strong> a validation claim
+ * (engines do not share a PRNG). ISPF↔ISPF CRN stays in-process via stable element stream ids.
  * <p>
  * Packages are installed in the backend CI job ({@code pip install simpy salabim greenlet}).
  * Missing packages FAIL the test (not Assumptions.abort).
@@ -29,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DesCrossCheckTest {
 
     private static final long SEED0 = 1000L;
+    /** Salt so reference engines never reuse ISPF replication seeds. */
+    private static final long REF_SEED_SALT = 0x9E3779B97F4A7C15L;
     private static final int SEEDS = 8;
     private static final double HORIZON = 8_000.0;
     /**
@@ -125,12 +136,14 @@ class DesCrossCheckTest {
         List<Double> ispfSojourns = null;
         List<Double> refSojourns = null;
         for (int i = 0; i < SEEDS; i++) {
-            long seed = SEED0 + i;
-            SimResults r = compiled.run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
+            long ispfSeed = ispfSeed(i);
+            long refSeed = refSeed(i);
+            assertThat(refSeed).as("ref seed must differ from ISPF seed at i=%d", i).isNotEqualTo(ispfSeed);
+            SimResults r = compiled.run(ispfSeed, Map.of(), Map.of(), new AtomicBoolean(false));
             ispf.add(r.kpi().getOrDefault("sojourn.mean", Double.NaN));
             List<String> cmd = new ArrayList<>(pyBase);
             cmd.add("--seed");
-            cmd.add(String.valueOf(seed));
+            cmd.add(String.valueOf(refSeed));
             JsonNode node = runPython(cmd);
             assertThat(node.path("source").asText()).contains(engine);
             ref.add(node.path("W").asDouble());
@@ -140,6 +153,19 @@ class DesCrossCheckTest {
             }
         }
         assertEnginesAgree(model + "/" + engine, ispf, ref, ispfSojourns, refSojourns);
+    }
+
+    /** ISPF replication seed for index {@code i} (validation path). */
+    static long ispfSeed(int i) {
+        return SEED0 + i;
+    }
+
+    /**
+     * Independent reference-engine seed for index {@code i}.
+     * Distinct from {@link #ispfSeed(int)} so cross-checks cannot share a draw schedule.
+     */
+    static long refSeed(int i) {
+        return ispfSeed(i) ^ REF_SEED_SALT;
     }
 
     @SuppressWarnings("unchecked")

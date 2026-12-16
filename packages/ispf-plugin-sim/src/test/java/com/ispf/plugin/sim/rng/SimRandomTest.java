@@ -11,6 +11,15 @@ import static org.assertj.core.api.Assertions.within;
 class SimRandomTest {
 
     @Test
+    void deriveElementSeedIsStableUtf8Sha256Vector() {
+        // Pinned vector: SHA-256(UTF-8("crane") || 0x00 || LE64(7)) → first 8 LE bytes as long.
+        assertThat(SimRandom.deriveElementSeed(7L, "crane")).isEqualTo(4878458351003275424L);
+        assertThat(SimRandom.deriveElementSeed(7L, "truck")).isEqualTo(-5769961164417705724L);
+        // UTF-8 (not UTF-16 char fold): multi-byte stream names stay portable.
+        assertThat(SimRandom.deriveElementSeed(1L, "ящик")).isEqualTo(6917639633358814000L);
+    }
+
+    @Test
     void streamIsCachedAndAdvances() {
         SimRandom rng = new SimRandom(42L);
         RandomGenerator a1 = rng.stream("source.A");

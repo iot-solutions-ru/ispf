@@ -17,42 +17,69 @@
       "range": [
         2,
         12
-      ]
+      ],
+      "source": "SYNTHETIC",
+      "sourceRationale": "Demo unload/berth crane pool size; not a customer fleet register"
     },
     {
       "name": "tractorCount",
       "type": "int",
-      "default": 6
+      "default": 6,
+      "source": "SYNTHETIC",
+      "sourceRationale": "PTO/mega-haul tractor pool for teaching util; calendar-bound"
     },
     {
       "name": "loaderCount",
       "type": "int",
-      "default": 4
+      "default": 4,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Loader pool for megaHaul; scenario moreCrews may bump"
     },
     {
       "name": "crewCount",
       "type": "int",
-      "default": 8
+      "default": 8,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Crew pool shared by handoff/unload/berth/pre-shift fiction"
     },
     {
       "name": "arrivalMeanMin",
       "type": "double",
-      "default": 45
+      "default": 45,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback Source IA mean; flow uses literal 45 on wagonSrc"
     },
     {
       "name": "serviceMeanMin",
       "type": "double",
-      "default": 35
+      "default": 35,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback Service delay mean; NMTP uses dist.* instead"
     },
     {
       "name": "truckArrivalMeanMin",
       "type": "double",
-      "default": 20
+      "default": 20,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Intended truck IA mean; currently unwired (literal 20 on truckSrc)"
     },
     {
       "name": "defaultTons",
       "type": "double",
-      "default": 70
+      "default": 70,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Typical gondola payload fiction when entity lacks tons"
+    },
+    {
+      "name": "berthCount",
+      "type": "int",
+      "default": 2,
+      "range": [
+        1,
+        40
+      ],
+      "source": "SYNTHETIC",
+      "sourceRationale": "Berth pool size; demo uses 2; ~300 fleet profile scales via overlay"
     }
   ],
   "distributions": {
@@ -159,7 +186,7 @@
     {
       "id": "berths",
       "kind": "pool",
-      "capacity": 2
+      "capacity": "param.berthCount"
     }
   ],
   "calendars": {

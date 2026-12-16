@@ -34,6 +34,9 @@ Synthetic period assumptions: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 | `serviceMeanMin` | `parameters` | 35 | **Fallback only** — NMTP delays use `dist.*`; engine uses this when a Service delay is missing | SYNTHETIC | Rough mean of unload triangular (~35–40); leftover from M/M-style templates |
 | `truckArrivalMeanMin` | `parameters` | 20 | **No** — `truckSrc.interarrival` is literal `20`; name never read in `ispf-plugin-sim` | SYNTHETIC | Intended truck IA mean; dead param until Sources bind `param.*` or `dist.*` |
 | `defaultTons` | `parameters` | 70 | **Partial** — engine default when an entity has no `tons`; Wagon agent default is also 70 | SYNTHETIC | Typical gondola payload fiction; historical synthetic period uses 65+(i%5) instead |
+| `berthCount` | `parameters` → `resources.berths.capacity` | 2 (range 1–40) | **Yes** — pool capacity | SYNTHETIC | Berth pool; demo uses 2; ~300 fleet profile scales via overlay |
+
+JSON also carries `source` / `sourceRationale` on each `parameters[]` entry (always `SYNTHETIC`).
 
 ---
 
@@ -66,7 +69,7 @@ Synthetic period assumptions: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 | `tractors` | `pool` | `param.tractorCount` (6) | `shifts-2x12` | SYNTHETIC | Interchangeable tractor slots |
 | `loaders` | `pool` | `param.loaderCount` (4) | `shifts-2x12` | SYNTHETIC | Interchangeable loader slots |
 | `crews` | `pool` | `param.crewCount` (8) | `shifts-2x12` | SYNTHETIC | Interchangeable crew slots |
-| `berths` | `pool` | **literal 2** | — | SYNTHETIC | Fixed berth count; not parameterized (unlike library `LibBerthShip`) |
+| `berths` | `pool` | `param.berthCount` (2) | — | SYNTHETIC | Berth slots; parameterized for fleet-scale overlays |
 
 Default **pool-slot total** = 4+6+4+8+2 = **24** (see scale note).
 

@@ -34,14 +34,18 @@ export ISPF_DES_CROSSCHECK=1
 
 ## Java gate
 
-`DesCrossCheckTest`:
+`DesCrossCheckTest` (**validation** — independent RNGs):
 
-1. Always runs the analytical script smoke.
+1. Always runs the analytical script smoke (M/M/1 closed form).
 2. With `ISPF_DES_CROSSCHECK=1` (CI): missing SimPy/Salabim **fails** the build.
 3. Without the flag (local default): missing packages **skip** DES assertions.
 4. When DES is available: five §5 models (bank, jobshop, berth, conveyor, assembly) plus
-   M/M/1 vs SimPy and Salabim. Gates: overlapping 95% t-CIs of mean sojourn across 8 seeds,
-   Welch \(p > 0.05\), sojourn KS \(D \le 0.15\).
+   M/M/1 vs SimPy and Salabim. ISPF uses LXM streams; Python uses its own PRNG. Replication
+   indices use **distinct salted seeds** (not the same integer). Gates: overlapping 95% t-CIs
+   of mean sojourn across 8 seeds, Welch \(p > 0.05\), sojourn KS \(D \le 0.15\).
+
+`DesImplementationEquivalenceTest` is **not** cross-engine validation: same seed inside ISPF
+must reproduce `resultsHash`. Bit-identical ISPF↔Python CRN is not implemented and not claimed.
 
 ## JaamSim (opt-in, not CI)
 

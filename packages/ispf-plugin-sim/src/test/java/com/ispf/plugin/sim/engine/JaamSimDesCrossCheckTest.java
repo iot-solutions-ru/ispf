@@ -34,6 +34,8 @@ class JaamSimDesCrossCheckTest {
     }
 
     private static final long SEED0 = 1000L;
+    /** Independent of ISPF seeds (same salt as {@link DesCrossCheckTest}). */
+    private static final long REF_SEED_SALT = 0x9E3779B97F4A7C15L;
     private static final int SEEDS = 8;
     private static final double HORIZON = 8_000.0;
     private static final double KS_D_MAX = 0.15;
@@ -58,13 +60,14 @@ class JaamSimDesCrossCheckTest {
         String templateText = Files.readString(template, StandardCharsets.UTF_8);
 
         for (int i = 0; i < SEEDS; i++) {
-            long seed = SEED0 + i;
-            SimResults r = compiled.run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
+            long ispfSeed = SEED0 + i;
+            long refSeed = ispfSeed ^ REF_SEED_SALT;
+            SimResults r = compiled.run(ispfSeed, Map.of(), Map.of(), new AtomicBoolean(false));
             ispf.add(r.kpi().getOrDefault("sojourn.mean", Double.NaN));
 
-            Path work = Files.createTempDirectory("jaamsim-" + model + "-" + seed + "-");
+            Path work = Files.createTempDirectory("jaamsim-" + model + "-" + refSeed + "-");
             Path cfg = work.resolve(model + ".cfg");
-            Files.writeString(cfg, templateText.replace("SEED", String.valueOf(seed)), StandardCharsets.UTF_8);
+            Files.writeString(cfg, templateText.replace("SEED", String.valueOf(refSeed)), StandardCharsets.UTF_8);
             JaamSimSupport.Proc proc = JaamSimSupport.runHeadlessBatch(jar, cfg, work, 180);
             assertThat(proc.exit())
                     .as("%s JaamSim headless exit; out=%s log=%s", model, proc.combined(),

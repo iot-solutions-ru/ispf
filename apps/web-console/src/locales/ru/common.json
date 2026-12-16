@@ -62,7 +62,7 @@
   "sim.editor.applySpeed": "Применить скорость",
   "sim.editor.applyInspect": "Inspect",
   "sim.editor.posePlayback": "Воспроизведение поз",
-  "sim.editor.viewer3dBeta": "3D beta",
+  "sim.editor.viewer3dBeta": "3D (бета)",
   "sim.editor.controlUpdated": "Управление прогоном обновлено (active={{active}})",
   "sim.editor.expHint": "Постановка Monte Carlo / OFAT / CRN / оптимизатора через REST SimController; опрос статуса до терминального. Перед постановкой текущий JSON редактора сохраняется по modelPath (как Run / сравнение).",
   "sim.editor.expStepDesign": "Дизайн",

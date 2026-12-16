@@ -20,6 +20,10 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 6. **Storage:** platform tables `sim_*` in PostgreSQL (H2 inherits the PG Flyway pack). ClickHouse is **not** required for Э1.
 7. **Package naming:** distribution code lives in `com.ispf.plugin.sim.distribution` (not `…sim.dist`) because repository `.gitignore` excludes `dist/` directories.
 8. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly). Streams are **cached** for the life of a replication so successive samples advance one sequence (not re-seeded per call).
+   - **Stream seed derivation** (replaces a weak multiplicative `31*h+char` fold):  
+     `elementSeed = LE64( first 8 bytes of SHA-256( UTF-8(streamName) || 0x00 || LE64(masterSeed) ) )`.  
+     UTF-8 + SHA-256 is platform-independent and stable across JVMs; short/similar ids no longer collide via a Java `String.hashCode`-style mix. See `SimRandom.deriveElementSeed` and pinned vectors in `SimRandomTest`.
+   - **Cross-engine validation** uses **independent RNGs** (ISPF LXM vs SimPy/Salabim/JaamSim generators) and **distinct replication seeds** (salted), gated by Welch / CI overlap / KS plus analytical queueing — not a shared draw schedule. Same-stream / bit-identical ISPF↔Python CRN is **not** a validation claim (engines do not share a PRNG). ISPF↔ISPF CRN remains in-process via stable element stream ids.
 9. **Network state:** each replication clones networks via `SimNetwork.copyFresh()` so segment occupancy never leaks across replications. Dijkstra uses a distance-keyed priority queue (stale entries skipped).
 10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication). `completeRun` never overwrites an already-`CANCELLED` row with `COMPLETED`/`FAILED`.
 11. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.

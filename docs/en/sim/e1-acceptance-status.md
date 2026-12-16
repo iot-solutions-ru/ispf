@@ -10,13 +10,17 @@ Measured on agent host **A** (single Ubuntu x86_64 VM) at commit `05b55bcaf` (an
 
 | Check | Result |
 |-------|--------|
-| Pinned `resultsHash` | `4027a5bca8ce12a4a311d008535c52465e28bc2496e01ae25436f92e2e4bc63e` |
+| Pinned `resultsHash` | `9af3b96d068c098035d4c03b93bc59017df96acccd06f4bd593dad0708998e2d` (SHA-256 stream derivation; events=351) |
 | 3 same-JVM runs | Pass (`GoldenPassportTest`; print `Linux/amd64 java=25.0.5.1`) |
 | Two distinct hosts/OS | **Not executed** — artifact for a second host: `build/test-results/sim-golden-passport.txt` |
 
 ## §5 DES vs SimPy / Salabim (local, `ISPF_DES_CROSSCHECK=1`)
 
-Gates: overlapping 95% t-CI, Welch p>0.05, KS D≤0.15. CI `pr-fast` installs packages and sets the same flag. Welch two-sided p fixed (was double-counting the two-tail factor).
+**Validation path = independent RNGs.** ISPF uses LXM `SimRandom` streams; SimPy/Salabim use their own generators. Replication indices use **distinct seeds** (ISPF `SEED0+i`, reference `(SEED0+i) XOR salt`) so agreement is not a shared draw schedule. Gates: overlapping 95% t-CI, Welch p>0.05, KS D≤0.15 on sojourns, plus analytical M/M/1 scripts. CI `pr-fast` installs packages and sets the flag.
+
+**Not validation:** same-integer-seed / same-stream ISPF↔Python CRN (engines do not share a PRNG). ISPF↔ISPF reproducibility / CRN is a separate implementation-equivalence check (`DesImplementationEquivalenceTest`).
+
+Table below was measured under the older shared-index seed labeling; re-measure after the independent-seed change before treating numbers as current.
 
 | Model | Engine | ISPF mean (CI) | Ref mean (CI) | Welch_p | KS D |
 |-------|--------|----------------|---------------|---------|------|
@@ -50,6 +54,8 @@ Gates: overlapping 95% t-CI, Welch p>0.05, KS D≤0.15. CI `pr-fast` installs pa
 | Ship dwell min | 684.33 | 675.08 | 1.37% |
 
 Label **SYNTHETIC** — not customer data, not customer `nm_simulate`.
+
+Equipment is **resource pools** (not named units). Demo pool-slot sum = 24; ~300 fleet stress uses the parameterized generator / overlay under `examples/nmtp-sim/synthetic/` (`EQUIPMENT-SCALE-300.md`, `fleet-scale-300.overlay.json`). Every parameter carries `source: SYNTHETIC` + rationale in JSON and in `PARAMETER-PROVENANCE.md`. This remains an **example bundle**, not a customer delivery.
 
 ## Throughput
 
