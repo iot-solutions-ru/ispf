@@ -522,7 +522,7 @@
       "trailerCapacity": 3,
       "zone": "pto",
       "next": "stackStore",
-      "comment": "trailerCapacity:3 \u2014 batching when engine supports; field retained for Appendix A"
+      "comment": "trailerCapacity:3 — Transporter batches up to 3 entities and sums tons onto the lead"
     },
     {
       "id": "stackStore",

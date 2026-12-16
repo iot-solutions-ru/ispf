@@ -46,6 +46,37 @@ public final class SimModelValidator {
             errors.add(err("MISSING_FLOW", "$.flow", "flow[] with at least one block is required", "docs/en/decisions/0083-sim-model-v1-format.md"));
             return errors;
         }
+        Set<String> calendarIds = new HashSet<>();
+        Object calObj = doc.get("calendars");
+        if (calObj instanceof Map<?, ?> cm) {
+            for (Object k : cm.keySet()) {
+                calendarIds.add(String.valueOf(k));
+            }
+        }
+        Object resourcesObj = doc.get("resources");
+        if (resourcesObj instanceof List<?> resources) {
+            int ri = 0;
+            for (Object item : resources) {
+                String path = "$.resources[" + ri + "]";
+                if (item instanceof Map<?, ?> raw) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> res = (Map<String, Object>) raw;
+                    Object calRef = res.get("calendar");
+                    if (calRef != null) {
+                        String cid = String.valueOf(calRef);
+                        if (!cid.isBlank() && !calendarIds.contains(cid)) {
+                            errors.add(err(
+                                    "UNKNOWN_RESOURCE_CALENDAR",
+                                    path + ".calendar",
+                                    "Unknown calendar id '" + cid + "'",
+                                    "docs/en/decisions/0083-sim-model-v1-format.md"
+                            ));
+                        }
+                    }
+                }
+                ri++;
+            }
+        }
         Set<String> ids = new HashSet<>();
         int i = 0;
         for (Object item : flow) {

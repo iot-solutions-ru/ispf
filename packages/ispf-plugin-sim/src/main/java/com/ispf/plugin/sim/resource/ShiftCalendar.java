@@ -36,6 +36,7 @@ public final class ShiftCalendar {
 
     /**
      * Next tick at which this calendar is open. Returns {@code now} if already open.
+     * Returns {@link Long#MAX_VALUE} when there is no future open window (caller must not poll).
      * With a repeating {@code periodTicks}, scans the current and next period windows.
      */
     public long nextOpenTick(long now) {
@@ -43,7 +44,7 @@ public final class ShiftCalendar {
             return now;
         }
         if (windows.isEmpty()) {
-            return now;
+            return now; // empty calendar = always open (isOpen already true unless period quirk)
         }
         if (periodTicks <= 0) {
             long best = Long.MAX_VALUE;
@@ -52,7 +53,7 @@ public final class ShiftCalendar {
                     best = w.start;
                 }
             }
-            return best == Long.MAX_VALUE ? now : best;
+            return best; // MAX_VALUE = never opens again
         }
         long tMod = Math.floorMod(now, periodTicks);
         long periodStart = now - tMod;

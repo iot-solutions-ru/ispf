@@ -28,7 +28,7 @@ Wagons / trucks / ships → agents with `defaults` (`Wagon`, `Truck`, `Ship`).
 **Wagon kind routing** → stochastic `SelectOutput` assigns gondola/hopper (~55/45); after rail move, `SelectOutput` with CEL `kind == "gondola"` sends wagons to distinct unload zones/delays (shared crews+cranes). Historical table already tags `kind` per row.  
 **Shifts** → resources `crews` / `loaders` / `tractors` declare `"calendar": "shifts-2x12"`; flow also uses `Hold(calendar=shifts-2x12)` before crew handoff (belt-and-suspenders if the engine ignores resource calendars).  
 **Pre-shift ops** → parallel `Source` agent `CrewShift` every 720 min → medical / briefing / acceptGear / fuel (crews+tractors) → Sink. Per-wagon `crewHandoff` is a short 2 min handoff (not a full 20 min pre-shift per wagon).  
-PTO → agent `PtoTractor` + `Custom` (attrs) + `ResourceTask` (priority CEL) + `Transporter` (`trailerCapacity: 3` retained; batching when the engine implements it).  
+PTO → agent `PtoTractor` + `Custom` (attrs) + `ResourceTask` (priority CEL) + `Transporter` (`trailerCapacity: 3` batches entities and sums tons).  
 Stacks / MEGA → `Store` / `Retrieve`.  
 Berths / ships / laycan → `Source(Ship)` + `Hold(calendar=laycanWindows)` + multi-seize `Service(berths,cranes,crews)`.  
 Weather Markov → `Hold(weather=clear)` gates.  

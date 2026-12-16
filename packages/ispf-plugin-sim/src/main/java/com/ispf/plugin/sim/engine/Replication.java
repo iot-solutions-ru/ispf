@@ -145,6 +145,7 @@ public final class Replication {
                 case EventKinds.END_DELAY, EventKinds.END_SERVICE -> onEndServiceOrDelay(ev, ctx, now);
                 case EventKinds.MOVE_ARRIVE -> onMoveArrive(ev, ctx, now);
                 case EventKinds.HOLD_CHECK -> onHoldCheck(ev, ctx, now);
+                case EventKinds.RESOURCE_CALENDAR_WAKE -> onResourceCalendarWake(ev, ctx, now);
                 default -> {
                 }
             }
@@ -315,9 +316,7 @@ public final class Replication {
             }
         }
         // Optional finite system capacity (M/M/1/K-style loss): skip create when live ≥ K.
-        int systemCap = source.raw().get("systemCapacity") instanceof Number n
-                ? n.intValue()
-                : (source.raw().get("capacity") instanceof Number n2 ? n2.intValue() : 0);
+        int systemCap = source.raw().get("systemCapacity") instanceof Number n ? n.intValue() : 0;
         if (systemCap > 0 && ctx.entities.liveCount() >= systemCap) {
             ctx.stats.increment("lost." + (source.agentType() != null ? source.agentType() : "Entity"));
             ctx.stats.increment("lost");
@@ -812,14 +811,30 @@ public final class Replication {
         if (closedCal != null) {
             Integer idx = model.indexOf(block.id());
             if (idx != null) {
-                long wake = closedCal.nextOpenTick(now);
-                if (wake <= now) {
-                    wake = now + Math.max(1L, (long) model.ticksPerMinute());
-                }
-                if (wake <= model.horizonTicks()) {
-                    ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, entity.id(), idx, 0L);
-                }
+                scheduleResourceCalendarWake(closedCal, entity.id(), idx, ctx, now);
             }
+        }
+    }
+
+    /**
+     * Schedule a dedicated calendar-open wake (not {@link EventKinds#HOLD_CHECK}) so Hold/weather/store
+     * rechecks never confuse a prior resource wait with a shift reopen.
+     */
+    private void scheduleResourceCalendarWake(
+            ShiftCalendar cal, int entityId, int blockIdx, Ctx ctx, long now
+    ) {
+        if (cal == null) {
+            return;
+        }
+        long wake = cal.nextOpenTick(now);
+        if (wake == Long.MAX_VALUE) {
+            return; // never opens again
+        }
+        if (wake <= now) {
+            wake = now + Math.max(1L, (long) model.ticksPerMinute());
+        }
+        if (wake <= model.horizonTicks()) {
+            ctx.calendar.schedule(wake, EventKinds.RESOURCE_CALENDAR_WAKE, entityId, blockIdx, 0L);
         }
     }
 
@@ -844,13 +859,6 @@ public final class Replication {
         if (cal == null) {
             return;
         }
-        long wake = cal.nextOpenTick(now);
-        if (wake <= now) {
-            wake = now + Math.max(1L, (long) model.ticksPerMinute());
-        }
-        if (wake > model.horizonTicks()) {
-            return;
-        }
         for (Integer eid : pool.waitingEntityIds()) {
             Entity waiter = ctx.entities.get(eid);
             if (waiter == null || waiter.isDisposed()) {
@@ -859,7 +867,7 @@ public final class Replication {
             String wb = waiter.get("waitingBlock") != null ? String.valueOf(waiter.get("waitingBlock")) : null;
             Integer wIdx = model.indexOf(wb);
             if (wIdx != null) {
-                ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, eid, wIdx, 0L);
+                scheduleResourceCalendarWake(cal, eid, wIdx, ctx, now);
             }
         }
     }
@@ -992,13 +1000,7 @@ public final class Replication {
                 }
                 updateQueueStats(ctx, now, res);
                 if (cal != null && !cal.isOpen(now)) {
-                    long wake = cal.nextOpenTick(now);
-                    if (wake <= now) {
-                        wake = now + Math.max(1L, (long) model.ticksPerMinute());
-                    }
-                    if (wake <= model.horizonTicks()) {
-                        ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, waiter.id(), wIdx, 0L);
-                    }
+                    scheduleResourceCalendarWake(cal, waiter.id(), wIdx, ctx, now);
                 }
                 return;
             }
@@ -1052,12 +1054,16 @@ public final class Replication {
                 return;
             }
             Entity lead = batch.getFirst();
+            double tons = 0;
             for (Entity e : batch) {
+                tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
                 if (e != lead) {
                     ctx.entities.dispose(e);
                 }
             }
             updateInSystem(ctx, now);
+            lead.set("tons", tons);
+            lead.set("batchSize", batch.size());
             lead.set("trailers", batch.size());
             lead.set("transporterBatched", true);
             entity = lead;
@@ -1176,29 +1182,34 @@ public final class Replication {
             enterCustom(block, entity, ctx, now, false);
             return;
         }
-        // Resource-calendar wake: grant waiters when the shift reopens (avoid double-enqueue via enter).
+        // Hold / weather / store / segment — never treat sticky waitingPool as a resource-calendar wake.
+        enter(block.id(), entity, ctx, now);
+    }
+
+    /**
+     * Shift reopen for a resource pool. Stale wakes (entity already granted elsewhere) are no-ops —
+     * they must not {@code enter()} the block again.
+     */
+    private void onResourceCalendarWake(EventCalendar.Event ev, Ctx ctx, long now) {
+        Entity entity = ctx.entities.get(ev.arg0);
+        if (entity == null || entity.isDisposed()) {
+            return;
+        }
         String kind = entity.get("waitingKind") != null ? String.valueOf(entity.get("waitingKind")) : null;
         String poolId = entity.get("waitingPool") != null ? String.valueOf(entity.get("waitingPool")) : null;
-        if (poolId != null && ("seize".equals(kind) || "service".equals(kind) || "move".equals(kind)
-                || kind == null)) {
-            ResourcePool pool = ctx.pools.get(poolId);
-            ShiftCalendar cal = resourceCalendar(poolId);
-            if (cal != null && !cal.isOpen(now)) {
-                long wake = cal.nextOpenTick(now);
-                if (wake <= now) {
-                    wake = now + Math.max(1L, (long) model.ticksPerMinute());
-                }
-                if (wake <= model.horizonTicks()) {
-                    ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, entity.id(), ev.arg1, 0L);
-                }
-                return;
-            }
-            if (pool != null && (cal == null || cal.isOpen(now))) {
-                resumeReleasedWaiters(pool.grantWaiters(now), poolId, ctx, now);
-                return;
-            }
+        if (poolId == null || kind == null
+                || !("seize".equals(kind) || "service".equals(kind) || "move".equals(kind))) {
+            return; // stale wake after grant / unrelated HOLD — ignore
         }
-        enter(block.id(), entity, ctx, now);
+        ResourcePool pool = ctx.pools.get(poolId);
+        ShiftCalendar cal = resourceCalendar(poolId);
+        if (cal != null && !cal.isOpen(now)) {
+            scheduleResourceCalendarWake(cal, entity.id(), ev.arg1, ctx, now);
+            return;
+        }
+        if (pool != null && (cal == null || cal.isOpen(now))) {
+            resumeReleasedWaiters(pool.grantWaiters(now), poolId, ctx, now);
+        }
     }
 
     private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
@@ -1369,6 +1380,9 @@ public final class Replication {
         }
         ctx.stats.observation("queueWait").observe(waitMin);
         entity.set("queueWaitStartTick", null);
+        // Clear pool wait markers on grant so later Hold/weather HOLD_CHECKs are not misrouted.
+        entity.set("waitingPool", null);
+        entity.set("waitingSeq", null);
     }
 
     /** Bundles replication-local mutable state to keep method signatures short. */

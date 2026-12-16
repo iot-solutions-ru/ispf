@@ -13,14 +13,33 @@ type Scenario = { id: string; name: string; params: Record<string, number>; seed
 
 const FALLBACK_SCENARIOS: Scenario[] = [
   { id: "base", name: "base", params: {}, seed: 1 },
-  { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
 ];
 
+function fallbackScenariosForDocument(raw: string): Scenario[] {
+  try {
+    const doc = JSON.parse(raw) as { parameters?: unknown };
+    const hasCrane = Array.isArray(doc.parameters)
+      && doc.parameters.some(
+        (p) => p && typeof p === "object" && String((p as { name?: unknown }).name) === "craneCount",
+      );
+    if (hasCrane) {
+      return [
+        { id: "base", name: "base", params: {}, seed: 1 },
+        { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
+      ];
+    }
+  } catch {
+    // ignore
+  }
+  return FALLBACK_SCENARIOS;
+}
+
 function parseScenariosFromDocument(raw: string): Scenario[] {
+  const fallback = fallbackScenariosForDocument(raw);
   try {
     const doc = JSON.parse(raw) as { scenarios?: unknown };
     if (!Array.isArray(doc.scenarios) || doc.scenarios.length === 0) {
-      return FALLBACK_SCENARIOS;
+      return fallback;
     }
     const parsed: Scenario[] = [];
     for (const item of doc.scenarios) {
@@ -38,9 +57,9 @@ function parseScenariosFromDocument(raw: string): Scenario[] {
       const seed = typeof row.seed === "number" ? row.seed : 1;
       parsed.push({ id: id || name, name: name || id, params, seed });
     }
-    return parsed.length > 0 ? parsed : FALLBACK_SCENARIOS;
+    return parsed.length > 0 ? parsed : fallback;
   } catch {
-    return FALLBACK_SCENARIOS;
+    return fallback;
   }
 }
 

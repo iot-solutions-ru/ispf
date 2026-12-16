@@ -67,6 +67,51 @@ class CalendarGatingTest {
         assertThat(nightOnly.nextOpenTick(20 * 60)).isEqualTo(20 * 60);
         // At period boundary (closed) → next period's window start
         assertThat(nightOnly.nextOpenTick(24 * 60)).isEqualTo(18 * 60 + 24 * 60);
+        // Non-repeating calendar with no future window → never (Long.MAX_VALUE)
+        ShiftCalendar once = new ShiftCalendar("once", 0);
+        once.addWindow(0, 10);
+        assertThat(once.nextOpenTick(100)).isEqualTo(Long.MAX_VALUE);
+    }
+
+    @Test
+    void afterResourceWaitHoldCalendarStillReachesSink() {
+        // Blocker regression: sticky waitingPool must not hijack Hold HOLD_CHECK when the pool has no calendar.
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "wait-then-hold");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "80m", "tickResolutionMs", 60_000));
+        doc.put("calendars", Map.of(
+                "late", Map.of(
+                        "periodMinutes", 60,
+                        "windows", List.of(Map.of("start", "40m", "end", "60m"))
+                )
+        ));
+        // Resource has NO calendar — contention creates a waitingPool, then Hold uses a different calendar.
+        doc.put("resources", List.of(Map.of("id", "crane", "kind", "pool", "capacity", 1)));
+        doc.put("distributions", List.of(
+                Map.of("id", "arr", "type", "constant", "value", 1),
+                Map.of("id", "svc", "type", "constant", "value", 10)
+        ));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        flow.add(Map.of("id", "src", "block", "Source", "agent", "Job", "interarrival", "dist.arr", "next", "svc"));
+        flow.add(Map.of("id", "svc", "block", "Service", "seize", List.of("crane"), "delay", "dist.svc", "next", "hold"));
+        flow.add(Map.of("id", "hold", "block", "Hold", "calendar", "late", "next", "sink"));
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(2L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("departures", 0.0))
+                .as("entities that queued for crane then Hold(calendar) must still reach Sink")
+                .isGreaterThan(0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> zone = (List<Map<String, Object>>) r.entityStats().get("zoneTrace");
+        long firstSink = zone.stream()
+                .filter(row -> "sink".equals(row.get("action")))
+                .mapToLong(row -> ((Number) row.get("t")).longValue())
+                .min()
+                .orElse(-1L);
+        assertThat(firstSink).isGreaterThanOrEqualTo(40L);
     }
 
     @Test

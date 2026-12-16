@@ -74,6 +74,46 @@ class TransporterTrailerCapTest {
     }
 
     @Test
+    void transporterBatchSumsTonsOntoLead() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "trailer-tons");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "500m", "tickResolutionMs", 1_000));
+        doc.put("networks", Map.of("road", Map.of(
+                "nodes", List.of(Map.of("id", "A", "x", 0, "y", 0), Map.of("id", "B", "x", 50, "y", 0)),
+                "segments", List.of(
+                        Map.of("id", "ab", "from", "A", "to", "B", "lengthM", 50, "speedMps", 25, "capacity", 4)
+                )
+        )));
+        doc.put("agents", Map.of("Truck", Map.of("defaults", Map.of("tons", 10))));
+        doc.put("distributions", List.of(Map.of("id", "arr", "type", "constant", "value", 1.0)));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        flow.add(Map.of("id", "src", "block", "Source", "agent", "Truck", "interarrival", "dist.arr", "next", "haul"));
+        flow.add(Map.of(
+                "id", "haul",
+                "block", "Transporter",
+                "network", "road",
+                "from", "A",
+                "to", "B",
+                "trailerCapacity", 3,
+                "next", "sink"
+        ));
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(9L, Map.of(), Map.of(), new AtomicBoolean(false));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> entities = (List<Map<String, Object>>) r.entityStats().get("entities");
+        assertThat(entities).isNotEmpty();
+        boolean sawSummed = entities.stream().anyMatch(row -> {
+            Object tons = row.get("tons");
+            return tons instanceof Number n && n.doubleValue() >= 30.0 - 1e-9;
+        });
+        assertThat(sawSummed).as("lead passport should carry summed tons (~30 for 3×10)").isTrue();
+    }
+
+    @Test
     void trailerAttrAboveCapacityIsClamped() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");
