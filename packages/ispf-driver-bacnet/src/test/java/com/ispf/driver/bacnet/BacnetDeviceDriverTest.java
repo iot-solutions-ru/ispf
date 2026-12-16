@@ -342,6 +342,67 @@ class BacnetDeviceDriverTest {
         }
     }
 
+    @Test
+    @Timeout(10)
+    void whoIsSkipsIAmWithUnknownObjectType() throws Exception {
+        byte[] foreign = iAmWithUnknownObjectType();
+        assertThrows(IllegalArgumentException.class, () -> BacnetPacketCodec.decode(foreign, foreign.length));
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        try (DatagramSocket socket = new DatagramSocket(new InetSocketAddress(LOOPBACK_HOST, serverPort))) {
+            socket.setSoTimeout(4000);
+            Thread responder = new Thread(() -> {
+                byte[] buffer = new byte[2048];
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                try {
+                    socket.receive(packet);
+                    socket.send(new DatagramPacket(foreign, foreign.length, packet.getSocketAddress()));
+                    byte[] iAm = BacnetPacketCodec.encodeIAm(77);
+                    socket.send(new DatagramPacket(iAm, iAm.length, packet.getSocketAddress()));
+                    socket.receive(packet);
+                    BacnetPacketCodec.Message message = BacnetPacketCodec.decode(packet.getData(), packet.getLength());
+                    if (message instanceof BacnetPacketCodec.ReadPropertyRequestMessage read) {
+                        byte[] ack = BacnetPacketCodec.encodeReadPropertyAck(
+                                read.invokeId(),
+                                read.request(),
+                                new BacnetValue.CharacterStringValue(0, "peer".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                        );
+                        socket.send(new DatagramPacket(ack, ack.length, packet.getSocketAddress()));
+                    }
+                } catch (Exception ignored) {
+                    // The assertion is the client result when this peer does not answer.
+                }
+            });
+            responder.setDaemon(true);
+            responder.start();
+            BindingConfigDriverObject object = discoveryObject(serverPort, clientBindPort, "2000");
+            BacnetDeviceDriver driver = new BacnetDeviceDriver();
+            driver.initialize(object);
+            driver.connect();
+            try {
+                assertTrue(driver.isConnected());
+                assertTrue(object.lastLog.contains("device 77"), object.lastLog);
+            } finally {
+                driver.disconnect();
+            }
+        }
+    }
+
+    private static byte[] iAmWithUnknownObjectType() {
+        byte[] packet = BacnetPacketCodec.encodeIAm(0);
+        for (int i = 0; i < packet.length - 4; i++) {
+            if ((packet[i] & 0xFF) == 0xC4) {
+                // Object type 1 (analog-output) is not in this codec, so decode throws IllegalArgumentException.
+                packet[i + 1] = 0x00;
+                packet[i + 2] = 0x40;
+                packet[i + 3] = 0x00;
+                packet[i + 4] = 0x00;
+                return packet;
+            }
+        }
+        throw new IllegalStateException("I-Am object id tag missing");
+    }
+
     private static BindingConfigDriverObject discoveryObject(int serverPort, int clientBindPort, String timeoutMs) {
         return new BindingConfigDriverObject(Map.of(
                 "host", LOOPBACK_HOST,

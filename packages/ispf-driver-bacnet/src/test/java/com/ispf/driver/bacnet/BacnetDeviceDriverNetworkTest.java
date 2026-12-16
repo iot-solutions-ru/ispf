@@ -6,6 +6,7 @@ import com.ispf.core.model.FieldType;
 import com.ispf.driver.bacnet.codec.BacnetEngineeringUnit;
 import com.ispf.driver.bacnet.codec.BacnetObjectIdentifier;
 import com.ispf.driver.bacnet.codec.BacnetObjectType;
+import com.ispf.driver.bacnet.codec.BacnetPacketCodec;
 import com.ispf.driver.bacnet.codec.BacnetValue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -207,6 +208,43 @@ class BacnetDeviceDriverNetworkTest {
         assertEquals(3, server.reliabilityRequests());
         assertNull(driverObject.variables.get("plain").firstRow().get("reliability"));
         assertEquals("no-fault-detected", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        driver.disconnect();
+    }
+
+    @Test
+    @Timeout(10)
+    void reliabilityDecodeErrorDoesNotFailThePoint() throws Exception {
+        byte[] sample = BacnetLoopbackServer.reliabilityAckWithUnknownProperty(
+                1,
+                new BacnetObjectIdentifier(BacnetObjectType.ANALOG_VALUE, 1)
+        );
+        assertThrows(IllegalArgumentException.class, () -> BacnetPacketCodec.decode(sample, sample.length));
+
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(SERVER_DEVICE_ID, serverPort, 18.5f);
+        server.reliabilityWithUnknownProperty(BacnetObjectType.ANALOG_VALUE, 1);
+        server.addAnalogValue(2, 7.5f, BacnetEngineeringUnit.DEGREES_CELSIUS, true);
+        server.setReliability(BacnetObjectType.ANALOG_VALUE, 2, 4);
+
+        BacnetDeviceDriverTest.StubDriverObject driverObject = driverObject(serverPort, clientBindPort, Map.of(
+                "timeoutMs", "2000"
+        ));
+        BacnetDeviceDriver driver = connect(driverObject);
+        Map<String, String> points = Map.of(
+                "plain", "analog-value:1:present-value",
+                "sensor", "analog-value:2:present-value"
+        );
+        driver.readPoints(points);
+        assertTrue(driverObject.variables.get("plain").firstRow().get("value").toString().contains("18.5"));
+        assertNull(driverObject.variables.get("plain").firstRow().get("reliability"));
+        assertEquals("open-loop", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        assertEquals(2, server.reliabilityRequests());
+
+        server.setReliability(BacnetObjectType.ANALOG_VALUE, 2, 0);
+        driver.readPoints(points);
+        assertEquals("no-fault-detected", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        assertEquals(3, server.reliabilityRequests());
         driver.disconnect();
     }
 

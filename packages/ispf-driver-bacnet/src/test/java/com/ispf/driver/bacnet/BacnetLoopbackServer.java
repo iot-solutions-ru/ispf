@@ -117,6 +117,34 @@ final class BacnetLoopbackServer implements AutoCloseable {
         object.rejectReliability(true);
     }
 
+    void reliabilityWithUnknownProperty(BacnetObjectType type, int instance) {
+        LoopbackObject object = objects.get(new BacnetObjectIdentifier(type, instance));
+        if (object == null) {
+            throw new IllegalArgumentException("No loopback object " + type + ":" + instance);
+        }
+        object.unknownPropertyReliability(true);
+    }
+
+    /**
+     * ReadProperty ack for reliability whose property id is not in this codec, so decode throws
+     * {@link IllegalArgumentException}.
+     */
+    static byte[] reliabilityAckWithUnknownProperty(int invokeId, BacnetObjectIdentifier objectId) {
+        byte[] packet = BacnetPacketCodec.encodeReadPropertyAck(
+                invokeId,
+                new BacnetPacketCodec.ReadPropertyRequest(objectId, BacnetPropertyIdentifier.RELIABILITY),
+                new BacnetValue.EnumeratedValue(0)
+        );
+        int propertyId = BacnetPropertyIdentifier.RELIABILITY.id();
+        for (int i = 0; i < packet.length - 1; i++) {
+            if ((packet[i] & 0xFF) == 0x19 && (packet[i + 1] & 0xFF) == propertyId) {
+                packet[i + 1] = (byte) 200;
+                return packet;
+            }
+        }
+        throw new IllegalStateException("reliability property tag missing");
+    }
+
     int reliabilityRequests() {
         return reliabilityRequests.get();
     }
@@ -193,6 +221,10 @@ final class BacnetLoopbackServer implements AutoCloseable {
                 send(BacnetPacketCodec.encodeError(message.invokeId(), BacnetPacketCodec.SERVICE_READ_PROPERTY), sender);
                 return;
             }
+            if (object.unknownPropertyReliability()) {
+                send(reliabilityAckWithUnknownProperty(message.invokeId(), objectId), sender);
+                return;
+            }
             value = new BacnetValue.EnumeratedValue(object.reliability());
         } else {
             return;
@@ -232,6 +264,7 @@ final class BacnetLoopbackServer implements AutoCloseable {
         private final boolean writable;
         private volatile int reliability;
         private volatile boolean rejectReliability;
+        private volatile boolean unknownPropertyReliability;
 
         private LoopbackObject(BacnetValue value, BacnetEngineeringUnit unit, boolean writable) {
             this.value = value;
@@ -269,6 +302,14 @@ final class BacnetLoopbackServer implements AutoCloseable {
 
         private void rejectReliability(boolean rejectReliability) {
             this.rejectReliability = rejectReliability;
+        }
+
+        private boolean unknownPropertyReliability() {
+            return unknownPropertyReliability;
+        }
+
+        private void unknownPropertyReliability(boolean unknownPropertyReliability) {
+            this.unknownPropertyReliability = unknownPropertyReliability;
         }
     }
 }

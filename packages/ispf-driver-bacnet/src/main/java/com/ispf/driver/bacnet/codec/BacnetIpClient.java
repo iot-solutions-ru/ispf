@@ -168,17 +168,20 @@ public final class BacnetIpClient implements AutoCloseable {
     }
 
     /**
-     * Next datagram during Who-Is. A foreign or truncated packet that fails to decode is skipped
-     * (returns null) so one bad datagram does not abort the search. Timeout and I/O errors still throw.
+     * Next datagram during Who-Is. A foreign or malformed packet is skipped, including when decode
+     * throws {@link IllegalArgumentException} for an object type or property this codec does not know.
+     * Timeout and I/O errors still throw.
      */
     private BacnetPacketCodec.Message receiveDiscovery(long deadline) throws BacnetException {
         try {
             return receive(deadline);
         } catch (BacnetException e) {
-            if (e.getCause() == null) {
-                return null;
+            if (e.getCause() instanceof IOException) {
+                throw e;
             }
-            throw e;
+            return null;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
