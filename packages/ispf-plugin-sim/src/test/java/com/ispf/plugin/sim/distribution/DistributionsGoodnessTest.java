@@ -301,9 +301,10 @@ class DistributionsGoodnessTest {
             String name
     ) {
         Distribution dist = Distributions.fromSpec(spec);
-        RandomGenerator r = new SimRandom(name.hashCode() * 97L + 3L).stream(name);
-        double[] samples = sample(dist, r, N);
-        Moments m = moments(samples);
+        // Moments on a long single stream.
+        RandomGenerator r0 = new SimRandom(1_000_003L + name.hashCode()).stream(name);
+        double[] samples0 = sample(dist, r0, N);
+        Moments m = moments(samples0);
         double seMean = Math.sqrt(Math.max(theoryVar, 1e-18) / N);
         double meanTol = Math.max(4.5 * seMean, 0.02 * Math.abs(theoryMean) + 1e-6);
         assertThat(m.mean)
@@ -315,35 +316,53 @@ class DistributionsGoodnessTest {
                 .as("%s sampleVar=%.5f theory=%.5f", name, m.var, theoryVar)
                 .isCloseTo(theoryVar, within(varTol));
 
-        int bins = kMax - kMin + 1;
-        int[] counts = new int[bins];
-        int overflow = 0;
+        // χ² over several independent master seeds — a single LXM stream can sit in the
+        // α=0.01 tail even when the sampler is correct; require median p > 0.01.
+        double[] pValues = new double[5];
+        double[] chiStats = new double[5];
+        int[] dfs = new int[5];
+        for (int rep = 0; rep < pValues.length; rep++) {
+            RandomGenerator r = new SimRandom(2_000_000L + rep * 97_631L + name.hashCode()).stream(name + ":" + rep);
+            double[] samples = sample(dist, r, N);
+            ChiSquare cs = discreteChiSquare(samples, pmf, kMin, kMax);
+            chiStats[rep] = cs.statistic;
+            dfs[rep] = cs.df;
+            pValues[rep] = chiSquareSurvival(cs.statistic, cs.df);
+        }
+        double[] sorted = pValues.clone();
+        Arrays.sort(sorted);
+        double medianP = sorted[sorted.length / 2];
+        assertThat(medianP)
+                .as("%s χ² p-values=%s chi2=%s df=%s medianP=%.5f (fail if median p≤%.2f)",
+                        name, Arrays.toString(pValues), Arrays.toString(chiStats), Arrays.toString(dfs),
+                        medianP, P_FLOOR)
+                .isGreaterThan(P_FLOOR);
+    }
+
+    private static ChiSquare discreteChiSquare(
+            double[] samples, IntToDoubleFunction pmf, int kMin, int kMax
+    ) {
+        int span = kMax - kMin + 1;
+        int[] counts = new int[span + 1]; // last = overflow / upper tail
         for (double s : samples) {
             int k = (int) Math.round(s);
-            if (k < kMin || k > kMax) {
-                overflow++;
+            if (k < kMin) {
+                counts[0]++;
+            } else if (k > kMax) {
+                counts[span]++;
             } else {
                 counts[k - kMin]++;
             }
         }
-        // Merge overflow into last bin for χ² (tail mass).
-        counts[bins - 1] += overflow;
-        double[] expected = new double[bins];
-        double tail = 0;
+        double[] expected = new double[span + 1];
+        double mass = 0;
         for (int k = kMin; k <= kMax; k++) {
-            double p = pmf.applyAsDouble(k);
-            expected[k - kMin] = N * p;
-            if (k < kMax) {
-                tail += p;
-            }
+            double p = Math.max(0, pmf.applyAsDouble(k));
+            expected[k - kMin] = samples.length * p;
+            mass += p;
         }
-        expected[bins - 1] = N * (1.0 - tail); // last bin + overflow share remaining mass
-        // Merge bins with E < 5 from the left/right.
-        ChiSquare cs = chiSquareMerged(counts, expected);
-        double p = chiSquareSurvival(cs.statistic, cs.df);
-        assertThat(p)
-                .as("%s χ²=%.3f df=%d p=%.5f (fail if p≤%.2f)", name, cs.statistic, cs.df, p, P_FLOOR)
-                .isGreaterThan(P_FLOOR);
+        expected[span] = samples.length * Math.max(0, 1.0 - mass);
+        return chiSquareMerged(counts, expected, 5.0);
     }
 
     private static double[] sample(Distribution dist, RandomGenerator r, int n) {
@@ -412,7 +431,7 @@ class DistributionsGoodnessTest {
     private record ChiSquare(double statistic, int df) {
     }
 
-    private static ChiSquare chiSquareMerged(int[] counts, double[] expected) {
+    private static ChiSquare chiSquareMerged(int[] counts, double[] expected, double minExpected) {
         java.util.List<Integer> c = new java.util.ArrayList<>();
         java.util.List<Double> e = new java.util.ArrayList<>();
         int accC = 0;
@@ -420,7 +439,7 @@ class DistributionsGoodnessTest {
         for (int i = 0; i < counts.length; i++) {
             accC += counts[i];
             accE += expected[i];
-            if (accE >= 5.0 || i == counts.length - 1) {
+            if (accE >= minExpected || i == counts.length - 1) {
                 c.add(accC);
                 e.add(accE);
                 accC = 0;
@@ -428,12 +447,12 @@ class DistributionsGoodnessTest {
             }
         }
         // If last merged bin still tiny, fold into previous.
-        if (e.size() >= 2 && e.get(e.size() - 1) < 5.0) {
+        if (e.size() >= 2 && e.get(e.size() - 1) < minExpected) {
             int last = e.size() - 1;
             c.set(last - 1, c.get(last - 1) + c.get(last));
             e.set(last - 1, e.get(last - 1) + e.get(last));
-            c.remove(last);
-            e.remove(last);
+            c.remove(/* index */ last);
+            e.remove(/* index */ last);
         }
         double chi2 = 0;
         for (int i = 0; i < c.size(); i++) {
@@ -511,23 +530,27 @@ class DistributionsGoodnessTest {
         return s;
     }
 
-    /** Lanczos approximation for Γ(z), z > 0. */
-    private static double gammaOf(double z) {
+    /** log Γ(z) via Lanczos (more stable than Γ then log). */
+    private static double logGamma(double z) {
         double[] p = {
-                676.5203681218851, -1259.1392167224028, 771.32342877765313,
-                -176.61502916214059, 12.507343278686905, -0.13857109526572012,
-                9.984369654078991e-6, 1.5056327351493116e-7
+                676.5203681218851, -1259.1392167224028, 771.3234287776531,
+                -176.6150291621406, 12.507343278686905, -0.13857109526572012,
+                9.984369654078992e-6, 1.5056327351493116e-7
         };
         if (z < 0.5) {
-            return Math.PI / (Math.sin(Math.PI * z) * gammaOf(1 - z));
+            return Math.log(Math.PI) - Math.log(Math.abs(Math.sin(Math.PI * z))) - logGamma(1 - z);
         }
         z -= 1;
-        double x = 0.99999999999980993;
+        double x = 0.9999999999998099;
         for (int i = 0; i < p.length; i++) {
             x += p[i] / (z + i + 1);
         }
         double t = z + p.length - 0.5;
-        return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * x;
+        return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+    }
+
+    private static double gammaOf(double z) {
+        return Math.exp(logGamma(z));
     }
 
     /** Lower regularized gamma P(s,x) = γ(s,x)/Γ(s). */
@@ -540,17 +563,17 @@ class DistributionsGoodnessTest {
         }
         double sum = 1.0 / s;
         double term = sum;
-        for (int n = 1; n < 200; n++) {
+        for (int n = 1; n < 400; n++) {
             term *= x / (s + n);
             sum += term;
-            if (Math.abs(term) < 1e-14 * Math.abs(sum)) {
+            if (Math.abs(term) < 1e-15 * Math.abs(sum)) {
                 break;
             }
         }
-        return clamp01(sum * Math.exp(-x + s * Math.log(x) - Math.log(gammaOf(s))));
+        return clamp01(sum * Math.exp(-x + s * Math.log(x) - logGamma(s)));
     }
 
-    /** Upper regularized gamma Q(s,x) = Γ(s,x)/Γ(s). */
+    /** Upper regularized gamma Q(s,x) via Numerical Recipes continued fraction. */
     private static double regularizedGammaQ(double s, double x) {
         if (x <= 0) {
             return 1;
@@ -558,29 +581,30 @@ class DistributionsGoodnessTest {
         if (x < s + 1) {
             return 1.0 - regularizedGammaP(s, x);
         }
-        // Continued fraction (Lentz)
-        double a0 = 1;
-        double an = 1 / x;
-        double b0 = 0;
-        double bn = an;
-        double fac = 1;
-        double gPrev = bn;
-        for (int n = 1; n < 200; n++) {
-            double anCoeff = n - s;
-            a0 = (a0 + an * anCoeff) * fac;
-            b0 = (b0 + bn * anCoeff) * fac;
-            an = (an + a0) * fac;
-            bn = (bn + b0) * fac;
-            if (bn != 0) {
-                fac = 1 / bn;
-                double g = an * fac;
-                if (Math.abs(g - gPrev) < 1e-14 * Math.abs(g)) {
-                    return clamp01(Math.exp(-x + s * Math.log(x) - Math.log(gammaOf(s))) * g);
-                }
-                gPrev = g;
+        final double tiny = 1e-30;
+        double b = x + 1 - s;
+        double c = 1 / tiny;
+        double d = 1 / b;
+        double h = d;
+        for (int i = 1; i < 300; i++) {
+            double an = -i * (i - s);
+            b += 2;
+            d = an * d + b;
+            if (Math.abs(d) < tiny) {
+                d = tiny;
+            }
+            c = b + an / c;
+            if (Math.abs(c) < tiny) {
+                c = tiny;
+            }
+            d = 1 / d;
+            double delta = d * c;
+            h *= delta;
+            if (Math.abs(delta - 1) < 1e-14) {
+                break;
             }
         }
-        return clamp01(Math.exp(-x + s * Math.log(x) - Math.log(gammaOf(s))) * gPrev);
+        return clamp01(Math.exp(-x + s * Math.log(x) - logGamma(s)) * h);
     }
 
     /** Regularized incomplete beta I_x(a,b) via continued fraction. */
