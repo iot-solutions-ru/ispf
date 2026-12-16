@@ -394,15 +394,15 @@ public final class Replication {
         switch (block.type()) {
             case "Sink", "Exit" -> disposeWithPassport(entity, block, ctx, now);
             case "Queue", "Enter", "Statistics", "Calendar", "Shift", "ResourcePool" ->
-                    enter(resolveNext(block, entity, ctx), entity, ctx, now);
-            case "Custom" -> enterCustom(block, entity, ctx, now);
+                    enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
+            case "Custom" -> enterCustom(block, entity, ctx, now, true);
             case "Delay", "Timeout", "Event" ->
-                    ctx.calendar.schedule(now + delayTicks(block, entity, ctx), EventKinds.END_DELAY, entity.id(), idx, 0L);
+                    ctx.calendar.schedule(now + delayTicks(block, entity, ctx, now), EventKinds.END_DELAY, entity.id(), idx, 0L);
             case "Hold", "Gate" -> holdOrGate(block, entity, idx, ctx, now);
             case "Service", "ResourceTask" -> beginService(block, entity, idx, ctx, now);
             case "Seize" -> {
                 if (seizeAll(block, entity, ctx, now)) {
-                    enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                    enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
                 } else {
                     entity.set("waitingBlock", block.id());
                     entity.set("waitingKind", "seize");
@@ -410,22 +410,22 @@ public final class Replication {
             }
             case "Release" -> {
                 releaseEntityResource(entity, ctx, now);
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
-            case "SelectOutput" -> enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            case "SelectOutput" -> enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             case "Store", "Inventory" -> store(block, entity, idx, ctx, now);
             case "Retrieve" -> {
                 String sid = block.storeId() != null ? block.storeId() : block.id();
                 double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
                 ctx.storeTons.put(sid, Math.max(0, ctx.storeTons.getOrDefault(sid, 0.0) - tons));
                 ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
             case "MoveTo", "Transporter" -> startMove(block, entity, idx, ctx, now);
             case "TimeMeasureStart" -> {
                 entity.setMeasureStartTick(now);
                 entity.setMeasureName(block.id());
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
             case "TimeMeasureEnd" -> {
                 if (entity.measureStartTick() >= 0) {
@@ -434,7 +434,7 @@ public final class Replication {
                     entity.setMeasureStartTick(-1);
                     entity.setMeasureName(null);
                 }
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
             case "Batch" -> batchEntity(block, entity, ctx, now);
             case "Assembler" -> assembleEntity(block, entity, ctx, now);
@@ -443,13 +443,13 @@ public final class Replication {
             case "Wait" -> waitSignal(block, entity, ctx, now);
             case "Signal" -> {
                 signal(block, ctx, now);
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
             case "Schedule", "Source" -> {
                 // Arrival already scheduled; treat as pass-through if an entity lands here.
-                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+                enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
             }
-            default -> enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            default -> enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
         }
     }
 
@@ -494,9 +494,9 @@ public final class Replication {
         boolean hasDelay = block.delayDist() != null || block.delayConstantMinutes() > 0
                 || (block.raw().get("delay") instanceof String);
         if (!hasDelay) {
-            enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
         } else {
-            ctx.calendar.schedule(now + Math.max(1L, delayTicks(block, entity, ctx)), EventKinds.END_DELAY,
+            ctx.calendar.schedule(now + Math.max(1L, delayTicks(block, entity, ctx, now)), EventKinds.END_DELAY,
                     entity.id(), idx, 0L);
         }
     }
@@ -513,12 +513,12 @@ public final class Replication {
         }
         ctx.storeTons.put(sid, cur + tons);
         ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
-        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
     }
 
     private void splitEntity(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         int copies = Math.max(1, block.splitCount());
-        String next = resolveNext(block, entity, ctx);
+        String next = resolveNext(block, entity, ctx, now);
         enter(next, entity, ctx, now);
         for (int i = 1; i < copies; i++) {
             Entity child = ctx.entities.create(entity.typeId(), now);
@@ -578,7 +578,7 @@ public final class Replication {
         lead.set("tons", tons);
         lead.set("batchSize", batch.size());
         lead.set("assembled", true);
-        enter(resolveNext(block, lead, ctx), lead, ctx, now);
+        enter(resolveNext(block, lead, ctx, now), lead, ctx, now);
     }
 
     private void waitSignal(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
@@ -606,7 +606,7 @@ public final class Replication {
             CompiledSimModel.BlockDef wbDef = model.blocks().get(wIdx);
             waiter.set("waitingBlock", null);
             waiter.set("waitingKind", null);
-            enter(resolveNext(wbDef, waiter, ctx), waiter, ctx, now);
+            enter(resolveNext(wbDef, waiter, ctx, now), waiter, ctx, now);
         }
         ctx.waitersBySignal.remove(sig);
     }
@@ -620,11 +620,14 @@ public final class Replication {
      * </ul>
      */
     @SuppressWarnings("unchecked")
-    private void enterCustom(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
-        Object setObj = block.raw().get("set");
-        if (setObj instanceof Map<?, ?> setMap) {
-            for (var e : setMap.entrySet()) {
-                entity.set(String.valueOf(e.getKey()), e.getValue());
+    private void enterCustom(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now, boolean initial) {
+        // On HOLD_CHECK re-entry skip `set` so attrs are not re-applied every tick.
+        if (initial) {
+            Object setObj = block.raw().get("set");
+            if (setObj instanceof Map<?, ?> setMap) {
+                for (var e : setMap.entrySet()) {
+                    entity.set(String.valueOf(e.getKey()), e.getValue());
+                }
             }
         }
         String onEnter = block.raw().get("onEnter") instanceof String s ? s : null;
@@ -658,14 +661,14 @@ public final class Replication {
         }
         entity.set("waitingKind", null);
         entity.set("waitingBlock", null);
-        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
     }
 
     private void beginService(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
         List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
         if (resources.isEmpty()) {
-            long delay = delayTicks(block, entity, ctx);
-            int prio = resolveQueuePriority(block, entity, ctx);
+            long delay = delayTicks(block, entity, ctx, now);
+            int prio = resolveQueuePriority(block, entity, ctx, now);
             // ResourceTask may schedule with CEL priority so higher-priority work finishes first in the calendar.
             if ("ResourceTask".equals(block.type()) && prio != 0) {
                 ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
@@ -676,8 +679,8 @@ public final class Replication {
             return;
         }
         if (seizeAll(block, entity, ctx, now)) {
-            long delay = delayTicks(block, entity, ctx);
-            int prio = resolveQueuePriority(block, entity, ctx);
+            long delay = delayTicks(block, entity, ctx, now);
+            int prio = resolveQueuePriority(block, entity, ctx, now);
             if ("ResourceTask".equals(block.type()) && prio != 0) {
                 ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
                         EventKinds.END_SERVICE, entity.id(), idx, 0L);
@@ -698,7 +701,7 @@ public final class Replication {
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
-        int priority = resolveQueuePriority(block, entity, ctx);
+        int priority = resolveQueuePriority(block, entity, ctx, now);
         List<String> got = new ArrayList<>();
         for (String res : resources) {
             ResourcePool pool = ctx.pools.get(res);
@@ -730,7 +733,7 @@ public final class Replication {
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
-        int priority = resolveQueuePriority(block, entity, ctx);
+        int priority = resolveQueuePriority(block, entity, ctx, now);
         List<String> got = new ArrayList<>();
         for (String res : resources) {
             ResourcePool pool = ctx.pools.get(res);
@@ -753,14 +756,14 @@ public final class Replication {
     }
 
     /** Higher number = higher priority for resource queues / ResourceTask calendar ordering. */
-    private int resolveQueuePriority(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+    private int resolveQueuePriority(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         Object p = block.raw().get("priority");
         if (p instanceof Number n) {
             return n.intValue();
         }
         if (p instanceof String s && !s.isBlank()) {
             try {
-                Object v = evalCel(s, entity, ctx, 0L);
+                Object v = evalCel(s, entity, ctx, now);
                 if (v instanceof Number n) {
                     return n.intValue();
                 }
@@ -875,7 +878,7 @@ public final class Replication {
                     resumeReleasedWaiters(granted.release(units, now), grantedResource, ctx, now);
                 }
                 long keepSeq = waiter.get("waitingSeq") instanceof Number n ? n.longValue() : -1L;
-                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx), keepSeq);
+                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), keepSeq);
                 waiter.set("waitingBlock", wb.id());
                 waiter.set("waitingKind", kind);
                 return;
@@ -892,8 +895,8 @@ public final class Replication {
         waiter.set("seizedResource", got.getFirst());
         waiter.set("seizedUnits", units);
         if ("service".equals(kind) || "Service".equals(wb.type()) || "ResourceTask".equals(wb.type())) {
-            long delay = delayTicks(wb, waiter, ctx);
-            int prio = resolveQueuePriority(wb, waiter, ctx);
+            long delay = delayTicks(wb, waiter, ctx, now);
+            int prio = resolveQueuePriority(wb, waiter, ctx, now);
             if ("ResourceTask".equals(wb.type()) && prio != 0) {
                 ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
                         EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
@@ -901,7 +904,7 @@ public final class Replication {
                 ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
             }
         } else {
-            enter(resolveNext(wb, waiter, ctx), waiter, ctx, now);
+            enter(resolveNext(wb, waiter, ctx, now), waiter, ctx, now);
         }
     }
 
@@ -984,7 +987,7 @@ public final class Replication {
             // Release only resources seized by this move block — not prior Seize holdings.
             releaseMoveHeld(entity, ctx, now);
         }
-        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
     }
 
     private void onEndServiceOrDelay(EventCalendar.Event ev, Ctx ctx, long now) {
@@ -997,7 +1000,7 @@ public final class Replication {
             ctx.stats.increment("served." + block.id());
             releaseEntityResource(entity, ctx, now);
         }
-        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
     }
 
     private void onHoldCheck(EventCalendar.Event ev, Ctx ctx, long now) {
@@ -1014,13 +1017,19 @@ public final class Replication {
                 return;
             }
         }
+        // Custom soft-gate recheck: do not re-enter via enter() (would spam zoneTrace + re-apply set).
+        if ("Custom".equals(block.type())
+                && "custom".equals(String.valueOf(entity.get("waitingKind")))) {
+            enterCustom(block, entity, ctx, now, false);
+            return;
+        }
         enter(block.id(), entity, ctx, now);
     }
 
-    private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+    private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         if (block.conditionCel() != null && !block.conditionCel().isBlank()) {
             try {
-                Object out = evalCel(block.conditionCel(), entity, ctx, 0L);
+                Object out = evalCel(block.conditionCel(), entity, ctx, now);
                 if (out instanceof Boolean b) {
                     if (b && block.nextCandidates() != null && !block.nextCandidates().isEmpty()) {
                         return block.nextCandidates().getFirst();
@@ -1067,7 +1076,7 @@ public final class Replication {
         return model.blocks().get(idx + 1).id();
     }
 
-    private long delayTicks(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+    private long delayTicks(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         RandomGenerator r = ctx.rng.stream(block.id() + ":delay");
         double minutes;
         if (block.delayDist() != null && model.distributions().get(block.delayDist()) != null) {
@@ -1078,7 +1087,7 @@ public final class Replication {
                 && !cel.startsWith("dist.")
                 && !cel.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
             try {
-                Object v = evalCel(cel, entity, ctx, 0L);
+                Object v = evalCel(cel, entity, ctx, now);
                 minutes = v instanceof Number n ? n.doubleValue() : ctx.params.getOrDefault("serviceMeanMin", 1.0);
             } catch (Exception ex) {
                 minutes = ctx.params.getOrDefault("serviceMeanMin", 1.0);
@@ -1193,7 +1202,18 @@ public final class Replication {
                 }
                 String ident = expression.substring(start, i);
                 boolean afterDot = start > 0 && expression.charAt(start - 1) == '.';
-                if (!afterDot && !CEL_RESERVED.contains(ident)) {
+                // 1e3 / 1.5E-2: exponent letter continues a numeric literal — do not qualify.
+                boolean continuesNumber = start > 0 && (Character.isDigit(expression.charAt(start - 1))
+                        || (expression.charAt(start - 1) == '.'
+                        && start > 1
+                        && Character.isDigit(expression.charAt(start - 2))));
+                int j = i;
+                while (j < expression.length() && Character.isWhitespace(expression.charAt(j))) {
+                    j++;
+                }
+                // size(x) / has(m, 'k') — keep function names unqualified.
+                boolean isFunction = j < expression.length() && expression.charAt(j) == '(';
+                if (!afterDot && !continuesNumber && !isFunction && !CEL_RESERVED.contains(ident)) {
                     out.append(prefix).append('.').append(ident);
                 } else {
                     out.append(ident);

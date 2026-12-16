@@ -152,11 +152,48 @@ class BatchAndCustomGateTest {
     }
 
     @Test
-    void qualifyBareIdentsSkipsKeywordsAndDots() {
+    void qualifyBareIdentsSkipsKeywordsDotsFunctionsAndSciNotation() {
         assertThat(Replication.qualifyBareIdents("tons > 50", "context")).isEqualTo("context.tons > 50");
         assertThat(Replication.qualifyBareIdents("false", "context")).isEqualTo("false");
         assertThat(Replication.qualifyBareIdents("context.tons > 50", "context")).isEqualTo("context.tons > 50");
         assertThat(Replication.qualifyBareIdents("now >= 10", "context")).isEqualTo("context.now >= 10");
+        assertThat(Replication.qualifyBareIdents("size(list) > 0", "context")).isEqualTo("size(context.list) > 0");
+        assertThat(Replication.qualifyBareIdents("has(m, 'k')", "context")).isEqualTo("has(context.m, 'k')");
+        assertThat(Replication.qualifyBareIdents("x > 1e3", "context")).isEqualTo("context.x > 1e3");
+        assertThat(Replication.qualifyBareIdents("y >= 1.5E2", "context")).isEqualTo("context.y >= 1.5E2");
+    }
+
+    @Test
+    void customHoldRecheckDoesNotSpamZoneTrace() {
+        Map<String, Object> doc = baseDoc("custom-hold-zone", "30m");
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", List.of(Map.of("t", 0, "tons", 10)));
+        src.put("next", "gate");
+        flow.add(src);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Custom");
+        gate.put("set", Map.of("flag", true));
+        gate.put("onEnter", "false");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> zone = (List<Map<String, Object>>) r.entityStats().get("zoneTrace");
+        long gateEnters = zone.stream()
+                .filter(row -> "gate".equals(String.valueOf(row.get("zone"))) && "enter".equals(row.get("action")))
+                .count();
+        // One enter into Custom; HOLD_CHECK rechecks must not add more enter rows.
+        assertThat(gateEnters).isEqualTo(1L);
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isEqualTo(0.0);
     }
 
     private static Map<String, Object> baseDoc(String id, String horizon) {
