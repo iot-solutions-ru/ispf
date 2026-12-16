@@ -3,6 +3,9 @@ package com.ispf.server.api;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.plugin.sim.experiment.CalibrationApi;
+import com.ispf.plugin.sim.experiment.OptimizerApi;
+import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunSessionRegistry;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -34,6 +38,7 @@ public class SimController {
 
     private final SimModelService modelService;
     private final SimExperimentService experimentService;
+    private final SimExperimentDesignService experimentDesignService;
     private final ObjectAccessService objectAccessService;
     private final SimRunSessionRegistry sessionRegistry;
     private TenantScopeService tenantScopeService;
@@ -42,11 +47,13 @@ public class SimController {
     public SimController(
             SimModelService modelService,
             SimExperimentService experimentService,
+            SimExperimentDesignService experimentDesignService,
             ObjectAccessService objectAccessService,
             SimRunSessionRegistry sessionRegistry
     ) {
         this.modelService = modelService;
         this.experimentService = experimentService;
+        this.experimentDesignService = experimentDesignService;
         this.objectAccessService = objectAccessService;
         this.sessionRegistry = sessionRegistry;
     }
@@ -128,6 +135,92 @@ public class SimController {
         out.put("horizonTicks", compiled.horizonTicks());
         out.put("blockCount", compiled.blocks().size());
         return out;
+    }
+
+    @PostMapping("/experiments/monte-carlo")
+    public Map<String, Object> startMonteCarlo(
+            @RequestBody MonteCarloExperimentRequest request,
+            Authentication authentication
+    ) {
+        String modelPath = requireModelPath(request.modelPath());
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        String user = authentication != null ? authentication.getName() : "anonymous";
+        try {
+            return experimentDesignService.queueMonteCarlo(
+                    canonical,
+                    new SimExperimentDesignService.MonteCarloDesignRequest(
+                            request.name(),
+                            request.baseParams(),
+                            request.params(),
+                            request.baseSeed(),
+                            request.seedPolicy(),
+                            request.stopRule(),
+                            request.primaryKpi(),
+                            request.ciHalfWidthTarget(),
+                            request.minReplications(),
+                            request.maxReplications(),
+                            request.kpiNames()
+                    ),
+                    user
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    @PostMapping("/experiments/sensitivity")
+    public Map<String, Object> startSensitivity(
+            @RequestBody SensitivityExperimentRequest request,
+            Authentication authentication
+    ) {
+        String modelPath = requireModelPath(request.modelPath());
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        String user = authentication != null ? authentication.getName() : "anonymous";
+        try {
+            return experimentDesignService.queueSensitivity(
+                    canonical,
+                    new SimExperimentDesignService.SensitivityDesignRequest(
+                            request.name(),
+                            request.baseSeed(),
+                            request.seedPolicy(),
+                            request.replicationsPerLevel(),
+                            request.kpiNames(),
+                            request.factors() == null ? List.of() : request.factors().stream()
+                                    .map(f -> new SimExperimentDesignService.FactorLevels(f.parameterName(), f.levels()))
+                                    .toList()
+                    ),
+                    user
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    @GetMapping("/experiments/{experimentId}")
+    public Map<String, Object> getExperiment(
+            @PathVariable UUID experimentId,
+            Authentication authentication
+    ) {
+        Map<String, Object> row = experimentDesignService.getExperiment(experimentId);
+        String modelPath = String.valueOf(row.get("model_path"));
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
+        return row;
+    }
+
+    @PostMapping("/experiments/optimizer/plan")
+    public Map<String, Object> optimizerPlanStub(@RequestBody Map<String, Object> body) {
+        return OptimizerApi.submitPlan(body);
+    }
+
+    @PostMapping("/experiments/calibration")
+    public Map<String, Object> calibrationStub(@RequestBody Map<String, Object> body) {
+        return CalibrationApi.submitCalibration(body);
     }
 
     @PostMapping("/experiments")
@@ -298,5 +391,42 @@ public class SimController {
     }
 
     public record InspectRequest(Integer entityId) {
+    }
+
+    public record MonteCarloExperimentRequest(
+            String modelPath,
+            String name,
+            Map<String, Double> baseParams,
+            Map<String, Double> params,
+            Long baseSeed,
+            String seedPolicy,
+            String stopRule,
+            String primaryKpi,
+            Double ciHalfWidthTarget,
+            Integer minReplications,
+            Integer maxReplications,
+            List<String> kpiNames
+    ) {
+    }
+
+    public record SensitivityExperimentRequest(
+            String modelPath,
+            String name,
+            Long baseSeed,
+            String seedPolicy,
+            int replicationsPerLevel,
+            List<String> kpiNames,
+            List<FactorLevelsRequest> factors
+    ) {
+    }
+
+    public record FactorLevelsRequest(String parameterName, List<Double> levels) {
+    }
+
+    private static String requireModelPath(String modelPath) {
+        if (modelPath == null || modelPath.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
+        }
+        return modelPath;
     }
 }

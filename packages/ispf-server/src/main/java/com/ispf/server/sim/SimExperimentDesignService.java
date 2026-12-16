@@ -1,0 +1,389 @@
+package com.ispf.server.sim;
+
+import com.ispf.plugin.sim.experiment.ExperimentFactor;
+import com.ispf.plugin.sim.experiment.ExperimentSpec;
+import com.ispf.plugin.sim.experiment.ExperimentRunner;
+import com.ispf.plugin.sim.experiment.MonteCarloResult;
+import com.ispf.plugin.sim.experiment.ParallelExperimentFanOut;
+import com.ispf.plugin.sim.experiment.SeedPolicy;
+import com.ispf.plugin.sim.experiment.StopRule;
+import com.ispf.plugin.sim.experiment.VariationRow;
+import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.server.platform.PlatformJobService;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Queues and runs E3 experiment designs (Monte Carlo, OFAT sensitivity) via {@code sim_experiment} jobs. */
+@Service
+public class SimExperimentDesignService {
+
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
+    private final PlatformJobService jobService;
+    private final SimModelService modelService;
+
+    public SimExperimentDesignService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            PlatformJobService jobService,
+            SimModelService modelService
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
+        this.jobService = jobService;
+        this.modelService = modelService;
+    }
+
+    @Transactional
+    public Map<String, Object> queueMonteCarlo(
+            String modelPath,
+            MonteCarloDesignRequest request,
+            String createdBy
+    ) {
+        modelService.ensureSimModelStructure(modelPath);
+        UUID experimentId = UUID.randomUUID();
+        Instant now = Instant.now();
+        ExperimentSpec spec = toSpec(request);
+        Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_MONTE_CARLO, spec, request.params());
+        jdbcTemplate.update(
+                """
+                        INSERT INTO sim_experiments
+                            (experiment_id, model_path, name, status, plan_json, created_at, created_by, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                experimentId,
+                modelPath,
+                request.name() != null ? request.name() : "monte-carlo-" + experimentId,
+                "QUEUED",
+                writeJson(plan),
+                Timestamp.from(now),
+                createdBy,
+                Timestamp.from(now)
+        );
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("modelPath", modelPath);
+        payload.put("experimentId", experimentId.toString());
+        payload.put("design", ParallelExperimentFanOut.DESIGN_MONTE_CARLO);
+        payload.put("params", request.params() != null ? request.params() : Map.of());
+        UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_EXPERIMENT, payload, createdBy);
+        return Map.of(
+                "experimentId", experimentId.toString(),
+                "jobId", jobId.toString(),
+                "status", "QUEUED",
+                "design", ParallelExperimentFanOut.DESIGN_MONTE_CARLO
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> queueSensitivity(
+            String modelPath,
+            SensitivityDesignRequest request,
+            String createdBy
+    ) {
+        modelService.ensureSimModelStructure(modelPath);
+        UUID experimentId = UUID.randomUUID();
+        Instant now = Instant.now();
+        ExperimentSpec spec = ExperimentSpec.builder()
+                .baseSeed(request.baseSeed() != null ? request.baseSeed() : now.toEpochMilli())
+                .seedPolicy(parseSeedPolicy(request.seedPolicy()))
+                .minReplications(request.replicationsPerLevel())
+                .maxReplications(request.replicationsPerLevel())
+                .kpiNames(request.kpiNames())
+                .factors(request.factors().stream().map(SimExperimentDesignService::toFactor).toList())
+                .build();
+        Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_SENSITIVITY, spec, Map.of());
+        jdbcTemplate.update(
+                """
+                        INSERT INTO sim_experiments
+                            (experiment_id, model_path, name, status, plan_json, created_at, created_by, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                experimentId,
+                modelPath,
+                request.name() != null ? request.name() : "sensitivity-" + experimentId,
+                "QUEUED",
+                writeJson(plan),
+                Timestamp.from(now),
+                createdBy,
+                Timestamp.from(now)
+        );
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("modelPath", modelPath);
+        payload.put("experimentId", experimentId.toString());
+        payload.put("design", ParallelExperimentFanOut.DESIGN_SENSITIVITY);
+        UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_EXPERIMENT, payload, createdBy);
+        return Map.of(
+                "experimentId", experimentId.toString(),
+                "jobId", jobId.toString(),
+                "status", "QUEUED",
+                "design", ParallelExperimentFanOut.DESIGN_SENSITIVITY
+        );
+    }
+
+    public Map<String, Object> getExperiment(UUID experimentId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                """
+                        SELECT experiment_id, model_path, name, status, plan_json, created_at, created_by, updated_at
+                        FROM sim_experiments WHERE experiment_id = ?
+                        """,
+                experimentId
+        );
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Unknown experiment: " + experimentId);
+        }
+        return rows.getFirst();
+    }
+
+    /** Runs design inline (job worker / tests). */
+    public Map<String, Object> executeDesignJob(
+            UUID experimentId,
+            String modelPath,
+            String design,
+            Map<String, Double> params,
+            UUID jobId,
+            PlatformJobService jobService
+    ) {
+        Map<String, Object> row = getExperiment(experimentId);
+        Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
+        ExperimentSpec spec = specFromPlan(plan);
+        CompiledSimModel compiled = modelService.compilePath(modelPath);
+        ExperimentRunner runner = new ExperimentRunner(compiled);
+        AtomicBoolean cancel = new AtomicBoolean(false);
+
+        Instant now = Instant.now();
+        jdbcTemplate.update(
+                "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+                "RUNNING",
+                Timestamp.from(now),
+                experimentId
+        );
+
+        Map<String, Object> resultsPayload = new LinkedHashMap<>();
+        resultsPayload.put("design", design);
+        try {
+            if (ParallelExperimentFanOut.DESIGN_SENSITIVITY.equals(design)) {
+                List<VariationRow> table = runner.runOneFactorAtATime(spec, cancel);
+                resultsPayload.put("variationTable", variationToMaps(table));
+            } else {
+                MonteCarloResult mc = runner.runMonteCarlo(spec, params, cancel);
+                resultsPayload.put("monteCarlo", monteCarloToMap(mc));
+            }
+            plan.put("results", resultsPayload);
+            plan.put("status", "COMPLETED");
+            jdbcTemplate.update(
+                    "UPDATE sim_experiments SET status = ?, plan_json = ?, updated_at = ? WHERE experiment_id = ?",
+                    "COMPLETED",
+                    writeJson(plan),
+                    Timestamp.from(now),
+                    experimentId
+            );
+            if (jobId != null && jobService != null) {
+                jobService.updateProgress(jobId, 100, "completed");
+            }
+            return resultsPayload;
+        } catch (Exception ex) {
+            jdbcTemplate.update(
+                    "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+                    "FAILED",
+                    Timestamp.from(now),
+                    experimentId
+            );
+            throw ex;
+        }
+    }
+
+    private static Map<String, Object> basePlan(String design, ExperimentSpec spec, Map<String, Double> params) {
+        Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("type", design);
+        plan.put("spec", specToMap(spec));
+        plan.put("params", params != null ? params : Map.of());
+        return plan;
+    }
+
+    private static ExperimentSpec toSpec(MonteCarloDesignRequest request) {
+        return ExperimentSpec.builder()
+                .baseParams(request.baseParams() != null ? request.baseParams() : Map.of())
+                .baseSeed(request.baseSeed() != null ? request.baseSeed() : System.currentTimeMillis())
+                .seedPolicy(parseSeedPolicy(request.seedPolicy()))
+                .stopRule(parseStopRule(request.stopRule()))
+                .primaryKpi(request.primaryKpi())
+                .ciHalfWidthTarget(request.ciHalfWidthTarget() != null ? request.ciHalfWidthTarget() : 0.05)
+                .minReplications(request.minReplications() != null ? request.minReplications() : 10)
+                .maxReplications(request.maxReplications() != null ? request.maxReplications() : 10)
+                .kpiNames(request.kpiNames())
+                .build();
+    }
+
+    private static ExperimentSpec specFromPlan(Map<String, Object> plan) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> specMap = (Map<String, Object>) plan.get("spec");
+        if (specMap == null) {
+            throw new IllegalArgumentException("plan_json missing spec");
+        }
+        ExperimentSpec.Builder b = ExperimentSpec.builder();
+        if (specMap.get("baseSeed") instanceof Number n) {
+            b.baseSeed(n.longValue());
+        }
+        b.seedPolicy(parseSeedPolicy(stringVal(specMap.get("seedPolicy"))));
+        b.stopRule(parseStopRule(stringVal(specMap.get("stopRule"))));
+        if (specMap.get("primaryKpi") != null) {
+            b.primaryKpi(stringVal(specMap.get("primaryKpi")));
+        }
+        if (specMap.get("ciHalfWidthTarget") instanceof Number n) {
+            b.ciHalfWidthTarget(n.doubleValue());
+        }
+        if (specMap.get("minReplications") instanceof Number n) {
+            b.minReplications(n.intValue());
+        }
+        if (specMap.get("maxReplications") instanceof Number n) {
+            b.maxReplications(n.intValue());
+        }
+        if (specMap.get("kpiNames") instanceof List<?> names) {
+            b.kpiNames(names.stream().map(String::valueOf).toList());
+        }
+        if (specMap.get("factors") instanceof List<?> factors) {
+            List<ExperimentFactor> parsed = new ArrayList<>();
+            for (Object fo : factors) {
+                if (fo instanceof Map<?, ?> fm) {
+                    String pname = stringVal(fm.get("parameterName"));
+                    Object levels = fm.get("levels");
+                    if (levels instanceof List<?> lv) {
+                        parsed.add(new ExperimentFactor(pname, lv.stream().map(v -> ((Number) v).doubleValue()).toList()));
+                    }
+                }
+            }
+            b.factors(parsed);
+        }
+        return b.build();
+    }
+
+    private static Map<String, Object> specToMap(ExperimentSpec spec) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("baseSeed", spec.baseSeed());
+        m.put("seedPolicy", spec.seedPolicy().name());
+        m.put("stopRule", spec.stopRule().name());
+        m.put("primaryKpi", spec.primaryKpi());
+        m.put("ciHalfWidthTarget", spec.ciHalfWidthTarget());
+        m.put("minReplications", spec.minReplications());
+        m.put("maxReplications", spec.maxReplications());
+        m.put("kpiNames", spec.kpiNames());
+        m.put("factors", spec.factors().stream().map(f -> Map.of(
+                "parameterName", f.parameterName(),
+                "levels", f.levels()
+        )).toList());
+        return m;
+    }
+
+    private static Map<String, Object> monteCarloToMap(MonteCarloResult mc) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("replicationsRun", mc.replicationsRun());
+        m.put("stoppedEarly", mc.stoppedEarly());
+        m.put("seedPolicy", mc.seedPolicy().name());
+        m.put("stopRule", mc.stopRule().name());
+        m.put("replicationSeeds", mc.replicationSeeds());
+        m.put("kpiEstimates", mc.kpiEstimates().stream().map(e -> Map.of(
+                "name", e.name(),
+                "mean", e.mean(),
+                "sampleStdDev", e.sampleStdDev(),
+                "halfWidth95", e.halfWidth95(),
+                "n", e.n()
+        )).toList());
+        return m;
+    }
+
+    private static List<Map<String, Object>> variationToMaps(List<VariationRow> table) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (VariationRow row : table) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("factor", row.factor());
+            r.put("level", row.level());
+            r.put("replications", row.replications());
+            r.put("kpiEstimates", row.kpiEstimates().stream().map(e -> Map.of(
+                    "name", e.name(),
+                    "mean", e.mean(),
+                    "halfWidth95", e.halfWidth95(),
+                    "n", e.n()
+            )).toList());
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static ExperimentFactor toFactor(FactorLevels f) {
+        return new ExperimentFactor(f.parameterName(), f.levels());
+    }
+
+    private static SeedPolicy parseSeedPolicy(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return SeedPolicy.INDEPENDENT;
+        }
+        return SeedPolicy.valueOf(raw.toUpperCase());
+    }
+
+    private static StopRule parseStopRule(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return StopRule.FIXED;
+        }
+        return StopRule.valueOf(raw.toUpperCase());
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private Map<String, Object> readJsonMap(String json) {
+        try {
+            return objectMapper.readValue(json, new tools.jackson.core.type.TypeReference<>() {
+            });
+        } catch (Exception ex) {
+            return Map.of();
+        }
+    }
+
+    private static String stringVal(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
+    public record MonteCarloDesignRequest(
+            String name,
+            Map<String, Double> baseParams,
+            Map<String, Double> params,
+            Long baseSeed,
+            String seedPolicy,
+            String stopRule,
+            String primaryKpi,
+            Double ciHalfWidthTarget,
+            Integer minReplications,
+            Integer maxReplications,
+            List<String> kpiNames
+    ) {
+    }
+
+    public record FactorLevels(String parameterName, List<Double> levels) {
+    }
+
+    public record SensitivityDesignRequest(
+            String name,
+            Long baseSeed,
+            String seedPolicy,
+            int replicationsPerLevel,
+            List<String> kpiNames,
+            List<FactorLevels> factors
+    ) {
+    }
+}

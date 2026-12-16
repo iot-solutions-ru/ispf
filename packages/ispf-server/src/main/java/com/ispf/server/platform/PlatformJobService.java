@@ -26,6 +26,7 @@ public class PlatformJobService {
 
     public static final String TYPE_REPORT_RUN = "report_run";
     public static final String TYPE_SIM_RUN = "sim_run";
+    public static final String TYPE_SIM_EXPERIMENT = "sim_experiment";
 
     public enum JobStatus {
         QUEUED,

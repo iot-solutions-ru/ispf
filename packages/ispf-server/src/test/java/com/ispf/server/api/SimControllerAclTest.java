@@ -2,6 +2,7 @@ package com.ispf.server.api;
 
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunSessionRegistry;
@@ -45,7 +46,12 @@ class SimControllerAclTest {
         experimentService = mock(SimExperimentService.class);
         objectAccessService = mock(ObjectAccessService.class);
         sessionRegistry = mock(SimRunSessionRegistry.class);
-        controller = new SimController(modelService, experimentService, objectAccessService, sessionRegistry);
+        controller = new SimController(
+                modelService,
+                experimentService,
+                mock(SimExperimentDesignService.class),
+                objectAccessService,
+                sessionRegistry);
         operator = new UsernamePasswordAuthenticationToken("operator", "n/a");
     }
 
