@@ -92,6 +92,21 @@ class RollingHorizonPlanTest {
     }
 
     @Test
+    void rejectsDurationMinutesOutsideLongRange() {
+        assertThatThrownBy(() -> RollingHorizonPlan.fromDocument(Map.of(
+                "windows", List.of(Map.of("durationMinutes", 1e20))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("out of long range");
+
+        assertThatThrownBy(() -> RollingHorizonPlan.fromDocument(Map.of(
+                "windows", List.of(Map.of("durationMinutes", -1e20))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("out of long range");
+    }
+
+    @Test
     void rejectsPlansExceedingSyncCaps() {
         List<RollingHorizonWindow> tooMany = new java.util.ArrayList<>();
         for (int i = 0; i < RollingHorizonPlan.MAX_WINDOWS + 1; i++) {
