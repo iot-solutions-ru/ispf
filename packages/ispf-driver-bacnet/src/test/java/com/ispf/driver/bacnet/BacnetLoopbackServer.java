@@ -109,6 +109,14 @@ final class BacnetLoopbackServer implements AutoCloseable {
         this.ignoreReliability = ignore;
     }
 
+    void rejectReliability(BacnetObjectType type, int instance) {
+        LoopbackObject object = objects.get(new BacnetObjectIdentifier(type, instance));
+        if (object == null) {
+            throw new IllegalArgumentException("No loopback object " + type + ":" + instance);
+        }
+        object.rejectReliability(true);
+    }
+
     int reliabilityRequests() {
         return reliabilityRequests.get();
     }
@@ -181,6 +189,10 @@ final class BacnetLoopbackServer implements AutoCloseable {
             if (ignoreReliability) {
                 return;
             }
+            if (object.rejectsReliability()) {
+                send(BacnetPacketCodec.encodeError(message.invokeId(), BacnetPacketCodec.SERVICE_READ_PROPERTY), sender);
+                return;
+            }
             value = new BacnetValue.EnumeratedValue(object.reliability());
         } else {
             return;
@@ -219,6 +231,7 @@ final class BacnetLoopbackServer implements AutoCloseable {
         private final BacnetEngineeringUnit unit;
         private final boolean writable;
         private volatile int reliability;
+        private volatile boolean rejectReliability;
 
         private LoopbackObject(BacnetValue value, BacnetEngineeringUnit unit, boolean writable) {
             this.value = value;
@@ -248,6 +261,14 @@ final class BacnetLoopbackServer implements AutoCloseable {
 
         private void reliability(int reliability) {
             this.reliability = reliability;
+        }
+
+        private boolean rejectsReliability() {
+            return rejectReliability;
+        }
+
+        private void rejectReliability(boolean rejectReliability) {
+            this.rejectReliability = rejectReliability;
         }
     }
 }

@@ -18,12 +18,14 @@ import com.ispf.driver.bacnet.codec.BacnetObjectType;
 import com.ispf.driver.bacnet.codec.BacnetPropertyIdentifier;
 import com.ispf.driver.bacnet.codec.BacnetValue;
 
+import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -33,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * A configured {@code remoteDeviceId} is checked. When it is omitted or blank, Who-Is on host:port learns the one answering device instance.
  * That learned instance is kept apart from the configured id and dropped on disconnect, including when object-name fails.
  * Static connect reads {@code device:<id>:object-name} and stays disconnected when the device does not answer.
- * A present-value poll also reads {@code reliability}. If the device does not answer, later polls in this connection do not ask again.
+ * A present-value poll also reads {@code reliability}. A timeout is remembered for the connection. An error is remembered only for that object.
  * {@code characterSet5} is {@code iso-8859-1} or {@code windows-1251}. Encoding 5 on the wire is ISO 8859-1; Desigo often puts Windows-1251 octets there.
  */
 public class BacnetDeviceDriver implements DeviceDriver {
@@ -79,8 +81,10 @@ public class BacnetDeviceDriver implements DeviceDriver {
     private Charset characterSet5 = StandardCharsets.ISO_8859_1;
     private final Map<String, BacnetPoint> points = new ConcurrentHashMap<>();
     private final Map<String, String> unitCache = new ConcurrentHashMap<>();
-    /** A silent or rejected reliability read is not repeated until the next connect. */
+    /** Set when a reliability read times out, so later polls do not wait out the timeout again. */
     private volatile boolean reliabilityUnsupported;
+    /** Objects whose reliability read returned an error. Other objects on the device are still read. */
+    private final Set<String> reliabilityUnsupportedObjects = ConcurrentHashMap.newKeySet();
     private volatile boolean connected;
 
     @Override
@@ -163,6 +167,7 @@ public class BacnetDeviceDriver implements DeviceDriver {
         connected = false;
         discoveredRemoteDeviceId = null;
         reliabilityUnsupported = false;
+        reliabilityUnsupportedObjects.clear();
         unitCache.clear();
         closeClient();
     }
@@ -306,6 +311,10 @@ public class BacnetDeviceDriver implements DeviceDriver {
         if (reliabilityUnsupported) {
             return "";
         }
+        String cacheKey = objectId.toString();
+        if (reliabilityUnsupportedObjects.contains(cacheKey)) {
+            return "";
+        }
         try {
             BacnetValue raw = client.readProperty(objectId, BacnetPropertyIdentifier.RELIABILITY);
             if (raw instanceof BacnetValue.EnumeratedValue enumerated) {
@@ -314,12 +323,26 @@ public class BacnetDeviceDriver implements DeviceDriver {
             if (raw instanceof BacnetValue.UnsignedValue unsigned) {
                 return BacnetValueDecoder.reliabilityName(unsigned.value());
             }
-            reliabilityUnsupported = true;
+            reliabilityUnsupportedObjects.add(cacheKey);
             return "";
         } catch (BacnetException e) {
-            reliabilityUnsupported = true;
+            if (isTimeout(e)) {
+                reliabilityUnsupported = true;
+            } else {
+                reliabilityUnsupportedObjects.add(cacheKey);
+            }
             return "";
         }
+    }
+
+    private static boolean isTimeout(BacnetException error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SocketTimeoutException) {
+                return true;
+            }
+        }
+        String message = error.getMessage();
+        return message != null && message.contains("timed out");
     }
 
     private boolean isWhoIsDiscovery() {

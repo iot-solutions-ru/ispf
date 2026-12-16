@@ -869,7 +869,7 @@ An omitted `remoteDeviceId` no longer means instance `1001`. That default made a
 
 Point mapping: `objectType:instance:property` (for example `analog-value:1:present-value`).
 
-**Read output:** `value` (typed string: analog float, binary `active`/`inactive`), `property`, optional `unit` (Haystack-friendly, from BACnet `units` on analog present-value), optional `reliability` (BACnet Reliability name, for example `no-fault-detected` or `open-loop`, on a `present-value` point when the device answers `reliability`). If that read is not answered, the driver remembers it for the connection and later polls do not wait out `timeoutMs` again. The next connect tries once more.
+**Read output:** `value` (typed string: analog float, binary `active`/`inactive`), `property`, optional `unit` (Haystack-friendly, from BACnet `units` on analog present-value), optional `reliability` (BACnet Reliability name, for example `no-fault-detected` or `open-loop`, on a `present-value` point when the device answers `reliability`). If that read is not answered, the driver remembers it for the connection and later polls do not wait out `timeoutMs` again. An error for one object, such as an unknown property, is remembered for that object only. The next connect tries once more.
 
 **Write:** `analog-value` → `Real`; `binary-value` → `BinaryPV`. Read-only: `analog-input`, `binary-input`.
 

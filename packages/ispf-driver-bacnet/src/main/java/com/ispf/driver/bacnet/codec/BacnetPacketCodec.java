@@ -21,6 +21,7 @@ public final class BacnetPacketCodec {
     private static final int PDU_CONFIRMED_REQUEST = 0x00;
     private static final int PDU_SIMPLE_ACK = 0x20;
     private static final int PDU_COMPLEX_ACK = 0x30;
+    private static final int PDU_ERROR = 0x50;
     private static final int PDU_UNCONFIRMED_REQUEST = 0x10;
     private static final int MAX_SEGMENTS_APDU_1476 = 0x05;
 
@@ -92,6 +93,21 @@ public final class BacnetPacketCodec {
         return wrapNpdu(apdu.toByteArray(), true);
     }
 
+    /**
+     * Confirmed-service Error PDU. Error class is property (2) and error code is unknown-property (32).
+     */
+    public static byte[] encodeError(int invokeId, int serviceChoice) {
+        ByteArrayOutputStream apdu = new ByteArrayOutputStream();
+        apdu.write(PDU_ERROR);
+        apdu.write(invokeId & 0xFF);
+        apdu.write(serviceChoice & 0xFF);
+        apdu.write(0x91);
+        apdu.write(2);
+        apdu.write(0x91);
+        apdu.write(32);
+        return wrapNpdu(apdu.toByteArray(), false);
+    }
+
     public static byte[] encodeSimpleAck(int invokeId, int serviceChoice) {
         ByteArrayOutputStream apdu = new ByteArrayOutputStream();
         apdu.write(PDU_SIMPLE_ACK);
@@ -144,6 +160,12 @@ public final class BacnetPacketCodec {
         }
         if (pduType == PDU_SIMPLE_ACK) {
             return new SimpleAckMessage(packet[apduOffset + 1] & 0xFF, packet[apduOffset + 2] & 0xFF);
+        }
+        if (pduType == PDU_ERROR) {
+            if (declaredLength < apduOffset + 3) {
+                throw new BacnetException("BACnet error PDU is truncated");
+            }
+            return new ErrorMessage(packet[apduOffset + 1] & 0xFF, packet[apduOffset + 2] & 0xFF);
         }
         throw new BacnetException("Unsupported BACnet APDU");
     }
@@ -424,7 +446,7 @@ public final class BacnetPacketCodec {
     }
 
     public sealed interface Message permits WhoIsMessage, IAmMessage, ReadPropertyRequestMessage,
-            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage {
+            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage, ErrorMessage {
     }
 
     public record WhoIsMessage() implements Message {
@@ -450,6 +472,9 @@ public final class BacnetPacketCodec {
     }
 
     public record SimpleAckMessage(int invokeId, int serviceChoice) implements Message {
+    }
+
+    public record ErrorMessage(int invokeId, int serviceChoice) implements Message {
     }
 
     private static final class Cursor {

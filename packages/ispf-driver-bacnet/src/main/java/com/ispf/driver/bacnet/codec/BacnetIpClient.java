@@ -102,6 +102,11 @@ public final class BacnetIpClient implements AutoCloseable {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             BacnetPacketCodec.Message message = receive(deadline);
+            if (message instanceof BacnetPacketCodec.ErrorMessage error
+                    && error.invokeId() == invokeId
+                    && error.serviceChoice() == BacnetPacketCodec.SERVICE_READ_PROPERTY) {
+                throw new BacnetException("BACnet ReadProperty rejected for " + objectId + ":" + property);
+            }
             if (message instanceof BacnetPacketCodec.ReadPropertyAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.request().objectId().equals(objectId)
@@ -123,6 +128,11 @@ public final class BacnetIpClient implements AutoCloseable {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             BacnetPacketCodec.Message message = receive(deadline);
+            if (message instanceof BacnetPacketCodec.ErrorMessage error
+                    && error.invokeId() == invokeId
+                    && error.serviceChoice() == BacnetPacketCodec.SERVICE_WRITE_PROPERTY) {
+                throw new BacnetException("BACnet WriteProperty rejected for " + objectId + ":" + property);
+            }
             if (message instanceof BacnetPacketCodec.SimpleAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.serviceChoice() == BacnetPacketCodec.SERVICE_WRITE_PROPERTY) {

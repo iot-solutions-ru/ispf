@@ -789,7 +789,7 @@ BACnet/IP read/write property (`present-value`). Конфиг:
 
 Маппинг точек: `objectType:instance:property` (например `analog-value:1:present-value`).
 
-**Выход read:** `value` (типизированная строка: analog float, binary `active`/`inactive`), `property`, опционально `unit` (Haystack-friendly, из BACnet `units` на analog present-value), опционально `reliability` (имя BACnet Reliability, например `no-fault-detected` или `open-loop`, у точки `present-value`, если устройство отвечает на `reliability`). Если ответа нет, драйвер запоминает это на время соединения, и следующие опросы не ждут полный `timeoutMs`. Следующий connect пробует ещё раз.
+**Выход read:** `value` (типизированная строка: analog float, binary `active`/`inactive`), `property`, опционально `unit` (Haystack-friendly, из BACnet `units` на analog present-value), опционально `reliability` (имя BACnet Reliability, например `no-fault-detected` или `open-loop`, у точки `present-value`, если устройство отвечает на `reliability`). Если ответа нет, драйвер запоминает это на время соединения, и следующие опросы не ждут полный `timeoutMs`. Ошибка по одному объекту, например неизвестное свойство, запоминается только для этого объекта. Следующий connect пробует ещё раз.
 
 **Write:** `analog-value` → `Real`; `binary-value` → `BinaryPV`. Только чтение: `analog-input`, `binary-input`.
 
