@@ -1,12 +1,10 @@
 package com.ispf.plugin.sim;
 
-import java.util.HashSet;
-import java.util.Set;
-
 /**
  * Binary-heap event calendar keyed by (tick, priority, seq). Cancellation is lazy:
- * cancelled handles are skipped when polled. Only handles still in the heap are tracked,
- * so cancel after poll is a no-op and cannot leak into {@code cancelledHandles}.
+ * cancelled handles are skipped when polled. Handles are unique and monotonic, so a
+ * dense {@code cancelledByHandle} bit array avoids boxing {@link Long} into HashSets
+ * on the hot path (schedule/poll).
  */
 public final class EventCalendar {
 
@@ -26,10 +24,10 @@ public final class EventCalendar {
     private long nextSeq = 1L;
     private long nextHandle = 1L;
 
-    /** Handles currently in the heap (scheduled, not yet polled). */
-    private final Set<Long> liveHandles = new HashSet<>();
-    /** Handles cancelled but not yet polled out of the heap. */
-    private final Set<Long> cancelledHandles = new HashSet<>();
+    /** Dense flags by handle id (1..nextHandle-1) — no Long boxing on the hot path. */
+    private boolean[] liveByHandle = new boolean[64];
+    private boolean[] cancelledByHandle = new boolean[64];
+    private int pendingCancels;
 
     public int size() {
         return size;
@@ -39,14 +37,15 @@ public final class EventCalendar {
         return size == 0;
     }
 
-    /** For tests: cancelled-handle set size (should not grow for already-polled handles). */
+    /** For tests: outstanding cancel marks not yet polled out. */
     int cancelledHandleCount() {
-        return cancelledHandles.size();
+        return pendingCancels;
     }
 
     public long schedule(long tick, int priority, int kind, int arg0, int arg1, long arg2) {
         ensureCapacity(size + 1);
         long handle = nextHandle++;
+        ensureHandleCapacity(handle);
         int i = size++;
         ticks[i] = tick;
         priorities[i] = priority;
@@ -57,7 +56,7 @@ public final class EventCalendar {
         a2[i] = arg2;
         handles[i] = handle;
         cancelled[i] = false;
-        liveHandles.add(handle);
+        liveByHandle[(int) handle] = true;
         siftUp(i);
         return handle;
     }
@@ -71,14 +70,19 @@ public final class EventCalendar {
     }
 
     public void cancel(long handle) {
-        // Only track cancels for events still in the heap — already-polled handles are ignored.
-        if (handle > 0 && liveHandles.contains(handle)) {
-            cancelledHandles.add(handle);
+        // Only live (still-in-heap) handles can be cancelled — matches prior liveHandles set semantics.
+        if (handle <= 0 || handle >= nextHandle) {
+            return;
+        }
+        int idx = (int) handle;
+        if (liveByHandle[idx] && !cancelledByHandle[idx]) {
+            cancelledByHandle[idx] = true;
+            pendingCancels++;
         }
     }
 
     public boolean isCancelled(long handle) {
-        return handle > 0 && cancelledHandles.contains(handle);
+        return handle > 0 && handle < cancelledByHandle.length && cancelledByHandle[(int) handle];
     }
 
     /**
@@ -87,8 +91,10 @@ public final class EventCalendar {
     public boolean poll(Event out) {
         while (size > 0) {
             long handle = handles[0];
-            if (cancelledHandles.remove(handle) || cancelled[0]) {
-                liveHandles.remove(handle);
+            int h = (int) handle;
+            boolean wasCancelled = cancelled[0] || (h < cancelledByHandle.length && cancelledByHandle[h]);
+            if (wasCancelled) {
+                clearHandleFlags(h);
                 removeAt(0);
                 continue;
             }
@@ -100,7 +106,7 @@ public final class EventCalendar {
             out.arg1 = a1[0];
             out.arg2 = a2[0];
             out.handle = handle;
-            liveHandles.remove(handle);
+            clearHandleFlags(h);
             removeAt(0);
             return true;
         }
@@ -115,12 +121,24 @@ public final class EventCalendar {
     private void compactCancelledHead() {
         while (size > 0) {
             long handle = handles[0];
-            if (cancelledHandles.remove(handle) || cancelled[0]) {
-                liveHandles.remove(handle);
+            int h = (int) handle;
+            boolean wasCancelled = cancelled[0] || (h < cancelledByHandle.length && cancelledByHandle[h]);
+            if (wasCancelled) {
+                clearHandleFlags(h);
                 removeAt(0);
             } else {
                 break;
             }
+        }
+    }
+
+    private void clearHandleFlags(int h) {
+        if (h < liveByHandle.length) {
+            liveByHandle[h] = false;
+        }
+        if (h < cancelledByHandle.length && cancelledByHandle[h]) {
+            cancelledByHandle[h] = false;
+            pendingCancels = Math.max(0, pendingCancels - 1);
         }
     }
 
@@ -205,6 +223,19 @@ public final class EventCalendar {
         a2 = java.util.Arrays.copyOf(a2, n);
         handles = java.util.Arrays.copyOf(handles, n);
         cancelled = java.util.Arrays.copyOf(cancelled, n);
+    }
+
+    private void ensureHandleCapacity(long handle) {
+        int need = (int) handle + 1;
+        if (need <= cancelledByHandle.length && need <= liveByHandle.length) {
+            return;
+        }
+        int n = Math.max(cancelledByHandle.length, liveByHandle.length) << 1;
+        while (n < need) {
+            n <<= 1;
+        }
+        cancelledByHandle = java.util.Arrays.copyOf(cancelledByHandle, n);
+        liveByHandle = java.util.Arrays.copyOf(liveByHandle, n);
     }
 
     /** Mutable event slot reused by the engine. */

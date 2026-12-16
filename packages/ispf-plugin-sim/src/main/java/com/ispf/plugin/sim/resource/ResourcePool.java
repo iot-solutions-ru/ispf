@@ -1,16 +1,22 @@
 package com.ispf.plugin.sim.resource;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 
-/** Capacity pool with FIFO waiters and all-or-nothing seize. */
+/**
+ * Capacity pool with priority waiters (higher {@code priority} first, then FIFO) and
+ * all-or-nothing seize.
+ */
 public final class ResourcePool {
     private final String id;
     private final int capacity;
     private int available;
-    private final Deque<Waiter> waiters = new ArrayDeque<>();
+    private final PriorityQueue<Waiter> waiters = new PriorityQueue<>(
+            Comparator.comparingInt((Waiter w) -> -w.priority).thenComparingLong(w -> w.seq)
+    );
+    private long nextWaiterSeq = 1L;
     private long busyTicksAccum;
     private long lastTick;
     private long baselineTick;
@@ -76,10 +82,14 @@ public final class ResourcePool {
     }
 
     public void enqueue(int units, int entityId) {
+        enqueue(units, entityId, 0);
+    }
+
+    public void enqueue(int units, int entityId, int priority) {
         if (units <= 0) {
             return;
         }
-        waiters.addLast(new Waiter(entityId, units));
+        waiters.add(new Waiter(entityId, units, priority, nextWaiterSeq++));
     }
 
     /**
@@ -88,10 +98,14 @@ public final class ResourcePool {
      * @return true if seized immediately
      */
     public boolean trySeizeOrEnqueue(int units, int entityId) {
+        return trySeizeOrEnqueue(units, entityId, 0);
+    }
+
+    public boolean trySeizeOrEnqueue(int units, int entityId, int priority) {
         if (trySeizeImmediate(units)) {
             return true;
         }
-        enqueue(units, entityId);
+        enqueue(units, entityId, priority);
         return false;
     }
 
@@ -104,11 +118,11 @@ public final class ResourcePool {
         seizedNow = Math.max(0, seizedNow - units);
         List<Started> started = new ArrayList<>();
         while (!waiters.isEmpty()) {
-            Waiter w = waiters.peekFirst();
+            Waiter w = waiters.peek();
             if (available < w.units) {
                 break;
             }
-            waiters.removeFirst();
+            waiters.poll();
             available -= w.units;
             seizedNow += w.units;
             started.add(new Started(w.entityId, w.units));
@@ -127,6 +141,6 @@ public final class ResourcePool {
     public record Started(int entityId, int units) {
     }
 
-    private record Waiter(int entityId, int units) {
+    private record Waiter(int entityId, int units, int priority, long seq) {
     }
 }

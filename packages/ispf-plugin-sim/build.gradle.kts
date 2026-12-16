@@ -13,7 +13,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform {
-        // 2M-event calendar microbench — keep out of pr-fast; run with -PincludeTags=benchmark
-        excludeTags("benchmark")
+        // 2M-event calendar / DES microbench — keep out of pr-fast; run with -PincludeTags=benchmark
+        if (project.hasProperty("includeTags") && project.property("includeTags") == "benchmark") {
+            includeTags("benchmark")
+        } else {
+            excludeTags("benchmark")
+        }
     }
 }

@@ -100,7 +100,12 @@ public final class Replication {
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
-                scheduleNextArrival(ctx, b, now);
+                List<Long> table = arrivalTableTicks(b);
+                if (table != null && !table.isEmpty()) {
+                    scheduleHistoricalArrivals(ctx, b, table);
+                } else {
+                    scheduleNextArrival(ctx, b, now);
+                }
             }
         }
 
@@ -145,6 +150,10 @@ public final class Replication {
         entityStats.put("disposedByType", entities.disposedByType());
         entityStats.put("liveByType", entities.liveByType());
         entityStats.put("entities", List.copyOf(entityPassports));
+        // Cap persisted zone playback for DB/Excel (full in-memory trace stays on SimResults).
+        int zoneCap = Math.min(zoneTrace.size(), 5_000);
+        entityStats.put("zoneTrace", List.copyOf(zoneTrace.subList(0, zoneCap)));
+        entityStats.put("zoneTraceTruncated", zoneTrace.size() > zoneCap);
         if (weather != null) {
             entityStats.put("weather.final", weather.state());
         }
@@ -167,6 +176,9 @@ public final class Replication {
     }
 
     private void scheduleNextArrival(Ctx ctx, CompiledSimModel.BlockDef source, long now) {
+        if (arrivalTableTicks(source) != null) {
+            return; // historical table is scheduled once up front
+        }
         RandomGenerator r = ctx.rng.stream(source.id());
         String distId = source.delayDist();
         if (distId == null && source.raw().get("interarrival") instanceof String ia) {
@@ -179,7 +191,7 @@ public final class Replication {
                         ? n.doubleValue()
                         : ctx.params.getOrDefault("arrivalMeanMin", 1.0));
         // Schedule/Enter may gate arrivals on a calendar (shift / laycan window).
-        if (("Schedule".equals(source.type()) || "Enter".equals(source.type()))
+        if (("Schedule".equals(source.type()) || "Enter".equals(source.type()) || "Source".equals(source.type()))
                 && source.untilCalendar() != null) {
             ShiftCalendar cal = model.calendars().get(source.untilCalendar());
             if (cal != null && !cal.isOpen(now)) {
@@ -200,17 +212,98 @@ public final class Replication {
         }
     }
 
+    /** Historical / table Source: absolute arrival minutes (or ticks) listed on the block. */
+    @SuppressWarnings("unchecked")
+    private List<Long> arrivalTableTicks(CompiledSimModel.BlockDef source) {
+        Object mode = source.raw().get("mode");
+        Object table = source.raw().get("arrivals");
+        if (table == null) {
+            table = source.raw().get("arrivalTable");
+        }
+        if (table == null && !"historical".equals(mode) && !"table".equals(mode)) {
+            return null;
+        }
+        if (!(table instanceof List<?> rows) || rows.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ticks = new ArrayList<>(rows.size());
+        for (Object row : rows) {
+            double minutes;
+            if (row instanceof Number n) {
+                minutes = n.doubleValue();
+            } else if (row instanceof Map<?, ?> m) {
+                Object t = m.get("t");
+                if (t == null) {
+                    t = m.get("minute");
+                }
+                if (t == null) {
+                    t = m.get("time");
+                }
+                if (!(t instanceof Number n)) {
+                    continue;
+                }
+                minutes = n.doubleValue();
+            } else {
+                continue;
+            }
+            ticks.add(Math.max(0L, Math.round(minutes * model.ticksPerMinute())));
+        }
+        ticks.sort(Long::compareTo);
+        return ticks;
+    }
+
+    private void scheduleHistoricalArrivals(Ctx ctx, CompiledSimModel.BlockDef source, List<Long> ticks) {
+        Integer idx = model.indexOf(source.id());
+        if (idx == null) {
+            return;
+        }
+        for (int i = 0; i < ticks.size(); i++) {
+            long tick = ticks.get(i);
+            if (tick > model.horizonTicks()) {
+                break;
+            }
+            // arg2 carries the table index for deterministic attrs if provided later.
+            ctx.calendar.schedule(tick, EventKinds.ARRIVAL, idx, i, tick);
+        }
+        ctx.stats.add("historical.arrivals." + source.id(), ticks.size());
+    }
+
     private void onArrival(EventCalendar.Event ev, Ctx ctx, long now) {
         CompiledSimModel.BlockDef source = model.blocks().get(ev.arg0);
         String agent = source.agentType() != null ? source.agentType() : "Entity";
         Entity entity = ctx.entities.create(agent, now);
+        Map<String, Object> defaults = model.agentDefaults().get(agent);
+        if (defaults != null) {
+            for (var e : defaults.entrySet()) {
+                if (entity.get(e.getKey()) == null) {
+                    entity.set(e.getKey(), e.getValue());
+                }
+            }
+        }
         if (entity.get("tons") == null) {
             entity.set("tons", ctx.params.getOrDefault("defaultTons", 70.0));
+        }
+        // Apply optional per-row attrs from historical arrival table.
+        Object table = source.raw().get("arrivals");
+        if (table == null) {
+            table = source.raw().get("arrivalTable");
+        }
+        if (table instanceof List<?> rows && ev.arg1 >= 0 && ev.arg1 < rows.size()
+                && rows.get(ev.arg1) instanceof Map<?, ?> row) {
+            for (var e : row.entrySet()) {
+                String key = String.valueOf(e.getKey());
+                if ("t".equals(key) || "minute".equals(key) || "time".equals(key)) {
+                    continue;
+                }
+                entity.set(key, e.getValue());
+            }
         }
         ctx.stats.increment("arrivals." + agent);
         ctx.stats.increment("arrivals");
         recordZone(ctx.zoneTrace, now, entity, zoneOf(source), "create");
-        scheduleNextArrival(ctx, source, now);
+        if (arrivalTableTicks(source) == null) {
+            scheduleNextArrival(ctx, source, now);
+        }
         enter(source.next() != null ? source.next() : nextLinear(source.id()), entity, ctx, now);
     }
 
@@ -233,8 +326,9 @@ public final class Replication {
 
         switch (block.type()) {
             case "Sink", "Exit" -> disposeWithPassport(entity, block, ctx, now);
-            case "Queue", "Enter", "Statistics", "Custom", "Calendar", "Shift", "ResourcePool" ->
+            case "Queue", "Enter", "Statistics", "Calendar", "Shift", "ResourcePool" ->
                     enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            case "Custom" -> enterCustom(block, entity, ctx, now);
             case "Delay", "Timeout", "Event" ->
                     ctx.calendar.schedule(now + delayTicks(block, entity, ctx), EventKinds.END_DELAY, entity.id(), idx, 0L);
             case "Hold", "Gate" -> holdOrGate(block, entity, idx, ctx, now);
@@ -446,14 +540,62 @@ public final class Replication {
         ctx.waitersBySignal.remove(sig);
     }
 
+    /**
+     * Custom block: optional attribute map ({@code set}) plus CEL {@code onEnter} pass-through.
+     * If {@code onEnter} returns a block id string, route there; otherwise continue via next/CEL route.
+     */
+    @SuppressWarnings("unchecked")
+    private void enterCustom(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
+        Object setObj = block.raw().get("set");
+        if (setObj instanceof Map<?, ?> setMap) {
+            for (var e : setMap.entrySet()) {
+                entity.set(String.valueOf(e.getKey()), e.getValue());
+            }
+        }
+        String onEnter = block.raw().get("onEnter") instanceof String s ? s : null;
+        if (onEnter != null && !onEnter.isBlank()) {
+            try {
+                Object out = evalCel(onEnter, entity, ctx);
+                if (out instanceof String next && model.indexOf(next) != null) {
+                    enter(next, entity, ctx, now);
+                    return;
+                }
+                if (out instanceof Boolean b && !b) {
+                    // Explicit false: hold entity at Custom (no advance) — used as soft gate.
+                    entity.set("waitingBlock", block.id());
+                    entity.set("waitingKind", "custom");
+                    return;
+                }
+            } catch (Exception ignored) {
+                // fall through to normal routing
+            }
+        }
+        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+    }
+
     private void beginService(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
         List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
         if (resources.isEmpty()) {
-            ctx.calendar.schedule(now + delayTicks(block, entity, ctx), EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            long delay = delayTicks(block, entity, ctx);
+            int prio = resolveQueuePriority(block, entity, ctx);
+            // ResourceTask may schedule with CEL priority so higher-priority work finishes first in the calendar.
+            if ("ResourceTask".equals(block.type()) && prio != 0) {
+                ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                        EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            } else {
+                ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            }
             return;
         }
         if (seizeAll(block, entity, ctx, now)) {
-            ctx.calendar.schedule(now + delayTicks(block, entity, ctx), EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            long delay = delayTicks(block, entity, ctx);
+            int prio = resolveQueuePriority(block, entity, ctx);
+            if ("ResourceTask".equals(block.type()) && prio != 0) {
+                ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                        EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            } else {
+                ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            }
         } else {
             entity.set("waitingBlock", block.id());
             entity.set("waitingKind", "service");
@@ -468,6 +610,7 @@ public final class Replication {
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
+        int priority = resolveQueuePriority(block, entity, ctx);
         List<String> got = new ArrayList<>();
         for (String res : resources) {
             ResourcePool pool = ctx.pools.get(res);
@@ -478,7 +621,7 @@ public final class Replication {
                 for (String g : got) {
                     resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
                 }
-                pool.enqueue(units, entity.id());
+                pool.enqueue(units, entity.id(), priority);
                 return false;
             }
             got.add(res);
@@ -498,6 +641,7 @@ public final class Replication {
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
+        int priority = resolveQueuePriority(block, entity, ctx);
         List<String> got = new ArrayList<>();
         for (String res : resources) {
             ResourcePool pool = ctx.pools.get(res);
@@ -508,7 +652,7 @@ public final class Replication {
                 for (String g : got) {
                     resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
                 }
-                pool.enqueue(units, entity.id());
+                pool.enqueue(units, entity.id(), priority);
                 return false;
             }
             got.add(res);
@@ -516,6 +660,25 @@ public final class Replication {
         entity.set("moveHeldResources", String.join(",", got));
         entity.set("moveHeldUnits", units);
         return true;
+    }
+
+    /** Higher number = higher priority for resource queues / ResourceTask calendar ordering. */
+    private int resolveQueuePriority(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+        Object p = block.raw().get("priority");
+        if (p instanceof Number n) {
+            return n.intValue();
+        }
+        if (p instanceof String s && !s.isBlank()) {
+            try {
+                Object v = evalCel(s, entity, ctx);
+                if (v instanceof Number n) {
+                    return n.intValue();
+                }
+            } catch (Exception ignored) {
+                // fall through
+            }
+        }
+        return 0;
     }
 
     private void releaseEntityResource(Entity entity, Ctx ctx, long now) {

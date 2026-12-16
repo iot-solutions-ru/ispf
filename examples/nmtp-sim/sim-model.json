@@ -150,6 +150,19 @@
           "end": "720m"
         }
       ]
+    },
+    "laycanWindows": {
+      "periodMinutes": 10080,
+      "windows": [
+        {
+          "start": "0m",
+          "end": "2880m"
+        },
+        {
+          "start": "5760m",
+          "end": "8640m"
+        }
+      ]
     }
   },
   "networks": {
@@ -287,12 +300,19 @@
       "attrs": {
         "kind": "string",
         "tons": "double"
+      },
+      "defaults": {
+        "kind": "gondola",
+        "tons": 70
       }
     },
     {
       "id": "Truck",
       "attrs": {
         "tons": "double"
+      },
+      "defaults": {
+        "tons": 25
       }
     },
     {
@@ -300,6 +320,22 @@
       "attrs": {
         "laycanOpen": "double",
         "tons": "double"
+      },
+      "defaults": {
+        "tons": 5000,
+        "laycanOpen": 1
+      }
+    },
+    {
+      "id": "PtoTractor",
+      "attrs": {
+        "trailers": "int",
+        "tons": "double"
+      },
+      "defaults": {
+        "trailers": 0,
+        "tons": 0,
+        "agentRole": "pto"
       }
     }
   ],
@@ -442,7 +478,7 @@
     {
       "id": "laycan",
       "block": "Hold",
-      "calendar": "shifts-2x12",
+      "calendar": "laycanWindows",
       "zone": "roadstead",
       "next": "weatherGateBerth"
     },
@@ -480,21 +516,44 @@
     {
       "id": "megaSrc",
       "block": "Source",
-      "agent": "Wagon",
+      "agent": "PtoTractor",
       "interarrival": 90,
       "zone": "mega",
+      "next": "ptoDispatch"
+    },
+    {
+      "id": "ptoDispatch",
+      "block": "Custom",
+      "set": {
+        "ptoMission": true,
+        "agentRole": "pto"
+      },
+      "onEnter": "true",
+      "priority": "trailers > 0 ? 10 : 1",
+      "zone": "pto",
       "next": "megaHaul"
     },
     {
       "id": "megaHaul",
+      "block": "ResourceTask",
+      "seize": [
+        "tractors",
+        "loaders"
+      ],
+      "delay": 12,
+      "priority": "ptoMission == true ? 5 : 1",
+      "zone": "pto",
+      "next": "megaMove"
+    },
+    {
+      "id": "megaMove",
       "block": "Transporter",
       "network": "yard",
       "from": "stackW",
       "to": "mega",
       "trailerCapacity": 3,
       "seize": [
-        "tractors",
-        "loaders"
+        "tractors"
       ],
       "zone": "pto",
       "next": "megaStore"

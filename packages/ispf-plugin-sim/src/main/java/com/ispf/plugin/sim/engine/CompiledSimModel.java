@@ -32,6 +32,8 @@ public final class CompiledSimModel {
     private final Map<String, ShiftCalendar> calendars;
     private final Map<String, SimNetwork> networks;
     private final Map<String, Double> defaultParams;
+    /** agentType -> default attribute values applied at Source create. */
+    private final Map<String, Map<String, Object>> agentDefaults;
     /** Initial store levels compiled from init.map (storeId -> tons). */
     private final Map<String, Double> initStoreTons;
     private final Map<String, Object> outputs;
@@ -53,6 +55,7 @@ public final class CompiledSimModel {
             Map<String, ShiftCalendar> calendars,
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
+            Map<String, Map<String, Object>> agentDefaults,
             Map<String, Double> initStoreTons,
             Map<String, Object> outputs,
             Supplier<WeatherMarkov> weatherFactory,
@@ -76,10 +79,19 @@ public final class CompiledSimModel {
         this.calendars = Map.copyOf(calendars);
         this.networks = Map.copyOf(networks);
         this.defaultParams = Map.copyOf(defaultParams);
+        this.agentDefaults = agentDefaults == null ? Map.of() : copyAgentDefaults(agentDefaults);
         this.initStoreTons = initStoreTons == null ? Map.of() : Map.copyOf(initStoreTons);
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
         this.weatherFactory = weatherFactory;
         this.expressionEngine = expressionEngine != null ? expressionEngine : new ExpressionEngine();
+    }
+
+    private static Map<String, Map<String, Object>> copyAgentDefaults(Map<String, Map<String, Object>> src) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (var e : src.entrySet()) {
+            out.put(e.getKey(), Map.copyOf(e.getValue()));
+        }
+        return Map.copyOf(out);
     }
 
     public String id() {
@@ -136,6 +148,10 @@ public final class CompiledSimModel {
 
     public Map<String, Double> defaultParams() {
         return defaultParams;
+    }
+
+    public Map<String, Map<String, Object>> agentDefaults() {
+        return agentDefaults;
     }
 
     public Map<String, Double> initStoreTons() {

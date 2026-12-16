@@ -173,6 +173,36 @@ public final class SimModelCompiler {
             }
         }
 
+        Map<String, Map<String, Object>> agentDefaults = new LinkedHashMap<>();
+        Object agentsObj = doc.get("agents");
+        if (agentsObj instanceof List<?> agentList) {
+            for (Object item : agentList) {
+                Map<String, Object> am = map(item);
+                Object idObj = am.get("id");
+                if (idObj == null || String.valueOf(idObj).isBlank()) {
+                    continue;
+                }
+                Map<String, Object> defaults = new LinkedHashMap<>();
+                if (am.get("defaults") instanceof Map<?, ?> dm) {
+                    for (var e : dm.entrySet()) {
+                        defaults.put(String.valueOf(e.getKey()), e.getValue());
+                    }
+                }
+                agentDefaults.put(String.valueOf(idObj), defaults);
+            }
+        } else if (agentsObj instanceof Map<?, ?> am) {
+            for (var e : am.entrySet()) {
+                Map<String, Object> body = map(e.getValue());
+                Map<String, Object> defaults = new LinkedHashMap<>();
+                if (body.get("defaults") instanceof Map<?, ?> dm) {
+                    for (var d : dm.entrySet()) {
+                        defaults.put(String.valueOf(d.getKey()), d.getValue());
+                    }
+                }
+                agentDefaults.put(String.valueOf(e.getKey()), defaults);
+            }
+        }
+
         // Compile any CEL strings found on blocks (route/delay) once — keep AST warm in ExpressionEngine cache.
         List<?> flow = (List<?>) doc.get("flow");
         List<CompiledSimModel.BlockDef> blocks = new ArrayList<>();
@@ -284,7 +314,7 @@ public final class SimModelCompiler {
             int batchSize = b.get("batchSize") instanceof Number n ? n.intValue()
                     : (b.get("size") instanceof Number n2 ? n2.intValue() : 2);
 
-            // Warm CEL for route/delay/priority conditions (compiled once, cached in ExpressionEngine).
+            // Warm CEL for route/delay/priority/Custom onEnter (compiled once, cached in ExpressionEngine).
             if (conditionCel != null) {
                 try {
                     expressionEngine.compile(conditionCel);
@@ -295,6 +325,18 @@ public final class SimModelCompiler {
                     && !ds.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
                 try {
                     expressionEngine.compile(ds);
+                } catch (Exception ignored) {
+                }
+            }
+            if (b.get("priority") instanceof String ps) {
+                try {
+                    expressionEngine.compile(ps);
+                } catch (Exception ignored) {
+                }
+            }
+            if (b.get("onEnter") instanceof String oe) {
+                try {
+                    expressionEngine.compile(oe);
                 } catch (Exception ignored) {
                 }
             }
@@ -357,7 +399,7 @@ public final class SimModelCompiler {
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
                 distributions, resourceCapacities, resourceCapacityParams, calendars, networks,
-                defaultParams, initStoreTons, outputs, weatherFactory, expressionEngine
+                defaultParams, agentDefaults, initStoreTons, outputs, weatherFactory, expressionEngine
         );
     }
 

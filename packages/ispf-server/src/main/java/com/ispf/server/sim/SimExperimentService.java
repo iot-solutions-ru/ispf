@@ -325,7 +325,7 @@ public class SimExperimentService {
             Map<String, Object> entity = readJsonMap(String.valueOf(run.getOrDefault("entity_stats_json", "{}")));
             int er = 1;
             for (var e : entity.entrySet()) {
-                if ("entities".equals(e.getKey())) {
+                if ("entities".equals(e.getKey()) || "zoneTrace".equals(e.getKey())) {
                     continue;
                 }
                 Row r = ent.createRow(er++);
@@ -358,6 +358,28 @@ public class SimExperimentService {
                     excelRow.createCell(4).setCellValue(String.valueOf(passport.getOrDefault("createdTick", "")));
                     excelRow.createCell(5).setCellValue(String.valueOf(passport.getOrDefault("departTick", "")));
                     excelRow.createCell(6).setCellValue(String.valueOf(passport.getOrDefault("zone", "")));
+                }
+            }
+            Sheet zones = wb.createSheet("ZoneTrace");
+            Row zh = zones.createRow(0);
+            zh.createCell(0).setCellValue("t");
+            zh.createCell(1).setCellValue("entityId");
+            zh.createCell(2).setCellValue("type");
+            zh.createCell(3).setCellValue("zone");
+            zh.createCell(4).setCellValue("action");
+            Object zoneRaw = entity.get("zoneTrace");
+            if (zoneRaw instanceof List<?> zrows) {
+                int zr = 1;
+                for (Object rowObj : zrows) {
+                    if (!(rowObj instanceof Map<?, ?> m)) {
+                        continue;
+                    }
+                    Row excelRow = zones.createRow(zr++);
+                    excelRow.createCell(0).setCellValue(cellStr(m, "t"));
+                    excelRow.createCell(1).setCellValue(cellStr(m, "entityId"));
+                    excelRow.createCell(2).setCellValue(cellStr(m, "type"));
+                    excelRow.createCell(3).setCellValue(cellStr(m, "zone"));
+                    excelRow.createCell(4).setCellValue(cellStr(m, "action"));
                 }
             }
             wb.write(out);
@@ -405,6 +427,11 @@ public class SimExperimentService {
         } catch (Exception ex) {
             return Map.of();
         }
+    }
+
+    private static String cellStr(Map<?, ?> m, String key) {
+        Object v = m.get(key);
+        return v == null ? "" : String.valueOf(v);
     }
 
     /** Coerce loosely typed JSON/map params to {@code Map<String, Double>}. */

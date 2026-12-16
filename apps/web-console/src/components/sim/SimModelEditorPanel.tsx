@@ -21,6 +21,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [status, setStatus] = useState("");
   const [runResult, setRunResult] = useState<string>("");
   const [zonePreview, setZonePreview] = useState<string>("");
+  const [zoneRows, setZoneRows] = useState<Array<Record<string, unknown>>>([]);
+  const [zoneIndex, setZoneIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [scenarios] = useState<Scenario[]>([
     { id: "base", name: "base", params: {}, seed: 1 },
@@ -100,9 +102,30 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     throw new Error("run poll timeout");
   }
 
+  function extractZoneTrace(finalRow: Record<string, unknown>): Array<Record<string, unknown>> {
+    const raw = finalRow.entity_stats_json ?? finalRow.entityStats ?? finalRow.entity_stats;
+    let stats: Record<string, unknown> | null = null;
+    if (typeof raw === "string") {
+      try {
+        stats = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        stats = null;
+      }
+    } else if (raw && typeof raw === "object") {
+      stats = raw as Record<string, unknown>;
+    }
+    const zt = stats?.zoneTrace;
+    if (!Array.isArray(zt)) {
+      return [];
+    }
+    return zt.filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
+  }
+
   async function runQueued() {
     setBusy(true);
     setZonePreview("");
+    setZoneRows([]);
+    setZoneIndex(0);
     try {
       const document = JSON.parse(text) as Record<string, unknown>;
       await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`, {
@@ -126,6 +149,9 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         setRunResult(JSON.stringify(finalRow, null, 2));
         const kpi = finalRow.kpi_json ?? finalRow.kpi;
         setZonePreview(typeof kpi === "string" ? kpi : JSON.stringify(kpi ?? {}, null, 2));
+        const rows = extractZoneTrace(finalRow);
+        setZoneRows(rows);
+        setZoneIndex(0);
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
@@ -241,6 +267,33 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         <pre style={{ maxHeight: 120, overflow: "auto", background: "#f0f4ff", padding: 8, fontSize: 12 }}>
           {zonePreview}
         </pre>
+      ) : null}
+      {zoneRows.length > 0 ? (
+        <div style={{ border: "1px solid #ddd", padding: 8, fontSize: 12 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
+            <strong>{t("sim.editor.zonePlayback")}</strong>
+            <button
+              type="button"
+              disabled={zoneIndex <= 0}
+              onClick={() => setZoneIndex((i) => Math.max(0, i - 1))}
+            >
+              {t("sim.editor.zonePrev")}
+            </button>
+            <button
+              type="button"
+              disabled={zoneIndex >= zoneRows.length - 1}
+              onClick={() => setZoneIndex((i) => Math.min(zoneRows.length - 1, i + 1))}
+            >
+              {t("sim.editor.zoneNext")}
+            </button>
+            <span>
+              {zoneIndex + 1}/{zoneRows.length}
+            </span>
+          </div>
+          <pre style={{ margin: 0, maxHeight: 100, overflow: "auto" }}>
+            {JSON.stringify(zoneRows[zoneIndex] ?? {}, null, 2)}
+          </pre>
+        </div>
       ) : null}
       {compareText ? (
         <pre style={{ maxHeight: 160, overflow: "auto", background: "#f6fff0", padding: 8, fontSize: 12 }}>

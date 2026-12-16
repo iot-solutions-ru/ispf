@@ -1,0 +1,720 @@
+{
+  "format": "sim-model-v1",
+  "id": "nmtp-metals-export-historical",
+  "version": "1.0.0-e1-historical",
+  "time": {
+    "unit": "min",
+    "start": "2026-03-01T08:00:00+03:00",
+    "horizon": "1d",
+    "warmup": "0",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "craneCount",
+      "type": "int",
+      "default": 4,
+      "range": [
+        2,
+        12
+      ]
+    },
+    {
+      "name": "tractorCount",
+      "type": "int",
+      "default": 6
+    },
+    {
+      "name": "loaderCount",
+      "type": "int",
+      "default": 4
+    },
+    {
+      "name": "crewCount",
+      "type": "int",
+      "default": 8
+    },
+    {
+      "name": "arrivalMeanMin",
+      "type": "double",
+      "default": 45
+    },
+    {
+      "name": "serviceMeanMin",
+      "type": "double",
+      "default": 35
+    },
+    {
+      "name": "truckArrivalMeanMin",
+      "type": "double",
+      "default": 20
+    },
+    {
+      "name": "defaultTons",
+      "type": "double",
+      "default": 70
+    }
+  ],
+  "distributions": {
+    "unloadWagon": {
+      "type": "triangular",
+      "min": 25,
+      "mode": 35,
+      "max": 60
+    },
+    "gateDelay": {
+      "type": "uniform",
+      "min": 5,
+      "max": 15
+    },
+    "weighDelay": {
+      "type": "pert",
+      "min": 3,
+      "mode": 5,
+      "max": 10
+    },
+    "crossingDelay": {
+      "type": "exponential",
+      "mean": 4
+    },
+    "preShift": {
+      "type": "constant",
+      "value": 20
+    },
+    "craneCycle": {
+      "type": "triangular",
+      "min": 8,
+      "mode": 12,
+      "max": 18
+    },
+    "weatherHold": {
+      "type": "uniform",
+      "min": 30,
+      "max": 120
+    }
+  },
+  "resources": [
+    {
+      "id": "cranes",
+      "kind": "pool",
+      "capacity": "param.craneCount"
+    },
+    {
+      "id": "tractors",
+      "kind": "pool",
+      "capacity": "param.tractorCount"
+    },
+    {
+      "id": "loaders",
+      "kind": "pool",
+      "capacity": "param.loaderCount"
+    },
+    {
+      "id": "crews",
+      "kind": "pool",
+      "capacity": "param.crewCount"
+    },
+    {
+      "id": "berths",
+      "kind": "pool",
+      "capacity": 2
+    }
+  ],
+  "calendars": {
+    "shifts-2x12": {
+      "periodMinutes": 1440,
+      "windows": [
+        {
+          "start": "0m",
+          "end": "720m"
+        },
+        {
+          "start": "720m",
+          "end": "1440m"
+        }
+      ]
+    },
+    "shuntWindows": {
+      "periodMinutes": 1440,
+      "windows": [
+        {
+          "start": "60m",
+          "end": "180m"
+        },
+        {
+          "start": "360m",
+          "end": "480m"
+        },
+        {
+          "start": "600m",
+          "end": "720m"
+        }
+      ]
+    },
+    "laycanWindows": {
+      "periodMinutes": 10080,
+      "windows": [
+        {
+          "start": "0m",
+          "end": "2880m"
+        },
+        {
+          "start": "5760m",
+          "end": "8640m"
+        }
+      ]
+    }
+  },
+  "networks": {
+    "yard": {
+      "nodes": [
+        {
+          "id": "railIn",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "unload",
+          "x": 200,
+          "y": 0
+        },
+        {
+          "id": "stackW",
+          "x": 400,
+          "y": 50
+        },
+        {
+          "id": "mega",
+          "x": 400,
+          "y": 200
+        },
+        {
+          "id": "berth",
+          "x": 700,
+          "y": 100
+        },
+        {
+          "id": "gate",
+          "x": 0,
+          "y": 300
+        },
+        {
+          "id": "weigh",
+          "x": 150,
+          "y": 300
+        },
+        {
+          "id": "crossing",
+          "x": 300,
+          "y": 300
+        }
+      ],
+      "segments": [
+        {
+          "id": "r1",
+          "from": "railIn",
+          "to": "unload",
+          "lengthM": 400,
+          "speedMps": 2,
+          "capacity": 2
+        },
+        {
+          "id": "r2",
+          "from": "unload",
+          "to": "stackW",
+          "lengthM": 300,
+          "speedMps": 3,
+          "capacity": 3
+        },
+        {
+          "id": "r3",
+          "from": "stackW",
+          "to": "mega",
+          "lengthM": 250,
+          "speedMps": 3,
+          "capacity": 2
+        },
+        {
+          "id": "r4",
+          "from": "mega",
+          "to": "berth",
+          "lengthM": 500,
+          "speedMps": 4,
+          "capacity": 2
+        },
+        {
+          "id": "a1",
+          "from": "gate",
+          "to": "weigh",
+          "lengthM": 200,
+          "speedMps": 5,
+          "capacity": 2
+        },
+        {
+          "id": "a2",
+          "from": "weigh",
+          "to": "crossing",
+          "lengthM": 200,
+          "speedMps": 5,
+          "capacity": 1
+        },
+        {
+          "id": "a3",
+          "from": "crossing",
+          "to": "stackW",
+          "lengthM": 300,
+          "speedMps": 4,
+          "capacity": 2
+        }
+      ]
+    }
+  },
+  "weather": {
+    "states": [
+      "clear",
+      "wind",
+      "storm"
+    ],
+    "start": "clear",
+    "transition": [
+      [
+        0.9,
+        0.08,
+        0.02
+      ],
+      [
+        0.3,
+        0.6,
+        0.1
+      ],
+      [
+        0.2,
+        0.3,
+        0.5
+      ]
+    ]
+  },
+  "agents": [
+    {
+      "id": "Wagon",
+      "attrs": {
+        "kind": "string",
+        "tons": "double"
+      },
+      "defaults": {
+        "kind": "gondola",
+        "tons": 70
+      }
+    },
+    {
+      "id": "Truck",
+      "attrs": {
+        "tons": "double"
+      },
+      "defaults": {
+        "tons": 25
+      }
+    },
+    {
+      "id": "Ship",
+      "attrs": {
+        "laycanOpen": "double",
+        "tons": "double"
+      },
+      "defaults": {
+        "tons": 5000,
+        "laycanOpen": 1
+      }
+    },
+    {
+      "id": "PtoTractor",
+      "attrs": {
+        "trailers": "int",
+        "tons": "double"
+      },
+      "defaults": {
+        "trailers": 0,
+        "tons": 0,
+        "agentRole": "pto"
+      }
+    }
+  ],
+  "flow": [
+    {
+      "id": "wagonSrc",
+      "block": "Source",
+      "agent": "Wagon",
+      "zone": "rail",
+      "next": "shuntHold",
+      "mode": "historical",
+      "arrivals": [
+        {
+          "t": 30,
+          "tons": 65,
+          "kind": "gondola"
+        },
+        {
+          "t": 85,
+          "tons": 66,
+          "kind": "hopper"
+        },
+        {
+          "t": 150,
+          "tons": 67,
+          "kind": "gondola"
+        },
+        {
+          "t": 225,
+          "tons": 68,
+          "kind": "hopper"
+        },
+        {
+          "t": 280,
+          "tons": 69,
+          "kind": "gondola"
+        },
+        {
+          "t": 345,
+          "tons": 65,
+          "kind": "hopper"
+        },
+        {
+          "t": 420,
+          "tons": 66,
+          "kind": "gondola"
+        },
+        {
+          "t": 475,
+          "tons": 67,
+          "kind": "hopper"
+        },
+        {
+          "t": 540,
+          "tons": 68,
+          "kind": "gondola"
+        },
+        {
+          "t": 615,
+          "tons": 69,
+          "kind": "hopper"
+        },
+        {
+          "t": 670,
+          "tons": 65,
+          "kind": "gondola"
+        },
+        {
+          "t": 735,
+          "tons": 66,
+          "kind": "hopper"
+        },
+        {
+          "t": 810,
+          "tons": 67,
+          "kind": "gondola"
+        },
+        {
+          "t": 865,
+          "tons": 68,
+          "kind": "hopper"
+        },
+        {
+          "t": 930,
+          "tons": 69,
+          "kind": "gondola"
+        },
+        {
+          "t": 1005,
+          "tons": 65,
+          "kind": "hopper"
+        },
+        {
+          "t": 1060,
+          "tons": 66,
+          "kind": "gondola"
+        },
+        {
+          "t": 1125,
+          "tons": 67,
+          "kind": "hopper"
+        },
+        {
+          "t": 1200,
+          "tons": 68,
+          "kind": "gondola"
+        },
+        {
+          "t": 1255,
+          "tons": 69,
+          "kind": "hopper"
+        },
+        {
+          "t": 1320,
+          "tons": 65,
+          "kind": "gondola"
+        },
+        {
+          "t": 1395,
+          "tons": 66,
+          "kind": "hopper"
+        },
+        {
+          "t": 1450,
+          "tons": 67,
+          "kind": "gondola"
+        },
+        {
+          "t": 1515,
+          "tons": 68,
+          "kind": "hopper"
+        }
+      ]
+    },
+    {
+      "id": "shuntHold",
+      "block": "Hold",
+      "calendar": "shuntWindows",
+      "zone": "rail",
+      "next": "railMove"
+    },
+    {
+      "id": "railMove",
+      "block": "MoveTo",
+      "network": "yard",
+      "from": "railIn",
+      "to": "unload",
+      "zone": "rail",
+      "next": "crewPre"
+    },
+    {
+      "id": "crewPre",
+      "block": "Service",
+      "seize": [
+        "crews"
+      ],
+      "delay": "dist.preShift",
+      "zone": "crew",
+      "next": "weatherGateUnload"
+    },
+    {
+      "id": "weatherGateUnload",
+      "block": "Hold",
+      "weather": "clear",
+      "zone": "unload",
+      "next": "unload"
+    },
+    {
+      "id": "unload",
+      "block": "Service",
+      "seize": [
+        "crews",
+        "cranes"
+      ],
+      "seizeUnits": 1,
+      "delay": "dist.unloadWagon",
+      "zone": "unload",
+      "next": "toStack"
+    },
+    {
+      "id": "toStack",
+      "block": "Transporter",
+      "network": "yard",
+      "from": "unload",
+      "to": "stackW",
+      "trailerCapacity": 3,
+      "zone": "pto",
+      "next": "stackStore"
+    },
+    {
+      "id": "stackStore",
+      "block": "Store",
+      "storage": "stackW1",
+      "capacityTons": 50000,
+      "zone": "stack",
+      "next": "wagonSink"
+    },
+    {
+      "id": "wagonSink",
+      "block": "Sink",
+      "zone": "rail"
+    },
+    {
+      "id": "truckSrc",
+      "block": "Source",
+      "agent": "Truck",
+      "interarrival": 20,
+      "zone": "auto",
+      "next": "kpp"
+    },
+    {
+      "id": "kpp",
+      "block": "Service",
+      "delay": "dist.gateDelay",
+      "zone": "kpp",
+      "next": "weigh"
+    },
+    {
+      "id": "weigh",
+      "block": "Service",
+      "delay": "dist.weighDelay",
+      "zone": "weigh",
+      "next": "cross"
+    },
+    {
+      "id": "cross",
+      "block": "Delay",
+      "delay": "dist.crossingDelay",
+      "zone": "crossing",
+      "next": "truckMove"
+    },
+    {
+      "id": "truckMove",
+      "block": "MoveTo",
+      "network": "yard",
+      "from": "gate",
+      "to": "stackW",
+      "zone": "auto",
+      "next": "truckStore"
+    },
+    {
+      "id": "truckStore",
+      "block": "Store",
+      "storage": "stackW1",
+      "capacityTons": 50000,
+      "zone": "stack",
+      "next": "truckSink"
+    },
+    {
+      "id": "truckSink",
+      "block": "Sink",
+      "zone": "auto"
+    },
+    {
+      "id": "shipSrc",
+      "block": "Source",
+      "agent": "Ship",
+      "interarrival": 360,
+      "zone": "roadstead",
+      "next": "laycan"
+    },
+    {
+      "id": "laycan",
+      "block": "Hold",
+      "calendar": "laycanWindows",
+      "zone": "roadstead",
+      "next": "weatherGateBerth"
+    },
+    {
+      "id": "weatherGateBerth",
+      "block": "Hold",
+      "weather": "clear",
+      "zone": "berth",
+      "next": "berthSvc"
+    },
+    {
+      "id": "berthSvc",
+      "block": "Service",
+      "seize": [
+        "berths",
+        "cranes",
+        "crews"
+      ],
+      "delay": "dist.craneCycle",
+      "zone": "berth",
+      "next": "loadFromMega"
+    },
+    {
+      "id": "loadFromMega",
+      "block": "Retrieve",
+      "storage": "mega",
+      "zone": "mega",
+      "next": "shipSink"
+    },
+    {
+      "id": "shipSink",
+      "block": "Sink",
+      "zone": "berth"
+    },
+    {
+      "id": "megaSrc",
+      "block": "Source",
+      "agent": "PtoTractor",
+      "interarrival": 90,
+      "zone": "mega",
+      "next": "ptoDispatch"
+    },
+    {
+      "id": "ptoDispatch",
+      "block": "Custom",
+      "set": {
+        "ptoMission": true,
+        "agentRole": "pto"
+      },
+      "onEnter": "true",
+      "priority": "trailers > 0 ? 10 : 1",
+      "zone": "pto",
+      "next": "megaHaul"
+    },
+    {
+      "id": "megaHaul",
+      "block": "ResourceTask",
+      "seize": [
+        "tractors",
+        "loaders"
+      ],
+      "delay": 12,
+      "priority": "ptoMission == true ? 5 : 1",
+      "zone": "pto",
+      "next": "megaMove"
+    },
+    {
+      "id": "megaMove",
+      "block": "Transporter",
+      "network": "yard",
+      "from": "stackW",
+      "to": "mega",
+      "trailerCapacity": 3,
+      "seize": [
+        "tractors"
+      ],
+      "zone": "pto",
+      "next": "megaStore"
+    },
+    {
+      "id": "megaStore",
+      "block": "Store",
+      "storage": "mega",
+      "capacityTons": 80000,
+      "zone": "mega",
+      "next": "megaSink"
+    },
+    {
+      "id": "megaSink",
+      "block": "Sink",
+      "zone": "mega"
+    }
+  ],
+  "init": {
+    "from": "params",
+    "map": [
+      {
+        "target": "stackW1.tons",
+        "value": 5000
+      },
+      {
+        "target": "mega.tons",
+        "value": 2000
+      }
+    ]
+  },
+  "outputs": {
+    "kpi": [
+      "departures",
+      "arrivals",
+      "sojourn.mean",
+      "util.cranes",
+      "util.tractors"
+    ],
+    "step": "1min"
+  }
+}

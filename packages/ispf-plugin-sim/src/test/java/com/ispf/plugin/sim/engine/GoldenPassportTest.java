@@ -55,6 +55,30 @@ class GoldenPassportTest {
         assertThat(meanW).isBetween(1.0, 3.5);
     }
 
+    @Test
+    void ciGateRunsPythonAnalyticalReferenceScripts() throws Exception {
+        // CI-gated cross-check: scripts always emit analytical KPIs; SimPy/Salabim optional extras.
+        Path refDir = Path.of("src/test/resources/reference").toAbsolutePath().normalize();
+        if (!Files.isDirectory(refDir)) {
+            refDir = Path.of("packages/ispf-plugin-sim/src/test/resources/reference").toAbsolutePath().normalize();
+        }
+        assertThat(refDir).isDirectory();
+        for (String script : List.of("mm1_simpy_reference.py", "mm1_salabim_reference.py")) {
+            Path py = refDir.resolve(script);
+            assertThat(py).exists();
+            ProcessBuilder pb = new ProcessBuilder("python3", py.toString());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int code = p.waitFor();
+            assertThat(code).as("%s exit", script).isEqualTo(0);
+            assertThat(out).contains("\"W\"");
+            assertThat(out).contains("\"source\": \"analytical\"");
+            // W = 2 for λ=0.5, μ=1
+            assertThat(out).containsAnyOf("\"W\": 2", "\"W\": 2.0");
+        }
+    }
+
     private static Map<String, Object> goldModel() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");
