@@ -364,57 +364,6 @@ public class SimController {
         }
     }
 
-    /**
-     * Pull a live object-tree snapshot (explicit paths and/or selectors).
-     * Body: {@code explicit}/{@code mappings}, {@code selectors}; optional {@code mapping}, {@code modelPath}.
-     */
-    @PostMapping("/twin/pull")
-    public Map<String, Object> twinPullObjectTree(
-            @RequestBody Map<String, Object> body,
-            Authentication authentication
-    ) {
-        requireReadStub(body, authentication);
-        try {
-            return twinService.pullObjectTree(canonicalizeModelPath(body, authentication), authentication);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
-        }
-    }
-
-    /**
-     * Expand {@code treeBindings} from the live object tree; optional short run + write-back.
-     * Body: {@code document} or {@code modelPath}; optional {@code selectors}, {@code run}, {@code writeBack}, {@code seed}.
-     */
-    @PostMapping("/twin/bind")
-    public Map<String, Object> twinBindTree(
-            @RequestBody Map<String, Object> body,
-            Authentication authentication
-    ) {
-        requireWriteStub(body, authentication);
-        try {
-            return twinService.bindAndRun(canonicalizeModelPath(body, authentication), authentication);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
-        }
-    }
-
-    /**
-     * Opt-in write-back of KPI / per-unit results onto object variables.
-     * Body: {@code writeBack} spec or model {@code document}/{@code modelPath}; {@code kpi}; optional {@code entityStats}.
-     */
-    @PostMapping("/twin/write-back")
-    public Map<String, Object> twinWriteBack(
-            @RequestBody Map<String, Object> body,
-            Authentication authentication
-    ) {
-        requireWriteStub(body, authentication);
-        try {
-            return twinService.writeBack(canonicalizeModelPath(body, authentication), authentication);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
-        }
-    }
-
     @PostMapping("/experiments")
     public Map<String, Object> startExperiment(
             @RequestBody StartExperimentRequest request,

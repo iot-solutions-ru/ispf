@@ -10,7 +10,6 @@ Declarative `sim-model-v1` for the first industrial target (НМТП / metals ex
 | DES model JSON (historical table example) | `sim-model-historical.json` |
 | Slim library composition (E4, synthetic) | [`nmtp-on-libraries/`](nmtp-on-libraries/) |
 | SYNTHETIC assumptions / provenance / ~300 fleet scale | [`synthetic/`](synthetic/) |
-| ~300 object-tree equipment twins + treeBindings model (E5) | [`object-tree-fleet/`](object-tree-fleet/) |
 | Application bundle skeleton | `bundle.json` |
 | Engine | `packages/ispf-plugin-sim` |
 | REST | `/api/v1/sim/**` |

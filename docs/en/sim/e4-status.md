@@ -23,7 +23,7 @@ E4 ships **industry template libraries**, a **`SimBlockProvider` SPI**, a **mark
 | **Certified domain packs** | Templates remain **teaching stencils**, not validated engineering libraries or regulatory models. |
 | **Remote marketplace publish** | Listing slug `ispf-sim-library-templates` is reserved; **publishing to a live marketplace host needs human credentials**. Local/file catalog fixture proves the install API path. |
 | **Symbol libraries** | SVG files are placeholders, not a synchronized P&ID / SCADA symbol standard. |
-| **Full NMTP rebuild** | Customer-scale model stays at `examples/nmtp-sim/sim-model.json` (42 blocks). Slim composition does **not** claim KPI/historical parity. Per-unit object-tree twins (~300 SYNTHETIC) live under `examples/nmtp-sim/object-tree-fleet/` (E5 ADR-0084) — complementary to the pool-slot overlay in `synthetic/`. |
+| **Full NMTP rebuild** | Customer-scale model stays at `examples/nmtp-sim/sim-model.json` (42 blocks). Slim composition does **not** claim KPI/historical parity. |
 | **Certified 3D packs** | Cube glTF is a loader smoke asset only — not plant art or a marketplace 3D listing. |
 | **Console UX** | No “pick industry template” wizard; files are repo + API first. |
 | **JaamSim** | Out of scope for E4 library work. |
