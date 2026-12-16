@@ -62,6 +62,7 @@ class MmQueueTest {
 
     @Test
     void reproducibilitySamePassport() {
+        // Same-host ×3 only — two-host bit-identical reproducibility remains unproven in one VM.
         Map<String, Object> doc = mmModel(1, 0.8, 1.0, 5_000);
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         SimResults a = model.run(7L, Map.of(), Map.of(), new AtomicBoolean(false));

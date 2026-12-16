@@ -32,6 +32,8 @@ class BenchmarkTest {
         flow.add(Map.of("id", "svc", "block", "Service", "seize", List.of("servers"), "next", "sink"));
         flow.add(Map.of("id", "sink", "block", "Sink"));
         doc.put("flow", flow);
+        // Opt out of zoneTrace LinkedHashMap spam for a fair throughput measurement.
+        doc.put("outputs", Map.of("zoneTrace", false, "kpi", List.of("departures")));
 
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         long t0 = System.nanoTime();

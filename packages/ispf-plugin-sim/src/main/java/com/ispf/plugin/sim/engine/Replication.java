@@ -91,12 +91,16 @@ public final class Replication {
         for (var e : model.networks().entrySet()) {
             networks.put(e.getKey(), e.getValue().copyFresh());
         }
+        // Zone playback on by default (acceptance / Excel). Disable with outputs.zoneTrace=false for microbench.
+        boolean traceZones = !Boolean.FALSE.equals(model.outputs().get("zoneTrace"))
+                && !"false".equalsIgnoreCase(String.valueOf(model.outputs().getOrDefault("zoneTrace", "true")));
+        ResourcePool[] poolArr = pools.values().toArray(ResourcePool[]::new);
         long now = 0L;
         long lastWeatherTick = 0L;
         boolean warmupCleared = model.warmupTicks() <= 0;
         EventCalendar.Event ev = new EventCalendar.Event();
         Ctx ctx = new Ctx(calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
-                zoneTrace, entityPassports, waitersBySignal, combineQueues, weather, effective);
+                zoneTrace, entityPassports, waitersBySignal, combineQueues, weather, effective, traceZones);
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
@@ -132,7 +136,7 @@ public final class Replication {
                 warmupCleared = true;
             }
             stats.event();
-            for (ResourcePool p : pools.values()) {
+            for (ResourcePool p : poolArr) {
                 p.advanceTime(now);
             }
 
@@ -353,7 +357,7 @@ public final class Replication {
         }
         ctx.stats.increment("arrivals." + agent);
         ctx.stats.increment("arrivals");
-        recordZone(ctx.zoneTrace, now, entity, zoneOf(source), "create");
+        recordZone(ctx, now, entity, zoneOf(source), "create");
         if (arrivalTable(source) == null) {
             scheduleNextArrival(ctx, source, now);
         }
@@ -402,7 +406,7 @@ public final class Replication {
         }
         CompiledSimModel.BlockDef block = model.blocks().get(idx);
         entity.setCurrentBlockId(blockId);
-        recordZone(ctx.zoneTrace, now, entity, zoneOf(block), "enter");
+        recordZone(ctx, now, entity, zoneOf(block), "enter");
 
         switch (block.type()) {
             case "Sink", "Exit" -> disposeWithPassport(entity, block, ctx, now);
@@ -486,7 +490,7 @@ public final class Replication {
             row.put("zone", zoneOf(block));
             ctx.entityPassports.add(row);
         }
-        recordZone(ctx.zoneTrace, now, entity, zoneOf(block), "sink");
+        recordZone(ctx, now, entity, zoneOf(block), "sink");
         ctx.entities.dispose(entity);
         updateInSystem(ctx, now);
     }
@@ -1321,16 +1325,24 @@ public final class Replication {
     }
 
     private void recordZone(List<Map<String, Object>> trace, long now, Entity entity, String zone, String action) {
+        // Caller must pass ctx.zoneTrace only when tracing is enabled; defensive size cap remains.
         if (trace.size() > 50_000) {
             return;
         }
-        Map<String, Object> row = new LinkedHashMap<>();
+        Map<String, Object> row = new HashMap<>(8);
         row.put("t", now);
         row.put("entityId", entity.id());
         row.put("type", entity.typeId());
         row.put("zone", zone);
         row.put("action", action);
         trace.add(row);
+    }
+
+    private void recordZone(Ctx ctx, long now, Entity entity, String zone, String action) {
+        if (!ctx.traceZones) {
+            return;
+        }
+        recordZone(ctx.zoneTrace, now, entity, zone, action);
     }
 
     private void updateInSystem(Ctx ctx, long now) {
@@ -1376,6 +1388,7 @@ public final class Replication {
         final Map<String, Deque<Integer>> combineQueues;
         final WeatherMarkov weather;
         final Map<String, Double> params;
+        final boolean traceZones;
 
         Ctx(
                 EventCalendar calendar,
@@ -1392,7 +1405,8 @@ public final class Replication {
                 Map<String, Set<Integer>> waitersBySignal,
                 Map<String, Deque<Integer>> combineQueues,
                 WeatherMarkov weather,
-                Map<String, Double> params
+                Map<String, Double> params,
+                boolean traceZones
         ) {
             this.calendar = calendar;
             this.entities = entities;
@@ -1409,6 +1423,7 @@ public final class Replication {
             this.combineQueues = combineQueues;
             this.weather = weather;
             this.params = params;
+            this.traceZones = traceZones;
         }
     }
 }

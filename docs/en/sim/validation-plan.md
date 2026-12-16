@@ -29,7 +29,7 @@ Implemented by `AnalyticalQueueingSuiteTest` (plus smoke in `MmQueueTest` / `Gol
 | M/G/1 | λ=0.5, uniform service | PK formula |
 | Jackson (2-node) | open network + SelectOutput | traffic-equation utilizations |
 
-**Series definition:** 100 independent seeds; each series = one long replication (horizon ~15 000 min).
+**Series definition:** 100 independent seeds; each series = one long replication (horizon 40 000 min = 20×2 000 batch windows) plus 20 independent batch replications for CI.
 
 **KPIs (measured, not tautological):**
 
