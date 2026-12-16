@@ -4,6 +4,7 @@ import com.ispf.server.platform.PlatformJobService;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -73,18 +74,19 @@ public class SimExperimentDesignJobExecutor {
                     jobService,
                     cancel
             );
-            // If the design job already wrote COMPLETED, ignore a late cancel so status is not overwritten.
-            if ("COMPLETED".equals(String.valueOf(result.get("status")))) {
-                jobService.updateProgress(job.jobId(), 100, "completed");
+            String resultStatus = String.valueOf(result.get("status"));
+            // Terminal success (or partial-but-written) — ignore late cancel so status is not overwritten.
+            if ("COMPLETED".equals(resultStatus) || "TRUNCATED".equals(resultStatus)) {
+                jobService.updateProgress(job.jobId(), 100, resultStatus.toLowerCase(Locale.ROOT));
                 Map<String, Object> out = new LinkedHashMap<>();
-                out.put("status", "COMPLETED");
+                out.put("status", resultStatus);
                 out.put("experimentId", experimentId.toString());
                 out.put("result", result);
                 return out;
             }
             if (cancel.get()
                     || jobService.isCancelRequested(job.jobId())
-                    || "CANCELLED".equals(String.valueOf(result.get("status")))) {
+                    || "CANCELLED".equals(resultStatus)) {
                 jobService.cancelJob(job.jobId(), "cancelled by request");
                 designService.markExperimentCancelled(experimentId, job.jobId());
                 Map<String, Object> out = new LinkedHashMap<>();

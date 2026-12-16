@@ -7,12 +7,12 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | Area | What ships |
 |------|------------|
 | **Experiment library** | `com.ispf.plugin.sim.experiment.*`: `ExperimentSpec` (factors, `SeedPolicy` INDEPENDENT\|CRN, `StopRule` FIXED\|CI_HALFWIDTH, `useParallel`), `ExperimentRunner` (Monte Carlo, OFAT sensitivity, CRN paired compare), KPI mean + 95% half-width. |
-| **In-JVM parallel** | `useParallel=true` fans replications out on `ForkJoinPool.commonPool()` with cooperative cancel (FIXED all-at-once; CI_HALFWIDTH in batches). Single-host only. |
-| **Optimizer** | Real `OptimizerApi`: `GRID` (Cartesian factor levels), `GA` (real-coded genetic algorithm — shipped continuous metaheuristic), basic diagonal `CMA_ES` (lab-quality; **not** a claim of Hansen full CMA-ES). Objective = KPI mean sense or CEL over `context.kpi` / `context.params`. Caps: ≤ 2 000 grid cells, ≤ 500 evaluations. |
-| **Calibration** | Real `CalibrationApi`: MLE (+ optional LSQ sd refine) for `normal` (mean/sd) and `exponential` (mean) against synthetic or supplied samples — no customer data path. |
-| **Tests** | CRN seed alignment, CI stop vs fixed cap, OFAT, paired CRN, parallel fixed/cancel, grid/GA/CMA_ES smoke, normal/exp calibration. |
-| **REST (async designs)** | `POST .../monte-carlo`, `POST .../sensitivity`, `POST .../crn-compare`, `GET .../experiments/{id}` — ACL via `ObjectAccessService`; jobs type `sim_experiment`. |
-| **REST (sync library)** | `POST .../optimizer/plan` (requires `modelPath`, write ACL, compiles + runs), `POST .../calibration` (write ACL when `modelPath` set; auth required otherwise). **Not STUB.** |
+| **In-JVM parallel** | `useParallel=true` fans replications out on a dedicated bounded `ExperimentParallelism` pool (≤ 32 threads) with cooperative cancel (FIXED all-at-once; CI_HALFWIDTH in batches). Single-host only — not `ForkJoinPool.commonPool()`. |
+| **Optimizer** | Real `OptimizerApi`: `GRID` (Cartesian factor levels), `GA` (real-coded genetic algorithm — shipped continuous metaheuristic), basic diagonal `CMA_ES` (lab-quality; **not** a claim of Hansen full CMA-ES). Objective = KPI mean sense or CEL over `context.kpi` / `context.params`. Caps: ≤ 2 000 grid cells, ≤ 500 evaluations, ≤ 200 population. Partial grid under the eval cap returns `TRUNCATED` (not `COMPLETED`). |
+| **Calibration** | Real `CalibrationApi`: MLE (+ optional LSQ sd refine) for `normal` (mean/sd) and `exponential` (mean) against synthetic or supplied samples — no customer data path. Bad `samples` / missing bound fields → `IllegalArgumentException` (REST 400). |
+| **Tests** | CRN seed alignment, CI stop vs fixed cap, OFAT, paired CRN, parallel fixed/cancel, grid/GA/CMA_ES smoke, normal/exp calibration, CRN job result payload, `useParallel` plan round-trip. |
+| **REST (async designs)** | `POST .../monte-carlo`, `POST .../sensitivity`, `POST .../crn-compare`, `POST .../optimizer/plan`, `GET .../experiments/{id}` — ACL via `ObjectAccessService`; jobs type `sim_experiment` (optimizer enqueues only; cancel/heartbeat via job executor). |
+| **REST (sync library)** | `POST .../calibration` (write ACL when `modelPath` set; auth required otherwise). **Not STUB.** Library callers may still call `OptimizerApi.optimize(...)` in-process. |
 | **Enqueue caps** | Monte Carlo / CRN: `maxReplications` ≤ 10 000. Sensitivity: ≤ 1 000 reps/level, ≤ 32 factors, ≤ 50 levels/factor, and Σ(levels)×reps ≤ 50 000. |
 | **E1 single run** | `POST /api/v1/sim/experiments` (one `sim_run`) unchanged — async-only on REST. |
 
@@ -20,7 +20,7 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 
 | Criterion | Honesty |
 |-----------|---------|
-| **32-core SSP ≤ 1h / lab efficiency** | **Not claimed.** `useParallel` uses the JVM common pool on one host; no efficiency or wall-clock guarantee for a 32-core lab SSP. |
+| **32-core SSP ≤ 1h / lab efficiency** | **Not claimed.** `useParallel` uses a bounded in-JVM pool on one host; no efficiency or wall-clock guarantee for a 32-core lab SSP. |
 | **Full CMA-ES** | Basic diagonal update only — document GA as the primary continuous metaheuristic; CMA_ES is an optional lab method. |
 | **Cross-node fan-out** | Multi-replica child-job split / merge idempotency is **not** production-hardened. |
 | **Console UI** | No experiment wizard; API/library first. |

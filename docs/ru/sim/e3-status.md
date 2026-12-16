@@ -7,12 +7,12 @@
 | Область | Что вошло |
 |---------|-----------|
 | **Библиотека** | `ExperimentSpec` (факторы, `SeedPolicy`, `StopRule`, `useParallel`), `ExperimentRunner` (Монте-Карло, OFAT, CRN-парное сравнение), KPI + полуширина 95% CI. |
-| **Параллель в JVM** | `useParallel=true` — fan-out на `ForkJoinPool.commonPool()` с кооперативной отменой. Только один хост. |
-| **Оптимизатор** | Реальный `OptimizerApi`: `GRID`, `GA` (основной метаэвристический метод для непрерывных параметров), базовый диагональный `CMA_ES` (лабораторный уровень, **не** полный CMA-ES Хансена). Цель — KPI или CEL. Потолки: ≤ 2 000 ячеек сетки, ≤ 500 оценок. |
-| **Калибровка** | Реальный `CalibrationApi`: MLE (+ опциональная LSQ-уточнение sd) для `normal` / `exponential` по синтетическим или переданным выборкам — без клиентских данных. |
-| **Тесты** | CRN, CI-стоп, OFAT, парный CRN, параллель/cancel, GRID/GA/CMA_ES, калибровка. |
-| **REST (async)** | `monte-carlo`, `sensitivity`, `crn-compare`, `GET .../experiments/{id}` — ACL; jobs `sim_experiment`. |
-| **REST (sync)** | `optimizer/plan` (нужен `modelPath` + write ACL), `calibration` (write ACL при `modelPath`). **Не STUB.** |
+| **Параллель в JVM** | `useParallel=true` — fan-out на ограниченный пул `ExperimentParallelism` (≤ 32 потока) с кооперативной отменой. Только один хост; не `ForkJoinPool.commonPool()`. |
+| **Оптимизатор** | Реальный `OptimizerApi`: `GRID`, `GA` (основной метаэвристический метод для непрерывных параметров), базовый диагональный `CMA_ES` (лабораторный уровень, **не** полный CMA-ES Хансена). Цель — KPI или CEL. Потолки: ≤ 2 000 ячеек сетки, ≤ 500 оценок, ≤ 200 population. Частичный GRID → `TRUNCATED`, не `COMPLETED`. |
+| **Калибровка** | Реальный `CalibrationApi`: MLE (+ опциональная LSQ-уточнение sd) для `normal` / `exponential` по синтетическим или переданным выборкам — без клиентских данных. Плохие `samples` / нет `max` → 400. |
+| **Тесты** | CRN, CI-стоп, OFAT, парный CRN, параллель/cancel, GRID/GA/CMA_ES, калибровка, результат CRN-job, round-trip `useParallel`. |
+| **REST (async)** | `monte-carlo`, `sensitivity`, `crn-compare`, `optimizer/plan`, `GET .../experiments/{id}` — ACL; jobs `sim_experiment` (оптимизатор только в очередь; cancel/heartbeat через job executor). |
+| **REST (sync)** | `calibration` (write ACL при `modelPath`). **Не STUB.** Библиотечный `OptimizerApi.optimize(...)` по-прежнему синхронный. |
 | **Потолки** | Монте-Карло/CRN ≤ 10 000; чувствительность — те же лимиты, что раньше. |
 | **Одиночный прогон Э1** | Без изменений. |
 
@@ -20,7 +20,7 @@
 
 | Критерий | Честность |
 |----------|-----------|
-| **32 ядра, SSP ≤ 1 ч / КПД лаборатории** | **Не заявлено.** `useParallel` — common pool одного JVM; нет гарантии эффективности на 32-ядерном стенде. |
+| **32 ядра, SSP ≤ 1 ч / КПД лаборатории** | **Не заявлено.** `useParallel` — ограниченный in-JVM пул одного хоста; нет гарантии эффективности на 32-ядерном стенде. |
 | **Полный CMA-ES** | Только диагональный вариант; для непрерывных параметров основным методом заявлен GA. |
 | **Fan-out между узлами** | Дробление на дочерние jobs **не** доведено до прод-уровня. |
 | **UI консоли** | Мастера экспериментов нет. |

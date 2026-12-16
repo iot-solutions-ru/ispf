@@ -5,6 +5,7 @@ import com.ispf.plugin.sim.experiment.ExperimentFactor;
 import com.ispf.plugin.sim.experiment.ExperimentSpec;
 import com.ispf.plugin.sim.experiment.ExperimentRunner;
 import com.ispf.plugin.sim.experiment.MonteCarloResult;
+import com.ispf.plugin.sim.experiment.OptimizerApi;
 import com.ispf.plugin.sim.experiment.ParallelExperimentFanOut;
 import com.ispf.plugin.sim.experiment.SeedPolicy;
 import com.ispf.plugin.sim.experiment.StopRule;
@@ -26,7 +27,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Queues and runs E3 experiment designs (Monte Carlo, OFAT sensitivity) via {@code sim_experiment} jobs. */
+/** Queues and runs E3 experiment designs (Monte Carlo, OFAT, CRN, optimizer) via {@code sim_experiment} jobs. */
 @Service
 public class SimExperimentDesignService {
 
@@ -163,6 +164,66 @@ public class SimExperimentDesignService {
         );
     }
 
+    /**
+     * Enqueues an optimizer plan on {@code sim_experiment}. REST must not run optimize synchronously —
+     * cancel/heartbeat come from {@link SimExperimentDesignJobExecutor}.
+     */
+    @Transactional
+    public Map<String, Object> queueOptimizer(
+            String modelPath,
+            Map<String, Object> requestBody,
+            String createdBy
+    ) {
+        modelService.ensureSimModelStructure(modelPath);
+        if (requestBody == null || requestBody.isEmpty()) {
+            throw new IllegalArgumentException("optimizer request required");
+        }
+        Map<String, Object> optimizerRequest = new LinkedHashMap<>(requestBody);
+        optimizerRequest.remove("modelPath");
+        optimizerRequest.remove("_compiledModel");
+        // Validate parse + method requirements at enqueue time → 400, not a failed job.
+        OptimizerApi.OptimizationRequest parsed = OptimizerApi.OptimizationRequest.fromMap(optimizerRequest);
+        validateOptimizerRequest(parsed);
+
+        Instant now = Instant.now();
+        UUID experimentId = UUID.randomUUID();
+        Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("type", ParallelExperimentFanOut.DESIGN_OPTIMIZER);
+        plan.put("spec", specToMap(parsed.experimentSpec()));
+        plan.put("params", Map.of());
+        plan.put("optimizerRequest", optimizerRequest);
+        Object rawName = requestBody.get("name");
+        String name = rawName instanceof String s && !s.isBlank()
+                ? s
+                : "optimizer-" + experimentId;
+        return enqueueExperiment(
+                modelPath,
+                name,
+                experimentId,
+                plan,
+                ParallelExperimentFanOut.DESIGN_OPTIMIZER,
+                Map.of(),
+                createdBy,
+                now
+        );
+    }
+
+    static void validateOptimizerRequest(OptimizerApi.OptimizationRequest request) {
+        switch (request.method()) {
+            case GRID -> {
+                if (request.factors() == null || request.factors().isEmpty()) {
+                    throw new IllegalArgumentException("GRID optimizer requires factors with levels");
+                }
+            }
+            case GA, CMA_ES -> {
+                if (request.continuousBounds() == null || request.continuousBounds().isEmpty()) {
+                    throw new IllegalArgumentException(
+                            request.method() + " optimizer requires continuousBounds");
+                }
+            }
+        }
+    }
+
     private Map<String, Object> enqueueExperiment(
             String modelPath,
             String name,
@@ -274,15 +335,22 @@ public class SimExperimentDesignService {
                 List<VariationRow> table = runner.runOneFactorAtATime(spec, effectiveCancel);
                 resultsPayload.put("variationTable", variationToMaps(table));
             } else if (ParallelExperimentFanOut.DESIGN_CRN_COMPARE.equals(design)) {
-                @SuppressWarnings("unchecked")
                 Map<String, Double> paramsA = toDoubleParamMap(plan.get("paramsA"));
-                @SuppressWarnings("unchecked")
                 Map<String, Double> paramsB = toDoubleParamMap(plan.get("paramsB"));
                 String primaryKpi = plan.get("primaryKpi") != null
                         ? String.valueOf(plan.get("primaryKpi"))
                         : spec.primaryKpi();
                 CrnPairResult pair = runner.comparePairedCrn(spec, paramsA, paramsB, primaryKpi, effectiveCancel);
                 resultsPayload.put("crnCompare", crnPairToMap(pair));
+            } else if (ParallelExperimentFanOut.DESIGN_OPTIMIZER.equals(design)) {
+                Map<String, Object> optimizerRequest = toObjectMap(plan.get("optimizerRequest"));
+                if (optimizerRequest.isEmpty()) {
+                    throw new IllegalArgumentException("plan_json missing optimizerRequest");
+                }
+                OptimizerApi.OptimizationRequest optReq = OptimizerApi.OptimizationRequest.fromMap(optimizerRequest);
+                OptimizerApi.OptimizationResult opt =
+                        OptimizerApi.optimize(compiled, optReq, effectiveCancel);
+                resultsPayload.put("optimizer", opt.toMap());
             } else {
                 MonteCarloResult mc = runner.runMonteCarlo(spec, params, effectiveCancel);
                 resultsPayload.put("monteCarlo", monteCarloToMap(mc));
@@ -292,27 +360,38 @@ public class SimExperimentDesignService {
                 resultsPayload.put("status", "CANCELLED");
                 return resultsPayload;
             }
+            String terminalStatus = "COMPLETED";
+            if (resultsPayload.get("optimizer") instanceof Map<?, ?> optMap
+                    && "TRUNCATED".equals(String.valueOf(optMap.get("status")))) {
+                terminalStatus = "TRUNCATED";
+            }
             plan.put("results", resultsPayload);
-            plan.put("status", "COMPLETED");
+            plan.put("status", terminalStatus);
             jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, plan_json = ?, updated_at = ? WHERE experiment_id = ?",
-                    "COMPLETED",
+                    terminalStatus,
                     writeJson(plan),
                     Timestamp.from(Instant.now()),
                     experimentId
             );
             if (jobId != null && jobService != null) {
-                jobService.updateProgress(jobId, 100, "completed");
+                jobService.updateProgress(jobId, 100, terminalStatus.toLowerCase(Locale.ROOT));
             }
-            resultsPayload.put("status", "COMPLETED");
+            resultsPayload.put("status", terminalStatus);
             return resultsPayload;
         } catch (Exception ex) {
+            // Never overwrite an already-terminal COMPLETED/TRUNCATED row (e.g. late updateProgress failure).
             String status = effectiveCancel.get() ? "CANCELLED" : "FAILED";
             jdbcTemplate.update(
-                    "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+                    """
+                            UPDATE sim_experiments SET status = ?, updated_at = ?
+                            WHERE experiment_id = ? AND status IN (?, ?)
+                            """,
                     status,
                     Timestamp.from(Instant.now()),
-                    experimentId
+                    experimentId,
+                    "QUEUED",
+                    "RUNNING"
             );
             throw ex;
         }
@@ -528,6 +607,16 @@ public class SimExperimentDesignService {
                 if (e.getValue() instanceof Number n) {
                     out.put(String.valueOf(e.getKey()), n.doubleValue());
                 }
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> toObjectMap(Object raw) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (raw instanceof Map<?, ?> m) {
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                out.put(String.valueOf(e.getKey()), e.getValue());
             }
         }
         return out;

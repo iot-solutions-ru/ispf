@@ -4,7 +4,6 @@ import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.plugin.sim.experiment.CalibrationApi;
-import com.ispf.plugin.sim.experiment.OptimizerApi;
 import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
@@ -262,11 +261,14 @@ public class SimController {
         String canonical = canonicalPath(modelPath, authentication);
         requireScope(canonical, authentication);
         objectAccessService.requireWrite(canonical, authentication);
+        String user = authentication != null ? authentication.getName() : "anonymous";
         try {
-            CompiledSimModel compiled = modelService.compilePath(canonical);
-            Map<String, Object> request = body != null ? new LinkedHashMap<>(body) : new LinkedHashMap<>();
-            request.put("_compiledModel", compiled);
-            return OptimizerApi.submitPlan(request);
+            // Enqueue only — long GRID/GA/CMA-ES runs use sim_experiment cancel/heartbeat like MC/CRN.
+            return experimentDesignService.queueOptimizer(
+                    canonical,
+                    body != null ? body : Map.of(),
+                    user
+            );
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }

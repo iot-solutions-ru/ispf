@@ -17,7 +17,7 @@ public final class ExperimentSpec {
     private final int maxReplications;
     private final List<String> kpiNames;
     private final List<ExperimentFactor> factors;
-    /** When true, Monte Carlo / CRN paired replications fan out on {@link java.util.concurrent.ForkJoinPool#commonPool()}. */
+    /** When true, Monte Carlo / CRN paired replications fan out on {@link ExperimentParallelism#pool()}. */
     private final boolean useParallel;
 
     private ExperimentSpec(Builder b) {

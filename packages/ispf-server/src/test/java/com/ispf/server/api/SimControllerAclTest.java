@@ -253,6 +253,7 @@ class SimControllerAclTest {
     void optimizerRequiresModelPathAndWrite() {
         denyWrite(CLOSED);
         assertForbidden(() -> controller.optimizerPlan(Map.of("modelPath", CLOSED, "method", "GRID"), operator));
+        verify(experimentDesignService, never()).queueOptimizer(any(), any(), any());
         verify(modelService, never()).compilePath(any());
     }
 

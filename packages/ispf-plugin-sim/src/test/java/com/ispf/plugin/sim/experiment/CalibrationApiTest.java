@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CalibrationApiTest {
 
@@ -52,5 +53,15 @@ class CalibrationApiTest {
         ));
         assertThat(out.get("status")).isNotEqualTo("STUB");
         assertThat(out.get("fittedParams")).isInstanceOf(Map.class);
+    }
+
+    @Test
+    void fromMapRejectsNonNumericSamples() {
+        assertThatThrownBy(() -> CalibrationApi.CalibrationRequest.fromMap(Map.of(
+                "distribution", "normal",
+                "samples", List.of(1.0, "bad", 3.0)
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("samples must be numbers");
     }
 }

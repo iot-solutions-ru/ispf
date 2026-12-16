@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -21,7 +21,7 @@ import java.util.function.Function;
  * Pure Java — callable without Spring.
  *
  * <p>When {@link ExperimentSpec#useParallel()} is true, replications fan out on
- * {@link ForkJoinPool#commonPool()} (in-JVM only; not a cluster scheduler). Cancel is cooperative:
+ * {@link ExperimentParallelism#pool()} (in-JVM only; not a cluster scheduler). Cancel is cooperative:
  * pending tasks check the flag before starting; in-flight replications see the same
  * {@link AtomicBoolean}.</p>
  */
@@ -101,8 +101,8 @@ public final class ExperimentRunner {
     }
 
     /**
-     * Parallel FIXED: submit all replications to the common pool.
-     * Parallel CI_HALFWIDTH: run in batches of common-pool parallelism, stop when half-width met.
+     * Parallel FIXED: submit all replications to {@link ExperimentParallelism#pool()}.
+     * Parallel CI_HALFWIDTH: run in batches of pool parallelism, stop when half-width met.
      */
     private MonteCarloResult runMonteCarloParallel(
             ExperimentSpec spec,
@@ -127,7 +127,7 @@ public final class ExperimentRunner {
     ) {
         int total = spec.maxReplications();
         List<Future<ReplicationOutcome>> futures = new ArrayList<>(total);
-        ForkJoinPool pool = ForkJoinPool.commonPool();
+        ExecutorService pool = ExperimentParallelism.pool();
         for (int i = 0; i < total; i++) {
             final int index = i;
             futures.add(pool.submit(() -> {
@@ -200,8 +200,8 @@ public final class ExperimentRunner {
         boolean stoppedEarly = false;
         boolean cancelled = false;
         int nextIndex = 0;
-        int batchSize = Math.max(1, ForkJoinPool.getCommonPoolParallelism());
-        ForkJoinPool pool = ForkJoinPool.commonPool();
+        int batchSize = Math.max(1, ExperimentParallelism.parallelism());
+        ExecutorService pool = ExperimentParallelism.pool();
 
         while (nextIndex < spec.maxReplications()) {
             if (cancel.get()) {
@@ -402,7 +402,7 @@ public final class ExperimentRunner {
             long salt,
             AtomicBoolean cancel
     ) {
-        ForkJoinPool pool = ForkJoinPool.commonPool();
+        ExecutorService pool = ExperimentParallelism.pool();
         List<Future<CrnPairOutcome>> futures = new ArrayList<>(reps);
         for (int i = 0; i < reps; i++) {
             final int index = i;
@@ -481,7 +481,7 @@ public final class ExperimentRunner {
         } else {
             keys = new LinkedHashSet<>(firstResult.kpi().keySet());
         }
-        if (spec.stopRule() == StopRule.CI_HALFWIDTH && spec.primaryKpi() != null && !spec.primaryKpi().isBlank()) {
+        if (spec.primaryKpi() != null && !spec.primaryKpi().isBlank()) {
             keys.add(spec.primaryKpi());
         }
         return keys;

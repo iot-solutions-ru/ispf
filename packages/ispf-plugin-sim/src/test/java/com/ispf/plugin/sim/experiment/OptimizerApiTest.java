@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OptimizerApiTest {
 
@@ -86,6 +87,66 @@ class OptimizerApiTest {
         assertThat(result.status()).isEqualTo("COMPLETED");
         assertThat(result.method()).isEqualTo("CMA_ES");
         assertThat(result.note()).containsIgnoringCase("diagonal");
+    }
+
+    @Test
+    void fromMapRejectsMissingContinuousBoundMax() {
+        Map<String, Object> bound = new LinkedHashMap<>();
+        bound.put("parameterName", "serversCount");
+        bound.put("min", 1.0);
+        assertThatThrownBy(() -> OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GA",
+                "continuousBounds", List.of(bound)
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("min and max");
+    }
+
+    @Test
+    void cartesianRejectsOversizeGridBeforeAllocating() {
+        List<Double> levels = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            levels.add((double) i);
+        }
+        // 100×100 = 10_000 > MAX_GRID_CELLS — must fail before allocating the product.
+        CompiledSimModel model = compileMm(1, 0.5, 1.0, 2_000);
+        OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GRID",
+                "primaryKpi", "sojourn.mean",
+                "replicationsPerCandidate", 1,
+                "factors", List.of(
+                        Map.of("parameterName", "serversCount", "levels", levels),
+                        Map.of("parameterName", "unused", "levels", levels)
+                )
+        ));
+        assertThatThrownBy(() -> OptimizerApi.optimize(model, request, new AtomicBoolean(false)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("GRID cell count");
+    }
+
+    @Test
+    void populationSizeIsCapped() {
+        OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GA",
+                "populationSize", 50_000,
+                "continuousBounds", List.of(Map.of(
+                        "parameterName", "serversCount",
+                        "min", 1.0,
+                        "max", 3.0
+                ))
+        ));
+        assertThat(request.populationSize()).isEqualTo(OptimizerApi.MAX_POPULATION_SIZE);
+    }
+
+    @Test
+    void primaryKpiIsIncludedInKpiNames() {
+        OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GRID",
+                "primaryKpi", "sojourn.mean",
+                "kpiNames", List.of("departures"),
+                "factors", List.of(Map.of("parameterName", "serversCount", "levels", List.of(1.0, 2.0)))
+        ));
+        assertThat(request.experimentSpec().kpiNames()).contains("departures", "sojourn.mean");
     }
 
     private static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {

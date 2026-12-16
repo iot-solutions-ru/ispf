@@ -28,6 +28,7 @@ public final class OptimizerApi {
 
     public static final int MAX_GRID_CELLS = 2_000;
     public static final int MAX_EVALUATIONS = 500;
+    public static final int MAX_POPULATION_SIZE = 200;
     public static final int DEFAULT_REPLICATIONS = 5;
 
     private OptimizerApi() {
@@ -88,14 +89,15 @@ public final class OptimizerApi {
             throw new IllegalArgumentException("GRID optimizer requires factors with levels");
         }
         List<Map<String, Double>> cells = cartesian(factors);
-        if (cells.size() > MAX_GRID_CELLS) {
-            throw new IllegalArgumentException(
-                    "GRID cell count " + cells.size() + " exceeds cap " + MAX_GRID_CELLS);
-        }
         List<CandidateEval> evaluated = new ArrayList<>();
         int evals = 0;
+        boolean truncated = false;
         for (Map<String, Double> cell : cells) {
-            if (cancel.get() || evals >= MAX_EVALUATIONS) {
+            if (cancel.get()) {
+                break;
+            }
+            if (evals >= MAX_EVALUATIONS) {
+                truncated = true;
                 break;
             }
             CandidateEval ev = evaluateCandidate(runner, request, objective, cell, cancel);
@@ -104,7 +106,7 @@ public final class OptimizerApi {
                 evals++;
             }
         }
-        return OptimizationResult.fromEvaluations("GRID", request, evaluated, cancel.get());
+        return OptimizationResult.fromEvaluations("GRID", request, evaluated, cancel.get(), truncated);
     }
 
     private static OptimizationResult runGenetic(
@@ -117,7 +119,7 @@ public final class OptimizerApi {
         if (bounds == null || bounds.isEmpty()) {
             throw new IllegalArgumentException("GA optimizer requires continuousBounds");
         }
-        int pop = Math.max(4, request.populationSize());
+        int pop = Math.max(4, Math.min(MAX_POPULATION_SIZE, request.populationSize()));
         int gens = Math.max(1, request.generations());
         double mutationRate = request.mutationRate() > 0 ? request.mutationRate() : 0.15;
         long rngSeed = request.searchSeed() != 0 ? request.searchSeed() : request.experimentSpec().baseSeed();
@@ -170,7 +172,8 @@ public final class OptimizerApi {
             }
             population = next;
         }
-        return OptimizationResult.fromEvaluations("GA", request, history, cancel.get());
+        boolean truncated = !cancel.get() && evals >= MAX_EVALUATIONS;
+        return OptimizationResult.fromEvaluations("GA", request, history, cancel.get(), truncated);
     }
 
     private static OptimizationResult runCmaEs(
@@ -184,7 +187,10 @@ public final class OptimizerApi {
             throw new IllegalArgumentException("CMA_ES optimizer requires continuousBounds");
         }
         int dim = bounds.size();
-        int lambda = Math.max(4, request.populationSize() > 0 ? request.populationSize() : 4 + (int) Math.floor(3 * Math.log(dim)));
+        int requestedLambda = request.populationSize() > 0
+                ? request.populationSize()
+                : 4 + (int) Math.floor(3 * Math.log(dim));
+        int lambda = Math.max(4, Math.min(MAX_POPULATION_SIZE, requestedLambda));
         int mu = Math.max(1, lambda / 2);
         int gens = Math.max(1, request.generations());
         long rngSeed = request.searchSeed() != 0 ? request.searchSeed() : request.experimentSpec().baseSeed();
@@ -249,7 +255,8 @@ public final class OptimizerApi {
                 mean[d] = clamp(newMean[d], bounds.get(d));
             }
         }
-        return OptimizationResult.fromEvaluations("CMA_ES", request, history, cancel.get());
+        boolean truncated = !cancel.get() && evals >= MAX_EVALUATIONS;
+        return OptimizationResult.fromEvaluations("CMA_ES", request, history, cancel.get(), truncated);
     }
 
     private static CandidateEval evaluateCandidate(
@@ -272,10 +279,27 @@ public final class OptimizerApi {
     }
 
     private static List<Map<String, Double>> cartesian(List<ExperimentFactor> factors) {
-        List<Map<String, Double>> out = new ArrayList<>();
+        long product = 1L;
+        for (ExperimentFactor factor : factors) {
+            int levels = factor.levels().size();
+            if (levels < 1) {
+                throw new IllegalArgumentException(
+                        "GRID factor " + factor.parameterName() + " requires at least one level");
+            }
+            if (product > (long) MAX_GRID_CELLS / levels) {
+                throw new IllegalArgumentException(
+                        "GRID cell count exceeds cap " + MAX_GRID_CELLS);
+            }
+            product *= levels;
+        }
+        if (product > MAX_GRID_CELLS) {
+            throw new IllegalArgumentException(
+                    "GRID cell count " + product + " exceeds cap " + MAX_GRID_CELLS);
+        }
+        List<Map<String, Double>> out = new ArrayList<>((int) product);
         out.add(new LinkedHashMap<>());
         for (ExperimentFactor factor : factors) {
-            List<Map<String, Double>> next = new ArrayList<>();
+            List<Map<String, Double>> next = new ArrayList<>(out.size() * factor.levels().size());
             for (Map<String, Double> prefix : out) {
                 for (double level : factor.levels()) {
                     Map<String, Double> cell = new LinkedHashMap<>(prefix);
@@ -284,9 +308,6 @@ public final class OptimizerApi {
                 }
             }
             out = next;
-            if (out.size() > MAX_GRID_CELLS) {
-                return out;
-            }
         }
         return out;
     }
@@ -413,9 +434,15 @@ public final class OptimizerApi {
             reps = Math.max(1, Math.min(reps, 200));
             long baseSeed = longVal(raw.get("baseSeed"), System.currentTimeMillis());
             boolean useParallel = boolVal(raw.get("useParallel"), false);
-            List<String> kpiNames = null;
+            List<String> kpiNames = new ArrayList<>();
             if (raw.get("kpiNames") instanceof List<?> names) {
-                kpiNames = names.stream().map(String::valueOf).toList();
+                for (Object name : names) {
+                    kpiNames.add(String.valueOf(name));
+                }
+            }
+            // Always record the objective KPI so FIXED-stop Monte Carlo does not drop it.
+            if (!kpiNames.contains(primaryKpi)) {
+                kpiNames.add(primaryKpi);
             }
             Map<String, Double> baseParams = doubleMap(raw.get("baseParams"));
             ExperimentSpec spec = ExperimentSpec.builder()
@@ -440,9 +467,15 @@ public final class OptimizerApi {
                         }
                         Object levels = fm.get("levels");
                         if (pname != null && levels instanceof List<?> lv) {
-                            factors.add(new ExperimentFactor(
-                                    pname,
-                                    lv.stream().map(v -> ((Number) v).doubleValue()).toList()));
+                            List<Double> parsedLevels = new ArrayList<>();
+                            for (Object v : lv) {
+                                if (!(v instanceof Number n)) {
+                                    throw new IllegalArgumentException(
+                                            "GRID factor levels must be numbers for " + pname);
+                                }
+                                parsedLevels.add(n.doubleValue());
+                            }
+                            factors.add(new ExperimentFactor(pname, parsedLevels));
                         }
                     }
                 }
@@ -456,13 +489,19 @@ public final class OptimizerApi {
                         if (pname == null) {
                             pname = stringVal(bm.get("name"));
                         }
-                        double min = ((Number) bm.get("min")).doubleValue();
-                        double max = ((Number) bm.get("max")).doubleValue();
-                        bounds.add(new ContinuousBound(pname, min, max));
+                        Object minObj = bm.get("min");
+                        Object maxObj = bm.get("max");
+                        if (!(minObj instanceof Number minNum) || !(maxObj instanceof Number maxNum)) {
+                            throw new IllegalArgumentException(
+                                    "continuousBounds require numeric min and max"
+                                            + (pname != null ? " for " + pname : ""));
+                        }
+                        bounds.add(new ContinuousBound(pname, minNum.doubleValue(), maxNum.doubleValue()));
                     }
                 }
             }
 
+            int populationSize = Math.max(0, Math.min(MAX_POPULATION_SIZE, intVal(raw.get("populationSize"), 12)));
             return new OptimizationRequest(
                     method,
                     sense,
@@ -471,7 +510,7 @@ public final class OptimizerApi {
                     spec,
                     factors,
                     bounds,
-                    intVal(raw.get("populationSize"), 12),
+                    populationSize,
                     intVal(raw.get("generations"), 8),
                     doubleVal(raw.get("mutationRate"), 0.15),
                     longVal(raw.get("searchSeed"), baseSeed)
@@ -492,6 +531,7 @@ public final class OptimizerApi {
             double bestObjective,
             int evaluations,
             boolean cancelled,
+            boolean truncated,
             List<Map<String, Object>> topCandidates,
             String note
     ) {
@@ -499,7 +539,8 @@ public final class OptimizerApi {
                 String method,
                 OptimizationRequest request,
                 List<CandidateEval> evaluated,
-                boolean cancelled
+                boolean cancelled,
+                boolean truncated
         ) {
             boolean minimize = request.sense() == Sense.MINIMIZE;
             List<CandidateEval> sorted = new ArrayList<>(evaluated);
@@ -525,8 +566,13 @@ public final class OptimizerApi {
                 case "CMA_ES" -> "Basic diagonal CMA-ES for continuous params — lab-quality, not Hansen full CMA-ES.";
                 default -> "Discrete/grid enumeration of factor levels.";
             };
+            if (truncated && !cancelled) {
+                note = note + " Search stopped at evaluation cap (" + MAX_EVALUATIONS
+                        + "); result is partial, not a full search.";
+            }
+            String status = cancelled ? "CANCELLED" : (truncated ? "TRUNCATED" : "COMPLETED");
             return new OptimizationResult(
-                    cancelled ? "CANCELLED" : "COMPLETED",
+                    status,
                     method,
                     minimize,
                     request.primaryKpi(),
@@ -535,6 +581,7 @@ public final class OptimizerApi {
                     best != null ? best.objectiveValue() : Double.NaN,
                     evaluated.size(),
                     cancelled,
+                    truncated && !cancelled,
                     top,
                     note
             );
@@ -553,6 +600,7 @@ public final class OptimizerApi {
             out.put("bestObjective", bestObjective);
             out.put("evaluations", evaluations);
             out.put("cancelled", cancelled);
+            out.put("truncated", truncated);
             out.put("topCandidates", topCandidates);
             out.put("note", note);
             return out;

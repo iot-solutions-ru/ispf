@@ -25,6 +25,7 @@ class SimExperimentDesignServiceSpecTest {
                 .maxReplications(3)
                 .kpiNames(List.of("sojourn.mean"))
                 .factors(List.of(new ExperimentFactor("serversCount", List.of(1.0, 2.0))))
+                .useParallel(true)
                 .build();
         Map<String, Object> plan = new LinkedHashMap<>();
         plan.put("spec", SimExperimentDesignService.specToMap(original));
@@ -38,6 +39,27 @@ class SimExperimentDesignServiceSpecTest {
         assertThat(restored.baseParams()).isEqualTo(original.baseParams());
         assertThat(restored.baseSeed()).isEqualTo(original.baseSeed());
         assertThat(restored.factors()).hasSize(1);
+        assertThat(restored.useParallel()).isTrue();
+    }
+
+    @Test
+    void useParallelRoundTripsFalseWhenOmittedAndTrueWhenSet() {
+        ExperimentSpec without = ExperimentSpec.builder()
+                .minReplications(2)
+                .maxReplications(2)
+                .build();
+        ExperimentSpec restoredWithout = SimExperimentDesignService.specFromPlan(
+                Map.of("spec", SimExperimentDesignService.specToMap(without)));
+        assertThat(restoredWithout.useParallel()).isFalse();
+
+        ExperimentSpec with = ExperimentSpec.builder()
+                .minReplications(2)
+                .maxReplications(2)
+                .useParallel(true)
+                .build();
+        ExperimentSpec restoredWith = SimExperimentDesignService.specFromPlan(
+                Map.of("spec", SimExperimentDesignService.specToMap(with)));
+        assertThat(restoredWith.useParallel()).isTrue();
     }
 
     @Test

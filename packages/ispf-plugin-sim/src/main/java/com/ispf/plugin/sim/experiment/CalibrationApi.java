@@ -261,7 +261,18 @@ public final class CalibrationApi {
             DistributionKind kind = DistributionKind.parse(stringVal(raw.get("distribution")));
             List<Double> samples = null;
             if (raw.get("samples") instanceof List<?> list) {
-                samples = list.stream().map(v -> ((Number) v).doubleValue()).toList();
+                samples = new ArrayList<>(list.size());
+                for (Object v : list) {
+                    if (!(v instanceof Number n)) {
+                        throw new IllegalArgumentException(
+                                "samples must be numbers (got "
+                                        + (v == null ? "null" : v.getClass().getSimpleName())
+                                        + ")");
+                    }
+                    samples.add(n.doubleValue());
+                }
+            } else if (raw.get("samples") != null) {
+                throw new IllegalArgumentException("samples must be a list of numbers");
             }
             List<String> paramsToFit = null;
             if (raw.get("paramsToFit") instanceof List<?> list) {
