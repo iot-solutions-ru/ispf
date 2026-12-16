@@ -163,9 +163,11 @@ class DesCrossCheckTest {
     /**
      * Independent reference-engine seed for index {@code i}.
      * Distinct from {@link #ispfSeed(int)} so cross-checks cannot share a draw schedule.
+     * Masked to non-negative 31 bits so SimPy/Salabim/JaamSim CLI and
+     * {@code GlobalSubstreamSeed} parsers accept the value uniformly.
      */
     static long refSeed(int i) {
-        return ispfSeed(i) ^ REF_SEED_SALT;
+        return (ispfSeed(i) ^ REF_SEED_SALT) & 0x7fff_ffffL;
     }
 
     @SuppressWarnings("unchecked")

@@ -61,7 +61,8 @@ class JaamSimDesCrossCheckTest {
 
         for (int i = 0; i < SEEDS; i++) {
             long ispfSeed = SEED0 + i;
-            long refSeed = ispfSeed ^ REF_SEED_SALT;
+            // Non-negative 31-bit: JaamSim GlobalSubstreamSeed rejects signed 64-bit values.
+            long refSeed = (ispfSeed ^ REF_SEED_SALT) & 0x7fff_ffffL;
             SimResults r = compiled.run(ispfSeed, Map.of(), Map.of(), new AtomicBoolean(false));
             ispf.add(r.kpi().getOrDefault("sojourn.mean", Double.NaN));
 
