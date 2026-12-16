@@ -587,8 +587,12 @@ public final class Replication {
         }
         Entity lead = batch.getFirst();
         double tons = 0;
+        boolean anyTons = false;
         for (Entity e : batch) {
-            tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
+            if (e.get("tons") instanceof Number n) {
+                anyTons = true;
+                tons += n.doubleValue();
+            }
             if (e != lead) {
                 releaseEntityResource(e, ctx, now);
                 releaseMoveHeld(e, ctx, now);
@@ -596,7 +600,10 @@ public final class Replication {
             }
         }
         updateInSystem(ctx, now);
-        lead.set("tons", tons);
+        // Only set when cargo was present — Store treats missing tons as 1.0, not 0.
+        if (anyTons) {
+            lead.set("tons", tons);
+        }
         lead.set("batchSize", batch.size());
         lead.set("assembled", true);
         enter(resolveNext(block, lead, ctx, now), lead, ctx, now);
@@ -1057,8 +1064,12 @@ public final class Replication {
             }
             Entity lead = batch.getFirst();
             double tons = 0;
+            boolean anyTons = false;
             for (Entity e : batch) {
-                tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
+                if (e.get("tons") instanceof Number n) {
+                    anyTons = true;
+                    tons += n.doubleValue();
+                }
                 if (e != lead) {
                     // Followers may still hold Seize / moveHeld units — release before dispose.
                     releaseEntityResource(e, ctx, now);
@@ -1067,7 +1078,10 @@ public final class Replication {
                 }
             }
             updateInSystem(ctx, now);
-            lead.set("tons", tons);
+            // Only set when cargo was present — Store treats missing tons as 1.0, not 0.
+            if (anyTons) {
+                lead.set("tons", tons);
+            }
             lead.set("batchSize", batch.size());
             lead.set("trailers", batch.size());
             lead.set("transporterBatched", true);

@@ -181,5 +181,12 @@ class TransporterTrailerCapTest {
         // Even with trailers=9 default, batching still requires 2 physical entities; run must complete.
         SimResults r = new SimModelCompiler().compile(doc).run(5L, Map.of(), Map.of(), new AtomicBoolean(false));
         assertThat(r.kpi().getOrDefault("departures", 0.0)).isGreaterThan(0);
+        // No agent tons → lead must not get tons=0 (Store would then treat the batch as weightless).
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> entities = (List<Map<String, Object>>) r.entityStats().get("entities");
+        assertThat(entities).isNotEmpty();
+        assertThat(entities.stream().noneMatch(row ->
+                row.get("tons") instanceof Number n && n.doubleValue() == 0.0
+        )).as("absent cargo must stay absent, not become 0").isTrue();
     }
 }
