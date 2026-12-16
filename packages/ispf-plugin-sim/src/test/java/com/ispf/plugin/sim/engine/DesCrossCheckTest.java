@@ -1,6 +1,7 @@
 package com.ispf.plugin.sim.engine;
 
 import com.ispf.plugin.sim.model.SimModelCompiler;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -215,15 +216,25 @@ class DesCrossCheckTest {
                 .isLessThanOrEqualTo(KS_D_MAX);
     }
 
+    /**
+     * In CI ({@code ISPF_DES_CROSSCHECK=1} or {@code CI=true}) missing packages FAIL.
+     * Locally without the env flag, missing packages skip so {@code ./gradlew test} stays green.
+     */
     private static void requirePackage(String pkg) throws Exception {
         ProcessBuilder pb = new ProcessBuilder("python3", "-c", "import " + pkg);
         pb.redirectErrorStream(true);
         Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int code = p.waitFor();
-        assertThat(code)
-                .as("%s must be installed in CI (pip install); import failed: %s", pkg, out.trim())
-                .isEqualTo(0);
+        boolean require = "1".equals(System.getenv("ISPF_DES_CROSSCHECK"))
+                || "true".equalsIgnoreCase(System.getenv("CI"));
+        if (code != 0) {
+            Assumptions.assumeTrue(require,
+                    () -> pkg + " not installed; set ISPF_DES_CROSSCHECK=1 to require (CI installs via pip)");
+            assertThat(code)
+                    .as("%s must be installed in CI (pip install); import failed: %s", pkg, out.trim())
+                    .isEqualTo(0);
+        }
     }
 
     private static JsonNode runPython(List<String> cmd) throws Exception {

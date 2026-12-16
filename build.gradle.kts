@@ -477,6 +477,7 @@ val prFastBackendTestTasks = listOf(
     ":packages:ispf-server-workflow:test",
     ":packages:ispf-plugin-blueprint:test",
     ":packages:ispf-plugin-workflow:test",
+    ":packages:ispf-plugin-sim:test",
     ":packages:ispf-server:test",
     ":packages:ispf-ai-agent:test",
 )

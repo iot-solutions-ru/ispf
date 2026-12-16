@@ -100,7 +100,13 @@ class AbsorbedFollowerPassportTest {
         @SuppressWarnings("unchecked")
         Map<String, Number> live = (Map<String, Number>) r.entityStats().get("liveByType");
         int liveParts = live == null ? 0 : live.getOrDefault("Part", 0).intValue();
-        assertThat(liveParts).as("no live leftovers after flush").isZero();
+        // Summary is snapshotted before passport flush so liveByType reflects horizon leftovers.
+        assertThat(liveParts).as("liveByType keeps the incomplete Combine waiter at horizon").isEqualTo(1);
+        assertThat(passports.stream()
+                .filter(row -> "horizon_flush".equals(row.get("disposition")))
+                .map(row -> ((Number) row.get("departTick")).longValue())
+                .findFirst())
+                .hasValue(10L);
     }
 
     @Test

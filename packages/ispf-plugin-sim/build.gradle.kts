@@ -13,11 +13,16 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform {
-        // 2M-event calendar / DES microbench — keep out of pr-fast; run with -PincludeTags=benchmark
-        if (project.hasProperty("includeTags") && project.property("includeTags") == "benchmark") {
-            includeTags("benchmark")
-        } else {
-            excludeTags("benchmark")
+        // Microbench / JaamSim jar download — keep out of pr-fast.
+        // Run with -PincludeTags=benchmark or -PincludeTags=jaamsim.
+        val include = project.findProperty("includeTags")?.toString()
+        when (include) {
+            "benchmark" -> includeTags("benchmark")
+            "jaamsim" -> includeTags("jaamsim")
+            else -> {
+                excludeTags("benchmark")
+                excludeTags("jaamsim")
+            }
         }
     }
 }

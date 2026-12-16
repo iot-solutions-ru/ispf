@@ -156,15 +156,35 @@ public final class Replication {
             }
         }
 
-        // Incomplete Batch/Combine/Assembler/Transporter queues + any other live entities
-        // (Seize/Hold/Store waiters): passport leftovers at horizon for Excel/DB export.
-        flushIncompleteCombineQueues(ctx, now);
-        flushLiveEntitiesAtHorizon(ctx, now);
+        // Snapshot summary stats at the end of the event loop BEFORE passport flush.
+        // Flush must not release pools / grant waiters (that would observeQueueWait and
+        // resume blocks after the horizon, distorting queue/live/KPI).
+        Map<String, Integer> liveAtEnd = entities.liveByType();
+        Map<String, Integer> disposedAtEnd = entities.disposedByType();
+        Map<String, Double> resourceUtilAtEnd = new LinkedHashMap<>();
+        Map<String, Double> resourceQueueAtEnd = new LinkedHashMap<>();
+        for (var e : pools.entrySet()) {
+            resourceUtilAtEnd.put(e.getKey(), e.getValue().utilization(now));
+            resourceQueueAtEnd.put(e.getKey(), (double) e.getValue().queueLength());
+        }
+        Map<String, Double> kpi = stats.kpiMap(now);
+        kpi.put("horizonTicks", (double) now);
+        for (var e : resourceUtilAtEnd.entrySet()) {
+            kpi.put("util." + e.getKey(), e.getValue());
+        }
+        Map<String, Object> statisticsAtEnd = stats.snapshot(now);
+
+        boolean wasCancelled = cancelled.get();
+        long flushTick = wasCancelled ? now : Math.max(now, horizon);
+        String flushDisposition = wasCancelled ? "cancelled" : "horizon_flush";
+        // Passport-only: no releaseEntityResource / releaseMoveHeld (no grantWaiters).
+        flushIncompleteCombineQueues(ctx, flushTick, flushDisposition);
+        flushLiveEntitiesAtHorizon(ctx, flushTick, flushDisposition);
 
         Map<String, Object> entityStats = new LinkedHashMap<>();
         entityStats.put("createdByType", entities.createdByType());
-        entityStats.put("disposedByType", entities.disposedByType());
-        entityStats.put("liveByType", entities.liveByType());
+        entityStats.put("disposedByType", disposedAtEnd);
+        entityStats.put("liveByType", liveAtEnd);
         entityStats.put("entities", List.copyOf(entityPassports));
         // Cap persisted zone playback for DB/Excel (full in-memory trace stays on SimResults).
         int zoneCap = Math.min(zoneTrace.size(), 5_000);
@@ -173,21 +193,17 @@ public final class Replication {
         if (weather != null) {
             entityStats.put("weather.final", weather.state());
         }
-        for (var e : pools.entrySet()) {
-            entityStats.put("resource." + e.getKey() + ".util", e.getValue().utilization(now));
-            entityStats.put("resource." + e.getKey() + ".queue", (double) e.getValue().queueLength());
+        for (var e : resourceUtilAtEnd.entrySet()) {
+            entityStats.put("resource." + e.getKey() + ".util", e.getValue());
+        }
+        for (var e : resourceQueueAtEnd.entrySet()) {
+            entityStats.put("resource." + e.getKey() + ".queue", e.getValue());
         }
         for (var e : storeTons.entrySet()) {
             entityStats.put("store." + e.getKey() + ".tons", e.getValue());
         }
 
-        Map<String, Double> kpi = stats.kpiMap(now);
-        kpi.put("horizonTicks", (double) now);
-        for (var e : pools.entrySet()) {
-            kpi.put("util." + e.getKey(), e.getValue().utilization(now));
-        }
-
-        return new SimResults(seed, now, stats.eventsProcessed(), kpi, stats.snapshot(now), entityStats, zoneTrace,
+        return new SimResults(seed, now, stats.eventsProcessed(), kpi, statisticsAtEnd, entityStats, zoneTrace,
                 model.modelSha256());
     }
 
@@ -536,8 +552,12 @@ public final class Replication {
         ctx.entityPassports.add(row);
     }
 
-    /** Passport entities still waiting in incomplete combine/batch/transporter queues at horizon. */
-    private void flushIncompleteCombineQueues(Ctx ctx, long now) {
+    /**
+     * Passport entities still waiting in incomplete combine/batch/transporter queues.
+     * Does <strong>not</strong> release seized resources — the run is over; releasing would
+     * {@code grantWaiters} and resume blocks after the horizon.
+     */
+    private void flushIncompleteCombineQueues(Ctx ctx, long flushTick, String disposition) {
         for (var e : ctx.combineQueues.entrySet()) {
             Deque<Integer> q = e.getValue();
             if (q == null || q.isEmpty()) {
@@ -551,30 +571,28 @@ public final class Replication {
                 if (ent == null || ent.isDisposed()) {
                     continue;
                 }
-                releaseEntityResource(ent, ctx, now);
-                releaseMoveHeld(ent, ctx, now);
-                double sojourn = (now - ent.createdTick()) / model.ticksPerMinute();
-                writePassport(ent, ctx, now, zone, "horizon_flush", null, sojourn);
-                recordZone(ctx, now, ent, zone, "horizon_flush");
+                double sojourn = (flushTick - ent.createdTick()) / model.ticksPerMinute();
+                writePassport(ent, ctx, flushTick, zone, disposition, null, sojourn);
+                recordZone(ctx, flushTick, ent, zone, disposition);
                 ctx.entities.dispose(ent);
             }
         }
-        updateInSystem(ctx, now);
     }
 
-    /** Passport any remaining live entities (resource/hold waiters, in-transit) at horizon. */
-    private void flushLiveEntitiesAtHorizon(Ctx ctx, long now) {
+    /**
+     * Passport any remaining live entities (resource/hold waiters, in-transit).
+     * Passport + dispose only — no pool release / grantWaiters.
+     */
+    private void flushLiveEntitiesAtHorizon(Ctx ctx, long flushTick, String disposition) {
         for (Entity ent : ctx.entities.liveSnapshot()) {
             if (ent == null || ent.isDisposed()) {
                 continue;
             }
-            releaseEntityResource(ent, ctx, now);
-            releaseMoveHeld(ent, ctx, now);
             Object wb = ent.get("waitingBlock");
             String zone = wb != null ? String.valueOf(wb) : "horizon";
-            double sojourn = (now - ent.createdTick()) / model.ticksPerMinute();
-            writePassport(ent, ctx, now, zone, "horizon_flush", null, sojourn);
-            recordZone(ctx, now, ent, zone, "horizon_flush");
+            double sojourn = (flushTick - ent.createdTick()) / model.ticksPerMinute();
+            writePassport(ent, ctx, flushTick, zone, disposition, null, sojourn);
+            recordZone(ctx, flushTick, ent, zone, disposition);
             ctx.entities.dispose(ent);
         }
         for (Deque<Integer> q : ctx.combineQueues.values()) {
@@ -582,7 +600,6 @@ public final class Replication {
                 q.clear();
             }
         }
-        updateInSystem(ctx, now);
     }
 
     private void holdOrGate(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {

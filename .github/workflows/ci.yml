@@ -187,6 +187,8 @@ jobs:
           ISPF_DRIVER_PACKS_PREBUILT: ${{ steps.driver-packs-cache.outputs.cache-hit }}
           # Soften SpringBootTest JVM churn vs forkEvery=1 (~1h); raise to 1 if flakes return.
           ISPF_TEST_FORK_EVERY: "5"
+          # Require SimPy/Salabim DES cross-check (installed above); local runs skip without this.
+          ISPF_DES_CROSSCHECK: "1"
         run: >
           bash tools/ci/gradlew-retry.sh
           testPrFast

@@ -10,7 +10,7 @@ backend job only.
 |--------|--------|
 | SimPy | Required in CI — five §5 models + M/M/1; Welch + 95% CI on seed-mean W; two-sample KS on sojourn samples |
 | Salabim | Required in CI — same five §5 models + M/M/1 (same gates) |
-| JaamSim | Headless **probe only** (`JaamSimHeadlessProbeTest`). Default `Main-Class: com.jaamsim.ui.GUIFrame` throws `java.awt.HeadlessException` at `GUIFrame.main` under `-Djava.awt.headless=true` (calls `Toolkit.getScreenSize()`). Non-GUI path `-headless -batch <cfg>` exits 0 on JaamSim v2026-09. **Not** wired into §5 KPI parity: no Maven Central artifact (~19 MB GitHub release JAR), no stable JSON KPI contract for the five models. Override jar with `-Dispf.jaamsim.jar=/path/to/JaamSim2026-09.jar`. |
+| JaamSim | Headless **probe only** (`JaamSimHeadlessProbeTest`, tag `jaamsim`, run `-PincludeTags=jaamsim`). Default `Main-Class: com.jaamsim.ui.GUIFrame` throws `java.awt.HeadlessException` at `GUIFrame.main` under `-Djava.awt.headless=true` (calls `Toolkit.getScreenSize()`). Non-GUI path `-headless -batch <cfg>` exits 0 on JaamSim v2026-09. **Not** wired into §5 KPI parity / pr-fast: no Maven Central artifact (~19 MB GitHub release JAR), no stable JSON KPI contract for the five models. Override jar with `-Dispf.jaamsim.jar=/path/to/JaamSim2026-09.jar`. |
 
 ## Scripts
 

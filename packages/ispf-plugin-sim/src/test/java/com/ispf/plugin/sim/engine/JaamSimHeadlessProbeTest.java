@@ -1,5 +1,6 @@
 package com.ispf.plugin.sim.engine;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -27,7 +28,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * DesCrossCheckTest does <strong>not</strong> claim JaamSim KPI parity: no stable JSON KPI
  * contract for the five §5 models, and the jar is too large to treat as a default pr-fast
  * dependency. Pin: JaamSim v2026-09.
+ * <p>
+ * Tagged {@code jaamsim} — excluded from default {@code test} / pr-fast (19 MB download).
+ * Run with {@code -PincludeTags=jaamsim}. Concrete GUI failure is also documented in
+ * {@code reference/README.md}.
  */
+@Tag("jaamsim")
 class JaamSimHeadlessProbeTest {
 
     private static final String VERSION = "2026-09";
