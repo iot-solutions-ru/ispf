@@ -87,7 +87,7 @@ public final class RollingHorizonRunner {
             SimResults sim = replication.run(seed, params, init, cancel, null, horizonMinutes);
             results.add(new WindowRunResult(i, plan.window(i), seed, sim, usedCarry));
             if (warmStart) {
-                carry = WarmStartState.fromResults(sim);
+                carry = WarmStartState.fromResults(sim, model.resourceCapacityParams());
             }
         }
         return List.copyOf(results);

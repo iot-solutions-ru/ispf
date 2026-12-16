@@ -1,6 +1,7 @@
 package com.ispf.plugin.sim.twin;
 
 import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.plugin.sim.model.SimModelCompiler;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -316,6 +317,61 @@ class RollingHorizonPlanTest {
         assertThat(carryWins.initState()).containsEntry("yard", 100.0);
         assertThat(WarmStartCollisionMode.fromPreferLive(true)).isEqualTo(WarmStartCollisionMode.LIVE_WINS);
         assertThat(WarmStartCollisionMode.parse("LIVE_WINS")).isEqualTo(WarmStartCollisionMode.LIVE_WINS);
+    }
+
+    @Test
+    void warmStartExportsNamedResourceCapacityParamForReplication() throws Exception {
+        Map<String, Object> doc = MAPPER.readValue("""
+                {
+                  "format": "sim-model-v1",
+                  "id": "rh-warm-named-cap",
+                  "version": "0.0.1",
+                  "time": { "unit": "min", "horizon": "60m", "warmup": "0m" },
+                  "parameters": [ { "name": "craneCount", "default": 2 } ],
+                  "resources": [ { "id": "cranes", "capacity": "param.craneCount" } ],
+                  "distributions": [
+                    { "id": "arr", "type": "exponential", "mean": 100 },
+                    { "id": "svc", "type": "exponential", "mean": 1 }
+                  ],
+                  "init": { "map": [ { "target": "yard.tons", "value": 0 } ] },
+                  "flow": [
+                    { "id": "src", "block": "Source", "agent": "Truck", "interarrival": "dist.arr", "next": "svc" },
+                    { "id": "svc", "block": "Service", "seize": "cranes", "delay": "dist.svc", "next": "sink" },
+                    { "id": "sink", "block": "Sink" }
+                  ],
+                  "outputs": { "kpi": ["departures"] }
+                }
+                """, new tools.jackson.core.type.TypeReference<>() {
+        });
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        assertThat(model.resourceCapacityParams()).containsEntry("cranes", "craneCount");
+
+        SimResults first = model.run(1L, Map.of("craneCount", 7.0), Map.of(), null);
+        WarmStartState bare = WarmStartState.fromResults(first);
+        assertThat(bare.params()).containsEntry("cranesCount", 7.0);
+        assertThat(bare.params()).doesNotContainKey("craneCount");
+
+        WarmStartState named = WarmStartState.fromResults(first, model.resourceCapacityParams());
+        assertThat(named.params()).containsEntry("cranesCount", 7.0);
+        assertThat(named.params()).containsEntry("craneCount", 7.0);
+
+        // Default params still have craneCount=2; carry must overwrite via named key.
+        WarmStartState merged = named.mergeOverlay(Map.of("craneCount", 2.0), Map.of());
+        assertThat(merged.params()).containsEntry("craneCount", 7.0);
+
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, true);
+        List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
+                twoWindowsPlan(),
+                idx -> new LiveStateMapper.LiveStateRunInputs(
+                        Map.of("craneCount", idx == 0 ? 7.0 : 2.0),
+                        Map.of()
+                ),
+                new AtomicBoolean(false)
+        );
+        Number w1Cap = (Number) runs.get(1).results().entityStats().get("resource.cranes.capacity");
+        assertThat(w1Cap.doubleValue())
+                .as("window 1 must keep carried capacity 7, not live default 2")
+                .isEqualTo(7.0);
     }
 
     private static CompiledSimModel compileWarmYardModel() throws Exception {

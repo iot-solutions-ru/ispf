@@ -34,10 +34,24 @@ public final class WarmStartState {
     /**
      * Extracts store {@code store.<id>.tons} into init keys {@code <id>} and
      * {@code resource.<id>.capacity} into params {@code <id>Count}.
+     * Prefer {@link #fromResults(SimResults, Map)} when the model declares named
+     * {@code resourceCapacityParams} so Replication applies the carried capacity.
      */
     public static WarmStartState fromResults(SimResults results) {
+        return fromResults(results, Map.of());
+    }
+
+    /**
+     * Like {@link #fromResults(SimResults)}, and also writes each resource's capacity
+     * under its compiled named param (e.g. {@code craneCount}) when
+     * {@code resourceCapacityParams} maps {@code resourceId → paramName}.
+     * Replication prefers the named param over {@code {id}Count}, so warm-start must
+     * populate that key or later windows keep the model default / live capacity.
+     */
+    public static WarmStartState fromResults(SimResults results, Map<String, String> resourceCapacityParams) {
         Map<String, Object> init = new LinkedHashMap<>();
         Map<String, Double> params = new LinkedHashMap<>();
+        Map<String, String> named = resourceCapacityParams == null ? Map.of() : resourceCapacityParams;
         if (results == null || results.entityStats() == null) {
             return new WarmStartState(init, params);
         }
@@ -55,7 +69,12 @@ public final class WarmStartState {
             } else if (key.startsWith("resource.") && key.endsWith(".capacity")) {
                 String resourceId = key.substring("resource.".length(), key.length() - ".capacity".length());
                 if (!resourceId.isBlank()) {
-                    params.put(resourceId + "Count", n.doubleValue());
+                    double capacity = n.doubleValue();
+                    params.put(resourceId + "Count", capacity);
+                    String paramName = named.get(resourceId);
+                    if (paramName != null && !paramName.isBlank()) {
+                        params.put(paramName, capacity);
+                    }
                 }
             }
         }
