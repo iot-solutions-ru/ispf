@@ -1,3 +1,4 @@
+import { historyPoints } from "../utils/analytics/historyPoints";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchVariableHistory, fetchVariableHistoryAggregate } from "../api";
@@ -149,9 +150,7 @@ export function useVariableHistory(
         .map((item) => sampleToPoint(item.ts, item.avg as number, formatDate));
     }
     if (!isAggregateResponse(query.data) && query.data.samples.length > 0) {
-      return query.data.samples
-        .filter((sample) => sample.value != null && Number.isFinite(sample.value))
-        .map((sample) => sampleToPoint(sample.ts, sample.value as number, formatDate));
+      return historyPoints(query.data.samples, formatDate ?? ((ts) => new Date(ts).toLocaleString()));
     }
     return [] as TrendPoint[];
   }, [query.data, formatDate]);

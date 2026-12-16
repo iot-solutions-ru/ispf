@@ -26,6 +26,10 @@ public class HistorianCatchUpMetrics {
                         service -> (double) service.oldestAgeMillis()
                 )
                 .register(registry);
+        io.micrometer.core.instrument.FunctionCounter.builder("ispf.historian.dual_write.catchup.evicted_rows",
+                catchUp, HistorianRangeCatchUpService::evictedRows).register(registry);
+        Gauge.builder("ispf.historian.dual_write.catchup.malformed_rows_last_read",
+                catchUp, HistorianRangeCatchUpService::malformedRowsLastRead).register(registry);
         Gauge.builder("ispf.historian.dual_write.catchup.wal_bytes", catchUp, service -> (double) service.walBytes())
                 .register(registry);
     }

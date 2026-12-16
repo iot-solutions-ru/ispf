@@ -50,6 +50,22 @@ class TierRoutingVariableHistoryWriteStoreTest {
     }
 
     @Test
+    void asyncRetryDoesNotRepeatCommittedHotPartition() {
+        var metrics = mock(AutomationMetricsRecorder.class);
+        var writer = new VariableHistoryAsyncWriter(new com.ispf.server.config.VariableHistoryProperties(),
+                new VariableHistoryBatchPersister(router), metrics);
+        var recent = new com.ispf.server.persistence.entity.VariableSampleEntity();
+        recent.setSampledAt(Instant.now());
+        var aged = new com.ispf.server.persistence.entity.VariableSampleEntity();
+        aged.setSampledAt(Instant.now().minus(10, ChronoUnit.DAYS));
+        doThrow(new IllegalStateException("temporary")).doNothing().when(warmStore).appendBatch(anyList());
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(writer, "flushBatch", List.of(recent, aged));
+        verify(hotStore).appendBatch(List.of(VariableHistoryWriteRecord.fromEntity(recent)));
+        verify(warmStore, times(2)).appendBatch(List.of(VariableHistoryWriteRecord.fromEntity(aged)));
+        verify(metrics, times(2)).recordVariableHistoryFlushed(1);
+    }
+
+    @Test
     void routesRecentSamplesToHotStoreOnly() {
         Instant now = Instant.now();
         VariableHistoryWriteRecord recent = record(now.minus(1, ChronoUnit.HOURS), now);

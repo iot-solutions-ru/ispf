@@ -263,6 +263,66 @@ class HistorianRangeCatchUpServiceTest {
         assertEquals(List.of(1.0, 2.0), copied);
     }
 
+    @Test
+    void replayAfterPartialSuccessClosesAcknowledgedPrefixEvenAfterRestart() {
+        var ranges = new MergingRanges();
+        var wal = new HistorianSampleWal(dir, 1_000_000);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ClickHouseVariableHistorySecondaryWriteStore> secondary = mock(ObjectProvider.class);
+        var writer = mock(ClickHouseVariableHistorySecondaryWriteStore.class);
+        when(secondary.getIfAvailable()).thenReturn(writer);
+        org.mockito.Mockito.doNothing().doThrow(new IllegalStateException("temporary"))
+                .doNothing().when(writer).appendBatch(anyList());
+        var service = new HistorianRangeCatchUpService(wal, ranges, secondary);
+        int n = HistorianRangeCatchUpService.REPLAY_CHUNK;
+        service.noteSecondaryFailure(java.util.stream.IntStream.rangeClosed(0, n)
+                .mapToObj(i -> sampleAt(Instant.EPOCH.plusMillis(i), i)).toList());
+        assertEquals(n, service.replay());
+        assertEquals(Instant.EPOCH.plusMillis(n), ranges.list().getFirst().from());
+        var restarted = new HistorianRangeCatchUpService(new HistorianSampleWal(dir, 1_000_000), ranges, secondary);
+        assertEquals(1, restarted.replay());
+        assertTrue(ranges.list().isEmpty());
+        assertEquals(0, wal.sizeBytes());
+    }
+
+    @Test
+    void dedupePreservesDifferentObservationTimesAndQuality() throws Exception {
+        var wal = new HistorianSampleWal(dir, 4096);
+        var service = new HistorianRangeCatchUpService(wal, new MemoryRanges(), null);
+        var a = sampleAt(Instant.EPOCH, 5);
+        var b = new VariableHistoryWriteRecord(a.objectPath(), a.variableName(), a.fieldName(),
+                a.sampledAt(), a.observedAt().minusMillis(300), 5d, null, "GOOD");
+        var c = new VariableHistoryWriteRecord(a.objectPath(), a.variableName(), a.fieldName(),
+                a.sampledAt(), a.observedAt(), 5d, null, "BAD");
+        service.noteSecondaryFailure(List.of(a, b, c, a));
+        assertEquals(List.of(a, b, c), wal.readAll());
+        Files.writeString(dir.resolve("samples.wal"), "bad row", java.nio.file.StandardOpenOption.APPEND);
+        assertEquals(3, wal.readAll().size());
+        assertEquals(1, wal.malformedRowsLastRead());
+        wal.rewrite(List.of(c));
+        assertEquals(List.of(c), new HistorianSampleWal(dir, 4096).readAll());
+        wal.append(java.util.Collections.nCopies(300, a));
+        assertTrue(wal.evictedRows() > 0);
+    }
+
+    @Test
+    void rangeReplacementDoesNotClobberConcurrentExtension() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                        "jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""));
+        jdbc.execute("CREATE TABLE historian_catchup_ranges(series_key VARCHAR, from_ts TIMESTAMP, to_ts TIMESTAMP)");
+        var index = new JdbcHistorianCatchUpRangeStore(jdbc);
+        Instant start = Instant.parse("2026-01-01T10:00:00Z");
+        index.cover("p", start, start.plusSeconds(5));
+        var original = index.list().getFirst();
+        index.cover("p", start.plusSeconds(5), start.plusSeconds(10));
+        index.replace(original, List.of());
+        assertEquals(start.plusSeconds(10), index.list().getFirst().to());
+        var tail = new HistorianCatchUpRangeStore.Range("p", start.plusSeconds(6), start.plusSeconds(10));
+        index.replace(index.list().getFirst(), List.of(tail));
+        assertEquals(List.of(tail), index.list());
+    }
+
     private static VariableHistoryWriteRecord sampleAt(Instant at, double value) {
         return new VariableHistoryWriteRecord(
                 "root.shared", "temp", "value", at, at, value, null, "GOOD"

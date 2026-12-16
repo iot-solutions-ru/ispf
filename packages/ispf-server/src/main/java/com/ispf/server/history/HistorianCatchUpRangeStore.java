@@ -22,5 +22,13 @@ public interface HistorianCatchUpRangeStore {
         cover(seriesKey, from, to);
     }
 
+    /** Replace a snapshot only if it still owns these exact bounds. */
+    default void replace(Range original, List<Range> remaining) {
+        remove(original.seriesKey(), original.from(), original.to());
+        for (Range part : remaining) {
+            putExact(part.seriesKey(), part.from(), part.to());
+        }
+    }
+
     record Range(String seriesKey, Instant from, Instant to) {}
 }

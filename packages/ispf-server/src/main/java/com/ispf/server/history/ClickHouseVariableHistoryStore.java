@@ -309,12 +309,12 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
                   AND coalesce(observed_at, sampled_at) <= {toTs:DateTime64(3, 'UTC')}
                   AND value_double IS NOT NULL
                 GROUP BY bucket_start
-                ORDER BY bucket_start ASC
+                ORDER BY bucket_start DESC
                 LIMIT {maxBuckets:UInt32}
                 FORMAT JSONEachRow
                 """.formatted(qualifiedTable());
 
-        return parseBuckets(postQuery(sql, params));
+        return parseBuckets(postQuery(sql, params)).reversed();
     }
 
     @Override
