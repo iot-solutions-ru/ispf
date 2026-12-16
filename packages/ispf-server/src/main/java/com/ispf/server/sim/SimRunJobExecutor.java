@@ -24,8 +24,7 @@ public class SimRunJobExecutor {
         String modelPath = String.valueOf(job.payload().get("modelPath"));
         UUID runId = UUID.fromString(String.valueOf(job.payload().get("runId")));
         long seed = ((Number) job.payload().getOrDefault("seed", 1L)).longValue();
-        @SuppressWarnings("unchecked")
-        Map<String, Double> params = (Map<String, Double>) job.payload().getOrDefault("params", Map.of());
+        Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
         AtomicBoolean cancel = new AtomicBoolean(false);
         experimentService.publishHubProgress(modelPath, 1, "running");
         jobService.updateProgress(job.jobId(), 1, "running");

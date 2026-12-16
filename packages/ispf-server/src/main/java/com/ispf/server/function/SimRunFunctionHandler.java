@@ -5,7 +5,10 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.AuthorPrincipalResolver;
+import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -28,10 +31,19 @@ public class SimRunFunctionHandler implements FunctionHandler {
 
     private final ObjectManager objectManager;
     private final SimExperimentService experimentService;
+    private final ObjectAccessService objectAccessService;
+    private final AuthorPrincipalResolver authorPrincipalResolver;
 
-    public SimRunFunctionHandler(ObjectManager objectManager, SimExperimentService experimentService) {
+    public SimRunFunctionHandler(
+            ObjectManager objectManager,
+            SimExperimentService experimentService,
+            ObjectAccessService objectAccessService,
+            AuthorPrincipalResolver authorPrincipalResolver
+    ) {
         this.objectManager = objectManager;
         this.experimentService = experimentService;
+        this.objectAccessService = objectAccessService;
+        this.authorPrincipalResolver = authorPrincipalResolver;
     }
 
     @Override
@@ -50,13 +62,22 @@ public class SimRunFunctionHandler implements FunctionHandler {
         if (modelPath.isBlank()) {
             throw new IllegalArgumentException("modelPath is required");
         }
+        Authentication caller = authorPrincipalResolver.currentAuthentication();
+        // Invoke ACL on the hub is enforced by the function pipeline; still require read on the model.
+        objectAccessService.requireRead(modelPath, caller);
+
         boolean async = !Boolean.FALSE.equals(in.get("async"));
+        if (!async) {
+            throw new IllegalArgumentException(
+                    "async=false is not supported for sim_run; queue a platform job (omit async or set true)");
+        }
         Long seed = in.get("seed") instanceof Number n ? n.longValue() : null;
-        @SuppressWarnings("unchecked")
-        Map<String, Double> params = in.get("params") instanceof Map<?, ?> m
-                ? (Map<String, Double>) m
-                : Map.of();
-        Map<String, Object> result = experimentService.createAndQueueRun(modelPath, params, seed, "bff", async);
+        Map<String, Double> params = SimExperimentService.toDoubleMap(in.get("params"));
+        String createdBy = authorPrincipalResolver.authorName(caller);
+        if (createdBy == null || createdBy.isBlank()) {
+            createdBy = "anonymous";
+        }
+        Map<String, Object> result = experimentService.createAndQueueRun(modelPath, params, seed, createdBy, true);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("error_code", "OK");
         out.put("error_message", "");

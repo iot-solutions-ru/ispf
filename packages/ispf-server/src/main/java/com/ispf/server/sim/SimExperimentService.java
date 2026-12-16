@@ -92,15 +92,11 @@ public class SimExperimentService {
         );
 
         if (!async) {
-            SimResults results = runInline(modelPath, params, masterSeed, new AtomicBoolean(false));
-            completeRun(runId, null, results, null);
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("experimentId", experimentId.toString());
-            out.put("runId", runId.toString());
-            out.put("status", "COMPLETED");
-            out.put("results", results.toMap());
-            publishHubProgress(modelPath, 100, "completed");
-            return out;
+            // Kept for internal/tests only: must not be called from REST inside @Transactional.
+            // Callers that need sync must invoke runInline outside a transaction boundary.
+            throw new IllegalArgumentException(
+                    "async=false is not supported via createAndQueueRun; use platform_jobs or runInline outside a transaction"
+            );
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -129,18 +125,30 @@ public class SimExperimentService {
     public void completeRun(UUID runId, UUID jobId, SimResults results, String error) {
         Instant now = Instant.now();
         if (error != null) {
+            boolean cancelled = "cancelled".equalsIgnoreCase(error) || "CANCELLED".equalsIgnoreCase(error);
             jdbcTemplate.update(
                     """
                             UPDATE sim_runs
                             SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
                             WHERE run_id = ?
                             """,
-                    "FAILED",
+                    cancelled ? "CANCELLED" : "FAILED",
                     error,
                     Timestamp.from(now),
                     jobId,
                     runId
             );
+            if (cancelled) {
+                jdbcTemplate.update(
+                        """
+                                UPDATE sim_experiments SET status = ?, updated_at = ?
+                                WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
+                                """,
+                        "CANCELLED",
+                        Timestamp.from(now),
+                        runId
+                );
+            }
             return;
         }
         jdbcTemplate.update(
@@ -187,18 +195,38 @@ public class SimExperimentService {
         return rows.getFirst();
     }
 
+    public String modelPathOfRun(UUID runId) {
+        Object path = getRun(runId).get("model_path");
+        if (path == null || String.valueOf(path).isBlank()) {
+            throw new IllegalArgumentException("Run has no model_path: " + runId);
+        }
+        return String.valueOf(path);
+    }
+
     @Transactional
     public boolean cancelRun(UUID runId) {
         Map<String, Object> run = getRun(runId);
+        String status = String.valueOf(run.getOrDefault("status", ""));
+        if ("COMPLETED".equals(status) || "FAILED".equals(status) || "CANCELLED".equals(status)) {
+            return false;
+        }
         Object jobId = run.get("job_id");
         if (jobId != null) {
             UUID id = UUID.fromString(String.valueOf(jobId));
-            jobService.requestCancel(id);
-            return true;
+            boolean requested = jobService.requestCancel(id);
+            if (requested) {
+                jdbcTemplate.update(
+                        "UPDATE sim_runs SET status = ? WHERE run_id = ? AND status IN (?, ?)",
+                        "CANCELLED", runId, "QUEUED", "RUNNING"
+                );
+            }
+            return requested;
         }
-        jdbcTemplate.update("UPDATE sim_runs SET status = ? WHERE run_id = ? AND status = ?",
-                "CANCELLED", runId, "QUEUED");
-        return true;
+        int updated = jdbcTemplate.update(
+                "UPDATE sim_runs SET status = ? WHERE run_id = ? AND status = ?",
+                "CANCELLED", runId, "QUEUED"
+        );
+        return updated > 0;
     }
 
     public byte[] exportRunExcel(UUID runId) {
@@ -271,5 +299,24 @@ public class SimExperimentService {
         } catch (Exception ex) {
             return Map.of();
         }
+    }
+
+    /** Coerce loosely typed JSON/map params to {@code Map<String, Double>}. */
+    public static Map<String, Double> toDoubleMap(Object raw) {
+        if (!(raw instanceof Map<?, ?> m) || m.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (var e : m.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) {
+                continue;
+            }
+            if (e.getValue() instanceof Number n) {
+                out.put(String.valueOf(e.getKey()), n.doubleValue());
+            } else {
+                out.put(String.valueOf(e.getKey()), Double.parseDouble(String.valueOf(e.getValue())));
+            }
+        }
+        return out;
     }
 }

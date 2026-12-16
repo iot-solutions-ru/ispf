@@ -17,6 +17,7 @@
 5. Права — ACL / `invokeRoles`, без ролей `sim-*`.
 6. Хранение — `sim_*` в PostgreSQL/H2; ClickHouse не обязателен в Э1.
 7. ГСЧ — LXM, мастер-сид, потоки на элемент.
+8. REST-старт только async (`platform_jobs`); `async=false` отвергается. Пути `/api/v1/sim/**` и BFF `sim_run` требуют `ObjectAccessService` на путь модели. Приёмка Э1 — частичная (см. чеклист PR).
 
 ## Связанное
 

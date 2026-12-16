@@ -20,6 +20,7 @@ These run on a local ISPF with the evaluation driver set. No programmable contro
 | Eighteen training exercises | [lab-training](lab-training/) |
 | Temperatures over MQTT (needs a broker) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | The shape of a driver pack (manifest only) | [driver-pack-sample](driver-pack-sample/) |
+| NMTP metals-export DES model (ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
 
 The built-in `demo-sensor-01` is not in this folder. It ships with the server. See [Getting started](../docs/en/getting-started.md).
 
@@ -39,6 +40,7 @@ The built-in `demo-sensor-01` is not in this folder. It ships with the server. S
 | Восемнадцать учебных упражнений | [lab-training](lab-training/) |
 | Температуры по MQTT (нужен брокер) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | Как устроен пакет драйвера (только манифест) | [driver-pack-sample](driver-pack-sample/) |
+| DES-модель НМТП (экспорт металлов, ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
 
 Встроенный `demo-sensor-01` лежит не здесь, а в поставке сервера. См. [Быстрый старт](../docs/ru/getting-started.md).
 
@@ -72,6 +74,7 @@ The built-in `demo-sensor-01` is not in this folder. It ships with the server. S
 | [mes-reference](mes-reference/) | Work order, tank, and loading rack | bundle |
 | [mes-wrangel-cps](mes-wrangel-cps/) | Raw-material workshop for one named site (shift accounting, reports) | bundle |
 | [mini-tec](mini-tec/) | Mini-CHP twin. Load is calculated in SQL, not by the virtual driver | bundle |
+| [nmtp-sim](nmtp-sim/) | NMTP metals-export DES (`sim-model-v1`) for ISPF Sim Э1 | bundle |
 | [oil-control](oil-control/) | Fuel station balance | bundle |
 | [ot-alarm-classify](ot-alarm-classify/) | Classify an OT alarm | bundle |
 | [plant-discrete-mes](plant-discrete-mes/) | Discrete shop forked from [demo-plant](demo-plant/) | bundle |

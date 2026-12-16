@@ -1,0 +1,132 @@
+package com.ispf.server.api;
+
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.sim.SimModelService;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SimControllerAclTest {
+
+    private static final String MODEL = "root.platform.sim-models.demo";
+    private static final String CLOSED = "root.platform.sim-models.secret";
+
+    private SimModelService modelService;
+    private SimExperimentService experimentService;
+    private ObjectAccessService objectAccessService;
+    private SimController controller;
+    private Authentication operator;
+
+    @BeforeEach
+    void setUp() {
+        modelService = mock(SimModelService.class);
+        experimentService = mock(SimExperimentService.class);
+        objectAccessService = mock(ObjectAccessService.class);
+        controller = new SimController(modelService, experimentService, objectAccessService);
+        operator = new UsernamePasswordAuthenticationToken("operator", "n/a");
+    }
+
+    @Test
+    void getModelDeniesWhenCallerCannotRead() {
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.getModel(CLOSED, operator));
+        verify(modelService, never()).getModelDocument(any());
+    }
+
+    @Test
+    void saveModelDeniesWhenCallerCannotWrite() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.saveModel(CLOSED, Map.of("format", "sim-model-v1"), operator));
+        verify(modelService, never()).saveModelDocument(any(), any());
+    }
+
+    @Test
+    void createModelRequiresWriteOnSimModelsRoot() {
+        denyWrite(SimModelService.SIM_MODELS_ROOT);
+        assertForbidden(() -> controller.createModel(
+                new SimController.CreateModelRequest("x", "X", Map.of()), operator));
+        verify(modelService, never()).createModel(any(), any(), any());
+    }
+
+    @Test
+    void startExperimentDeniesUnreadModel() {
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.startExperiment(
+                new SimController.StartExperimentRequest(CLOSED, Map.of(), 1L, true), operator));
+        verify(experimentService, never()).createAndQueueRun(any(), any(), any(), any(), any(Boolean.class));
+    }
+
+    @Test
+    void startExperimentRejectsAsyncFalse() {
+        assertThatThrownBy(() -> controller.startExperiment(
+                new SimController.StartExperimentRequest(MODEL, Map.of(), 1L, false), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(experimentService, never()).createAndQueueRun(any(), any(), any(), any(), any(Boolean.class));
+    }
+
+    @Test
+    void getRunChecksAclOnModelPathFromRow() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.getRun(runId, operator));
+        verify(experimentService, never()).getRun(any());
+    }
+
+    @Test
+    void exportChecksAclOnModelPathFromRow() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.exportXlsx(runId, operator));
+        verify(experimentService, never()).exportRunExcel(any());
+    }
+
+    @Test
+    void allowedGetModelReadsDocument() {
+        when(modelService.getModelDocument(MODEL)).thenReturn(Map.of("format", "sim-model-v1"));
+        Map<String, Object> out = controller.getModel(MODEL, operator);
+        assertThat(out.get("path")).isEqualTo(MODEL);
+        verify(objectAccessService).requireRead(MODEL, operator);
+        verify(modelService).getModelDocument(MODEL);
+    }
+
+    private void denyRead(String path) {
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Read access denied for " + path))
+                .when(objectAccessService)
+                .requireRead(eq(path), any());
+    }
+
+    private void denyWrite(String path) {
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Write access denied for " + path))
+                .when(objectAccessService)
+                .requireWrite(eq(path), any());
+    }
+
+    private static void assertForbidden(ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+}

@@ -28,6 +28,7 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 - Bundle schema grows `simModels[]`; Context Pack regeneration on `main` will pick up schema (feature PRs must not commit regenerated packs).
 - Scorecard / docs must call this a **DES MVP subset**, not AnyLogic parity.
 - Benchmark target ≥ 1M events/s is aspirational; CI reports measured events/s and host CPU honestly.
+- **Э1 acceptance is partial:** analytical §5 gates, NMTP wall-clock SLOs, historical-mode parity, and full legacy nmtp-sim UI are not claimed done. REST starts are **async-only** (`platform_jobs`); `async=false` is rejected. Sim REST/BFF paths require `ObjectAccessService` read/write on the model path.
 
 ## Alternatives considered
 

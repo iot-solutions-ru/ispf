@@ -68,7 +68,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     }
   }
 
-  async function runSync() {
+  async function runQueued() {
     setBusy(true);
     try {
       const document = JSON.parse(text) as Record<string, unknown>;
@@ -80,13 +80,13 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         method: "POST",
         body: JSON.stringify({
           modelPath: path,
-          async: false,
+          async: true,
           seed: 1,
           params: {},
         }),
       });
       setRunResult(JSON.stringify(res, null, 2));
-      setStatus(`Run ${String(res.status)}`);
+      setStatus(`Queued ${String(res.status)} runId=${String(res.runId ?? "")}`);
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -101,7 +101,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         <button type="button" disabled={busy} onClick={() => void load()}>Reload</button>
         <button type="button" disabled={busy} onClick={() => void save()}>Save</button>
         <button type="button" disabled={busy} onClick={() => void validate()}>Validate</button>
-        <button type="button" disabled={busy} onClick={() => void runSync()}>Run (sync)</button>
+        <button type="button" disabled={busy} onClick={() => void runQueued()}>Run (job)</button>
         {onOpenProperties ? <button type="button" onClick={onOpenProperties}>Properties</button> : null}
         {onClose ? <button type="button" onClick={onClose}>Close</button> : null}
       </div>

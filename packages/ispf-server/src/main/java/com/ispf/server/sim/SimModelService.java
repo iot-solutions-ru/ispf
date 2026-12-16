@@ -107,6 +107,7 @@ public class SimModelService {
 
     @Transactional
     public String createModel(String name, String displayName, Map<String, Object> document) {
+        validateModelName(name);
         String path = SIM_MODELS_ROOT + "." + name;
         if (objectManager.tree().findByPath(path).isEmpty()) {
             objectManager.create(SIM_MODELS_ROOT, name, ObjectType.SIM_MODEL,
@@ -117,6 +118,19 @@ public class SimModelService {
             saveModelDocument(path, document);
         }
         return path;
+    }
+
+    static void validateModelName(String name) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("model name is required");
+        }
+        if (name.contains(".") || name.contains("/") || name.contains("\\")) {
+            throw new IllegalArgumentException("model name must be a single path segment (no '.' or '/')");
+        }
+        if (!name.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) {
+            throw new IllegalArgumentException(
+                    "model name must match [A-Za-z0-9][A-Za-z0-9_-]{0,127}");
+        }
     }
 
     private Map<String, Object> readMap(String json) {
