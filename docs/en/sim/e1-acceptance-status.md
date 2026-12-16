@@ -1,6 +1,6 @@
 # ISPF Sim Э1 acceptance status (honest)
 
-Measured on agent host **A** (single Ubuntu x86_64 VM). Not merged. JaamSim is not a platform core (ADR-0082).
+Measured on agent host **A** (single Ubuntu x86_64 VM) at commit `05b55bcaf` (and follow-ups on this branch). JaamSim is not a platform core (ADR-0082).
 
 ## Host A fingerprint
 

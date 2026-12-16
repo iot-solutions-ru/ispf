@@ -1,6 +1,6 @@
 # Статус приёмки ISPF Sim Э1 (честно)
 
-Измерения на хосте **A** (один Ubuntu x86_64). Не смержено. JaamSim не ядро платформы (ADR-0082).
+Измерения на хосте **A** (один Ubuntu x86_64) на коммите `05b55bcaf` (и последующих на этой ветке). JaamSim не ядро платформы (ADR-0082).
 
 Подробные числа Welch/CI/KS: [en/sim/e1-acceptance-status.md](../en/sim/e1-acceptance-status.md) (или `docs/en/sim/e1-acceptance-status.md`).
 

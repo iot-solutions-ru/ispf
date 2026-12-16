@@ -370,7 +370,6 @@ class DesCrossCheckTest {
         return 1.96;
     }
 
-    /** Two-sided survival approx via normal for df≥7 (adequate for gate p>0.05). */
     /** One-sided upper-tail probability P(T ≥ t) via Hill → normal approximation. */
     private static double studentTSf(double t, double df) {
         double z = t * (1.0 - 1.0 / (4.0 * df)) / Math.sqrt(1.0 + t * t / (2.0 * df));
