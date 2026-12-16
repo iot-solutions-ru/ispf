@@ -35,6 +35,51 @@ class SimRandomTest {
         assertThat(r2.stream("truck").nextDouble()).isEqualTo(b);
     }
 
+    /**
+     * §5 stream-independence: Pearson correlation of paired U(0,1) samples from two
+     * element streams across several master seeds must stay near zero (|r| &lt; 0.05
+     * on n=5_000, and median |r| over 7 seeds &lt; 0.03).
+     */
+    @Test
+    void elementStreamsAreStatisticallyIndependentAcrossSeeds() {
+        int n = 5_000;
+        double[] absR = new double[7];
+        for (int s = 0; s < absR.length; s++) {
+            SimRandom rng = new SimRandom(10_000L + s * 97L);
+            var a = rng.stream("element.A");
+            var b = rng.stream("element.B");
+            double sumA = 0;
+            double sumB = 0;
+            double sumAB = 0;
+            double sumA2 = 0;
+            double sumB2 = 0;
+            for (int i = 0; i < n; i++) {
+                double x = a.nextDouble();
+                double y = b.nextDouble();
+                sumA += x;
+                sumB += y;
+                sumAB += x * y;
+                sumA2 += x * x;
+                sumB2 += y * y;
+            }
+            double meanA = sumA / n;
+            double meanB = sumB / n;
+            double cov = sumAB / n - meanA * meanB;
+            double varA = sumA2 / n - meanA * meanA;
+            double varB = sumB2 / n - meanB * meanB;
+            double r = cov / Math.sqrt(Math.max(1e-18, varA * varB));
+            absR[s] = Math.abs(r);
+            assertThat(absR[s])
+                    .as("seed=%d |corr(A,B)|=%.5f must be <0.05 for independent LXM streams", 10_000 + s * 97, absR[s])
+                    .isLessThan(0.05);
+        }
+        java.util.Arrays.sort(absR);
+        double median = absR[absR.length / 2];
+        assertThat(median)
+                .as("median |corr| over seeds=%s must be <0.03", java.util.Arrays.toString(absR))
+                .isLessThan(0.03);
+    }
+
     @Test
     void exponentialSamplesMatchConfiguredMeanAndVariance() {
         SimRandom rng = new SimRandom(12345L);

@@ -114,21 +114,26 @@ public final class Replication {
             }
         }
 
+        final boolean hasWeather = weather != null;
+        final long weatherStep = hasWeather ? Math.max(1L, (long) (60 * model.ticksPerMinute())) : 0L;
+        final long warmupTicks = model.warmupTicks();
+        final long horizon = model.horizonTicks();
         while (!calendar.isEmpty() && !cancelled.get()) {
             if (!calendar.poll(ev)) {
                 break;
             }
-            if (ev.tick > model.horizonTicks()) {
+            if (ev.tick > horizon) {
                 break;
             }
             now = ev.tick;
-            long weatherStep = Math.max(1L, (long) (60 * model.ticksPerMinute()));
-            while (weather != null && now - lastWeatherTick >= weatherStep) {
-                weather.step(rng.stream("weather"));
-                lastWeatherTick += weatherStep;
-                stats.increment("weather." + weather.state());
+            if (hasWeather) {
+                while (now - lastWeatherTick >= weatherStep) {
+                    weather.step(rng.stream("weather"));
+                    lastWeatherTick += weatherStep;
+                    stats.increment("weather." + weather.state());
+                }
             }
-            if (!warmupCleared && now >= model.warmupTicks()) {
+            if (!warmupCleared && now >= warmupTicks) {
                 stats.resetForWarmup(now);
                 for (ResourcePool p : pools.values()) {
                     p.resetBusyBaseline(now);
@@ -150,6 +155,11 @@ public final class Replication {
                 }
             }
         }
+
+        // Incomplete Batch/Combine/Assembler/Transporter queues + any other live entities
+        // (Seize/Hold/Store waiters): passport leftovers at horizon for Excel/DB export.
+        flushIncompleteCombineQueues(ctx, now);
+        flushLiveEntitiesAtHorizon(ctx, now);
 
         Map<String, Object> entityStats = new LinkedHashMap<>();
         entityStats.put("createdByType", entities.createdByType());
@@ -478,19 +488,100 @@ public final class Replication {
             ctx.stats.observation(entity.measureName() != null ? entity.measureName() : "measured")
                     .observe((now - entity.measureStartTick()) / model.ticksPerMinute());
         }
-        if (ctx.entityPassports.size() < 20_000) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", entity.id());
-            row.put("type", entity.typeId());
-            row.put("sojournMin", sojourn);
-            row.put("tons", entity.get("tons"));
-            row.put("createdTick", entity.createdTick());
-            row.put("departTick", now);
-            row.put("zone", zoneOf(block));
-            ctx.entityPassports.add(row);
-        }
+        writePassport(entity, ctx, now, zoneOf(block), "sink", null, sojourn);
         recordZone(ctx, now, entity, zoneOf(block), "sink");
         ctx.entities.dispose(entity);
+        updateInSystem(ctx, now);
+    }
+
+    /**
+     * Absorbed Batch/Transporter followers never reach Sink — still export a passport + zone
+     * row, release held resources, then dispose. Cargo tons stay on the lead.
+     */
+    private void absorbFollower(
+            Entity follower, Entity lead, CompiledSimModel.BlockDef block, Ctx ctx, long now, String reason
+    ) {
+        releaseEntityResource(follower, ctx, now);
+        releaseMoveHeld(follower, ctx, now);
+        double sojourn = (now - follower.createdTick()) / model.ticksPerMinute();
+        writePassport(follower, ctx, now, zoneOf(block), reason, lead != null ? lead.id() : null, sojourn);
+        recordZone(ctx, now, follower, zoneOf(block), reason);
+        ctx.entities.dispose(follower);
+    }
+
+    private void writePassport(
+            Entity entity,
+            Ctx ctx,
+            long now,
+            String zone,
+            String disposition,
+            Integer absorbedInto,
+            double sojournMin
+    ) {
+        if (ctx.entityPassports.size() >= 20_000) {
+            return;
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", entity.id());
+        row.put("type", entity.typeId());
+        row.put("sojournMin", sojournMin);
+        row.put("tons", entity.get("tons"));
+        row.put("createdTick", entity.createdTick());
+        row.put("departTick", now);
+        row.put("zone", zone);
+        row.put("disposition", disposition);
+        if (absorbedInto != null) {
+            row.put("absorbedInto", absorbedInto);
+        }
+        ctx.entityPassports.add(row);
+    }
+
+    /** Passport entities still waiting in incomplete combine/batch/transporter queues at horizon. */
+    private void flushIncompleteCombineQueues(Ctx ctx, long now) {
+        for (var e : ctx.combineQueues.entrySet()) {
+            Deque<Integer> q = e.getValue();
+            if (q == null || q.isEmpty()) {
+                continue;
+            }
+            Integer bIdx = model.indexOf(e.getKey());
+            CompiledSimModel.BlockDef block = bIdx != null ? model.blocks().get(bIdx) : null;
+            String zone = block != null ? zoneOf(block) : e.getKey();
+            while (!q.isEmpty()) {
+                Entity ent = ctx.entities.get(q.removeFirst());
+                if (ent == null || ent.isDisposed()) {
+                    continue;
+                }
+                releaseEntityResource(ent, ctx, now);
+                releaseMoveHeld(ent, ctx, now);
+                double sojourn = (now - ent.createdTick()) / model.ticksPerMinute();
+                writePassport(ent, ctx, now, zone, "horizon_flush", null, sojourn);
+                recordZone(ctx, now, ent, zone, "horizon_flush");
+                ctx.entities.dispose(ent);
+            }
+        }
+        updateInSystem(ctx, now);
+    }
+
+    /** Passport any remaining live entities (resource/hold waiters, in-transit) at horizon. */
+    private void flushLiveEntitiesAtHorizon(Ctx ctx, long now) {
+        for (Entity ent : ctx.entities.liveSnapshot()) {
+            if (ent == null || ent.isDisposed()) {
+                continue;
+            }
+            releaseEntityResource(ent, ctx, now);
+            releaseMoveHeld(ent, ctx, now);
+            Object wb = ent.get("waitingBlock");
+            String zone = wb != null ? String.valueOf(wb) : "horizon";
+            double sojourn = (now - ent.createdTick()) / model.ticksPerMinute();
+            writePassport(ent, ctx, now, zone, "horizon_flush", null, sojourn);
+            recordZone(ctx, now, ent, zone, "horizon_flush");
+            ctx.entities.dispose(ent);
+        }
+        for (Deque<Integer> q : ctx.combineQueues.values()) {
+            if (q != null) {
+                q.clear();
+            }
+        }
         updateInSystem(ctx, now);
     }
 
@@ -594,9 +685,7 @@ public final class Replication {
                 tons += n.doubleValue();
             }
             if (e != lead) {
-                releaseEntityResource(e, ctx, now);
-                releaseMoveHeld(e, ctx, now);
-                ctx.entities.dispose(e);
+                absorbFollower(e, lead, block, ctx, now, "batched");
             }
         }
         updateInSystem(ctx, now);
@@ -1071,10 +1160,7 @@ public final class Replication {
                     tons += n.doubleValue();
                 }
                 if (e != lead) {
-                    // Followers may still hold Seize / moveHeld units — release before dispose.
-                    releaseEntityResource(e, ctx, now);
-                    releaseMoveHeld(e, ctx, now);
-                    ctx.entities.dispose(e);
+                    absorbFollower(e, lead, block, ctx, now, "transporter_batched");
                 }
             }
             updateInSystem(ctx, now);

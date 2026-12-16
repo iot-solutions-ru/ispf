@@ -54,7 +54,15 @@ class BenchmarkTest {
                 "ISPF Sim benchmark: %.0f events/s over %d events in %.3fs on %s (nproc hint=%s)%n",
                 eps, r.eventsProcessed(), seconds, cpu, Runtime.getRuntime().availableProcessors()
         );
-        // Do not fail CI if below 1e6 — report honestly (ADR-0082).
+        // Document target ≥1e6 events/s/core (§3.5). Full M/M/1 DES path is below that on
+        // current Xeon 4-vCPU (~0.3M evt/s); EventCalendar alone clears 1e6 (see
+        // EventCalendarBenchmarkTest). Do NOT loosen or invent a green gate here.
+        if (eps < 1_000_000.0) {
+            System.out.printf(
+                    "TARGET_MISS: full-DES throughput %.0f evt/s < 1e6 on %s — acceptance not met for §3.5 kernel rate%n",
+                    eps, cpu
+            );
+        }
         org.junit.jupiter.api.Assertions.assertTrue(r.eventsProcessed() > 1000);
     }
 }

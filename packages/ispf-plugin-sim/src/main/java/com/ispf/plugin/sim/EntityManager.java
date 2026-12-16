@@ -55,6 +55,17 @@ public final class EntityManager {
         return n;
     }
 
+    /** Snapshot of currently live entities (for horizon passport flush). */
+    public List<Entity> liveSnapshot() {
+        List<Entity> out = new ArrayList<>();
+        for (Entity e : byId) {
+            if (e != null && !e.isDisposed()) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
     public Map<String, Integer> createdByType() {
         return Map.copyOf(createdByType);
     }

@@ -257,6 +257,28 @@ class DistributionsGoodnessTest {
         checkContinuous(spec, 0.5, 1.0 / 12.0, x -> x <= 0 ? 0 : x >= 1 ? 1 : x, "empirical");
     }
 
+    @Test
+    void empiricalDiscreteGoodness() {
+        // Three-point table: values {1,2,5} with p {0.2,0.5,0.3}.
+        Map<String, Object> spec = new LinkedHashMap<>();
+        spec.put("type", "empirical_discrete");
+        spec.put("table", java.util.List.of(
+                Map.of("value", 1, "p", 0.2),
+                Map.of("value", 2, "p", 0.5),
+                Map.of("value", 5, "p", 0.3)
+        ));
+        double mean = 1 * 0.2 + 2 * 0.5 + 5 * 0.3;
+        double ex2 = 1 * 0.2 + 4 * 0.5 + 25 * 0.3;
+        double var = ex2 - mean * mean;
+        IntToDoubleFunction pmf = k -> switch (k) {
+            case 1 -> 0.2;
+            case 2 -> 0.5;
+            case 5 -> 0.3;
+            default -> 0.0;
+        };
+        checkDiscrete(spec, mean, var, pmf, 1, 5, "empirical_discrete");
+    }
+
     // --- helpers -----------------------------------------------------------------
 
     private static void checkContinuous(

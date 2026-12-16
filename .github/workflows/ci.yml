@@ -144,6 +144,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install SimPy/Salabim for §5 DES cross-check (test-only)
+        run: python3 -m pip install --user 'simpy>=4.1,<5' 'salabim>=24.0,<27' greenlet
+
       - name: Build AI context pack from this branch
         # Proves the generator runs, including embeddings. Does not write the
         # committed copies and does not require them to be current.

@@ -36,5 +36,12 @@ class EventCalendarBenchmarkTest {
                 ops, n, seconds, cpu, Runtime.getRuntime().availableProcessors()
         );
         org.junit.jupiter.api.Assertions.assertEquals(n, polled);
+        // Calendar microbench must clear 1e6 ops/s; full-DES path is measured separately
+        // and may still miss §3.5 (see BenchmarkTest TARGET_MISS).
+        final String cpuLabel = cpu;
+        org.junit.jupiter.api.Assertions.assertTrue(
+                ops >= 1_000_000.0,
+                () -> String.format("EventCalendar %.0f ops/s < 1e6 on %s", ops, cpuLabel)
+        );
     }
 }

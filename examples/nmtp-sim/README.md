@@ -34,12 +34,18 @@ Berths / ships / laycan → `Source(Ship)` + `Hold(calendar=laycanWindows)` + mu
 Weather Markov → `Hold(weather=clear)` gates.  
 Historical mode → `Source.mode=historical` + `arrivals: [{t, ...attrs}]` (see `sim-model-historical.json`).
 
-**Customer data:** synthetic historical table is an in-repo example. Calibration / parity against the customer's real arrival logs and prior SPA remains with the customer — those sources were not available in this repository. Tests may compare synthetic daily tons magnitudes; **customer aggregate parity is NOT claimed**.
+**Customer data:** not available in this repository. Э1 acceptance uses a documented
+**SYNTHETIC** 7-day period (`synthetic/ASSUMPTIONS.md`) and a **reconstructed**
+1-minute aggregate baseline (`NmtpAggregateBaseline`) — not the customer's
+`nm_simulate`. CI gate: |DES−aggregate|/aggregate ≤ 10% on daily loading and ship
+dwell (`NmtpSyntheticHistoricalParityTest`). A later check on customer reference
+periods is still required and is **not** claimed here. The small
+`sim-model-historical.json` table (24 wagons) remains an example only.
 
 ## Not ported (honest)
 
 - Original **nmtp-sim** React SPA / ui-pack sources were **not** found in `iot-solutions-ru/ispf` or other owner GitHub repos visible to this agent. In-repo substitute: `SimModelEditorPanel` (validate/run/compare/Excel/zone step).
-- Aggregate PL/pgSQL `nm_simulate` and its 39-parameter UI parity are **not** reimplemented pixel-for-pixel.
+- Aggregate PL/pgSQL `nm_simulate` is **not** in this repo; CI uses a reconstructed baseline, not the customer function.
 - Visual flow editor and 2D/3D animation are **Э2**.
 - Live twin connector / ERP adapters are **Э5**.
 - Two-host reproducibility cannot be proven inside a single CI/agent VM (same-host ×3 golden hash is gated).

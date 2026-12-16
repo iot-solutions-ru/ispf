@@ -46,8 +46,16 @@ class BatchAndCustomGateTest {
         assertThat(r.kpi().getOrDefault("departures", 0.0)).isEqualTo(1.0);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> passports = (List<Map<String, Object>>) r.entityStats().get("entities");
-        assertThat(passports).hasSize(1);
-        assertThat(((Number) passports.getFirst().get("tons")).doubleValue()).isEqualTo(30.0);
+        // Every entity gets a passport: 2 batched followers + 1 sink lead + 2 horizon leftovers.
+        assertThat(passports).hasSize(5);
+        assertThat(passports.stream().filter(p -> "sink".equals(p.get("disposition"))).count()).isEqualTo(1);
+        assertThat(passports.stream().filter(p -> "batched".equals(p.get("disposition"))).count()).isEqualTo(2);
+        assertThat(passports.stream().filter(p -> "horizon_flush".equals(p.get("disposition"))).count()).isEqualTo(2);
+        Map<String, Object> lead = passports.stream()
+                .filter(p -> "sink".equals(p.get("disposition")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(((Number) lead.get("tons")).doubleValue()).isEqualTo(30.0);
     }
 
     @Test
