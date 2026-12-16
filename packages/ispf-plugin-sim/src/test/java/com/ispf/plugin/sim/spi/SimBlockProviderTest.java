@@ -27,12 +27,14 @@ class SimBlockProviderTest {
                 .filter(p -> DemoLibraryMacroProvider.PROVIDER_ID.equals(p.id()))
                 .findFirst()
                 .orElseThrow();
-        assertThat(demo.supportedBlockTypes()).contains("LibRailShunt", "LibPtoCrane", "LibBerthShip");
+        assertThat(demo.supportedBlockTypes())
+                .contains("LibRailShunt", "LibPtoCrane", "LibBerthShip", "LibNmtpExportSpine");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "LibRailShunt", "LibRoadGate", "LibPtoCrane", "LibWarehouseStack", "LibBerthShip", "LibPedestrianChoke"
+            "LibRailShunt", "LibRoadGate", "LibPtoCrane", "LibWarehouseStack", "LibBerthShip",
+            "LibPedestrianChoke", "LibNmtpExportSpine"
     })
     void macroExpandsCompilesAndDeparts(String macro) {
         Map<String, Object> doc = Map.of(
@@ -41,10 +43,10 @@ class SimBlockProviderTest {
                 "version", "0.1.0-e4",
                 "time", Map.of(
                         "unit", "min",
-                        "horizon", "LibBerthShip".equals(macro) ? "24h" : "4h",
+                        "horizon", "LibBerthShip".equals(macro) || "LibNmtpExportSpine".equals(macro) ? "24h" : "4h",
                         "tickResolutionMs", "LibPedestrianChoke".equals(macro) ? 1000 : 60000
                 ),
-                "flow", List.of(Map.of("id", "frag", "block", macro)),
+                "flow", List.of(Map.of("id", "frag", "block", macro, "compact", true)),
                 "outputs", Map.of("kpi", List.of("arrivals", "departures"))
         );
 

@@ -4,7 +4,7 @@ Shared visualization utilities for **ISPF Sim** (web console today; hosted ui-pa
 
 - Flow diagram conversion (`fromSimModel` / `toSimModel`) for `sim-model-v1` `flow[]` plus optional `diagramJson` layout; `BLOCK_PALETTE` / structural diff helpers.
 - `SimCanvas2D` — Canvas2D entity positions for run previews; `framesFromEntityStats` for pose/animation playback.
-- `SimViewer3D` — **beta** three.js WebGL viewer (simple spheres). No 30fps claim in CI.
+- `SimViewer3D` — **beta** three.js WebGL viewer (simple spheres). Optional `loadGltf(url)` dynamically imports `three/addons/loaders/GLTFLoader.js` when available (skeleton cube: `examples/sim-libraries/asset-pack-3d/`). No 30fps claim in CI; no certified 3D pack claim.
 
 This package is **not** JaamSim and does not embed JaamSim graphics.
 

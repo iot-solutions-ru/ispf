@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Inline all six sim-library templates into marketplace-pack/bundle.json.
 
+Also syncs the local catalog fixture under
+examples/sim-libraries/local-catalog/ispf-sim-library-templates/ so lab
+install via GET/POST /api/v1/marketplace/bundles works without a remote host.
+
 Usage:
   python3 tools/sim-libraries/package_marketplace_bundle.py
   python3 tools/sim-libraries/package_marketplace_bundle.py --check
 
-Honest install path: the generated bundle is a complete simModels[] artifact for
-manual / API bundle deploy. Marketplace one-click install still needs a published
-listing + platform wiring (not claimed here).
+Install paths:
+  - Local / file catalog: ISPF_MARKETPLACE_LOCAL_DIR=examples/sim-libraries/local-catalog
+    then POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install
+  - Console: System → Solutions (Solution catalog). Remote one-click publish still
+    needs human marketplace credentials; the local fixture proves the install path.
 """
 
 from __future__ import annotations
@@ -20,6 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LIB_ROOT = ROOT / "examples" / "sim-libraries"
 OUT = LIB_ROOT / "marketplace-pack" / "bundle.json"
+LISTING = LIB_ROOT / "marketplace-pack" / "listing.manifest.json"
+LOCAL_CATALOG_DIR = LIB_ROOT / "local-catalog" / "ispf-sim-library-templates"
 
 TEMPLATES: list[tuple[str, str, str]] = [
     ("rail", "lib-rail-yard-template", "Rail yard template (library)"),
@@ -29,6 +37,39 @@ TEMPLATES: list[tuple[str, str, str]] = [
     ("berth-ship", "lib-berth-ship-template", "Berth / ship template (library)"),
     ("pedestrian", "lib-pedestrian-choke-template", "Pedestrian choke template (library)"),
 ]
+
+LISTING_SLUG = "ispf-sim-library-templates"
+# Bundle deploy requires strict MAJOR.MINOR.PATCH (no prerelease suffix).
+BUNDLE_VERSION = "0.2.0"
+
+
+def build_listing() -> dict:
+    return {
+        "slug": LISTING_SLUG,
+        "title": "ISPF Sim library templates (E4)",
+        "description": (
+            "Free teaching pack: all six industry sim-model templates "
+            "(rail, road, pto-crane, warehouse-stack, berth-ship, pedestrian) "
+            "inlined as simModels[]. Not certified domain packs."
+        ),
+        "pricing": "free",
+        "appId": LISTING_SLUG,
+        "vendorName": "IoT Solutions",
+        "vendorLegalName": "OOO IOT RESHENIYA",
+        "vendorInn": "6950228075",
+        "vendorSellerKind": "company",
+        "vendorContactPerson": "Marketplace Team",
+        "vendorContactEmail": "info@vendor.example.invalid",
+        "vendorContactPhone": "+7 980 630-93-33",
+        "priceCents": 0,
+        "latestVersion": BUNDLE_VERSION,
+        "minIspfVersion": "0.9.30",
+        "bundleArtifact": "bundle.json",
+        "tags": ["sim", "libraries", "e4", "templates"],
+        "changelog": (
+            f"{BUNDLE_VERSION} — local marketplace listing + six inlined simModels[] templates"
+        ),
+    }
 
 
 def build_bundle() -> dict:
@@ -66,7 +107,7 @@ def build_bundle() -> dict:
         )
 
     return {
-        "version": "0.2.0-e4",
+        "version": BUNDLE_VERSION,
         "displayName": "ISPF Sim library pack (all six templates inlined)",
         "tablePrefix": "simlib_",
         "schemaName": "app_sim_library_pack",
@@ -82,14 +123,20 @@ def build_bundle() -> dict:
             "symbolDirs": symbol_dirs,
             "generatedBy": "tools/sim-libraries/package_marketplace_bundle.py",
             "marketplace": {
-                "listingSlug": "ispf-sim-library-templates",
+                "listingSlug": LISTING_SLUG,
                 "pricing": "free",
-                "installPath": "bundle-deploy",
+                "installPath": "local-marketplace",
+                "consolePath": "System → Solutions (Solution catalog)",
+                "localCatalogFixture": "examples/sim-libraries/local-catalog",
                 "installNote": (
-                    "All six templates are inlined in simModels[]. Marketplace one-click "
-                    "install still needs a published listing + platform wiring. Until then "
-                    "deploy with POST /api/v1/applications/.../deploy or `ispf deploy` "
-                    "(signed license rules still apply when that check is on)."
+                    "Install via local marketplace APIs when "
+                    "ISPF_MARKETPLACE_LOCAL_DIR points at examples/sim-libraries/local-catalog: "
+                    "GET /api/v1/marketplace/bundles then "
+                    "POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install. "
+                    "Console: System → Solutions. Remote marketplace publish still needs "
+                    "human credentials; this pack + local-catalog fixture prove the install path. "
+                    "Direct POST /api/v1/applications/.../deploy also works (signed license rules "
+                    "still apply when that check is on)."
                 ),
             },
         },
@@ -98,12 +145,22 @@ def build_bundle() -> dict:
     }
 
 
+def dump(obj: dict) -> str:
+    return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
+
+
+def sync_local_catalog(bundle_text: str, listing_text: str) -> None:
+    LOCAL_CATALOG_DIR.mkdir(parents=True, exist_ok=True)
+    (LOCAL_CATALOG_DIR / "bundle.json").write_text(bundle_text, encoding="utf-8")
+    (LOCAL_CATALOG_DIR / "listing.manifest.json").write_text(listing_text, encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Exit 1 if committed marketplace-pack/bundle.json differs from regen",
+        help="Exit 1 if committed marketplace-pack or local-catalog artifacts are stale",
     )
     parser.add_argument(
         "--out",
@@ -113,25 +170,51 @@ def main() -> int:
     )
     args = parser.parse_args()
     bundle = build_bundle()
-    text = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"
+    listing = build_listing()
+    bundle_text = dump(bundle)
+    listing_text = dump(listing)
+
+    expected_local_bundle = LOCAL_CATALOG_DIR / "bundle.json"
+    expected_local_listing = LOCAL_CATALOG_DIR / "listing.manifest.json"
 
     if args.check:
+        failures: list[str] = []
         if not args.out.is_file():
-            print(f"missing {args.out}", file=sys.stderr)
-            return 1
-        current = args.out.read_text(encoding="utf-8")
-        if current != text:
-            print(
-                f"{args.out} is stale — run: python3 tools/sim-libraries/package_marketplace_bundle.py",
-                file=sys.stderr,
+            failures.append(f"missing {args.out}")
+        elif args.out.read_text(encoding="utf-8") != bundle_text:
+            failures.append(
+                f"{args.out} is stale — run: python3 tools/sim-libraries/package_marketplace_bundle.py"
             )
+        listing_out = args.out.parent / "listing.manifest.json"
+        if not listing_out.is_file():
+            failures.append(f"missing {listing_out}")
+        elif listing_out.read_text(encoding="utf-8") != listing_text:
+            failures.append(f"{listing_out} is stale")
+        if not expected_local_bundle.is_file() or expected_local_bundle.read_text(encoding="utf-8") != bundle_text:
+            failures.append(f"{expected_local_bundle} is stale or missing")
+        if (
+            not expected_local_listing.is_file()
+            or expected_local_listing.read_text(encoding="utf-8") != listing_text
+        ):
+            failures.append(f"{expected_local_listing} is stale or missing")
+        if failures:
+            for line in failures:
+                print(line, file=sys.stderr)
             return 1
-        print(f"ok: {args.out} matches regenerated bundle ({len(bundle['simModels'])} simModels)")
+        print(
+            f"ok: marketplace-pack + local-catalog match regenerated bundle "
+            f"({len(bundle['simModels'])} simModels, slug={LISTING_SLUG})"
+        )
         return 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(text, encoding="utf-8")
-    print(f"wrote {args.out} with {len(bundle['simModels'])} inlined simModels")
+    args.out.write_text(bundle_text, encoding="utf-8")
+    (args.out.parent / "listing.manifest.json").write_text(listing_text, encoding="utf-8")
+    sync_local_catalog(bundle_text, listing_text)
+    print(
+        f"wrote {args.out} + listing + local-catalog sync "
+        f"({len(bundle['simModels'])} inlined simModels)"
+    )
     return 0
 
 

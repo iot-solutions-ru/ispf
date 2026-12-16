@@ -1,0 +1,25 @@
+{
+  "slug": "ispf-sim-library-templates",
+  "title": "ISPF Sim library templates (E4)",
+  "description": "Free teaching pack: all six industry sim-model templates (rail, road, pto-crane, warehouse-stack, berth-ship, pedestrian) inlined as simModels[]. Not certified domain packs.",
+  "pricing": "free",
+  "appId": "ispf-sim-library-templates",
+  "vendorName": "IoT Solutions",
+  "vendorLegalName": "OOO IOT RESHENIYA",
+  "vendorInn": "6950228075",
+  "vendorSellerKind": "company",
+  "vendorContactPerson": "Marketplace Team",
+  "vendorContactEmail": "info@vendor.example.invalid",
+  "vendorContactPhone": "+7 980 630-93-33",
+  "priceCents": 0,
+  "latestVersion": "0.2.0",
+  "minIspfVersion": "0.9.30",
+  "bundleArtifact": "bundle.json",
+  "tags": [
+    "sim",
+    "libraries",
+    "e4",
+    "templates"
+  ],
+  "changelog": "0.2.0 — local marketplace listing + six inlined simModels[] templates"
+}

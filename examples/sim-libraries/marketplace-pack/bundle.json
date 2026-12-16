@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0-e4",
+  "version": "0.2.0",
   "displayName": "ISPF Sim library pack (all six templates inlined)",
   "tablePrefix": "simlib_",
   "schemaName": "app_sim_library_pack",
@@ -28,8 +28,10 @@
     "marketplace": {
       "listingSlug": "ispf-sim-library-templates",
       "pricing": "free",
-      "installPath": "bundle-deploy",
-      "installNote": "All six templates are inlined in simModels[]. Marketplace one-click install still needs a published listing + platform wiring. Until then deploy with POST /api/v1/applications/.../deploy or `ispf deploy` (signed license rules still apply when that check is on)."
+      "installPath": "local-marketplace",
+      "consolePath": "System → Solutions (Solution catalog)",
+      "localCatalogFixture": "examples/sim-libraries/local-catalog",
+      "installNote": "Install via local marketplace APIs when ISPF_MARKETPLACE_LOCAL_DIR points at examples/sim-libraries/local-catalog: GET /api/v1/marketplace/bundles then POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install. Console: System → Solutions. Remote marketplace publish still needs human credentials; this pack + local-catalog fixture prove the install path. Direct POST /api/v1/applications/.../deploy also works (signed license rules still apply when that check is on)."
     }
   },
   "objects": [

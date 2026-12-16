@@ -17,13 +17,17 @@ import java.util.Set;
  * fragments without pasting full templates.
  * <p>
  * Supported types: {@code LibRailShunt}, {@code LibRoadGate}, {@code LibPtoCrane},
- * {@code LibWarehouseStack}, {@code LibBerthShip}, {@code LibPedestrianChoke}.
+ * {@code LibWarehouseStack}, {@code LibBerthShip}, {@code LibPedestrianChoke},
+ * {@code LibNmtpExportSpine} (rail→pto→stack composition).
  * Each expansion prefixes resources / networks / calendars / distributions with the
  * macro block {@code id} to allow composition. When the macro has {@code next}, the
  * last expanded block chains there and no terminal {@code Sink} is emitted; otherwise
  * a {@code Sink} is appended. Set {@code seedSource} to {@code false} to omit the leading
  * {@code Source} (continue an upstream chain; the first expanded block id equals the
  * macro {@code id} so {@code next} from the previous fragment can target it).
+ * Set {@code compact: true} to drop teaching-only branches (road express lane,
+ * warehouse dispatch slack Delay) so composed models can hit a −40% element budget
+ * versus full NMTP (42) without inventing fake counts.
  * </p>
  */
 public final class DemoLibraryMacroProvider implements SimBlockProvider {
@@ -36,7 +40,8 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
             "LibPtoCrane",
             "LibWarehouseStack",
             "LibBerthShip",
-            "LibPedestrianChoke"
+            "LibPedestrianChoke",
+            "LibNmtpExportSpine"
     );
 
     @Override
@@ -56,13 +61,15 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
         String exitNext = block.get("next") != null ? String.valueOf(block.get("next")) : null;
         String zone = block.get("zone") != null ? String.valueOf(block.get("zone")) : defaultZone(type);
         boolean seedSource = !Boolean.FALSE.equals(block.get("seedSource"));
+        boolean compact = Boolean.TRUE.equals(block.get("compact"));
         return switch (type) {
             case "LibRailShunt" -> expandRail(prefix, exitNext, zone, seedSource, block, context);
-            case "LibRoadGate" -> expandRoad(prefix, exitNext, zone, seedSource, block, context);
+            case "LibRoadGate" -> expandRoad(prefix, exitNext, zone, seedSource, compact, block, context);
             case "LibPtoCrane" -> expandPto(prefix, exitNext, zone, seedSource, block, context);
-            case "LibWarehouseStack" -> expandWarehouse(prefix, exitNext, zone, seedSource, block, context);
+            case "LibWarehouseStack" -> expandWarehouse(prefix, exitNext, zone, seedSource, compact, block, context);
             case "LibBerthShip" -> expandBerth(prefix, exitNext, zone, seedSource, block, context);
             case "LibPedestrianChoke" -> expandPedestrian(prefix, exitNext, zone, seedSource, block, context);
+            case "LibNmtpExportSpine" -> expandNmtpSpine(prefix, exitNext, compact, block, context);
             default -> throw new IllegalArgumentException("Unsupported macro: " + type);
         };
     }
@@ -75,8 +82,44 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
             case "LibWarehouseStack" -> "stack";
             case "LibBerthShip" -> "marine";
             case "LibPedestrianChoke" -> "walk";
+            case "LibNmtpExportSpine" -> "rail";
             default -> "zone";
         };
+    }
+
+    /**
+     * Metals-export spine: rail shunt → PTO crane → warehouse stack as one authored macro.
+     * Uses prefixed child ids ({@code {id}__rail}, {@code {id}__pto}, {@code {id}__stack}).
+     */
+    private SimBlockExpansion expandNmtpSpine(
+            String p, String exitNext, boolean compact, Map<String, Object> block, SimBlockCompileContext ctx
+    ) {
+        String railId = p + "__rail";
+        String ptoId = p + "__pto";
+        String stackId = p + "__stack";
+        Map<String, Object> rail = new LinkedHashMap<>(block);
+        rail.put("id", railId);
+        rail.put("next", ptoId);
+        rail.put("zone", "rail");
+        rail.remove("seedSource");
+        Map<String, Object> pto = new LinkedHashMap<>();
+        pto.put("id", ptoId);
+        pto.put("seedSource", false);
+        pto.put("next", stackId);
+        pto.put("zone", "pto");
+        Map<String, Object> stack = new LinkedHashMap<>();
+        stack.put("id", stackId);
+        stack.put("seedSource", false);
+        stack.put("zone", "stack");
+        stack.put("compact", compact);
+        if (exitNext != null) {
+            stack.put("next", exitNext);
+        }
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        blocks.addAll(expandRail(railId, ptoId, "rail", true, rail, ctx).blocks());
+        blocks.addAll(expandPto(ptoId, stackId, "pto", false, pto, ctx).blocks());
+        blocks.addAll(expandWarehouse(stackId, exitNext, "stack", false, compact, stack, ctx).blocks());
+        return SimBlockExpansion.of(blocks);
     }
 
     private SimBlockExpansion expandRail(
@@ -126,7 +169,13 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
     }
 
     private SimBlockExpansion expandRoad(
-            String p, String exitNext, String zone, boolean seedSource, Map<String, Object> block, SimBlockCompileContext ctx
+            String p,
+            String exitNext,
+            String zone,
+            boolean seedSource,
+            boolean compact,
+            Map<String, Object> block,
+            SimBlockCompileContext ctx
     ) {
         String agent = str(block, "agent", "Truck");
         String gates = p + "_gates";
@@ -136,17 +185,22 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
         String weigh = p + "_weigh";
         ctx.ensureParameter(param("gateLanes", 2));
         ctx.ensureResource(resource(gates, "param.gateLanes"));
+        List<Map<String, Object>> segments = new ArrayList<>();
+        segments.add(Map.of("id", "g2w", "from", "gate", "to", "weigh", "lengthM", 150, "speedMps", 8, "capacity", 3));
+        segments.add(Map.of("id", "w2p", "from", "weigh", "to", "plant", "lengthM", 200, "speedMps", 10, "capacity", 3));
+        if (!compact) {
+            segments.add(Map.of(
+                    "id", "g2pExpress", "from", "gate", "to", "plant",
+                    "lengthM", 320, "speedMps", 12, "capacity", 2
+            ));
+        }
         ctx.ensureNetwork(net, Map.of(
                 "nodes", List.of(
                         Map.of("id", "gate", "x", 0, "y", 0),
                         Map.of("id", "weigh", "x", 120, "y", 0),
                         Map.of("id", "plant", "x", 280, "y", 0)
                 ),
-                "segments", List.of(
-                        Map.of("id", "g2w", "from", "gate", "to", "weigh", "lengthM", 150, "speedMps", 8, "capacity", 3),
-                        Map.of("id", "w2p", "from", "weigh", "to", "plant", "lengthM", 200, "speedMps", 10, "capacity", 3),
-                        Map.of("id", "g2pExpress", "from", "gate", "to", "plant", "lengthM", 320, "speedMps", 12, "capacity", 2)
-                )
+                "segments", segments
         ));
         ctx.ensureDistribution(dist(ia, "exponential", Map.of("mean", 12)));
         ctx.ensureDistribution(dist(gateCheck, "triangular", Map.of("min", 2, "mode", 4, "max", 8)));
@@ -158,27 +212,42 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
         if (seedSource) {
             blocks.add(source(p + "__src", agent, ia, zone, gateId));
         }
-        blocks.add(service(gateId, List.of(gates), gateCheck, zone, p + "__route"));
-        blocks.add(blockMap(
-                "id", p + "__route", "block", "SelectOutput",
-                "nextCandidates", List.of(p + "__toWeigh", p + "__express"),
-                "probabilities", List.of(0.85, 0.15),
-                "zone", zone,
-                "comment", "LibRoadGate: weigh vs express (examples/sim-libraries/road)"
-        ));
-        blocks.add(blockMap(
-                "id", p + "__toWeigh", "block", "MoveTo", "network", net,
-                "from", "gate", "to", "weigh", "zone", zone, "next", p + "__weigh"
-        ));
-        blocks.add(service(p + "__weigh", List.of(), weigh, zone, p + "__toPlant"));
-        blocks.add(blockMap(
-                "id", p + "__express", "block", "MoveTo", "network", net,
-                "from", "gate", "to", "plant", "zone", zone, "next", exit
-        ));
-        blocks.add(blockMap(
-                "id", p + "__toPlant", "block", "MoveTo", "network", net,
-                "from", "weigh", "to", "plant", "zone", zone, "next", exit
-        ));
+        if (compact) {
+            // Compact: gate → weigh → plant only (no SelectOutput / express branch).
+            blocks.add(service(gateId, List.of(gates), gateCheck, zone, p + "__toWeigh"));
+            blocks.add(blockMap(
+                    "id", p + "__toWeigh", "block", "MoveTo", "network", net,
+                    "from", "gate", "to", "weigh", "zone", zone, "next", p + "__weigh",
+                    "comment", "LibRoadGate compact: weigh path only"
+            ));
+            blocks.add(service(p + "__weigh", List.of(), weigh, zone, p + "__toPlant"));
+            blocks.add(blockMap(
+                    "id", p + "__toPlant", "block", "MoveTo", "network", net,
+                    "from", "weigh", "to", "plant", "zone", zone, "next", exit
+            ));
+        } else {
+            blocks.add(service(gateId, List.of(gates), gateCheck, zone, p + "__route"));
+            blocks.add(blockMap(
+                    "id", p + "__route", "block", "SelectOutput",
+                    "nextCandidates", List.of(p + "__toWeigh", p + "__express"),
+                    "probabilities", List.of(0.85, 0.15),
+                    "zone", zone,
+                    "comment", "LibRoadGate: weigh vs express (examples/sim-libraries/road)"
+            ));
+            blocks.add(blockMap(
+                    "id", p + "__toWeigh", "block", "MoveTo", "network", net,
+                    "from", "gate", "to", "weigh", "zone", zone, "next", p + "__weigh"
+            ));
+            blocks.add(service(p + "__weigh", List.of(), weigh, zone, p + "__toPlant"));
+            blocks.add(blockMap(
+                    "id", p + "__express", "block", "MoveTo", "network", net,
+                    "from", "gate", "to", "plant", "zone", zone, "next", exit
+            ));
+            blocks.add(blockMap(
+                    "id", p + "__toPlant", "block", "MoveTo", "network", net,
+                    "from", "weigh", "to", "plant", "zone", zone, "next", exit
+            ));
+        }
         appendSinkIfNeeded(blocks, p, exitNext, zone);
         return SimBlockExpansion.of(blocks);
     }
@@ -237,7 +306,13 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
     }
 
     private SimBlockExpansion expandWarehouse(
-            String p, String exitNext, String zone, boolean seedSource, Map<String, Object> block, SimBlockCompileContext ctx
+            String p,
+            String exitNext,
+            String zone,
+            boolean seedSource,
+            boolean compact,
+            Map<String, Object> block,
+            SimBlockCompileContext ctx
     ) {
         String agent = str(block, "agent", "Lot");
         String loaders = p + "_loaders";
@@ -265,16 +340,26 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
         store.put("zone", zone);
         store.put("next", p + "__stack");
         blocks.add(store);
-        blocks.add(service(p + "__stack", List.of(loaders), stackSvc, zone, p + "__slack"));
-        Map<String, Object> slack = new LinkedHashMap<>();
-        slack.put("id", p + "__slack");
-        slack.put("block", "Delay");
-        slack.put("delay", 2);
-        slack.put("zone", "dispatch");
-        slack.put("next", p + "__dispatch");
-        slack.put("comment", "LibWarehouseStack: dispatch slack (examples/sim-libraries/warehouse-stack)");
-        blocks.add(slack);
-        blocks.add(service(p + "__dispatch", List.of(loaders), dispatchSvc, "dispatch", terminalNext(p, exitNext)));
+        if (compact) {
+            // Compact: skip teaching Delay slack between stack and dispatch.
+            blocks.add(service(p + "__stack", List.of(loaders), stackSvc, zone, p + "__dispatch"));
+            blocks.add(service(
+                    p + "__dispatch", List.of(loaders), dispatchSvc, "dispatch", terminalNext(p, exitNext)
+            ));
+        } else {
+            blocks.add(service(p + "__stack", List.of(loaders), stackSvc, zone, p + "__slack"));
+            Map<String, Object> slack = new LinkedHashMap<>();
+            slack.put("id", p + "__slack");
+            slack.put("block", "Delay");
+            slack.put("delay", 2);
+            slack.put("zone", "dispatch");
+            slack.put("next", p + "__dispatch");
+            slack.put("comment", "LibWarehouseStack: dispatch slack (examples/sim-libraries/warehouse-stack)");
+            blocks.add(slack);
+            blocks.add(service(
+                    p + "__dispatch", List.of(loaders), dispatchSvc, "dispatch", terminalNext(p, exitNext)
+            ));
+        }
         appendSinkIfNeeded(blocks, p, exitNext, "dispatch");
         return SimBlockExpansion.of(blocks);
     }

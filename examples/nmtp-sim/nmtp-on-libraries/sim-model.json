@@ -1,7 +1,7 @@
 {
   "format": "sim-model-v1",
   "id": "nmtp-on-libraries-slim",
-  "version": "0.1.0-e4",
+  "version": "0.2.0-e4",
   "time": {
     "unit": "min",
     "horizon": "8h",
@@ -10,34 +10,20 @@
   },
   "flow": [
     {
-      "id": "rail",
-      "block": "LibRailShunt",
+      "id": "spine",
+      "block": "LibNmtpExportSpine",
       "agent": "Wagon",
+      "compact": true,
       "zone": "rail",
-      "next": "pto",
-      "comment": "Fragment: examples/sim-libraries/rail"
-    },
-    {
-      "id": "pto",
-      "block": "LibPtoCrane",
-      "seedSource": false,
-      "zone": "pto",
-      "next": "stack",
-      "comment": "Fragment: examples/sim-libraries/pto-crane (continues rail entities)"
-    },
-    {
-      "id": "stack",
-      "block": "LibWarehouseStack",
-      "seedSource": false,
-      "zone": "stack",
-      "comment": "Fragment: examples/sim-libraries/warehouse-stack"
+      "comment": "Composition macro: LibRailShunt → LibPtoCrane → LibWarehouseStack (compact)"
     },
     {
       "id": "road",
       "block": "LibRoadGate",
       "agent": "Truck",
+      "compact": true,
       "zone": "road",
-      "comment": "Parallel road gate (examples/sim-libraries/road)"
+      "comment": "Parallel road gate (compact: weigh path only)"
     },
     {
       "id": "berth",
