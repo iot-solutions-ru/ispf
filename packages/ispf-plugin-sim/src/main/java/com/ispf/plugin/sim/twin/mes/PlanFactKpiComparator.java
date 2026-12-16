@@ -17,7 +17,13 @@ public interface PlanFactKpiComparator {
             PlanFactCompareSpec spec
     );
 
-    /** Reference stub: keyed join on {@code kpiId}, numeric tolerance only. */
+    /**
+     * Reference stub: keyed join on {@code kpiId}, numeric tolerance only.
+     * <p>
+     * Stub limits (documented, not fixed in this foundation): {@code uom} is not compared;
+     * duplicate fact {@code kpiId}s last-wins; fact-only KPIs (present in fact, absent from
+     * forecast) are omitted from the report.
+     */
     final class DefaultStub implements PlanFactKpiComparator {
 
         @Override

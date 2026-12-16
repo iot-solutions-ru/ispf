@@ -6,7 +6,7 @@
 
 | Область | Содержимое |
 |---------|------------|
-| **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок object-tree или таблицы → `params` и `initState`. Неизвестный `format` и пустые поля mapping отклоняются. |
+| **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок object-tree или таблицы → `params` и `initState`. Неизвестный `format` и пустые поля mapping отклоняются. `initMapRows` всегда пишет `storeId + ".tons"`. |
 | **Rolling horizon (расписание + независимые прогоны)** | `RollingHorizonPlan`, `RollingHorizonRunner` — окна, re-seed прогноза, hook live-state по индексу окна. |
 | **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%); `docs/ru/sim/mes-plan-fact-compare-stub.md`. |
 | **Тесты** | `LiveStateMapperTest`, `RollingHorizonPlanTest`, `PlanFactKpiComparatorTest`. |

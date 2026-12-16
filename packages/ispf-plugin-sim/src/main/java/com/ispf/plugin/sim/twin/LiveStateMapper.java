@@ -72,7 +72,12 @@ public final class LiveStateMapper {
         return new LiveStateRunInputs(Map.copyOf(params), Map.copyOf(initState));
     }
 
-    /** Also builds {@code sim-model-v1} {@code init.map} rows for model compilation overlays. */
+    /**
+     * Builds {@code sim-model-v1} {@code init.map} rows for model compilation overlays.
+     * <p>
+     * Targets use the Store mass field suffix {@code .tons} hardcoded for this foundation
+     * ({@code storeId + ".tons"}). Other store fields / units are not configurable here yet.
+     */
     public List<Map<String, Object>> initMapRows(LiveStateSnapshot snapshot) {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (InitStoreBinding binding : initStores) {

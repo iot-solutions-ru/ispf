@@ -91,7 +91,7 @@ public final class RollingHorizonPlan {
                 Map<String, Object> wm = (Map<String, Object>) m;
                 long duration = resolveDurationMinutes(wm);
                 long start = wm.containsKey("startOffsetMinutes")
-                        ? number(wm.get("startOffsetMinutes"), cursor).longValue()
+                        ? wholeMinutes(wm.get("startOffsetMinutes"), "startOffsetMinutes")
                         : cursor;
                 RollingHorizonWindow window = new RollingHorizonWindow(start, duration);
                 validateWindow(window);
@@ -131,12 +131,28 @@ public final class RollingHorizonPlan {
 
     private static long resolveDurationMinutes(Map<String, Object> wm) {
         if (wm.containsKey("durationMinutes")) {
-            return number(wm.get("durationMinutes"), 60L).longValue();
+            return wholeMinutes(wm.get("durationMinutes"), "durationMinutes");
         }
         if (wm.containsKey("duration")) {
-            return number(wm.get("duration"), 60L).longValue();
+            return wholeMinutes(wm.get("duration"), "durationMinutes");
         }
         return 60L;
+    }
+
+    private static long wholeMinutes(Object raw, String fieldName) {
+        Number n = number(raw, null);
+        if (n == null) {
+            throw new IllegalArgumentException(fieldName + " required");
+        }
+        double v = n.doubleValue();
+        if (Double.isNaN(v) || Double.isInfinite(v)) {
+            throw new IllegalArgumentException(fieldName + " must be a finite number, got " + raw);
+        }
+        if (Math.rint(v) != v) {
+            throw new IllegalArgumentException(
+                    fieldName + " must be a whole number of minutes (fractional not supported), got " + raw);
+        }
+        return n.longValue();
     }
 
     private static Number number(Object raw, Number defaultValue) {

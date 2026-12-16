@@ -48,4 +48,21 @@ class PlanFactKpiComparatorTest {
         // With the old abs=1.0 default, |0.85-0.60|<=1 would have been OK.
         assertThat(PlanFactCompareSpec.defaults().withinTolerance(0.85, 0.60)).isFalse();
     }
+
+    @Test
+    void missingFactKpiIsMismatchWithNaNActual() {
+        List<PlanFactKpiRow> forecast = List.of(
+                new PlanFactKpiRow("throughput", "m2", 1000.0),
+                new PlanFactKpiRow("oee_proxy", "ratio", 0.85)
+        );
+        List<PlanFactKpiRow> fact = List.of(new PlanFactKpiRow("throughput", "m2", 990.0));
+        PlanFactCompareResult result = comparator.compare(forecast, fact, PlanFactCompareSpec.defaults());
+        assertThat(result.status()).isEqualTo("MISMATCH");
+        assertThat(result.deltas()).hasSize(2);
+        PlanFactCompareResult.PlanFactKpiDelta missing = result.deltas().get(1);
+        assertThat(missing.kpiId()).isEqualTo("oee_proxy");
+        assertThat(missing.actual()).isNaN();
+        assertThat(missing.delta()).isNaN();
+        assertThat(missing.withinTolerance()).isFalse();
+    }
 }

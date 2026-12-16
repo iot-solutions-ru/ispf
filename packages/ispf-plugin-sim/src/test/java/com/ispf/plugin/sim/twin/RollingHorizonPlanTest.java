@@ -74,6 +74,15 @@ class RollingHorizonPlanTest {
     }
 
     @Test
+    void rejectsFractionalDurationMinutesWithClearMessage() {
+        assertThatThrownBy(() -> RollingHorizonPlan.fromDocument(Map.of(
+                "windows", List.of(Map.of("durationMinutes", 0.5))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("whole number of minutes");
+    }
+
+    @Test
     void runnerExecutesOneIndependentReplicationPerWindow() throws Exception {
         Map<String, Object> doc = MAPPER.readValue("""
                 {

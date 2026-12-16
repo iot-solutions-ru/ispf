@@ -12,7 +12,16 @@ Java interface: `com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator`
 | `PlanFactCompareSpec` | Relative + absolute tolerance (`defaults()` = 5% relative, **0** absolute — safe for OEE-like fractions) |
 | `PlanFactCompareResult` | `OK` or `MISMATCH` plus per-KPI deltas |
 
-Reference implementation: `PlanFactKpiComparator.DefaultStub` — joins on `kpiId` and applies tolerances only. Missing fact keys count as mismatch.
+Reference implementation: `PlanFactKpiComparator.DefaultStub` — joins on `kpiId` and applies tolerances only. Missing fact keys count as mismatch (`actual`/`delta` = `NaN`).
+
+### DefaultStub limits (foundation)
+
+| Behavior | Honesty |
+|----------|---------|
+| **`uom` not compared** | `t` vs `kg` still join on `kpiId` only |
+| **Duplicate fact KPI ids** | Last row wins when building the fact map |
+| **Fact-only KPIs** | Present in fact but absent from forecast → **omitted** from the report |
+| **`status` string** | `"OK"` / `"MISMATCH"` strings in this stub (not an enum yet) |
 
 ## Intended wiring (not implemented in core)
 

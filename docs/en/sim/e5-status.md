@@ -6,7 +6,7 @@ E5 adds **library-level** digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plu
 
 | Area | What ships |
 |------|------------|
-| **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — parse object-tree or table snapshot JSON → `params` + store `initState` for `Replication#run`. Unknown snapshot `format` and blank mapping fields are rejected. |
+| **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — parse object-tree or table snapshot JSON → `params` + store `initState` for `Replication#run`. Unknown snapshot `format` and blank mapping fields are rejected. `initMapRows` targets use hardcoded `storeId + ".tons"`. |
 | **Rolling horizon (schedule + seeded runs)** | `RollingHorizonPlan`, `RollingHorizonWindow`, `RollingHorizonRunner` — window schedule, per-window forecast re-seed, optional live-state hook per index. |
 | **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; default absolute tolerance is **0** (relative 5%); doc `docs/en/sim/mes-plan-fact-compare-stub.md`. |
 | **Tests** | `LiveStateMapperTest`, `RollingHorizonPlanTest`, `PlanFactKpiComparatorTest`. |
