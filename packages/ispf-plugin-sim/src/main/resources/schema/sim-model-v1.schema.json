@@ -47,6 +47,54 @@
       }
     },
     "init": { "type": "object" },
-    "outputs": { "type": "object" }
+    "outputs": { "type": "object" },
+    "diagramJson": {
+      "type": "object",
+      "description": "Optional editor layout (node positions, viewport); not used by the DES kernel.",
+      "additionalProperties": true
+    },
+    "statecharts": {
+      "type": "object",
+      "description": "Named agent statechart definitions for ABM v1.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["initial"],
+        "properties": {
+          "initial": { "type": "string" },
+          "states": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "properties": {
+                "from": { "type": "string" },
+                "to": { "type": "string" },
+                "on": { "type": "string" },
+                "message": { "type": "string" },
+                "guard": { "type": "string" },
+                "delay": {}
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "description": "Named parameter overrides for compare runs (UI / REST).",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
   }
 }

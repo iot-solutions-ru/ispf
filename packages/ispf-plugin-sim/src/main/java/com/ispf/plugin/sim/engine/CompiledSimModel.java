@@ -179,7 +179,17 @@ public final class CompiledSimModel {
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
-        return new Replication(this).run(seed, params, initState, cancel);
+        return run(seed, params, initState, cancel, null);
+    }
+
+    public SimResults run(
+            long seed,
+            Map<String, Double> params,
+            Map<String, Object> initState,
+            AtomicBoolean cancel,
+            RunControl runControl
+    ) {
+        return new Replication(this).run(seed, params, initState, cancel, runControl);
     }
 
     /** One flow block. */

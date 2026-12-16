@@ -12,7 +12,7 @@ public final class SimModelValidator {
     private static final Set<String> ROOT_FIELDS = Set.of(
             "format", "id", "version", "time", "parameters", "inputs", "distributions",
             "resources", "agents", "networks", "calendars", "flow", "init", "outputs", "weather",
-            "scenarios"
+            "scenarios", "diagramJson", "statecharts"
     );
 
     private static final Set<String> KNOWN_BLOCKS = Set.of(

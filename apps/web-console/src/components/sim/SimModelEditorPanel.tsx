@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { SimModelFlowSlice } from "@ispf/sim-viz";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
+import { SimFlowEditor } from "./SimFlowEditor";
 
 type Props = {
   path: string;
@@ -10,6 +12,8 @@ type Props = {
 };
 
 type Scenario = { id: string; name: string; params: Record<string, number>; seed: number };
+
+type EditorTab = "json" | "flow" | "run";
 
 const FALLBACK_SCENARIOS: Scenario[] = [
   { id: "base", name: "base", params: {}, seed: 1 },
@@ -88,6 +92,10 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [scenarios, setScenarios] = useState<Scenario[]>(FALLBACK_SCENARIOS);
   const [scenariosJson, setScenariosJson] = useState(() => JSON.stringify(FALLBACK_SCENARIOS, null, 2));
   const [compareText, setCompareText] = useState("");
+  const [activeTab, setActiveTab] = useState<EditorTab>("json");
+  const [runPaused, setRunPaused] = useState(false);
+  const [runSpeed, setRunSpeed] = useState(1);
+  const [inspectEntityId, setInspectEntityId] = useState("");
   const pollAbort = useRef<AbortController | null>(null);
 
   const applyScenariosFromText = useCallback((documentText: string) => {
@@ -95,6 +103,25 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     setScenarios(next);
     setScenariosJson(JSON.stringify(next, null, 2));
   }, []);
+
+  const parsedDoc = useMemo((): SimModelFlowSlice | null => {
+    try {
+      const doc = JSON.parse(text) as SimModelFlowSlice;
+      if (!Array.isArray(doc.flow)) return null;
+      return doc;
+    } catch {
+      return null;
+    }
+  }, [text]);
+
+  const applyDocumentObject = useCallback(
+    (doc: SimModelFlowSlice) => {
+      const nextText = JSON.stringify(doc, null, 2);
+      setText(nextText);
+      applyScenariosFromText(nextText);
+    },
+    [applyScenariosFromText],
+  );
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -320,16 +347,74 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         ) : null}
       </div>
       <div style={{ color: "#666", fontSize: 13 }}>{status}</div>
-      <textarea
-        value={text}
-        onChange={(e) => {
-          const v = e.target.value;
-          setText(v);
-          applyScenariosFromText(v);
-        }}
-        spellCheck={false}
-        style={{ flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
-      />
+      <div style={{ display: "flex", gap: 6 }}>
+        {(["json", "flow", "run"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            disabled={tab !== "json" && !parsedDoc}
+            onClick={() => setActiveTab(tab)}
+            style={{
+              fontWeight: activeTab === tab ? 600 : 400,
+              borderBottom: activeTab === tab ? "2px solid #4f46e5" : "2px solid transparent",
+            }}
+          >
+            {tab === "json" ? t("sim.editor.tabJson") : tab === "flow" ? t("sim.editor.tabFlow") : t("sim.editor.tabRun")}
+          </button>
+        ))}
+      </div>
+      {activeTab === "json" ? (
+        <textarea
+          value={text}
+          onChange={(e) => {
+            const v = e.target.value;
+            setText(v);
+            applyScenariosFromText(v);
+          }}
+          spellCheck={false}
+          style={{ flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
+        />
+      ) : null}
+      {activeTab === "flow" && parsedDoc ? (
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <SimFlowEditor document={parsedDoc} onDocumentChange={applyDocumentObject} />
+        </div>
+      ) : null}
+      {activeTab === "run" ? (
+        <div style={{ flex: 1, border: "1px solid #ddd", padding: 12, fontSize: 13 }}>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" onClick={() => setRunPaused((p) => !p)}>
+              {runPaused ? t("sim.editor.runPlaying") : t("sim.editor.runPaused")}
+            </button>
+            <label>
+              {t("sim.editor.runSpeed")}{" "}
+              <input
+                type="number"
+                min={0.1}
+                max={8}
+                step={0.1}
+                value={runSpeed}
+                onChange={(e) => setRunSpeed(Number(e.target.value) || 1)}
+                style={{ width: 64 }}
+              />
+            </label>
+            <label>
+              {t("sim.editor.inspectEntity")}{" "}
+              <input
+                value={inspectEntityId}
+                onChange={(e) => setInspectEntityId(e.target.value)}
+                placeholder="entity-1"
+                style={{ width: 120 }}
+              />
+            </label>
+          </div>
+          <p style={{ color: "#666", marginTop: 12 }}>{t("sim.editor.runStubHint")}</p>
+          <pre style={{ background: "#f6f6f6", padding: 8, marginTop: 8 }}>
+            {JSON.stringify({ paused: runPaused, speed: runSpeed, inspectEntityId: inspectEntityId || null }, null, 2)}
+          </pre>
+        </div>
+      ) : null}
+      {activeTab === "json" ? (
       <div style={{ border: "1px solid #ddd", padding: 8, fontSize: 12 }}>
         <div style={{ marginBottom: 4 }}>
           <strong>{t("sim.editor.scenarios")}</strong>
@@ -368,6 +453,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
           style={{ width: "100%", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 11 }}
         />
       </div>
+      ) : null}
       {runResult ? (
         <pre style={{ maxHeight: 160, overflow: "auto", background: "#f6f6f6", padding: 8, fontSize: 12 }}>
           {runResult}

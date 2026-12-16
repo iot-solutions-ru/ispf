@@ -34,6 +34,16 @@ public final class Replication {
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
+        return run(seed, params, initState, cancel, null);
+    }
+
+    public SimResults run(
+            long seed,
+            Map<String, Double> params,
+            Map<String, Object> initState,
+            AtomicBoolean cancel,
+            RunControl runControl
+    ) {
         AtomicBoolean cancelled = cancel != null ? cancel : new AtomicBoolean(false);
         Map<String, Double> effective = new LinkedHashMap<>(model.defaultParams());
         if (params != null) {
@@ -119,6 +129,9 @@ public final class Replication {
         final long warmupTicks = model.warmupTicks();
         final long horizon = model.horizonTicks();
         while (!calendar.isEmpty() && !cancelled.get()) {
+            if (runControl != null) {
+                runControl.awaitBetweenEvents();
+            }
             if (!calendar.poll(ev)) {
                 break;
             }
