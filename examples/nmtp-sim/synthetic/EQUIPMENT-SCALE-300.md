@@ -26,7 +26,7 @@ Default capacities (demo):
 | `tractors` | 6 | Shift calendar |
 | `loaders` | 4 | Shift calendar |
 | `crews` | 8 | Shift calendar; shared with CrewShift drain |
-| `berths` | **2** (literal) | Not parameterized in this model |
+| `berths` | 2 (`param.berthCount`) | Parameterized for fleet-scale overlays |
 | **Sum** | **24** | “Equipment slots” under the pool abstraction |
 
 Flow cardinality is separate: **42** authored DES blocks (`nmtp-on-libraries/STATUS.md`). Scaling fleets does **not** require 300 flow blocks.
