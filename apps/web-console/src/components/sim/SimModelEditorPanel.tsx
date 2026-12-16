@@ -113,6 +113,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   >([]);
   const [poseFrameIndex, setPoseFrameIndex] = useState(0);
   const [wagonsOnly, setWagonsOnly] = useState(false);
+  /** Hand-off from pose buffer update → index adjust (avoids nested setState / StrictMode double-shift). */
+  const poseIndexAdjustRef = useRef<{ prevLen: number; dropped: number; nextLen: number } | null>(null);
   const pollAbort = useRef<AbortController | null>(null);
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const viewer3dRef = useRef<HTMLDivElement | null>(null);
@@ -311,14 +313,20 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
                 const appended = prev.length > 0 ? [...prev, frame] : [frame];
                 const dropped = Math.max(0, appended.length - 200);
                 const next = dropped > 0 ? appended.slice(dropped) : appended;
-                // Follow live when on newest; otherwise shift index by dropped prefix so scrub stays put.
-                setPoseFrameIndex((idx) => {
-                  if (idx >= prev.length - 1) {
-                    return next.length - 1;
-                  }
-                  return Math.max(0, Math.min(idx - dropped, next.length - 1));
-                });
+                poseIndexAdjustRef.current = { prevLen: prev.length, dropped, nextLen: next.length };
                 return next;
+              });
+              setPoseFrameIndex((idx) => {
+                const adj = poseIndexAdjustRef.current;
+                poseIndexAdjustRef.current = null;
+                if (!adj) {
+                  return idx;
+                }
+                // Follow live when on newest; otherwise shift by dropped prefix so scrub stays put.
+                if (idx >= adj.prevLen - 1) {
+                  return adj.nextLen - 1;
+                }
+                return Math.max(0, Math.min(idx - adj.dropped, adj.nextLen - 1));
               });
             }
           }
