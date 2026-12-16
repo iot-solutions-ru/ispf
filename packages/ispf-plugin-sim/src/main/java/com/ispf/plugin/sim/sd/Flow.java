@@ -4,8 +4,8 @@ import java.util.Objects;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Directed flow between stocks (or source/sink). Positive rate removes from {@link #source()}
- * and adds to {@link #target()} per unit model time. A {@code null} source is an exogenous
+ * Directed flow between stocks (or source/sink). Positive rate removes from {@link #sourceId()}
+ * and adds to {@link #targetId()} per unit model time. A {@code null} source is an exogenous
  * inflow; a {@code null} target is a sink.
  */
 public final class Flow {

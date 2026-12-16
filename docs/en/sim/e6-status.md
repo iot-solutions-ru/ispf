@@ -6,10 +6,10 @@ E6 adds an **optional** system-dynamics foundation in `ispf-plugin-sim` (`com.is
 
 | Area | What ships |
 |------|------------|
-| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum helper for conservation checks. |
-| **Integrator** | `EulerIntegrator` — fixed step forward Euler to a target model time (minutes). |
-| **Hybrid hook** | `HybridSdBridge` + `RecordingStub` — DES events apply instantaneous stock deltas between integration segments. |
-| **Tests** | `EulerIntegratorTest` — two-stock conservation, exponential growth/decay vs analytic, hybrid stub. |
+| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum helper, ordered `stocksSnapshot()` of levels. Non-finite levels/rates rejected; **no non-negative clamp** (document only). |
+| **Integrator** | `EulerIntegrator` — fixed-step forward Euler with step counting and a truncated last step; one flow-rate pass per step. |
+| **Hybrid hook** | `HybridSdBridge` + `RecordingStub` — requires `simTime == model.timeMinutes()` (call `integrateTo` first); validates all delta keys before applying any. |
+| **Tests** | Conservation, growth/decay, hybrid stub, plus validation (dup id, unknown stock, `endTime < t`, non-finite rate, truncated last step). |
 
 ## Not claimed / not done
 
@@ -20,6 +20,7 @@ E6 adds an **optional** system-dynamics foundation in `ispf-plugin-sim` (`com.is
 | **Replication** | `Replication` does **not** call `SdModel` or `HybridSdBridge`; hybrid DES+SD is design-only here. |
 | **ABM coupling** | Statechart/agent runtimes do not invoke the bridge; integrators wire that explicitly. |
 | **Higher-order solvers** | Only explicit Euler; no RK4, stiffness handling, or adaptive step. |
+| **Non-negative stocks** | Levels may go negative under large steps or oversized outflows; callers clamp if needed. |
 | **sim-model schema** | No `systemDynamics` block in `sim-model-v1`; models are plain Java. |
 | **REST / AI tools** | No new API routes or agent tools for SD. |
 
@@ -34,7 +35,7 @@ E6 adds an **optional** system-dynamics foundation in `ispf-plugin-sim` (`com.is
 ```java
 SdModel model = new SdModel(
     List.of(new Stock("P", 100.0)),
-  List.of(new Flow("growth", null, "P", m -> 0.1 * m.level("P"))));
+    List.of(new Flow("growth", null, "P", m -> 0.1 * m.level("P"))));
 EulerIntegrator integrator = new EulerIntegrator(0.05);
 integrator.integrateTo(model, 20.0);
 

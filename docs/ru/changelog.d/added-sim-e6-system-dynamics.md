@@ -1,3 +1,3 @@
-## Added
+### Добавлено
 
-- ISPF Sim **Э6** (опционально): system dynamics в `ispf-plugin-sim` — `Stock`, `Flow`, `SdModel`, `EulerIntegrator`, заглушка `HybridSdBridge` для дельт stocks из DES. Объём: `docs/ru/sim/e6-status.md`.
+- Фундамент ISPF Sim **Э6** (опционально): system dynamics в `ispf-plugin-sim` — `Stock`, `Flow`, `SdModel`, `EulerIntegrator`, заглушка `HybridSdBridge` для мгновенных дельт запасов из DES. Ограничения: `docs/ru/sim/e6-status.md`.
