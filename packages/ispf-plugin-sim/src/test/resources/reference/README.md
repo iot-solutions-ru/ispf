@@ -10,7 +10,8 @@ backend job only.
 |--------|--------|
 | SimPy | Required in CI — five §5 models + M/M/1; Welch + 95% CI on seed-mean W; two-sample KS on sojourn samples |
 | Salabim | Required in CI — same five §5 models + M/M/1 (same gates) |
-| JaamSim | Opt-in headless probe only (`JaamSimHeadlessProbeTest`): set `ISPF_JAAMSIM_PROBE=1` **or** `-Dispf.jaamsim.jar=…`, and/or `-PincludeTags=jaamsim`. Default `GUIFrame.main` throws `java.awt.HeadlessException` under `-Djava.awt.headless=true`; `-headless -batch <cfg>` exits 0 on v2026-09 (sha256 pinned). **Not** in pr-fast / §5 KPI parity. |
+| JaamSim | Opt-in: `ISPF_JAAMSIM_DES=1` / `ISPF_JAAMSIM_PROBE=1` or `-Dispf.jaamsim.jar=…` plus `-PincludeTags=jaamsim`. `JaamSimDesCrossCheckTest` runs the five §5 models (`jaamsim/*.cfg.template`) headless with the same Welch/CI/KS gates as SimPy/Salabim. **Concrete limit:** JaamSim 2026-09 exits 0 with an empty `.rep` on JDK 25 — subprocess must use JDK 17–21 (`-Dispf.jaamsim.java=…`; auto-detects `/usr/lib/jvm/java-21-openjdk-amd64`). GUI `HeadlessException` vs `-headless -batch` covered by `JaamSimHeadlessProbeTest`. Jar sha256 pinned; **not** in default pr-fast. |
+| Golden | `golden-delay-chain.fixture.txt` pins `resultsHash`; three same-JVM runs must match. Artifact `build/test-results/sim-golden-passport.txt` is for a second host to compare — pr-fast alone is not a two-host claim. |
 
 ## Scripts
 

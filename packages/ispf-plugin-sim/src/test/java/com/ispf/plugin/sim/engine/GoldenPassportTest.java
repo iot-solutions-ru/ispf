@@ -15,37 +15,66 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Golden passport: fixed model + seed ⇒ stable resultsHash (regression gate).
+ * Golden passport: fixed model + seed ⇒ pinned {@code resultsHash} (regression gate).
+ * <p>
+ * Three same-JVM runs must match the committed fixture. Two-host bit-identical
+ * reproducibility is <strong>not</strong> claimed from one runner: CI writes
+ * {@code build/test-results/sim-golden-passport.txt} so a second host/OS can
+ * compare against {@code reference/golden-delay-chain.fixture.txt}.
  */
 class GoldenPassportTest {
+
+    private static final long SEED = 20261216L;
+    private static final int RUNS = 3;
 
     @Test
     void fixedSeedProducesStableResultsHash() throws Exception {
         Map<String, Object> doc = goldModel();
         CompiledSimModel model = new SimModelCompiler().compile(doc);
-        assertThat(model.modelSha256()).isNotBlank();
+        Fixture pin = readFixture();
+        assertThat(model.modelSha256())
+                .as("modelSha256 must match committed golden fixture")
+                .isEqualTo(pin.modelSha256);
 
-        SimResults a = model.run(20261216L, Map.of(), Map.of(), new AtomicBoolean(false));
-        SimResults b = model.run(20261216L, Map.of(), Map.of(), new AtomicBoolean(false));
-        assertThat(a.resultsHash()).isEqualTo(b.resultsHash());
-        assertThat(a.eventsProcessed()).isEqualTo(b.eventsProcessed());
+        List<String> hashes = new ArrayList<>();
+        long events = -1;
+        for (int i = 0; i < RUNS; i++) {
+            SimResults r = model.run(SEED, Map.of(), Map.of(), new AtomicBoolean(false));
+            hashes.add(r.resultsHash());
+            if (events < 0) {
+                events = r.eventsProcessed();
+            } else {
+                assertThat(r.eventsProcessed()).isEqualTo(events);
+            }
+        }
+        assertThat(hashes).as("three same-JVM runs must agree").containsOnly(hashes.getFirst());
+        assertThat(hashes.getFirst())
+                .as("resultsHash must match committed golden fixture (semantic drift fails here)")
+                .isEqualTo(pin.resultsHash);
+        assertThat(events).isEqualTo(pin.events);
+        assertThat(hashes.getFirst()).hasSize(64);
 
         Path out = Path.of("build/test-results/sim-golden-passport.txt");
         Files.createDirectories(out.getParent());
         String line = "modelSha256=" + model.modelSha256()
-                + " seed=20261216 resultsHash=" + a.resultsHash()
-                + " events=" + a.eventsProcessed() + "\n";
+                + " seed=" + SEED
+                + " resultsHash=" + hashes.getFirst()
+                + " events=" + events
+                + " runs=" + RUNS
+                + " host=" + System.getProperty("os.name") + "/" + System.getProperty("os.arch")
+                + " java=" + System.getProperty("java.version")
+                + "\n"
+                + "# Two-host: compare resultsHash to reference/golden-delay-chain.fixture.txt "
+                + "on a second OS/runner. pr-fast is a single host — not a two-host claim.\n";
         Files.writeString(out, line, StandardCharsets.UTF_8);
-        assertThat(a.resultsHash()).hasSize(64);
+        System.out.print(line);
     }
 
     @Test
     void crossCheckDesAgainstPythonAnalyticalMm1() throws Exception {
-        // §5 cross-check: DES vs analytical W; Little uses measured time-weighted L (not λW tautology).
-        // Full 100-seed suite lives in AnalyticalQueueingSuiteTest.
         double analyticalW = readAnalyticalWFromPython("mm1_simpy_reference.py");
         assertThat(analyticalW).isEqualTo(2.0);
-        double analyticalL = 1.0; // λ=0.5, μ=1 → L=ρ/(1-ρ)=1
+        double analyticalL = 1.0;
 
         Map<String, Object> doc = mm1Doc();
         CompiledSimModel model = new SimModelCompiler().compile(doc);
@@ -81,11 +110,40 @@ class GoldenPassportTest {
 
     @Test
     void ciGateRunsPythonAnalyticalReferenceScripts() throws Exception {
-        // Scripts always emit analytical KPIs; optional --simpy/--salabim DES is not required in CI.
         double wSimpy = readAnalyticalWFromPython("mm1_simpy_reference.py");
         double wSalabim = readAnalyticalWFromPython("mm1_salabim_reference.py");
         assertThat(wSimpy).isEqualTo(2.0);
         assertThat(wSalabim).isEqualTo(2.0);
+    }
+
+    private static Fixture readFixture() throws Exception {
+        Path path = Path.of("src/test/resources/reference/golden-delay-chain.fixture.txt")
+                .toAbsolutePath().normalize();
+        if (!Files.isRegularFile(path)) {
+            path = Path.of("packages/ispf-plugin-sim/src/test/resources/reference/golden-delay-chain.fixture.txt")
+                    .toAbsolutePath().normalize();
+        }
+        assertThat(path).exists();
+        String modelSha = null;
+        String resultsHash = null;
+        long events = -1;
+        for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) {
+                continue;
+            }
+            if (t.startsWith("modelSha256=")) {
+                modelSha = t.substring("modelSha256=".length()).trim();
+            } else if (t.startsWith("resultsHash=")) {
+                resultsHash = t.substring("resultsHash=".length()).trim();
+            } else if (t.startsWith("events=")) {
+                events = Long.parseLong(t.substring("events=".length()).trim());
+            }
+        }
+        assertThat(modelSha).isNotBlank();
+        assertThat(resultsHash).isNotBlank();
+        assertThat(events).isGreaterThan(0);
+        return new Fixture(modelSha, resultsHash, events);
     }
 
     private static double readAnalyticalWFromPython(String script) throws Exception {
@@ -102,7 +160,6 @@ class GoldenPassportTest {
         int code = p.waitFor();
         assertThat(code).as("%s exit", script).isEqualTo(0);
         assertThat(out).contains("\"source\": \"analytical\"");
-        // Minimal JSON parse for "W": <number>
         int idx = out.indexOf("\"W\"");
         assertThat(idx).isGreaterThanOrEqualTo(0);
         int colon = out.indexOf(':', idx);
@@ -162,5 +219,7 @@ class GoldenPassportTest {
         doc.put("outputs", Map.of("kpi", List.of("departures", "sojourn.mean", "inSystem.avg", "queueWait.mean")));
         return doc;
     }
-}
 
+    private record Fixture(String modelSha256, String resultsHash, long events) {
+    }
+}

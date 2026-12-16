@@ -1,0 +1,49 @@
+RecordEdits
+Define ExponentialDistribution { ArrDist SvcDist }
+Define EntityGenerator { Generator }
+Define EntitySink { Sink }
+Define Queue { Queue1 }
+Define Seize { Seize1 }
+Define Release { Release1 }
+Define EntityDelay { Svc }
+Define SimEntity { Job }
+Define EntityLogger { Logger }
+Define Statistics { Stats }
+Define Resource { Tellers }
+
+ArrDist UnitType { TimeUnit }
+SvcDist UnitType { TimeUnit }
+Stats UnitType { TimeUnit }
+
+Simulation Description { 'bank' }
+Simulation RunDuration { 8000 s }
+Simulation PrintReport { TRUE }
+Simulation GlobalSubstreamSeed { SEED }
+
+ArrDist RandomSeed { 1 }
+ArrDist Mean { 2 s }
+SvcDist RandomSeed { 2 }
+SvcDist Mean { 1 s }
+
+Tellers Capacity { 3 }
+
+Generator NextComponent { Queue1 }
+Generator InterArrivalTime { ArrDist }
+Generator PrototypeEntity { Job }
+Generator BaseName { Job }
+
+Seize1 NextComponent { Svc }
+Seize1 WaitQueue { Queue1 }
+Seize1 ResourceList { Tellers }
+
+Svc NextComponent { Release1 }
+Svc Duration { SvcDist }
+
+Release1 NextComponent { Logger }
+Release1 ResourceList { Tellers }
+
+Logger NextComponent { Stats }
+Logger DataSource { { this.obj.TotalTime/1[s] } }
+
+Stats NextComponent { Sink }
+Stats SampleValue { this.obj.TotalTime }

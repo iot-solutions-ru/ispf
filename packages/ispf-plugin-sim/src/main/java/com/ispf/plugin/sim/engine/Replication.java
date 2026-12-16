@@ -1008,6 +1008,15 @@ public final class Replication {
 
     private void releaseEntityResource(Entity entity, Ctx ctx, long now) {
         Object multi = entity.get("seizedResources");
+        int units = entity.get("seizedUnits") instanceof Number n ? n.intValue() : 1;
+        // Fast path: single resource id (common M/M/c / Service) — no split/ArrayList.
+        if (multi instanceof String s && !s.isBlank() && s.indexOf(',') < 0) {
+            entity.set("seizedResources", null);
+            entity.set("seizedResource", null);
+            entity.set("seizedUnits", 0);
+            releasePool(ctx.pools.get(s), units, now, s, ctx);
+            return;
+        }
         List<String> resources = new ArrayList<>();
         if (multi instanceof String s && !s.isBlank()) {
             for (String part : s.split(",")) {
@@ -1021,7 +1030,6 @@ public final class Replication {
         if (resources.isEmpty()) {
             return;
         }
-        int units = entity.get("seizedUnits") instanceof Number n ? n.intValue() : 1;
         entity.set("seizedResources", null);
         entity.set("seizedResource", null);
         entity.set("seizedUnits", 0);

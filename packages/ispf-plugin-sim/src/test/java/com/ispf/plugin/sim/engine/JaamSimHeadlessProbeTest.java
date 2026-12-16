@@ -114,7 +114,10 @@ class JaamSimHeadlessProbeTest {
         Path partial = cache.resolve(JAR_NAME + ".partial");
         Files.deleteIfExists(partial);
         System.out.printf("JaamSim probe: downloading %s → %s%n", DOWNLOAD, jar);
-        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
+        HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(30))
+                .build();
         HttpRequest req = HttpRequest.newBuilder(URI.create(DOWNLOAD))
                 .timeout(Duration.ofMinutes(2))
                 .GET()

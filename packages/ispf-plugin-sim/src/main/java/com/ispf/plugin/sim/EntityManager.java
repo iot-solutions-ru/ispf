@@ -12,6 +12,7 @@ public final class EntityManager {
     private final Map<String, Integer> createdByType = new HashMap<>();
     private final Map<String, Integer> disposedByType = new HashMap<>();
     private final Map<String, Integer> liveByType = new HashMap<>();
+    private int liveTotal;
     private int nextId = 1;
 
     public EntityManager() {
@@ -27,6 +28,7 @@ public final class EntityManager {
         byId.set(id, e);
         createdByType.merge(typeId, 1, Integer::sum);
         liveByType.merge(typeId, 1, Integer::sum);
+        liveTotal++;
         return e;
     }
 
@@ -44,15 +46,12 @@ public final class EntityManager {
         entity.dispose();
         disposedByType.merge(entity.typeId(), 1, Integer::sum);
         liveByType.merge(entity.typeId(), -1, Integer::sum);
+        liveTotal--;
         byId.set(entity.id(), null);
     }
 
     public int liveCount() {
-        int n = 0;
-        for (Integer v : liveByType.values()) {
-            n += v;
-        }
-        return n;
+        return liveTotal;
     }
 
     /** Snapshot of currently live entities (for horizon passport flush). */
