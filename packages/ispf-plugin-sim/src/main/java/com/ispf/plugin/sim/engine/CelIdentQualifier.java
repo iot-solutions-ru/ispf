@@ -2,7 +2,8 @@ package com.ispf.plugin.sim.engine;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -15,7 +16,9 @@ final class CelIdentQualifier {
             "for", "function", "if", "import", "let", "loop", "package", "namespace",
             "return", "var", "void", "while", "context", "self", "parent", "input", "payload"
     );
-    private static final Set<String> COMPREHENSIONS = Set.of("exists", "all", "filter", "map");
+    private static final Set<String> COMPREHENSIONS = Set.of(
+            "exists", "exists_one", "all", "filter", "map"
+    );
 
     private CelIdentQualifier() {
     }
@@ -27,17 +30,22 @@ final class CelIdentQualifier {
         StringBuilder out = new StringBuilder(expression.length() + 16);
         boolean inSingle = false;
         boolean inDouble = false;
+        boolean rawLiteral = false; // r"..." / R'...' — backslash does not escape the terminator
         int parenDepth = 0;
-        // Binder name → paren depth at which the comprehension opened (exit when depth falls below).
         Deque<BinderScope> binders = new ArrayDeque<>();
-        Set<String> activeBinders = new HashSet<>();
+        Map<String, Integer> binderCounts = new HashMap<>();
         String pendingComprehension = null;
 
         for (int i = 0; i < expression.length(); ) {
             char c = expression.charAt(i);
             if (inSingle) {
                 out.append(c);
-                if (c == '\\' && i + 1 < expression.length()) {
+                if (rawLiteral) {
+                    if (c == '\'') {
+                        inSingle = false;
+                        rawLiteral = false;
+                    }
+                } else if (c == '\\' && i + 1 < expression.length()) {
                     out.append(expression.charAt(++i));
                 } else if (c == '\'') {
                     inSingle = false;
@@ -47,7 +55,12 @@ final class CelIdentQualifier {
             }
             if (inDouble) {
                 out.append(c);
-                if (c == '\\' && i + 1 < expression.length()) {
+                if (rawLiteral) {
+                    if (c == '"') {
+                        inDouble = false;
+                        rawLiteral = false;
+                    }
+                } else if (c == '\\' && i + 1 < expression.length()) {
                     out.append(expression.charAt(++i));
                 } else if (c == '"') {
                     inDouble = false;
@@ -91,7 +104,7 @@ final class CelIdentQualifier {
                         out.append(expression, i, j);
                         i = j;
                         binders.push(new BinderScope(binder, parenDepth));
-                        activeBinders.add(binder);
+                        binderCounts.merge(binder, 1, Integer::sum);
                     }
                     pendingComprehension = null;
                 }
@@ -100,7 +113,8 @@ final class CelIdentQualifier {
             if (c == ')') {
                 parenDepth = Math.max(0, parenDepth - 1);
                 while (!binders.isEmpty() && binders.peek().openDepth > parenDepth) {
-                    activeBinders.remove(binders.pop().name);
+                    String name = binders.pop().name;
+                    binderCounts.computeIfPresent(name, (k, v) -> v <= 1 ? null : v - 1);
                 }
                 out.append(c);
                 i++;
@@ -128,14 +142,16 @@ final class CelIdentQualifier {
                     j++;
                 }
                 boolean isFunction = j < expression.length() && expression.charAt(j) == '(';
-                // r"..." / b'...' raw or bytes literal prefixes — do not qualify.
-                boolean stringPrefix = (ident.equals("r") || ident.equals("R") || ident.equals("b") || ident.equals("B"))
+                boolean stringPrefix = isStringLiteralPrefix(ident)
                         && j < expression.length()
                         && (expression.charAt(j) == '"' || expression.charAt(j) == '\'');
+                if (stringPrefix) {
+                    rawLiteral = ident.indexOf('r') >= 0 || ident.indexOf('R') >= 0;
+                }
                 if (COMPREHENSIONS.contains(ident) && isFunction) {
                     pendingComprehension = ident;
                 }
-                boolean isBinder = activeBinders.contains(ident);
+                boolean isBinder = binderCounts.getOrDefault(ident, 0) > 0;
                 if (!afterDot && !continuesNumber && !isFunction && !stringPrefix
                         && !RESERVED.contains(ident) && !isBinder) {
                     out.append(prefix).append('.').append(ident);
@@ -148,6 +164,13 @@ final class CelIdentQualifier {
             i++;
         }
         return out.toString();
+    }
+
+    private static boolean isStringLiteralPrefix(String ident) {
+        return switch (ident) {
+            case "r", "R", "b", "B", "rb", "Rb", "rB", "RB", "br", "Br", "bR", "BR" -> true;
+            default -> false;
+        };
     }
 
     private record BinderScope(String name, int openDepth) {
