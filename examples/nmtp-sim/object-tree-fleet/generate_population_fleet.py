@@ -593,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         "version": "1.0.0-population",
         "displayName": "NMTP population fleet twins (SYNTHETIC)",
         "tablePrefix": "",
-        "schemaName": None,
+        "schemaName": "app_nmtp_sim_fleet",
         "metadata": {
             "provenance": "SYNTHETIC",
             "unitCount": total,

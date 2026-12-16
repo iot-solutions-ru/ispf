@@ -337,8 +337,22 @@ class SimControllerAclTest {
     @Test
     void twinMapRequiresReadWhenModelPathPresent() {
         denyRead(CLOSED);
+        // Read-only resolve (no snapshot / import) — object ACL is requireRead.
         assertForbidden(() -> controller.twinMapLiveState(
-                Map.of("modelPath", CLOSED, "mapping", Map.of(), "snapshot", Map.of()), operator));
+                Map.of("modelPath", CLOSED), operator));
+        verify(twinService, never()).mapLiveState(any());
+    }
+
+    @Test
+    void twinMapRequiresWriteWhenSnapshotImportPresent() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.twinMapLiveState(
+                Map.of(
+                        "modelPath", CLOSED,
+                        "import", true,
+                        "snapshot", Map.of("format", "object-tree", "variables", List.of())
+                ),
+                operator));
         verify(twinService, never()).mapLiveState(any());
     }
 
