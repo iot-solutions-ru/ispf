@@ -61,7 +61,7 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 | Переменные хаба `simLastRunStatus`, `simKpiJson`, `simForecastValue`, … | **Всегда** после `sim_run` (`SimRunResultMirror`) |
 | `runProgressPct` / `runProgressMessage` | Во время job |
 | Automation-события на пути модели | `runCompleted` / `runFailed` (best-effort) |
-| Opt-in write-back на CUSTOM | Только при `writeBack.enabled=true` (никогда DEVICE) |
+| Opt-in write-back на CUSTOM | Только при `writeBack.enabled=true` (никогда DEVICE); mixin всегда обновляет `simForecastValue` (`0` при отсутствии/неконечном KPI, как на хабе) |
 | Таблицы `sim_runs` / `sim_experiments` | Хранилище записи + опрос REST |
 
 ## Чеклист аудита обходов

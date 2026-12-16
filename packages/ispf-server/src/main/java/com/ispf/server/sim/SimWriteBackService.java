@@ -157,16 +157,16 @@ public class SimWriteBackService {
         if (writes >= remaining) {
             return writes;
         }
-        // Prefer a conventional primary KPI when present; otherwise skip forecast scalar.
+        // Match hub mirror: always refresh forecast scalar so a missing/non-finite KPI
+        // clears the previous run's value instead of leaving it attached to the new run id.
         Double primary = results.kpi().get(SimRunResultMirror.forecastKey(document, results.kpi()));
-        if (primary != null && Double.isFinite(primary)) {
-            access.setAuthorizedVariableValue(
-                    objectPath,
-                    SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
-                    DataRecord.single(DOUBLE_VALUE, Map.of("value", primary))
-            );
-            writes++;
-        }
+        boolean valid = primary != null && Double.isFinite(primary);
+        access.setAuthorizedVariableValue(
+                objectPath,
+                SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
+                DataRecord.single(DOUBLE_VALUE, Map.of("value", valid ? primary : 0.0d))
+        );
+        writes++;
         if (writes >= remaining) {
             return writes;
         }

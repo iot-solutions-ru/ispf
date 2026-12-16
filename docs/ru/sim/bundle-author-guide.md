@@ -73,7 +73,7 @@
 
 ## Opt-in write-back прогноза
 
-Включите `writeBack.enabled=true` и перечислите цели CUSTOM (или SIM_MODEL). На двойники навесьте MIXIN `sim-forecast-v1`. Зеркала на самом SIM_MODEL пишутся **всегда**, независимо от `writeBack`.
+Включите `writeBack.enabled=true` и перечислите цели CUSTOM (или SIM_MODEL). На двойники навесьте MIXIN `sim-forecast-v1`. Mixin write-back всегда обновляет `simForecastValue` (пишет `0`, если выбранный KPI прогноза отсутствует или не конечен), чтобы прогноз прошлого прогона не оставался рядом с новым `runId` — то же правило, что у зеркала на хабе. Зеркала на самом SIM_MODEL пишутся **всегда**, независимо от `writeBack`.
 
 ## Примеры
 

@@ -61,7 +61,7 @@ Twin = **CUSTOM** stamped from **INSTANCE**; solution hub = **SINGLETON**. See [
 | Hub vars `simLastRunStatus`, `simKpiJson`, `simForecastValue`, `simLastRunId`, `simLastResultsHash` | **Always** after `sim_run` (`SimRunResultMirror`) |
 | Hub `runProgressPct` / `runProgressMessage` | During the job |
 | Automation events on the model path | `runCompleted` / `runFailed` (best-effort) |
-| Opt-in CUSTOM twin write-back | Only if `writeBack.enabled=true` (never DEVICE) |
+| Opt-in CUSTOM twin write-back | Only if `writeBack.enabled=true` (never DEVICE); mixin mode clears `simForecastValue` to `0` when the forecast KPI is missing/non-finite (same as hub) |
 | `sim_runs` / `sim_experiments` tables | Storage of record + REST poll |
 
 ## No-bypass audit checklist

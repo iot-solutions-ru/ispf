@@ -73,7 +73,7 @@ Population `from.objectTypes` should list twin hosts (`CUSTOM`, …), not `DEVIC
 
 ## Opt-in forecast write-back
 
-Set `writeBack.enabled=true` and list CUSTOM (or SIM_MODEL) `targets`. Apply MIXIN `sim-forecast-v1` on those twins for `simKpiJson` / `simForecastValue` (history) / run id / results hash. Hub mirrors on the SIM_MODEL are written **regardless** of `writeBack`.
+Set `writeBack.enabled=true` and list CUSTOM (or SIM_MODEL) `targets`. Apply MIXIN `sim-forecast-v1` on those twins for `simKpiJson` / `simForecastValue` (history) / run id / results hash. Mixin write-back always refreshes `simForecastValue` (writes `0` when the selected forecast KPI is missing or non-finite) so a prior run’s forecast cannot stick beside a new run id — same rule as the hub mirror. Hub mirrors on the SIM_MODEL are written **regardless** of `writeBack`.
 
 ## Examples
 

@@ -89,6 +89,34 @@ class SimWriteBackServiceTest {
         assertThat(varCap.getValue()).isEqualTo(SimForecastMixinBootstrap.VAR_KPI_JSON);
     }
 
+    @Test
+    void clearsStaleForecastWhenPrimaryKpiMissing() {
+        when(customNode.type()).thenReturn(ObjectType.CUSTOM);
+        when(access.findByPath("root.apps.twin")).thenReturn(Optional.of(customNode));
+        Map<String, Object> doc = Map.of(
+                "outputs", Map.of("forecastKpi", "wait"),
+                "writeBack", Map.of(
+                        "enabled", true,
+                        "targets", List.of(Map.of("objectPath", "root.apps.twin", "mode", "mixin"))
+                )
+        );
+        // KPI map has no "wait" — previous forecast must not stick beside the new run id.
+        SimResults results = sampleResults(Map.of("throughput", 3.0));
+        UUID runId = UUID.randomUUID();
+        var report = service.apply(doc, "root.platform.sim-models.m", runId, results);
+        assertThat(report.enabled()).isTrue();
+        assertThat(report.writes()).isGreaterThanOrEqualTo(2);
+
+        ArgumentCaptor<String> varCap = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<DataRecord> recCap = ArgumentCaptor.forClass(DataRecord.class);
+        verify(access, org.mockito.Mockito.atLeastOnce())
+                .setAuthorizedVariableValue(eq("root.apps.twin"), varCap.capture(), recCap.capture());
+        int forecastIdx = varCap.getAllValues().indexOf(SimForecastMixinBootstrap.VAR_FORECAST_VALUE);
+        assertThat(forecastIdx).isGreaterThanOrEqualTo(0);
+        assertThat(recCap.getAllValues().get(forecastIdx).firstRow().get("value")).isEqualTo(0.0d);
+        assertThat(varCap.getAllValues()).contains(SimForecastMixinBootstrap.VAR_LAST_RUN_ID);
+    }
+
     private static SimResults sampleResults(Map<String, Double> kpi) {
         return new SimResults(1L, 100L, 10L, kpi, Map.of(), Map.of(), List.of(), "sha");
     }
