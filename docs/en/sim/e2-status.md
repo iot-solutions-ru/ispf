@@ -12,7 +12,7 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | **2D Run** | MoveTo/Transporter emit `poseTrace` + downsampled `animationFrames` into `entity_stats`; Run tab draws them with `SimCanvas2D` (live poses while job active, post-run playback). Multi-entity frames preserve `type`; Wagon entities can be filtered/styled (amber rects) via `stylePoseEntities` — **synthetic network coordinates**, not port telemetry. NMTP example sets `outputs.poseTrace: true`. |
 | **3D beta** | `SimViewer3D` uses three.js WebGL (spheres); labeled **beta**; jsdom may report `beta-no-webgl`. **No 30fps claim in CI.** |
 | **Interactive run** | `SimRunJobExecutor` registers `RunControl` per active run; REST `GET/POST/PUT /api/v1/sim/runs/{id}/control\|pause\|resume\|speed\|inspect` (ACL: read for control status, write for mutate — same pattern as cancel). Run tab calls those APIs. Live poses/inspect publish at most every ~250 ms wall-clock and only while `/control` is being polled (or inspect is set). |
-| **Sim WebSocket (stub)** | Auth’d `/ws/sim` (same bearer/capability interceptors as `/ws/objects`) sends hello + optional one-shot `subscribe` snapshot from in-memory `SimRunSessionRegistry`. **REST `/control` polling remains primary** for live poses/control. |
+| **Sim WebSocket (stub)** | Auth’d `/ws/sim` (same bearer/capability interceptors as `/ws/objects`) sends hello + optional one-shot `subscribe` snapshot from in-memory `SimRunSessionRegistry` after the same model **READ ACL / tenant scope** as REST `/control`. **REST `/control` polling remains primary** for live poses/control. |
 
 ## Still expert / lab (not auto-closed)
 

@@ -12,7 +12,7 @@
 | **2D Run** | MoveTo/Transporter пишут `poseTrace` и `animationFrames`; вкладка Run рисует `SimCanvas2D` (live + post-run). Кадры с несколькими сущностями сохраняют `type`; вагоны (Wagon) можно фильтровать/стилизовать через `stylePoseEntities` — **синтетические координаты сети**, не телеметрия порта. В примере НМТП задано `outputs.poseTrace: true`. |
 | **3D beta** | `SimViewer3D` на three.js (сферы); метка **beta**; в jsdom возможен `beta-no-webgl`. **30fps в CI не заявляется.** |
 | **Интерактивный прогон** | `RunControl` на живых jobs; REST pause/resume/speed/inspect (+ GET control); ACL как у cancel; Run-вкладка бьёт в API. Live poses/inspect — не чаще ~250 мс wall-clock и только пока опрашивают `/control` (или задан inspect). |
-| **Sim WebSocket (stub)** | Авторизованный `/ws/sim` (те же interceptor’ы, что `/ws/objects`): hello + опциональный one-shot snapshot из in-memory `SimRunSessionRegistry`. **Основной путь — polling REST `/control`.** |
+| **Sim WebSocket (stub)** | Авторизованный `/ws/sim` (те же interceptor’ы, что `/ws/objects`): hello + опциональный one-shot snapshot из in-memory `SimRunSessionRegistry` после той же **READ ACL / tenant scope**, что у REST `/control`. **Основной путь — polling REST `/control`.** |
 
 ## Пока expert / lab (не закрыто автоматически)
 

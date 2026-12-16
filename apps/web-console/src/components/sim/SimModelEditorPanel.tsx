@@ -309,7 +309,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             if (frame.entities.length > 0) {
               setPoseFrames((prev) => {
                 const next = prev.length > 0 ? [...prev.slice(-200), frame] : [frame];
-                setPoseFrameIndex(next.length - 1);
+                // Follow live only when already on the newest frame; do not yank scrubber back.
+                setPoseFrameIndex((idx) => (idx >= prev.length - 1 ? next.length - 1 : idx));
                 return next;
               });
             }
@@ -670,6 +671,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       {activeTab === "experiments" ? (
         <SimExperimentWizard
           modelPath={path}
+          documentText={text}
           busy={busy}
           setBusy={setBusy}
           onStatus={setStatus}

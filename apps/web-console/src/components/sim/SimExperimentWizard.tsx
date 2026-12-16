@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../api/httpClient";
 
@@ -6,6 +6,8 @@ type DesignKind = "monte-carlo" | "sensitivity" | "crn-compare" | "optimizer";
 
 type Props = {
   modelPath: string;
+  /** Current editor document JSON — persisted before enqueue (same as Run / compare). */
+  documentText: string;
   busy: boolean;
   setBusy: (v: boolean) => void;
   onStatus: (msg: string) => void;
@@ -14,6 +16,19 @@ type Props = {
 const ACCENT = "#2563eb";
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "TRUNCATED"]);
 
+function coerceFiniteNumber(v: unknown, key: string): number {
+  if (typeof v === "number" && Number.isFinite(v)) {
+    return v;
+  }
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) {
+      return n;
+    }
+  }
+  throw new Error(`param "${key}" must be a finite number`);
+}
+
 function parseNumberMap(raw: string): Record<string, number> {
   const parsed = JSON.parse(raw || "{}") as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -21,9 +36,10 @@ function parseNumberMap(raw: string): Record<string, number> {
   }
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-    if (typeof v === "number" && Number.isFinite(v)) {
-      out[k] = v;
+    if (v === null || v === undefined) {
+      throw new Error(`param "${k}" must be a finite number (got null)`);
     }
+    out[k] = coerceFiniteNumber(v, k);
   }
   return out;
 }
@@ -41,7 +57,7 @@ function parseLevels(raw: string): number[] {
  * E3 experiment wizard: enqueue Monte Carlo / sensitivity / CRN / optimizer via SimController
  * and poll GET /api/v1/sim/experiments/{id}. Native controls match the SIM_MODEL editor (no antd).
  */
-export function SimExperimentWizard({ modelPath, busy, setBusy, onStatus }: Props) {
+export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, onStatus }: Props) {
   const { t } = useTranslation("common");
   const [kind, setKind] = useState<DesignKind>("monte-carlo");
   const [step, setStep] = useState(0);
@@ -65,6 +81,17 @@ export function SimExperimentWizard({ modelPath, busy, setBusy, onStatus }: Prop
   const [jobId, setJobId] = useState("");
   const [resultText, setResultText] = useState("");
   const pollAbort = useRef<AbortController | null>(null);
+  /** Bumped on unmount / new enqueue so a stale poll cannot clear busy or overwrite results. */
+  const pollGeneration = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      pollGeneration.current += 1;
+      pollAbort.current?.abort();
+      pollAbort.current = null;
+      setBusy(false);
+    };
+  }, [setBusy]);
 
   const steps =
     kind === "monte-carlo"
@@ -78,13 +105,20 @@ export function SimExperimentWizard({ modelPath, busy, setBusy, onStatus }: Prop
   const pollExperiment = useCallback(
     async (id: string): Promise<Record<string, unknown>> => {
       pollAbort.current?.abort();
-      pollAbort.current = new AbortController();
+      const controller = new AbortController();
+      pollAbort.current = controller;
       for (let i = 0; i < 1800; i++) {
-        if (pollAbort.current.signal.aborted) {
+        if (controller.signal.aborted) {
           throw new Error("poll aborted");
         }
         await new Promise((r) => setTimeout(r, 1000));
+        if (controller.signal.aborted) {
+          throw new Error("poll aborted");
+        }
         const row = await request<Record<string, unknown>>(`/api/v1/sim/experiments/${id}`);
+        if (controller.signal.aborted) {
+          throw new Error("poll aborted");
+        }
         const status = String(row.status ?? "");
         onStatus(t("sim.editor.expQueued", { status, experimentId: id }));
         if (TERMINAL.has(status)) {
@@ -97,11 +131,20 @@ export function SimExperimentWizard({ modelPath, busy, setBusy, onStatus }: Prop
   );
 
   async function enqueue() {
+    const gen = ++pollGeneration.current;
     setBusy(true);
     setResultText("");
     setExperimentId("");
     setJobId("");
     try {
+      const document = JSON.parse(documentText) as Record<string, unknown>;
+      await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(modelPath)}`, {
+        method: "PUT",
+        body: JSON.stringify(document),
+      });
+      if (gen !== pollGeneration.current) {
+        return;
+      }
       const baseParams = parseNumberMap(baseParamsJson);
       let body: Record<string, unknown>;
       let path: string;
@@ -185,14 +228,22 @@ export function SimExperimentWizard({ modelPath, busy, setBusy, onStatus }: Prop
       onStatus(t("sim.editor.expQueued", { status: String(res.status ?? "QUEUED"), experimentId: expId }));
       if (expId) {
         const finalRow = await pollExperiment(expId);
+        if (gen !== pollGeneration.current) {
+          return;
+        }
         setResultText(JSON.stringify(finalRow, null, 2));
-      } else {
+      } else if (gen === pollGeneration.current) {
         setResultText(JSON.stringify(res, null, 2));
       }
     } catch (e) {
+      if (gen !== pollGeneration.current || (e instanceof Error && e.message === "poll aborted")) {
+        return;
+      }
       onStatus(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      if (gen === pollGeneration.current) {
+        setBusy(false);
+      }
     }
   }
 
