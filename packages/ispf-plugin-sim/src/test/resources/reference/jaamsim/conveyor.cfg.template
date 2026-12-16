@@ -23,7 +23,9 @@ ArrDist Mean { 2 s }
 SvcDist RandomSeed { 2 }
 SvcDist Mean { 1 s }
 
-Failures Interval { 100 s }
+# Match ISPF/SimPy/Salabim: open 95 of every 100 (down 95–100, 195–200, …).
+# JaamSim Interval = uptime between failures; Duration = downtime → cycle 100 s.
+Failures Interval { 95 s }
 Failures Duration { 5 s }
 
 Generator NextComponent { Queue1 }
