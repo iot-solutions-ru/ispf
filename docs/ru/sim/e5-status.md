@@ -9,7 +9,7 @@
 | **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
 | **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Init target** | `initTarget` / `initTargetSuffix` (по умолчанию `.tons`); override `targetSuffix` на store. |
-| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. |
+| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. Синхронные лимиты: макс. **48** окон, **1440** мин/окно, **10080** мин суммарно. |
 | **Horizon override** | Перегрузка `Replication#run(..., horizonMinutes)`. |
 | **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%). |
 | **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` + ACL. |

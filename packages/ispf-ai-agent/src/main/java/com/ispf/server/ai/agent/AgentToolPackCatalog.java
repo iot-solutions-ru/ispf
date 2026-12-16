@@ -116,7 +116,7 @@ public final class AgentToolPackCatalog {
         }
         if (containsAny(text,
                 "analytics", "anomal", "trend", "haystack", "аналит", "period",
-                "sim", "twin", "rolling horizon", "plan/fact", "план/факт", "двойник")) {
+                "simulat", "simulation", "twin", "rolling horizon", "plan/fact", "план/факт", "двойник")) {
             packs.add(ANALYTICS);
         }
         if (containsAny(text,

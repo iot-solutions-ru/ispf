@@ -3,6 +3,7 @@ package com.ispf.server.ai.agent;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimTwinService;
 import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,19 +21,21 @@ final class AgentSimTwinTools {
     static List<PlatformAgentTool> all(
             SimTwinService twinService,
             ObjectAccessService objectAccessService,
-            TenantScopeService tenantScopeService
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         return List.of(
-                mapLiveStateTool(twinService, objectAccessService, tenantScopeService),
-                rollingHorizonTool(twinService, objectAccessService, tenantScopeService),
-                planFactTool(twinService, objectAccessService, tenantScopeService)
+                mapLiveStateTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService),
+                rollingHorizonTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService),
+                planFactTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService)
         );
     }
 
     private static PlatformAgentTool mapLiveStateTool(
             SimTwinService twinService,
             ObjectAccessService objectAccessService,
-            TenantScopeService tenantScopeService
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         return new PlatformAgentTool() {
             @Override
@@ -50,7 +53,8 @@ final class AgentSimTwinTools {
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 try {
-                    enforceOptionalModelPath(arguments, context, objectAccessService, tenantScopeService, false);
+                    enforceOptionalModelPath(
+                            arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, false);
                     Map<String, Object> result = twinService.mapLiveState(arguments);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
@@ -66,7 +70,8 @@ final class AgentSimTwinTools {
     private static PlatformAgentTool rollingHorizonTool(
             SimTwinService twinService,
             ObjectAccessService objectAccessService,
-            TenantScopeService tenantScopeService
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         return new PlatformAgentTool() {
             @Override
@@ -78,13 +83,14 @@ final class AgentSimTwinTools {
             public String description() {
                 return "Run a rolling-horizon schedule (per-window duration + warm-start). "
                         + "Args: plan (object); modelPath OR document; optional mapping+snapshot, warmStart. "
-                        + "Write ACL when modelPath is set.";
+                        + "Write ACL when modelPath is set. Plan caps: max 48 windows / 10080 total minutes.";
             }
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 try {
-                    enforceOptionalModelPath(arguments, context, objectAccessService, tenantScopeService, true);
+                    enforceOptionalModelPath(
+                            arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, true);
                     Map<String, Object> result = twinService.runRollingHorizon(arguments);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
@@ -100,7 +106,8 @@ final class AgentSimTwinTools {
     private static PlatformAgentTool planFactTool(
             SimTwinService twinService,
             ObjectAccessService objectAccessService,
-            TenantScopeService tenantScopeService
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         return new PlatformAgentTool() {
             @Override
@@ -118,7 +125,8 @@ final class AgentSimTwinTools {
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 try {
-                    enforceOptionalModelPath(arguments, context, objectAccessService, tenantScopeService, false);
+                    enforceOptionalModelPath(
+                            arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, false);
                     Map<String, Object> result = twinService.comparePlanFact(arguments);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
@@ -131,11 +139,16 @@ final class AgentSimTwinTools {
         };
     }
 
-    private static void enforceOptionalModelPath(
+    /**
+     * Canonicalizes {@code modelPath} when tenant virtual roots are active (same as {@code SimController}),
+     * then applies scope + ACL. Mutates {@code arguments} so compile uses the canonical path.
+     */
+    static void enforceOptionalModelPath(
             Map<String, Object> arguments,
             AgentContext context,
             ObjectAccessService objectAccessService,
             TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService,
             boolean write
     ) {
         String path = stringArg(arguments, "modelPath");
@@ -143,6 +156,12 @@ final class AgentSimTwinTools {
             return;
         }
         var auth = context.authentication();
+        if (tenantVirtualRootService != null) {
+            path = tenantVirtualRootService.toCanonical(path, auth);
+            if (arguments != null) {
+                arguments.put("modelPath", path);
+            }
+        }
         if (!tenantScopeService.isPathVisible(path, auth)) {
             throw new IllegalArgumentException("Tenant scope denied for " + path);
         }

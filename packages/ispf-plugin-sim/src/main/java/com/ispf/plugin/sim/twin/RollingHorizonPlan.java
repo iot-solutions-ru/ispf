@@ -10,10 +10,18 @@ import java.util.Objects;
  * Rolling-horizon <em>schedule</em>: ordered windows with deterministic forecast re-seed per window.
  * Library API only — integration with live-state refresh is via caller-supplied hooks.
  * <p>
- * {@link RollingHorizonRunner} treats each window as an independent seeded replication in this
- * foundation (window duration does not override the compiled model horizon).
+ * Caps protect synchronous REST/agent callers: {@link #MAX_WINDOWS}, {@link #MAX_WINDOW_DURATION_MINUTES},
+ * {@link #MAX_TOTAL_DURATION_MINUTES}. {@link RollingHorizonRunner} uses each window's
+ * {@code durationMinutes} as the DES horizon override (with optional warm-start).
  */
 public final class RollingHorizonPlan {
+
+    /** Hard cap on schedule length (sync REST / agent). */
+    public static final int MAX_WINDOWS = 48;
+    /** Hard cap on a single window duration (model minutes). */
+    public static final long MAX_WINDOW_DURATION_MINUTES = 24L * 60L;
+    /** Hard cap on sum of window durations (model minutes). */
+    public static final long MAX_TOTAL_DURATION_MINUTES = 7L * 24L * 60L;
 
     private final long baseSeed;
     private final long reseedSalt;
@@ -26,8 +34,18 @@ public final class RollingHorizonPlan {
         if (this.windows.isEmpty()) {
             throw new IllegalArgumentException("at least one horizon window required");
         }
+        if (this.windows.size() > MAX_WINDOWS) {
+            throw new IllegalArgumentException(
+                    "windowCount " + this.windows.size() + " exceeds cap " + MAX_WINDOWS);
+        }
+        long total = 0L;
         for (RollingHorizonWindow w : this.windows) {
             validateWindow(w);
+            total += w.durationMinutes();
+            if (total > MAX_TOTAL_DURATION_MINUTES) {
+                throw new IllegalArgumentException(
+                        "totalDurationMinutes " + total + " exceeds cap " + MAX_TOTAL_DURATION_MINUTES);
+            }
         }
     }
 
@@ -123,6 +141,11 @@ public final class RollingHorizonPlan {
     private static void validateWindow(RollingHorizonWindow w) {
         if (w.durationMinutes() <= 0) {
             throw new IllegalArgumentException("durationMinutes must be > 0, got " + w.durationMinutes());
+        }
+        if (w.durationMinutes() > MAX_WINDOW_DURATION_MINUTES) {
+            throw new IllegalArgumentException(
+                    "durationMinutes " + w.durationMinutes()
+                            + " exceeds per-window cap " + MAX_WINDOW_DURATION_MINUTES);
         }
         if (w.startOffsetMinutes() < 0) {
             throw new IllegalArgumentException("startOffsetMinutes must be >= 0, got " + w.startOffsetMinutes());

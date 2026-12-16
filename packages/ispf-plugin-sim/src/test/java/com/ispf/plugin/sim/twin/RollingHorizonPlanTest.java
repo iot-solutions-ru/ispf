@@ -92,6 +92,32 @@ class RollingHorizonPlanTest {
     }
 
     @Test
+    void rejectsPlansExceedingSyncCaps() {
+        List<RollingHorizonWindow> tooMany = new java.util.ArrayList<>();
+        for (int i = 0; i < RollingHorizonPlan.MAX_WINDOWS + 1; i++) {
+            tooMany.add(new RollingHorizonWindow(i, 1));
+        }
+        assertThatThrownBy(() -> new RollingHorizonPlan(1L, 1L, tooMany))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("windowCount");
+
+        assertThatThrownBy(() -> new RollingHorizonPlan(
+                1L, 1L, List.of(new RollingHorizonWindow(0, RollingHorizonPlan.MAX_WINDOW_DURATION_MINUTES + 1))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("per-window cap");
+
+        long per = RollingHorizonPlan.MAX_WINDOW_DURATION_MINUTES;
+        int need = (int) (RollingHorizonPlan.MAX_TOTAL_DURATION_MINUTES / per) + 1;
+        List<RollingHorizonWindow> totalTooBig = new java.util.ArrayList<>();
+        for (int i = 0; i < need; i++) {
+            totalTooBig.add(new RollingHorizonWindow(i * per, per));
+        }
+        assertThatThrownBy(() -> new RollingHorizonPlan(1L, 1L, totalTooBig))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("totalDurationMinutes");
+    }
+
+    @Test
     void runnerExecutesOneIndependentReplicationPerWindowWhenWarmStartOff() throws Exception {
         Map<String, Object> doc = MAPPER.readValue("""
                 {

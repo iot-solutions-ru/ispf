@@ -44,6 +44,7 @@ import com.ispf.server.security.OperatorAgentToolPolicy;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableMemberAccessService;
 import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.mimic.MimicService;
 import com.ispf.server.platform.analytics.AnalyticsAnalysisService;
@@ -159,7 +160,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             PlatformScriptBridge platformScriptBridge,
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore,
-            SimTwinService simTwinService
+            SimTwinService simTwinService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         this(
                 contextPackSearchService,
@@ -224,7 +226,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 alertRuleService,
                 eventJournalStore,
                 null,
-                simTwinService
+                simTwinService,
+                tenantVirtualRootService
         );
     }
 
@@ -292,7 +295,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore,
             ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzServiceProvider,
-            SimTwinService simTwinService
+            SimTwinService simTwinService,
+            TenantVirtualRootService tenantVirtualRootService
     ) {
         this.operatorAgentToolPolicy = operatorAgentToolPolicy;
         this.workflowService = workflowService;
@@ -467,7 +471,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             tools.addAll(AgentSimTwinTools.all(
                     simTwinService,
                     objectAccessService,
-                    tenantScopeService
+                    tenantScopeService,
+                    tenantVirtualRootService
             ));
         }
         Map<String, PlatformAgentTool> index = new LinkedHashMap<>();
