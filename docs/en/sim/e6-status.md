@@ -1,34 +1,46 @@
 # ISPF Sim E6 — system dynamics status (honest)
 
-E6 adds an **optional** system-dynamics foundation in `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, fixed-step Euler integration, and a **documented** hybrid hook for DES/ABM. **Not production-calibrated** and **not wired** into `Replication` or sim-model JSON in this slice.
+E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, algebraic aux, fixed-step Euler **and RK4**, sim-model `systemDynamics` compilation onto `CompiledSimModel`, and **Replication** hybrid integration via `HybridSdBridge`. **Not production-calibrated.**
 
-## Implemented in this foundation
+## Implemented
 
 | Area | What ships |
 |------|------------|
-| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum helper, ordered `stocksSnapshot()` of levels. Non-finite levels/rates rejected; **no non-negative clamp** (document only). |
-| **Integrator** | `EulerIntegrator` — fixed-step forward Euler with step counting and a truncated last step; one flow-rate pass per step. |
-| **Hybrid hook** | `HybridSdBridge` + `RecordingStub` — requires `simTime == model.timeMinutes()` (call `integrateTo` first); validates all delta keys before applying any. |
-| **Tests** | Conservation, growth/decay, hybrid stub, plus validation (dup id, unknown stock, `endTime < t`, non-finite rate, truncated last step). |
+| **Schema** | Optional root `systemDynamics` in `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, `desCoupling.onSink`). Pure SD may omit `flow[]`. |
+| **Compiler** | `SimModelCompiler` → `CompiledSystemDynamics` on `CompiledSimModel`; `newSdModel()` builds a fresh mutable `SdModel` per replication. |
+| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum, ordered `stocksSnapshot()`. Non-finite levels/rates rejected; **no non-negative clamp**. |
+| **Aux** | Algebraic `Aux` (declaration order); formulas: number / `const` / `proportional` / `linear` / CEL over stocks+params. |
+| **Integrators** | `SdIntegrator`: `EulerIntegrator` and `Rk4Integrator` (fixed step, truncated last step). |
+| **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas through `HybridSdBridge.RecordingStub`. After the loop: integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
+| **Example** | `examples/sim-sd/` — hybrid + pure SD; `SimSdCompileTest`. |
+| **Tests** | Conservation, growth/decay, RK4 vs Euler, hybrid stub, schema compile/run, validation. |
+
+## Hybrid contract (Replication)
+
+1. Compile `systemDynamics` → `CompiledSystemDynamics`.
+2. Each replication: `newModel()` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
+3. On DES event at tick `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **before** handling the event.
+4. On Sink dispose: if `desCoupling.onSink` is set, `bridge.onDesEvent(simTime, "sink", deltas)` (requires step 3 so times match).
+5. After the calendar drains: `integrateTo(horizonMinutes)` so models with no DES events still advance.
 
 ## Not claimed / not done
 
 | Topic | Honesty |
 |-------|---------|
-| **Product requirement** | E6 is **optional** in the product roadmap; teams may skip SD entirely. |
-| **Calibration** | No reference models, parameter fitting, or industry validation — **library math only**. |
-| **Replication** | `Replication` does **not** call `SdModel` or `HybridSdBridge`; hybrid DES+SD is design-only here. |
-| **ABM coupling** | Statechart/agent runtimes do not invoke the bridge; integrators wire that explicitly. |
-| **Higher-order solvers** | Only explicit Euler; no RK4, stiffness handling, or adaptive step. |
+| **Product requirement** | E6 is **optional**; teams may skip SD entirely. |
+| **Calibration** | No reference models, parameter fitting, or industry validation — library math + DES wiring only. |
+| **ABM coupling** | Statechart/agent runtimes do not invoke the bridge unless an integrator wires them. |
+| **Stiffness / adaptive step** | No adaptive step, implicit solvers, or DAE support. |
 | **Non-negative stocks** | Levels may go negative under large steps or oversized outflows; callers clamp if needed. |
-| **sim-model schema** | No `systemDynamics` block in `sim-model-v1`; models are plain Java. |
 | **REST / AI tools** | No new API routes or agent tools for SD. |
+| **JaamSim** | Not used. |
 
 ## Related
 
 - E5 digital twin: `docs/en/sim/e5-status.md`
 - E4 libraries: `docs/en/sim/e4-status.md`
 - DES engine: `com.ispf.plugin.sim.engine.Replication`
+- Example: `examples/sim-sd/`
 
 ## Library-first usage
 
@@ -36,7 +48,7 @@ E6 adds an **optional** system-dynamics foundation in `ispf-plugin-sim` (`com.is
 SdModel model = new SdModel(
     List.of(new Stock("P", 100.0)),
     List.of(new Flow("growth", null, "P", m -> 0.1 * m.level("P"))));
-EulerIntegrator integrator = new EulerIntegrator(0.05);
+SdIntegrator integrator = new Rk4Integrator(0.05);
 integrator.integrateTo(model, 20.0);
 
 HybridSdBridge bridge = new HybridSdBridge.RecordingStub(model);

@@ -3,8 +3,9 @@ package com.ispf.plugin.sim.sd;
 import java.util.Objects;
 
 /**
- * System-dynamics stock (level variable). Level is updated only by {@link EulerIntegrator}
- * or explicit {@link SdModel#setLevel} / hybrid bridge adjustments.
+ * System-dynamics stock (level variable). Level is updated only by {@link SdIntegrator}
+ * implementations ({@link EulerIntegrator}, {@link Rk4Integrator}) or explicit
+ * {@link SdModel#setLevel} / hybrid bridge adjustments.
  *
  * <p>Levels are not clamped to non-negative values: a large Euler step or an oversized
  * outflow can drive a stock below zero. Callers that need a floor must clamp after the

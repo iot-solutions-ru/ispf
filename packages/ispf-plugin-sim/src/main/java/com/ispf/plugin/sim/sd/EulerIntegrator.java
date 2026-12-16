@@ -10,7 +10,7 @@ import java.util.Objects;
  * drift does not create an extra micro-step near {@code endTimeMinutes}. The final step
  * may be shorter than {@link #stepMinutes()}.
  */
-public final class EulerIntegrator {
+public final class EulerIntegrator implements SdIntegrator {
 
     private final double stepMinutes;
 
@@ -21,6 +21,7 @@ public final class EulerIntegrator {
         this.stepMinutes = stepMinutes;
     }
 
+    @Override
     public double stepMinutes() {
         return stepMinutes;
     }
@@ -31,6 +32,7 @@ public final class EulerIntegrator {
      *
      * @return number of Euler steps taken (including a truncated final step when needed)
      */
+    @Override
     public int integrateTo(SdModel model, double endTimeMinutes) {
         Objects.requireNonNull(model, "model");
         if (!Double.isFinite(endTimeMinutes)) {

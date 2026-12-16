@@ -1,40 +1,57 @@
-# ISPF Sim Э6 — system dynamics (честно)
+# ISPF Sim Э6 — статус system dynamics (честно)
 
-Э6 добавляет **опциональный** фундамент system dynamics в `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks/flows, интегратор Эйлера с фиксированным шагом и **описанный** hybrid-hook для DES/ABM. **Без** производственной калибровки и **без** встраивания в `Replication` или JSON sim-model в этом срезе.
+Э6 добавляет **опциональный** путь system dynamics в `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): запасы, потоки, алгебраические aux, фиксированный шаг Эйлера **и RK4**, компиляция `systemDynamics` в sim-model на `CompiledSimModel` и гибрид в **Replication** через `HybridSdBridge`. **Без промышленной калибровки.**
 
 ## Реализовано
 
-| Область | Содержимое |
-|---------|------------|
-| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rate, сумма уровней, упорядоченный `stocksSnapshot()` уровней. Нечисловые уровни/скорости отклоняются; **без** clamp ≥0 (только документировано). |
-| **Интегратор** | `EulerIntegrator` — явный Эйлер со счётчиком шагов и укороченным последним шагом; один проход по потокам за шаг. |
-| **Hybrid hook** | `HybridSdBridge` + `RecordingStub` — требует `simTime == model.timeMinutes()` (сначала `integrateTo`); все ключи дельт проверяются до применения. |
-| **Тесты** | Сохранение массы, рост/спад vs аналитика, hybrid stub, валидация (дубль id, неизвестный запас, `endTime < t`, нечисловая скорость, укороченный шаг). |
+| Область | Что есть |
+|---------|----------|
+| **Схема** | Опциональный корень `systemDynamics` в `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, `desCoupling.onSink`). Чистый SD может без `flow[]`. |
+| **Компилятор** | `SimModelCompiler` → `CompiledSystemDynamics` на `CompiledSimModel`; `newSdModel()` — свежий `SdModel` на репликацию. |
+| **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rate, сумма уровней, упорядоченный `stocksSnapshot()`. Нечисловые уровни/скорости отклоняются; **без** clamp ≥0. |
+| **Aux** | Алгебраический `Aux` (порядок объявления); формулы: число / `const` / `proportional` / `linear` / CEL по stocks+params. |
+| **Интеграторы** | `SdIntegrator`: `EulerIntegrator` и `Rk4Integrator` (фиксированный шаг, усечённый последний). |
+| **Replication** | Перед DES-событием: `integrateTo(now/ticksPerMinute)`. На Sink: опциональные дельты `onSink` через `HybridSdBridge.RecordingStub`. После цикла: до горизонта (чистый SD). KPI `sd.<stockId>`, `entityStats.sd.stocks`. |
+| **Пример** | `examples/sim-sd/` — гибрид + чистый SD; `SimSdCompileTest`. |
+| **Тесты** | Conservация, рост/спад, RK4 vs Эйлер, hybrid stub, compile/run, валидация. |
+
+## Контракт гибрида (Replication)
+
+1. Компиляция `systemDynamics` → `CompiledSystemDynamics`.
+2. На репликацию: `newModel()` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
+3. На DES-событие в тике `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **до** обработки события.
+4. На Sink: если задан `desCoupling.onSink` — `bridge.onDesEvent(simTime, "sink", deltas)` (шаг 3 выравнивает время).
+5. После опустошения календаря: `integrateTo(horizonMinutes)` — модели без DES тоже идут вперёд.
 
 ## Не заявлено / не сделано
 
-| Тема | Честность |
-|------|-----------|
-| **Обязательность в продукте** | Э6 **опционален** в дорожной карте; SD можно не использовать. |
-| **Калибровка** | Нет эталонных моделей и подгонки параметров — **только библиотечная математика**. |
-| **Replication** | `Replication` **не** вызывает `SdModel` / `HybridSdBridge`; гибрид DES+SD — только дизайн. |
-| **ABM** | Statechart/агенты не вызывают bridge; связывание — на стороне интегратора. |
-| **Солверы** | Только явный Эйлер; нет RK4, stiff-схем, адаптивного шага. |
-| **Неотрицательность** | Уровень может уйти в минус при большом шаге или перекачке; clamp — на стороне вызывающего. |
-| **sim-model schema** | Нет блока `systemDynamics` в `sim-model-v1`; модели — Java API. |
-| **REST / AI** | Нет новых API и agent tools для SD. |
+| Тема | Честно |
+|------|--------|
+| **Продуктовое требование** | Э6 **опционален**; SD можно не использовать. |
+| **Калибровка** | Нет эталонных моделей и отраслевой валидации — только математика библиотеки + проводка DES. |
+| **Связка с ABM** | Statechart/агенты не зовут мост сами. |
+| **Жёсткость / адаптивный шаг** | Нет адаптивного шага, неявных схем, DAE. |
+| **Неотрицательные запасы** | Уровень может уйти в минус; clamp на стороне вызывающего. |
+| **REST / AI tools** | Новых маршрутов и agent tools нет. |
+| **JaamSim** | Не используется. |
 
-## См. также
+## Связанное
 
-- `docs/en/sim/e6-status.md`
-- Э5: `docs/ru/sim/e5-status.md`
+- Э5 digital twin: `docs/ru/sim/e5-status.md`
+- Э4 libraries: `docs/ru/sim/e4-status.md`
 - DES: `com.ispf.plugin.sim.engine.Replication`
+- Пример: `examples/sim-sd/`
 
-## Пример (библиотека)
+## Использование библиотеки
 
 ```java
 SdModel model = new SdModel(
     List.of(new Stock("P", 100.0)),
     List.of(new Flow("growth", null, "P", m -> 0.1 * m.level("P"))));
-new EulerIntegrator(0.05).integrateTo(model, 20.0);
+SdIntegrator integrator = new Rk4Integrator(0.05);
+integrator.integrateTo(model, 20.0);
+
+HybridSdBridge bridge = new HybridSdBridge.RecordingStub(model);
+integrator.integrateTo(model, 10.0);
+bridge.onDesEvent(10.0, "shipment", Map.of("P", -3.0));
 ```

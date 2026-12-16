@@ -8,25 +8,43 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Stock-flow diagram: named stocks, flows, and model time (minutes). Library API only —
- * not wired into {@link com.ispf.plugin.sim.engine.Replication} in this foundation slice.
+ * Stock-flow diagram: named stocks, flows, optional algebraic aux, and model time (minutes).
+ * Wired into {@link com.ispf.plugin.sim.engine.Replication} when the sim-model declares
+ * {@code systemDynamics}; each replication builds a fresh instance via
+ * {@link CompiledSystemDynamics#newModel()}.
  *
- * <p>Stock levels are not clamped to {@code >= 0}; see {@link Stock}. Prefer smaller Euler
- * steps when physical non-negativity matters.
+ * <p>Stock levels are not clamped to {@code >= 0}; see {@link Stock}. Prefer smaller
+ * integrator steps when physical non-negativity matters.
  */
 public final class SdModel {
 
     private final Map<String, Stock> stocks = new LinkedHashMap<>();
     private final List<Flow> flows = new ArrayList<>();
+    private final Map<String, Aux> aux = new LinkedHashMap<>();
+    private final List<Aux> auxOrder = new ArrayList<>();
     private double timeMinutes;
 
     public SdModel(List<Stock> stocks, List<Flow> flows) {
+        this(stocks, flows, List.of());
+    }
+
+    public SdModel(List<Stock> stocks, List<Flow> flows, List<Aux> auxiliaries) {
         Objects.requireNonNull(stocks, "stocks");
         Objects.requireNonNull(flows, "flows");
+        Objects.requireNonNull(auxiliaries, "auxiliaries");
         for (Stock s : stocks) {
             if (this.stocks.putIfAbsent(s.id(), s) != null) {
                 throw new IllegalArgumentException("duplicate stock id '" + s.id() + "'");
             }
+        }
+        for (Aux a : auxiliaries) {
+            if (this.stocks.containsKey(a.id())) {
+                throw new IllegalArgumentException("aux id '" + a.id() + "' collides with a stock");
+            }
+            if (this.aux.putIfAbsent(a.id(), a) != null) {
+                throw new IllegalArgumentException("duplicate aux id '" + a.id() + "'");
+            }
+            this.auxOrder.add(a);
         }
         for (Flow f : flows) {
             validateEndpoints(f);
@@ -70,8 +88,31 @@ public final class SdModel {
         return stocks.containsKey(stockId);
     }
 
+    public boolean hasAux(String auxId) {
+        return aux.containsKey(auxId);
+    }
+
+    /**
+     * Evaluate aux in declaration order (later aux may read earlier aux via {@link #auxValue}).
+     */
+    public double auxValue(String auxId) {
+        Aux a = aux.get(auxId);
+        if (a == null) {
+            throw new IllegalArgumentException("unknown aux '" + auxId + "'");
+        }
+        return a.valueAt(this);
+    }
+
     public List<Flow> flows() {
         return List.copyOf(flows);
+    }
+
+    public List<String> auxIds() {
+        List<String> ids = new ArrayList<>(auxOrder.size());
+        for (Aux a : auxOrder) {
+            ids.add(a.id());
+        }
+        return List.copyOf(ids);
     }
 
     /**
@@ -87,24 +128,45 @@ public final class SdModel {
         return Collections.unmodifiableMap(snap);
     }
 
+    /** Aux values at the current stock levels (declaration order). */
+    public Map<String, Double> auxSnapshot() {
+        Map<String, Double> snap = new LinkedHashMap<>(auxOrder.size());
+        for (Aux a : auxOrder) {
+            snap.put(a.id(), a.valueAt(this));
+        }
+        return Collections.unmodifiableMap(snap);
+    }
+
     /**
      * Net rate into a stock: inflows minus outflows (model units per minute).
-     * Prefer {@link #applyEulerStep} inside the integrator so each flow rate is evaluated
+     * Prefer {@link #netRatesSnapshot} / integrator steps so each flow rate is evaluated
      * once per step rather than once per stock.
      */
     public double netRate(String stockId) {
         requireStock(stockId);
-        double net = 0.0;
+        Double net = netRatesSnapshot().get(stockId);
+        return net != null ? net : 0.0;
+    }
+
+    /**
+     * One pass: evaluate every flow rate once and accumulate net rates per stock
+     * (model units per minute).
+     */
+    Map<String, Double> netRatesSnapshot() {
+        Map<String, Double> rates = new LinkedHashMap<>(stocks.size());
+        for (String id : stocks.keySet()) {
+            rates.put(id, 0.0);
+        }
         for (Flow f : flows) {
             double r = f.rateAt(this);
-            if (stockId.equals(f.targetId())) {
-                net += r;
+            if (f.targetId() != null) {
+                rates.merge(f.targetId(), r, Double::sum);
             }
-            if (stockId.equals(f.sourceId())) {
-                net -= r;
+            if (f.sourceId() != null) {
+                rates.merge(f.sourceId(), -r, Double::sum);
             }
         }
-        return net;
+        return rates;
     }
 
     /**
@@ -118,24 +180,48 @@ public final class SdModel {
         if (dtMinutes == 0.0 || flows.isEmpty()) {
             return;
         }
-        Map<String, Double> deltas = new LinkedHashMap<>(stocks.size());
-        for (String id : stocks.keySet()) {
-            deltas.put(id, 0.0);
-        }
-        for (Flow f : flows) {
-            double contrib = f.rateAt(this) * dtMinutes;
-            if (f.targetId() != null) {
-                deltas.merge(f.targetId(), contrib, Double::sum);
-            }
-            if (f.sourceId() != null) {
-                deltas.merge(f.sourceId(), -contrib, Double::sum);
-            }
-        }
-        for (Map.Entry<String, Double> e : deltas.entrySet()) {
-            double d = e.getValue();
+        Map<String, Double> rates = netRatesSnapshot();
+        for (Map.Entry<String, Double> e : rates.entrySet()) {
+            double d = e.getValue() * dtMinutes;
             if (d != 0.0) {
                 stocks.get(e.getKey()).add(d);
             }
+        }
+    }
+
+    /**
+     * Classical RK4 step for autonomous stock ODEs. Does not advance {@link #timeMinutes()}.
+     */
+    void applyRk4Step(double dtMinutes) {
+        if (!Double.isFinite(dtMinutes) || dtMinutes < 0.0) {
+            throw new IllegalArgumentException("dtMinutes must be finite and >= 0");
+        }
+        if (dtMinutes == 0.0 || flows.isEmpty()) {
+            return;
+        }
+        Map<String, Double> y0 = stocksSnapshot();
+        Map<String, Double> k1 = netRatesSnapshot();
+
+        applyScaled(y0, k1, dtMinutes * 0.5);
+        Map<String, Double> k2 = netRatesSnapshot();
+
+        applyScaled(y0, k2, dtMinutes * 0.5);
+        Map<String, Double> k3 = netRatesSnapshot();
+
+        applyScaled(y0, k3, dtMinutes);
+        Map<String, Double> k4 = netRatesSnapshot();
+
+        for (String id : stocks.keySet()) {
+            double dy = (dtMinutes / 6.0) * (
+                    k1.get(id) + 2.0 * k2.get(id) + 2.0 * k3.get(id) + k4.get(id));
+            stocks.get(id).setLevel(y0.get(id) + dy);
+        }
+    }
+
+    /** Temporarily set levels to {@code y0 + scale * rates}, for RK4 stage evaluation. */
+    private void applyScaled(Map<String, Double> y0, Map<String, Double> rates, double scale) {
+        for (String id : stocks.keySet()) {
+            stocks.get(id).setLevel(y0.get(id) + scale * rates.get(id));
         }
     }
 

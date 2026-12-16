@@ -14,6 +14,10 @@ import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ResourcePool;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
 import com.ispf.plugin.sim.rng.SimRandom;
+import com.ispf.plugin.sim.sd.CompiledSystemDynamics;
+import com.ispf.plugin.sim.sd.HybridSdBridge;
+import com.ispf.plugin.sim.sd.SdIntegrator;
+import com.ispf.plugin.sim.sd.SdModel;
 import com.ispf.plugin.sim.stats.SimStatistics;
 
 import java.util.ArrayDeque;
@@ -161,6 +165,22 @@ public final class Replication {
         final boolean hasWeather = weather != null;
         final long weatherStep = hasWeather ? Math.max(1L, (long) (60 * model.ticksPerMinute())) : 0L;
         final long warmupTicks = model.warmupTicks();
+
+        // E6 hybrid: integrate SD to each DES event time, then optional Sink deltas via bridge.
+        CompiledSystemDynamics sdSpec = model.systemDynamics();
+        SdModel sdModel = null;
+        SdIntegrator sdIntegrator = null;
+        HybridSdBridge.RecordingStub sdBridge = null;
+        if (sdSpec != null) {
+            sdModel = sdSpec.newModel();
+            sdIntegrator = sdSpec.newIntegrator();
+            sdBridge = new HybridSdBridge.RecordingStub(sdModel);
+        }
+        ctx.sdModel = sdModel;
+        ctx.sdIntegrator = sdIntegrator;
+        ctx.sdBridge = sdBridge;
+        ctx.sdSpec = sdSpec;
+
         while (!calendar.isEmpty() && !cancelled.get()) {
             if (runControl != null) {
                 runControl.awaitBetweenEvents(cancelled);
@@ -180,6 +200,10 @@ public final class Replication {
             }
             now = ev.tick;
             ctx.now = now;
+            if (sdIntegrator != null && sdModel != null) {
+                double simTime = now / model.ticksPerMinute();
+                sdIntegrator.integrateTo(sdModel, simTime);
+            }
             if (hasWeather) {
                 while (now - lastWeatherTick >= weatherStep) {
                     weather.step(rng.stream("weather"));
@@ -207,6 +231,14 @@ public final class Replication {
                 case EventKinds.RESOURCE_CALENDAR_WAKE -> onResourceCalendarWake(ev, ctx, now);
                 default -> {
                 }
+            }
+        }
+
+        // Pure SD (no DES events) and hybrid: advance continuous state to the horizon.
+        if (sdIntegrator != null && sdModel != null) {
+            double horizonMinutes = horizon / model.ticksPerMinute();
+            if (horizonMinutes >= sdModel.timeMinutes()) {
+                sdIntegrator.integrateTo(sdModel, horizonMinutes);
             }
         }
 
@@ -262,6 +294,18 @@ public final class Replication {
         }
         for (var e : storeTons.entrySet()) {
             entityStats.put("store." + e.getKey() + ".tons", e.getValue());
+        }
+        if (sdModel != null) {
+            Map<String, Double> stocks = sdModel.stocksSnapshot();
+            entityStats.put("sd.stocks", stocks);
+            entityStats.put("sd.timeMinutes", sdModel.timeMinutes());
+            if (!sdModel.auxIds().isEmpty()) {
+                entityStats.put("sd.aux", sdModel.auxSnapshot());
+            }
+            for (var e : stocks.entrySet()) {
+                kpi.put("sd." + e.getKey(), e.getValue());
+            }
+            kpi.put("sd.timeMinutes", sdModel.timeMinutes());
         }
 
         return new SimResults(seed, now, stats.eventsProcessed(), kpi, statisticsAtEnd, entityStats, zoneTrace,
@@ -578,6 +622,10 @@ public final class Replication {
         if (entity.measureStartTick() >= 0) {
             ctx.stats.observation(entity.measureName() != null ? entity.measureName() : "measured")
                     .observe((now - entity.measureStartTick()) / model.ticksPerMinute());
+        }
+        if (ctx.sdBridge != null && ctx.sdSpec != null && ctx.sdSpec.hasOnSinkCoupling()) {
+            double simTime = now / model.ticksPerMinute();
+            ctx.sdBridge.onDesEvent(simTime, "sink", ctx.sdSpec.onSinkDeltas());
         }
         writePassport(entity, ctx, now, zoneOf(block), "sink", null, sojourn);
         recordZone(ctx, now, entity, zoneOf(block), "sink");
@@ -1823,6 +1871,10 @@ public final class Replication {
         /** Effective horizon for this replication (compiled or per-run override). */
         final long horizonTicks;
         long now;
+        SdModel sdModel;
+        SdIntegrator sdIntegrator;
+        HybridSdBridge.RecordingStub sdBridge;
+        CompiledSystemDynamics sdSpec;
 
         Ctx(
                 EventCalendar calendar,

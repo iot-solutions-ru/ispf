@@ -5,17 +5,23 @@ import java.util.Objects;
 
 /**
  * Hybrid simulation hook: discrete-event (DES) or agent-based (ABM) layers can inject
- * instantaneous stock adjustments between Euler segments while continuous dynamics run
- * in {@link SdModel}.
+ * instantaneous stock adjustments between integrator segments while continuous dynamics
+ * run in {@link SdModel}.
  *
- * <p>Intended integration pattern (not implemented in Replication yet):
+ * <h2>Contract with {@link com.ispf.plugin.sim.engine.Replication}</h2>
+ * <p>When the compiled model has {@code systemDynamics}, each replication:
  * <ol>
- *   <li>DES schedules event at {@code simTime}.</li>
- *   <li>Integrator advances SD from current time to {@code simTime}
- *       ({@code integrateTo(simTime)} before the bridge call).</li>
- *   <li>{@link #onDesEvent} applies deltas (batch completion, manual withdrawal, etc.).</li>
- *   <li>DES calendar continues; ABM agents may call {@link #readLevel} for decisions.</li>
+ *   <li>Builds a fresh {@link SdModel} and {@link SdIntegrator} from
+ *       {@link CompiledSystemDynamics}.</li>
+ *   <li>Before handling a DES calendar event at tick {@code now}, converts
+ *       {@code simTime = now / ticksPerMinute} and calls
+ *       {@code integrator.integrateTo(sdModel, simTime)} so continuous state is current.</li>
+ *   <li>On Sink disposal, if {@code desCoupling.onSink} is configured, calls
+ *       {@link #onDesEvent} with kind {@code "sink"} (requires time match from step 2).</li>
+ *   <li>After the DES loop, integrates to the horizon so pure-SD (no events) still advances.</li>
  * </ol>
+ *
+ * <p>ABM/statecharts do not call the bridge unless an integrator wires them explicitly.
  *
  * <p>{@link RecordingStub} requires {@code simTimeMinutes == model.timeMinutes()} and
  * validates every delta key before mutating any stock.

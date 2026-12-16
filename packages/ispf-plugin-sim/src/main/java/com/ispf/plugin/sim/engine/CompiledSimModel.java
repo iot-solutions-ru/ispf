@@ -6,6 +6,8 @@ import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
+import com.ispf.plugin.sim.sd.CompiledSystemDynamics;
+import com.ispf.plugin.sim.sd.SdModel;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +51,8 @@ public final class CompiledSimModel {
     /** Fresh weather chain per replication (null if model has no weather). */
     private final Supplier<WeatherMarkov> weatherFactory;
     private final ExpressionEngine expressionEngine;
+    /** Optional system-dynamics blueprint ({@code systemDynamics} in sim-model-v1). */
+    private final CompiledSystemDynamics systemDynamics;
 
     public CompiledSimModel(
             String id,
@@ -73,6 +77,40 @@ public final class CompiledSimModel {
             Map<String, Object> outputs,
             Supplier<WeatherMarkov> weatherFactory,
             ExpressionEngine expressionEngine
+    ) {
+        this(
+                id, version, modelSha256, horizonTicks, warmupTicks, ticksPerMinute, blocks,
+                distributions, resourceCapacities, resourceCapacityParams, storeCapacityParams,
+                resourceCalendars, calendars, networks, defaultParams, agentDefaults,
+                agentStatecharts, statecharts, initStoreTons, outputs, weatherFactory,
+                expressionEngine, null
+        );
+    }
+
+    public CompiledSimModel(
+            String id,
+            String version,
+            String modelSha256,
+            long horizonTicks,
+            long warmupTicks,
+            double ticksPerMinute,
+            List<BlockDef> blocks,
+            Map<String, Distribution> distributions,
+            Map<String, Integer> resourceCapacities,
+            Map<String, String> resourceCapacityParams,
+            Map<String, String> storeCapacityParams,
+            Map<String, String> resourceCalendars,
+            Map<String, ShiftCalendar> calendars,
+            Map<String, SimNetwork> networks,
+            Map<String, Double> defaultParams,
+            Map<String, Map<String, Object>> agentDefaults,
+            Map<String, String> agentStatecharts,
+            Map<String, Statechart> statecharts,
+            Map<String, Double> initStoreTons,
+            Map<String, Object> outputs,
+            Supplier<WeatherMarkov> weatherFactory,
+            ExpressionEngine expressionEngine,
+            CompiledSystemDynamics systemDynamics
     ) {
         this.id = id;
         this.version = version;
@@ -101,6 +139,7 @@ public final class CompiledSimModel {
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
         this.weatherFactory = weatherFactory;
         this.expressionEngine = expressionEngine != null ? expressionEngine : new ExpressionEngine();
+        this.systemDynamics = systemDynamics;
     }
 
     private static Map<String, Map<String, Object>> copyAgentDefaults(Map<String, Map<String, Object>> src) {
@@ -201,6 +240,19 @@ public final class CompiledSimModel {
 
     public ExpressionEngine expressionEngine() {
         return expressionEngine;
+    }
+
+    /** Compiled {@code systemDynamics} block, or {@code null} when the model is DES-only. */
+    public CompiledSystemDynamics systemDynamics() {
+        return systemDynamics;
+    }
+
+    /**
+     * Fresh mutable {@link SdModel} for one replication, or {@code null} when no
+     * {@code systemDynamics} was compiled.
+     */
+    public SdModel newSdModel() {
+        return systemDynamics != null ? systemDynamics.newModel() : null;
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
