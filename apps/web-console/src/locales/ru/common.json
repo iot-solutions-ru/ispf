@@ -59,6 +59,7 @@
   "sim.editor.applySpeed": "Применить скорость",
   "sim.editor.applyInspect": "Inspect",
   "sim.editor.posePlayback": "Воспроизведение поз",
+  "sim.editor.viewer3dBeta": "3D beta",
   "sim.editor.controlUpdated": "Управление прогоном обновлено (active={{active}})",
   "action.undo": "Отменить",
   "action.redo": "Повторить",

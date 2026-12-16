@@ -59,6 +59,7 @@
   "sim.editor.applySpeed": "Apply speed",
   "sim.editor.applyInspect": "Inspect",
   "sim.editor.posePlayback": "Pose playback",
+  "sim.editor.viewer3dBeta": "3D beta",
   "sim.editor.controlUpdated": "Run control updated (active={{active}})",
   "action.undo": "Rückgängig",
   "action.redo": "Wiederholen",
