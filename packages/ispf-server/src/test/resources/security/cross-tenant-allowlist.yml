@@ -519,6 +519,9 @@ websocketEndpoints:
   - key: /ws/federation/tunnel
     kind: platform-only
     reason: Federation peer tunnel; tenant accounts must not complete the handshake.
+  - key: /ws/sim
+    kind: unseeded
+    reason: Sim run live channel; subscribe needs a server-generated run UUID; ACL via SimRunAccessGuard (same bar as REST control). Not covered by the /ws/objects probe suite.
 
 websocketMessages: []
 
