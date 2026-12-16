@@ -159,7 +159,11 @@ final class AgentSimTwinTools {
         if (tenantVirtualRootService != null) {
             path = tenantVirtualRootService.toCanonical(path, auth);
             if (arguments != null) {
-                arguments.put("modelPath", path);
+                try {
+                    arguments.put("modelPath", path);
+                } catch (UnsupportedOperationException immutable) {
+                    throw new IllegalArgumentException("modelPath arguments map must be mutable", immutable);
+                }
             }
         }
         if (!tenantScopeService.isPathVisible(path, auth)) {
