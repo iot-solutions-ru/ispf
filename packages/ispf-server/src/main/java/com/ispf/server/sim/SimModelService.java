@@ -101,9 +101,12 @@ public class SimModelService {
     /**
      * Expands {@code SimBlockProvider} macros, then runs structural validation.
      * Does not mutate {@code document} ({@link SimModelCompiler#expandProviders} copies).
-     * Expansion failures become validation errors (not uncaught server exceptions).
+     * Null documents and expansion failures become validation errors (not 500s).
      */
     private List<SimValidationError> validateExpanded(Map<String, Object> document) {
+        if (document == null) {
+            return validator.validate(null);
+        }
         Map<String, Object> expanded;
         try {
             expanded = compiler.expandProviders(document);

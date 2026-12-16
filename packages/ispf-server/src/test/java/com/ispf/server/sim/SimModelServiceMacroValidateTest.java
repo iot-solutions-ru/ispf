@@ -108,8 +108,8 @@ class SimModelServiceMacroValidateTest {
     }
 
     @Test
-    void validateReturnsExpandFailedWhenFlowElementIsNotAnObject() {
-        // Expansion pass throws before structural validation when flow[] items are not maps.
+    void validateReturnsBadBlockWhenFlowElementIsNotAnObject() {
+        // Expansion leaves malformed entries; structural validation reports BAD_BLOCK.
         Map<String, Object> doc = new java.util.LinkedHashMap<>();
         doc.put("format", "sim-model-v1");
         doc.put("id", "bad-flow-shape");
@@ -121,7 +121,16 @@ class SimModelServiceMacroValidateTest {
         assertThat(result.get("valid")).isEqualTo(false);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> errors = (List<Map<String, Object>>) result.get("errors");
-        assertThat(errors).anyMatch(e -> "EXPAND_FAILED".equals(e.get("code")));
+        assertThat(errors).anyMatch(e -> "BAD_BLOCK".equals(e.get("code")));
+    }
+
+    @Test
+    void validateReturnsModelNullForNullDocument() {
+        Map<String, Object> result = service.validate(null);
+        assertThat(result.get("valid")).isEqualTo(false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> errors = (List<Map<String, Object>>) result.get("errors");
+        assertThat(errors).anyMatch(e -> "MODEL_NULL".equals(e.get("code")));
     }
 
     private static Map<String, Object> libRailDocument() {

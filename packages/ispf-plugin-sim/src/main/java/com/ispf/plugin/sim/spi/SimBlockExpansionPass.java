@@ -46,11 +46,13 @@ public final class SimBlockExpansionPass {
             return working;
         }
         SimBlockCompileContext context = new SimBlockCompileContext(working);
-        List<Map<String, Object>> expanded = new ArrayList<>();
-        int index = 0;
+        // Object list so malformed entries stay in place for SimModelValidator (BAD_BLOCK)
+        // instead of aborting expand with an exception.
+        List<Object> expanded = new ArrayList<>();
         for (Object item : flow) {
             if (!(item instanceof Map<?, ?> raw)) {
-                throw new IllegalArgumentException("flow[" + index + "] must be an object");
+                expanded.add(item);
+                continue;
             }
             Map<String, Object> block = deepCopyMap((Map<String, Object>) raw);
             String type = String.valueOf(block.getOrDefault("block", ""));
@@ -68,7 +70,6 @@ public final class SimBlockExpansionPass {
                     }
                 }
             }
-            index++;
         }
         working.put("flow", expanded);
         return working;
