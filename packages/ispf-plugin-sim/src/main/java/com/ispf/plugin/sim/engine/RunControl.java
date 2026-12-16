@@ -16,8 +16,17 @@ import java.util.concurrent.locks.ReentrantLock;
  * may call {@link #paceWallClock(long)} for wall-clock pacing. At {@code speedMultiplier == 1}
  * and when pause is never active across an event boundary incorrectly,
  * {@link SimResults#resultsHash()} matches an uncontrolled run.
+ * <p>
+ * {@link #paceWallClock(long)} limitation: with the common interactive base delay of {@code 1L} ms,
+ * {@code speed > 1} truncates {@code 1/speed} to {@code 0}, so acceleration is a no-op and only
+ * slowdown ({@code speed < 1}) inserts wall delay. Model time / KPIs are unaffected either way.
  */
 public final class RunControl {
+
+    /** Minimum wall-clock gap between live pose/inspect publications. */
+    public static final long LIVE_PUBLISH_MIN_INTERVAL_MS = 250L;
+    /** Consider a control poll "recent" within this window (UI polls ~750ms). */
+    public static final long LIVE_POLL_STALE_MS = 2_000L;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition unpaused = lock.newCondition();
@@ -26,6 +35,8 @@ public final class RunControl {
     private volatile Integer inspectEntityId;
     private final AtomicReference<Map<String, Object>> liveInspect = new AtomicReference<>(Map.of());
     private final AtomicReference<Map<String, Object>> livePoses = new AtomicReference<>(Map.of());
+    private volatile long lastLivePublishWallMs;
+    private volatile long lastControlPollWallMs;
 
     public boolean isPaused() {
         return paused.get();
@@ -68,9 +79,7 @@ public final class RunControl {
     }
 
     public void publishInspect(Map<String, Object> snapshot) {
-        liveInspect.set(snapshot == null || snapshot.isEmpty()
-                ? Map.of()
-                : Map.copyOf(new LinkedHashMap<>(snapshot)));
+        liveInspect.set(copyWithoutNullValues(snapshot));
     }
 
     /** Latest entity pose map {@code {entities:[{id,x,y,...}], t}} for interactive 2D/3D. */
@@ -79,12 +88,38 @@ public final class RunControl {
     }
 
     public void publishPoses(Map<String, Object> poses) {
-        livePoses.set(poses == null || poses.isEmpty()
-                ? Map.of()
-                : Map.copyOf(new LinkedHashMap<>(poses)));
+        livePoses.set(copyWithoutNullValues(poses));
+    }
+
+    /**
+     * Record that a client read {@link #toStatusMap()} (REST {@code GET .../control}).
+     * Used so {@link Replication} can skip live pose work when nobody is polling.
+     */
+    public void markControlPolled() {
+        lastControlPollWallMs = System.currentTimeMillis();
+    }
+
+    /**
+     * Whether {@link Replication} should rebuild and publish live poses/inspect now.
+     * Throttles to {@link #LIVE_PUBLISH_MIN_INTERVAL_MS} and skips when no recent control poll
+     * (and no inspect target).
+     */
+    public boolean shouldPublishLive() {
+        long now = System.currentTimeMillis();
+        boolean interested = inspectEntityId != null
+                || (lastControlPollWallMs > 0 && now - lastControlPollWallMs <= LIVE_POLL_STALE_MS);
+        if (!interested) {
+            return false;
+        }
+        if (lastLivePublishWallMs > 0 && now - lastLivePublishWallMs < LIVE_PUBLISH_MIN_INTERVAL_MS) {
+            return false;
+        }
+        lastLivePublishWallMs = now;
+        return true;
     }
 
     public Map<String, Object> toStatusMap() {
+        markControlPolled();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("paused", paused.get());
         m.put("speed", speedMultiplier);
@@ -125,6 +160,9 @@ public final class RunControl {
     /**
      * Wall-clock delay scaled by speed (no-op when multiplier is 1).
      * Used by interactive DES runs when the UI requests speed ≠ 1.
+     * <p>
+     * With {@code baseDelayMs == 1}, any {@code speedMultiplier > 1} yields a truncated sleep of 0 —
+     * only slowdown produces a visible wall delay. This does not alter simulation ticks or KPIs.
      */
     public void paceWallClock(long baseDelayMs) {
         if (baseDelayMs <= 0 || speedMultiplier == 1.0) {
@@ -138,5 +176,33 @@ public final class RunControl {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * {@link Map#copyOf} rejects null values; live snapshots may omit optional fields
+     * (e.g. {@code state} when the entity has no statechart). Drop null entries instead of NPE.
+     */
+    static Map<String, Object> copyWithoutNullValues(Map<String, Object> snapshot) {
+        if (snapshot == null || snapshot.isEmpty()) {
+            return Map.of();
+        }
+        LinkedHashMap<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : snapshot.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null) {
+                continue;
+            }
+            Object value = e.getValue();
+            if (value instanceof Map<?, ?> nested) {
+                LinkedHashMap<String, Object> nestedCopy = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> ne : nested.entrySet()) {
+                    if (ne.getKey() != null && ne.getValue() != null) {
+                        nestedCopy.put(String.valueOf(ne.getKey()), ne.getValue());
+                    }
+                }
+                value = nestedCopy.isEmpty() ? Map.of() : Map.copyOf(nestedCopy);
+            }
+            copy.put(e.getKey(), value);
+        }
+        return copy.isEmpty() ? Map.of() : Map.copyOf(copy);
     }
 }

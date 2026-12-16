@@ -325,7 +325,18 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     };
   }, [activeRunId, activeTab]);
 
+  // Leaving the Run tab unmounts canvas/3D hosts — dispose so a later re-enter rebinds cleanly.
   useEffect(() => {
+    if (activeTab === "run") {
+      return;
+    }
+    simViewer3dRef.current?.dispose();
+    simViewer3dRef.current = null;
+    simCanvasRef.current = null;
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "run") return;
     const canvas = canvas2dRef.current;
     if (!canvas) return;
     if (!simCanvasRef.current) {
@@ -342,9 +353,10 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     }
     const scaled = scaleEntitiesToCanvas(frame.entities, canvas.width, canvas.height);
     simCanvasRef.current.setEntities(scaled);
-  }, [poseFrames, poseFrameIndex]);
+  }, [activeTab, poseFrames, poseFrameIndex]);
 
   useEffect(() => {
+    if (activeTab !== "run") return;
     const host = viewer3dRef.current;
     if (!host) return;
     if (!simViewer3dRef.current) {
@@ -356,10 +368,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     simViewer3dRef.current.setEntities(
       (frame?.entities ?? []).map((e) => ({ id: e.id, x: e.x, y: e.y, z: 0 })),
     );
-    return () => {
-      // keep viewer across frames; dispose on unmount only via separate effect
-    };
-  }, [poseFrames, poseFrameIndex]);
+  }, [activeTab, poseFrames, poseFrameIndex]);
 
   useEffect(() => {
     return () => {

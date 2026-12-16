@@ -98,6 +98,45 @@ class RunControlTest {
     assertThat(withControl.resultsHash()).isEqualTo(baseline.resultsHash());
   }
 
+  @Test
+  void publishInspectOmitsNullFieldsWithoutStatechart() {
+    RunControl control = new RunControl();
+    Map<String, Object> snap = new LinkedHashMap<>();
+    snap.put("entityId", 1);
+    snap.put("type", "Job");
+    snap.put("block", "d1");
+    snap.put("state", null);
+    snap.put("t", 10L);
+    control.publishInspect(snap);
+    Map<String, Object> live = control.liveInspect();
+    assertThat(live).containsEntry("entityId", 1).containsEntry("block", "d1");
+    assertThat(live).doesNotContainKey("state");
+  }
+
+  @Test
+  void inspectDuringRunWithoutStatechartDoesNotFail() {
+    Map<String, Object> doc = delayChainDoc();
+    CompiledSimModel model = new SimModelCompiler().compile(doc);
+    RunControl control = new RunControl();
+    control.markControlPolled();
+    control.setInspectEntityId(1);
+    SimResults results = model.run(11L, Map.of(), Map.of(), new AtomicBoolean(false), control);
+    assertThat(results.kpi().getOrDefault("arrivals", 0.0)).isGreaterThan(0);
+    Map<String, Object> inspect = control.liveInspect();
+    // Entity 1 may already be disposed by end of horizon — either a snapshot or missing flag is fine;
+    // the critical assertion is that Map.copyOf never threw mid-run.
+    assertThat(inspect).isNotNull();
+  }
+
+  @Test
+  void shouldPublishLiveThrottlesAndRequiresInterest() {
+    RunControl control = new RunControl();
+    assertThat(control.shouldPublishLive()).isFalse();
+    control.markControlPolled();
+    assertThat(control.shouldPublishLive()).isTrue();
+    assertThat(control.shouldPublishLive()).isFalse();
+  }
+
   private static boolean awaitAlive(Thread thread, long timeout, TimeUnit unit) throws InterruptedException {
     long deadline = System.nanoTime() + unit.toNanos(timeout);
     while (System.nanoTime() < deadline) {

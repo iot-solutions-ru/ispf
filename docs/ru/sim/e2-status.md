@@ -11,7 +11,7 @@
 | **Сети** | Dijkstra + occupancy; JSON Schema для `nodes`/`segments`; path cache; unit-тесты. |
 | **2D Run** | MoveTo/Transporter пишут `poseTrace` и `animationFrames`; вкладка Run рисует `SimCanvas2D` (live + post-run). |
 | **3D beta** | `SimViewer3D` на three.js (сферы); метка **beta**; в jsdom возможен `beta-no-webgl`. **30fps в CI не заявляется.** |
-| **Интерактивный прогон** | `RunControl` на живых jobs; REST pause/resume/speed/inspect (+ GET control); ACL как у cancel; Run-вкладка бьёт в API. |
+| **Интерактивный прогон** | `RunControl` на живых jobs; REST pause/resume/speed/inspect (+ GET control); ACL как у cancel; Run-вкладка бьёт в API. Live poses/inspect — не чаще ~250 мс wall-clock и только пока опрашивают `/control` (или задан inspect). |
 
 ## Пока expert / lab (не закрыто автоматически)
 
@@ -22,6 +22,8 @@
 | **НМТП per-wagon** | Позы — **синтетические** координаты узлов сети MoveTo, не телеметрия вагонов порта. |
 | **CEL-guard в statecharts** | CEL по возможности, иначе атрибут; полноценный UX — lab. |
 | **WebSocket live** | Inspect/poses через polling REST `/control`; отдельного WS ещё нет. |
+| **Ускорение `paceWallClock`** | При base delay 1 мс `speed > 1` обрезает sleep до 0 — реально работает только замедление. Модельное время / KPI не меняются. |
+| **Multi-node run control** | `SimRunSessionRegistry` — **in-memory на одном узле**. Запрос управления на другую реплику даёт 409, пока нет affinity. |
 
 ## Покрытие CI
 

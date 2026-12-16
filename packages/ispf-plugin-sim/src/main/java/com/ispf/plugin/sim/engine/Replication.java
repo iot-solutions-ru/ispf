@@ -145,7 +145,9 @@ public final class Replication {
             if (runControl != null) {
                 runControl.awaitBetweenEvents(cancelled);
                 runControl.paceWallClock(1L);
-                publishLiveControl(ctx, now, runControl);
+                if (runControl.shouldPublishLive()) {
+                    publishLiveControl(ctx, now, runControl);
+                }
             }
             if (cancelled.get()) {
                 break;
@@ -398,11 +400,11 @@ public final class Replication {
                 }
             }
         }
-        attachStatechart(entity, agent, ctx, now);
         if (entity.get("tons") == null) {
             entity.set("tons", ctx.params.getOrDefault("defaultTons", 70.0));
         }
-        // Apply optional per-row attrs from historical arrival table (original row index in arg1).
+        // Apply optional per-row attrs from historical arrival table (original row index in arg1)
+        // before statechart attach so initial guards see arrival attributes.
         Object table = source.raw().get("arrivals");
         if (table == null) {
             table = source.raw().get("arrivalTable");
@@ -417,6 +419,7 @@ public final class Replication {
                 entity.set(key, e.getValue());
             }
         }
+        attachStatechart(entity, agent, ctx, now);
         ctx.stats.increment("arrivals." + agent);
         ctx.stats.increment("arrivals");
         recordZone(ctx, now, entity, zoneOf(source), "create");
@@ -1356,7 +1359,17 @@ public final class Replication {
             enterCustom(block, entity, ctx, now, false);
             return;
         }
-        // Hold / weather / store / segment — never treat sticky waitingPool as a resource-calendar wake.
+        // Hold / Gate / Store recheck: re-evaluate wait conditions without enter() —
+        // enter() would redeliver statechart messages / step spontaneous transitions every tick.
+        if ("Hold".equals(block.type()) || "Gate".equals(block.type())) {
+            holdOrGate(block, entity, ev.arg1, ctx, now);
+            return;
+        }
+        if ("Store".equals(block.type()) || "Inventory".equals(block.type())) {
+            store(block, entity, ev.arg1, ctx, now);
+            return;
+        }
+        // Remaining HOLD_CHECK (e.g. unexpected): never treat sticky waitingPool as a resource-calendar wake.
         enter(block.id(), entity, ctx, now);
     }
 
@@ -1673,8 +1686,14 @@ public final class Replication {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", e.id());
             row.put("type", e.typeId());
-            row.put("block", e.currentBlockId());
-            row.put("state", e.get("statechart.state"));
+            String blockId = e.currentBlockId();
+            if (blockId != null) {
+                row.put("block", blockId);
+            }
+            Object state = e.get("statechart.state");
+            if (state != null) {
+                row.put("state", state);
+            }
             Object x = e.get("pose.x");
             Object y = e.get("pose.y");
             if (x instanceof Number nx) {
@@ -1703,8 +1722,14 @@ public final class Replication {
         Map<String, Object> snap = new LinkedHashMap<>();
         snap.put("entityId", target.id());
         snap.put("type", target.typeId());
-        snap.put("block", target.currentBlockId());
-        snap.put("state", target.get("statechart.state"));
+        String blockId = target.currentBlockId();
+        if (blockId != null) {
+            snap.put("block", blockId);
+        }
+        Object state = target.get("statechart.state");
+        if (state != null) {
+            snap.put("state", state);
+        }
         snap.put("t", now);
         snap.put("attrs", new LinkedHashMap<>(target.attrs()));
         runControl.publishInspect(snap);

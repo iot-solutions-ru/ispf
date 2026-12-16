@@ -70,6 +70,55 @@ class StatechartReplicationTest {
     }
 
     @Test
+    void holdRecheckDoesNotRedeliverStatechartMessage() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "hold-redeliver");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "30m"));
+        doc.put("calendars", Map.of(
+                "late", Map.of("openMinute", 10, "closeMinute", 60)
+        ));
+        doc.put("statecharts", Map.of(
+                "life", Map.of(
+                        "initial", "idle",
+                        "states", Map.of("idle", Map.of(), "armed", Map.of(), "done", Map.of()),
+                        "transitions", List.of(
+                                Map.of("from", "idle", "to", "armed", "message", "arm"),
+                                Map.of("from", "armed", "to", "done", "message", "arm")
+                        )
+                )
+        ));
+        doc.put("agents", List.of(Map.of("id", "Worker", "statechart", "life")));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        flow.add(Map.of(
+                "id", "src",
+                "block", "Source",
+                "agent", "Worker",
+                "interarrival", 100,
+                "next", "gate"
+        ));
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("id", "gate");
+        gate.put("block", "Hold");
+        gate.put("calendar", "late");
+        gate.put("deliverMessage", "arm");
+        gate.put("next", "sink");
+        flow.add(gate);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        SimResults results = model.run(5L, Map.of(), Map.of(), new AtomicBoolean(false));
+        // First true enter delivers "arm" once (idle→armed). HOLD_CHECK rechecks must not deliver again
+        // (armed→done), so transitions stay at 1 per entity that reached the Hold.
+        double transitions = results.kpi().getOrDefault("statechart.transitions", 0.0);
+        double arrivals = results.kpi().getOrDefault("arrivals", 0.0);
+        assertThat(arrivals).isGreaterThan(0);
+        assertThat(transitions).isEqualTo(arrivals);
+    }
+
+    @Test
     void moveToEmitsPoseTraceAndAnimationFrames() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");

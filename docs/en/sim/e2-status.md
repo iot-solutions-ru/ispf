@@ -11,7 +11,7 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | **Networks** | `SimNetwork` Dijkstra + occupancy; JSON Schema for `nodes`/`segments`; path cache on `shortestPath`; unit tests. |
 | **2D Run** | MoveTo/Transporter emit `poseTrace` + downsampled `animationFrames` into `entity_stats`; Run tab draws them with `SimCanvas2D` (live poses while job active, post-run playback). |
 | **3D beta** | `SimViewer3D` uses three.js WebGL (spheres); labeled **beta**; jsdom may report `beta-no-webgl`. **No 30fps claim in CI.** |
-| **Interactive run** | `SimRunJobExecutor` registers `RunControl` per active run; REST `GET/POST/PUT /api/v1/sim/runs/{id}/control\|pause\|resume\|speed\|inspect` (ACL: read for control status, write for mutate — same pattern as cancel). Run tab calls those APIs. |
+| **Interactive run** | `SimRunJobExecutor` registers `RunControl` per active run; REST `GET/POST/PUT /api/v1/sim/runs/{id}/control\|pause\|resume\|speed\|inspect` (ACL: read for control status, write for mutate — same pattern as cancel). Run tab calls those APIs. Live poses/inspect publish at most every ~250 ms wall-clock and only while `/control` is being polled (or inspect is set). |
 
 ## Still expert / lab (not auto-closed)
 
@@ -22,6 +22,8 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | **NMTP per-wagon** | Pose/animation frames are **synthetic network node coordinates** from MoveTo — not claimed as port telemetry wagon animation. |
 | **CEL-rich statechart guards** | Guards evaluate via CEL when possible, else entity attribute truthiness; full expression UX is still lab. |
 | **WebSocket live stream** | Interactive inspect/poses poll REST `/control`; no dedicated WS channel yet. |
+| **`paceWallClock` acceleration** | With the interactive base delay of 1 ms, `speed > 1` truncates sleep to 0 — only slowdown inserts wall delay. Model time / KPIs are unchanged. |
+| **Multi-node run control** | `SimRunSessionRegistry` is **single-node in-memory**. Control requests that land on another replica get 409 until affinity/sticky routing exists. |
 
 ## CI coverage
 
