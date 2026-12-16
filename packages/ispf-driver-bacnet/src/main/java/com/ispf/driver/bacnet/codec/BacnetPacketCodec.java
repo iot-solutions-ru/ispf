@@ -446,7 +446,7 @@ public final class BacnetPacketCodec {
     }
 
     public sealed interface Message permits WhoIsMessage, IAmMessage, ReadPropertyRequestMessage,
-            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage, ErrorMessage {
+            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage, ErrorMessage, UnparsedMessage {
     }
 
     public record WhoIsMessage() implements Message {
@@ -475,6 +475,28 @@ public final class BacnetPacketCodec {
     }
 
     public record ErrorMessage(int invokeId, int serviceChoice) implements Message {
+    }
+
+    /**
+     * A confirmed reply whose invoke id was readable but whose body this codec does not understand.
+     * A null invoke id means the datagram was not a complex-ack or error.
+     */
+    public record UnparsedMessage(Integer invokeId) implements Message {
+    }
+
+    /**
+     * Invoke id of a complex-ack or error whose APDU starts at the fixed offset this codec uses.
+     * Empty when the datagram is not one of those replies.
+     */
+    static Integer replyInvokeId(byte[] packet, int length) {
+        if (length < 9 || (packet[5] & 0xFF) != 0) {
+            return null;
+        }
+        int pduType = packet[6] & 0xF0;
+        if (pduType != PDU_COMPLEX_ACK && pduType != PDU_ERROR) {
+            return null;
+        }
+        return packet[7] & 0xFF;
     }
 
     private static final class Cursor {

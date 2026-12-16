@@ -101,12 +101,16 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeReadPropertyRequest(invokeId, objectId, property), remote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receive(deadline);
-            if (message instanceof BacnetPacketCodec.ErrorMessage error
-                    && error.invokeId() == invokeId
-                    && error.serviceChoice() == BacnetPacketCodec.SERVICE_READ_PROPERTY) {
-                throw new BacnetException("BACnet ReadProperty rejected for " + objectId + ":" + property);
+            BacnetPacketCodec.Message message = receiveExchange(deadline);
+            if (message == null) {
+                continue;
             }
+            rejectUndecodedReply(
+                    message,
+                    invokeId,
+                    BacnetPacketCodec.SERVICE_READ_PROPERTY,
+                    "BACnet ReadProperty rejected for " + objectId + ":" + property
+            );
             if (message instanceof BacnetPacketCodec.ReadPropertyAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.request().objectId().equals(objectId)
@@ -127,12 +131,16 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeWritePropertyRequest(invokeId, objectId, property, value), remote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receive(deadline);
-            if (message instanceof BacnetPacketCodec.ErrorMessage error
-                    && error.invokeId() == invokeId
-                    && error.serviceChoice() == BacnetPacketCodec.SERVICE_WRITE_PROPERTY) {
-                throw new BacnetException("BACnet WriteProperty rejected for " + objectId + ":" + property);
+            BacnetPacketCodec.Message message = receiveExchange(deadline);
+            if (message == null) {
+                continue;
             }
+            rejectUndecodedReply(
+                    message,
+                    invokeId,
+                    BacnetPacketCodec.SERVICE_WRITE_PROPERTY,
+                    "BACnet WriteProperty rejected for " + objectId + ":" + property
+            );
             if (message instanceof BacnetPacketCodec.SimpleAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.serviceChoice() == BacnetPacketCodec.SERVICE_WRITE_PROPERTY) {
@@ -149,7 +157,10 @@ public final class BacnetIpClient implements AutoCloseable {
         try {
             socket.setSoTimeout(remainingMs);
             socket.receive(packet);
-            BacnetPacketCodec.Message message = BacnetPacketCodec.decode(packet.getData(), packet.getLength());
+            BacnetPacketCodec.Message message = decodeOrSkip(packet.getData(), packet.getLength());
+            if (message == null) {
+                return null;
+            }
             if (packet.getSocketAddress() instanceof InetSocketAddress address) {
                 lastSender = address;
             }
@@ -164,6 +175,57 @@ public final class BacnetIpClient implements AutoCloseable {
             throw new BacnetException("BACnet UDP receive timed out", e);
         } catch (IOException e) {
             throw new BacnetException("BACnet UDP receive failed", e);
+        }
+    }
+
+    /**
+     * Next datagram of a confirmed exchange. A foreign or malformed packet is skipped so the wait
+     * continues for the matching reply. Timeout and I/O errors still throw. Null means the datagram
+     * was skipped.
+     */
+    private BacnetPacketCodec.Message receiveExchange(long deadline) throws BacnetException {
+        try {
+            return receive(deadline);
+        } catch (BacnetException e) {
+            if (e.getCause() instanceof IOException) {
+                throw e;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Decode one datagram. An unknown object type or property on some other reply becomes an
+     * {@link BacnetPacketCodec.UnparsedMessage} when its invoke id is readable, and null when it is not.
+     * Who-Is and confirmed exchanges both skip that result.
+     */
+    private static BacnetPacketCodec.Message decodeOrSkip(byte[] packet, int length) throws BacnetException {
+        try {
+            return BacnetPacketCodec.decode(packet, length);
+        } catch (IllegalArgumentException e) {
+            Integer invokeId = BacnetPacketCodec.replyInvokeId(packet, length);
+            if (invokeId == null) {
+                return null;
+            }
+            return new BacnetPacketCodec.UnparsedMessage(invokeId);
+        }
+    }
+
+    private static void rejectUndecodedReply(
+            BacnetPacketCodec.Message message,
+            int invokeId,
+            int service,
+            String failure
+    ) throws BacnetException {
+        if (message instanceof BacnetPacketCodec.ErrorMessage error
+                && error.invokeId() == invokeId
+                && error.serviceChoice() == service) {
+            throw new BacnetException(failure);
+        }
+        if (message instanceof BacnetPacketCodec.UnparsedMessage unparsed
+                && unparsed.invokeId() != null
+                && unparsed.invokeId() == invokeId) {
+            throw new BacnetException(failure);
         }
     }
 

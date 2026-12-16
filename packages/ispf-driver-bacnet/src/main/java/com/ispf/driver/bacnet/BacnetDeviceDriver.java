@@ -332,10 +332,6 @@ public class BacnetDeviceDriver implements DeviceDriver {
                 reliabilityUnsupportedObjects.add(cacheKey);
             }
             return "";
-        } catch (RuntimeException e) {
-            // decode throws IllegalArgumentException for an object type or property it does not know.
-            reliabilityUnsupportedObjects.add(cacheKey);
-            return "";
         }
     }
 

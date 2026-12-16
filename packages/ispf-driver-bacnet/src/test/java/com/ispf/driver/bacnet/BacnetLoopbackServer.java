@@ -33,6 +33,7 @@ final class BacnetLoopbackServer implements AutoCloseable {
     private int deviceNameEncoding = 0;
     private byte[] deviceNameOctets = "loopback".getBytes(StandardCharsets.US_ASCII);
     private volatile boolean ignoreReliability;
+    private volatile boolean strayBeforeReliability;
     private final AtomicInteger reliabilityRequests = new AtomicInteger();
     private final Thread worker;
     private volatile boolean running = true;
@@ -109,6 +110,11 @@ final class BacnetLoopbackServer implements AutoCloseable {
         this.ignoreReliability = ignore;
     }
 
+    /** Send one I-Am this codec cannot decode before each reliability ack. */
+    void strayBeforeReliability(boolean stray) {
+        this.strayBeforeReliability = stray;
+    }
+
     void rejectReliability(BacnetObjectType type, int instance) {
         LoopbackObject object = objects.get(new BacnetObjectIdentifier(type, instance));
         if (object == null) {
@@ -143,6 +149,20 @@ final class BacnetLoopbackServer implements AutoCloseable {
             }
         }
         throw new IllegalStateException("reliability property tag missing");
+    }
+
+    static byte[] iAmWithUnknownObjectType() {
+        byte[] packet = BacnetPacketCodec.encodeIAm(0);
+        for (int i = 0; i < packet.length - 4; i++) {
+            if ((packet[i] & 0xFF) == 0xC4) {
+                packet[i + 1] = 0x00;
+                packet[i + 2] = 0x40;
+                packet[i + 3] = 0x00;
+                packet[i + 4] = 0x00;
+                return packet;
+            }
+        }
+        throw new IllegalStateException("I-Am object id tag missing");
     }
 
     int reliabilityRequests() {
@@ -224,6 +244,9 @@ final class BacnetLoopbackServer implements AutoCloseable {
             if (object.unknownPropertyReliability()) {
                 send(reliabilityAckWithUnknownProperty(message.invokeId(), objectId), sender);
                 return;
+            }
+            if (strayBeforeReliability) {
+                send(iAmWithUnknownObjectType(), sender);
             }
             value = new BacnetValue.EnumeratedValue(object.reliability());
         } else {

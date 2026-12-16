@@ -248,6 +248,32 @@ class BacnetDeviceDriverNetworkTest {
         driver.disconnect();
     }
 
+    @Test
+    @Timeout(10)
+    void strayPacketDoesNotSuppressReliability() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(SERVER_DEVICE_ID, serverPort, 18.5f);
+        server.setReliability(BacnetObjectType.ANALOG_VALUE, 1, 4);
+        server.strayBeforeReliability(true);
+
+        BacnetDeviceDriverTest.StubDriverObject driverObject = driverObject(serverPort, clientBindPort, Map.of(
+                "timeoutMs", "2000"
+        ));
+        BacnetDeviceDriver driver = connect(driverObject);
+        Map<String, String> points = Map.of("sensor", "analog-value:1:present-value");
+        driver.readPoints(points);
+        assertTrue(driverObject.variables.get("sensor").firstRow().get("value").toString().contains("18.5"));
+        assertEquals("open-loop", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        assertEquals(1, server.reliabilityRequests());
+
+        server.setReliability(BacnetObjectType.ANALOG_VALUE, 1, 0);
+        driver.readPoints(points);
+        assertEquals("no-fault-detected", driverObject.variables.get("sensor").firstRow().get("reliability"));
+        assertEquals(2, server.reliabilityRequests());
+        driver.disconnect();
+    }
+
     private static BacnetDeviceDriver connect(BacnetDeviceDriverTest.StubDriverObject driverObject) throws Exception {
         BacnetDeviceDriver driver = new BacnetDeviceDriver();
         driver.initialize(driverObject);
