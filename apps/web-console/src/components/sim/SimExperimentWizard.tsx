@@ -50,13 +50,18 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
   const pollAbort = useRef<AbortController | null>(null);
   /** Bumped on unmount / new enqueue so a stale poll cannot clear busy or overwrite results. */
   const pollGeneration = useRef(0);
+  /** True only while this wizard owns the shared editor busy flag. */
+  const ownsBusy = useRef(false);
 
   useEffect(() => {
     return () => {
       pollGeneration.current += 1;
       pollAbort.current?.abort();
       pollAbort.current = null;
-      setBusy(false);
+      if (ownsBusy.current) {
+        ownsBusy.current = false;
+        setBusy(false);
+      }
     };
   }, [setBusy]);
 
@@ -70,20 +75,20 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
           : [t("sim.editor.expStepDesign"), t("sim.editor.expStepOpt"), t("sim.editor.expStepRun")];
 
   const pollExperiment = useCallback(
-    async (id: string): Promise<Record<string, unknown>> => {
+    async (id: string, gen: number): Promise<Record<string, unknown>> => {
       pollAbort.current?.abort();
       const controller = new AbortController();
       pollAbort.current = controller;
       for (let i = 0; i < 1800; i++) {
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || gen !== pollGeneration.current) {
           throw new Error("poll aborted");
         }
         await new Promise((r) => setTimeout(r, 1000));
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || gen !== pollGeneration.current) {
           throw new Error("poll aborted");
         }
         const row = await request<Record<string, unknown>>(`/api/v1/sim/experiments/${id}`);
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || gen !== pollGeneration.current) {
           throw new Error("poll aborted");
         }
         const status = String(row.status ?? "");
@@ -99,6 +104,7 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
 
   async function enqueue() {
     const gen = ++pollGeneration.current;
+    ownsBusy.current = true;
     setBusy(true);
     setResultText("");
     setExperimentId("");
@@ -136,6 +142,9 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
         method: "POST",
         body: JSON.stringify(plan.body),
       });
+      if (gen !== pollGeneration.current) {
+        return;
+      }
       const expId = String(res.experimentId ?? "");
       const jid = String(res.jobId ?? "");
       setExperimentId(expId);
@@ -143,12 +152,12 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
       setStep(2);
       onStatus(t("sim.editor.expQueued", { status: String(res.status ?? "QUEUED"), experimentId: expId }));
       if (expId) {
-        const finalRow = await pollExperiment(expId);
+        const finalRow = await pollExperiment(expId, gen);
         if (gen !== pollGeneration.current) {
           return;
         }
         setResultText(JSON.stringify(finalRow, null, 2));
-      } else if (gen === pollGeneration.current) {
+      } else {
         setResultText(JSON.stringify(res, null, 2));
       }
     } catch (e) {
@@ -158,6 +167,7 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
       onStatus(e instanceof Error ? e.message : String(e));
     } finally {
       if (gen === pollGeneration.current) {
+        ownsBusy.current = false;
         setBusy(false);
       }
     }

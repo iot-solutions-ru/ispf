@@ -308,9 +308,16 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             };
             if (frame.entities.length > 0) {
               setPoseFrames((prev) => {
-                const next = prev.length > 0 ? [...prev.slice(-200), frame] : [frame];
-                // Follow live only when already on the newest frame; do not yank scrubber back.
-                setPoseFrameIndex((idx) => (idx >= prev.length - 1 ? next.length - 1 : idx));
+                const appended = prev.length > 0 ? [...prev, frame] : [frame];
+                const dropped = Math.max(0, appended.length - 200);
+                const next = dropped > 0 ? appended.slice(dropped) : appended;
+                // Follow live when on newest; otherwise shift index by dropped prefix so scrub stays put.
+                setPoseFrameIndex((idx) => {
+                  if (idx >= prev.length - 1) {
+                    return next.length - 1;
+                  }
+                  return Math.max(0, Math.min(idx - dropped, next.length - 1));
+                });
                 return next;
               });
             }
