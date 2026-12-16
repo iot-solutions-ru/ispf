@@ -51,6 +51,11 @@ public final class OptimizerApi {
             OptimizationRequest request,
             AtomicBoolean cancel
     ) {
+        return optimize(model, request, cancel, new ExperimentRunner(model));
+    }
+
+    public static OptimizationResult optimize(CompiledSimModel model, OptimizationRequest request,
+                                               AtomicBoolean cancel, ExperimentRunner runner) {
         if (model == null) {
             throw new IllegalArgumentException("compiled model required");
         }
@@ -58,7 +63,6 @@ public final class OptimizerApi {
             throw new IllegalArgumentException("optimization request required");
         }
         AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
-        ExperimentRunner runner = new ExperimentRunner(model);
         ExpressionEngine engine = model.expressionEngine();
         Objective objective = Objective.from(request, engine);
 

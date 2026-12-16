@@ -42,27 +42,30 @@ public class SimRunResultMirror {
         this.objectMapper = objectMapper;
     }
 
-    public void mirrorCompleted(String modelPath, UUID runId, SimResults results) {
+    public void mirrorCompleted(String modelPath, UUID runId, SimResults results, Map<String, Object> document) {
         if (modelPath == null || modelPath.isBlank() || results == null) {
             return;
         }
         try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "COMPLETED");
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH,
                     results.resultsHash() != null ? results.resultsHash() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, kpiJson(results.kpi()));
-            Double primary = firstNumericKpi(results.kpi(), "throughput", "W", "avgWait", "departures");
-            if (primary != null) {
-                access.setSystemVariableValue(
-                        modelPath,
-                        SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
-                        DataRecord.single(DOUBLE_VALUE, Map.of("value", primary))
-                );
-            }
+            String key = forecastKey(document, results.kpi());
+            Double primary = results.kpi().get(key);
+            boolean valid = primary != null && Double.isFinite(primary);
+            access.setSystemVariableValue(modelPath, SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
+                    DataRecord.single(DOUBLE_VALUE, Map.of("value", valid ? primary : 0.0d)));
+            Map<?, ?> outputs = document.get("outputs") instanceof Map<?, ?> map ? map : Map.of();
+            writeString(modelPath, "simForecastMetaJson", kpiJson(Map.of(
+                    "runId", runId == null ? "" : runId.toString(), "key", key, "valid", valid,
+                    "unit", java.util.Objects.toString(outputs.get("forecastUnit"), ""),
+                    "horizonTicks", results.horizonTicks())));
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "COMPLETED");
         } catch (RuntimeException ex) {
-            log.debug("sim result mirror skipped for {}: {}", modelPath, ex.toString());
+            log.warn("sim result mirror skipped for {}: {}", modelPath, ex.toString());
         }
     }
 
@@ -71,7 +74,7 @@ public class SimRunResultMirror {
             return;
         }
         try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "FAILED");
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             Map<String, Object> kpi = new LinkedHashMap<>();
@@ -80,8 +83,9 @@ public class SimRunResultMirror {
             // Clear stale success mirrors so FAILED is not shown with a prior forecast/hash.
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
             clearForecast(modelPath);
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "FAILED");
         } catch (RuntimeException ex) {
-            log.debug("sim failure mirror skipped for {}: {}", modelPath, ex.toString());
+            log.warn("sim failure mirror skipped for {}: {}", modelPath, ex.toString());
         }
     }
 
@@ -90,14 +94,15 @@ public class SimRunResultMirror {
             return;
         }
         try {
-            writeString(modelPath, VAR_LAST_RUN_STATUS, "CANCELLED");
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "PUBLISHING");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
                     runId != null ? runId.toString() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, "{}");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
             clearForecast(modelPath);
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "CANCELLED");
         } catch (RuntimeException ex) {
-            log.debug("sim cancel mirror skipped for {}: {}", modelPath, ex.toString());
+            log.warn("sim cancel mirror skipped for {}: {}", modelPath, ex.toString());
         }
     }
 
@@ -110,6 +115,7 @@ public class SimRunResultMirror {
     }
 
     private void clearForecast(String modelPath) {
+        writeString(modelPath, "simForecastMetaJson", "{\"valid\":false}");
         access.setSystemVariableValue(
                 modelPath,
                 SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
@@ -125,16 +131,17 @@ public class SimRunResultMirror {
         );
     }
 
-    private static Double firstNumericKpi(Map<String, Double> kpi, String... keys) {
-        if (kpi == null || kpi.isEmpty()) {
-            return null;
+    static String forecastKey(Map<String, Object> document, Map<String, Double> kpi) {
+        if (document.get("outputs") instanceof Map<?, ?> outputs
+                && outputs.get("forecastKpi") instanceof String key && !key.isBlank()) {
+            return key;
         }
-        for (String key : keys) {
-            Double v = kpi.get(key);
-            if (v != null) {
-                return v;
+        // Compatibility with pre-existing models. Never pick an arbitrary map entry.
+        for (String key : java.util.List.of("throughput", "W", "avgWait", "departures")) {
+            if (kpi.containsKey(key)) {
+                return key;
             }
         }
-        return kpi.values().iterator().next();
+        return "";
     }
 }

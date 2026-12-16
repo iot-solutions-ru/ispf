@@ -4,14 +4,12 @@ import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
-import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.server.platform.PlatformJobService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.spi.PlatformJobExecutor;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,7 +19,6 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
 
     private final SimExperimentService experimentService;
     private final SimModelService modelService;
-    private final SimTwinBindingService bindingService;
     private final SimWriteBackService writeBackService;
     private final SimRunResultMirror resultMirror;
     private final SimRunEventPublisher eventPublisher;
@@ -31,7 +28,6 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
     public SimRunJobExecutor(
             SimExperimentService experimentService,
             SimModelService modelService,
-            SimTwinBindingService bindingService,
             SimWriteBackService writeBackService,
             SimRunResultMirror resultMirror,
             SimRunEventPublisher eventPublisher,
@@ -40,7 +36,6 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
     ) {
         this.experimentService = experimentService;
         this.modelService = modelService;
-        this.bindingService = bindingService;
         this.writeBackService = writeBackService;
         this.resultMirror = resultMirror;
         this.eventPublisher = eventPublisher;
@@ -77,19 +72,9 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         AtomicBoolean cancel = new AtomicBoolean(false);
         RunControl runControl = new RunControl();
 
-        // Honour cancel requested before the engine starts (QUEUED → cancel without running).
-        if (jobService.isCancelRequested(job.jobId())) {
-            jobService.cancelJob(job.jobId(), "cancelled by request");
-            experimentService.completeRun(runId, job.jobId(), null, "cancelled");
-            resultMirror.mirrorCancelled(modelPath, runId);
-            experimentService.publishHubProgress(modelPath, 0, "cancelled");
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("status", "CANCELLED");
-            out.put("runId", runId.toString());
-            return out;
+        if (!experimentService.markRunRunning(runId, job.jobId())) {
+            return terminalResult(job, modelPath, runId);
         }
-
-        experimentService.markRunRunning(runId, job.jobId());
         experimentService.publishHubProgress(modelPath, 1, "running");
         jobService.updateProgress(job.jobId(), 1, "running");
         jobService.heartbeat(job.jobId());
@@ -118,48 +103,18 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         watchdog.setDaemon(true);
         watchdog.start();
 
+        boolean committed = false;
         try {
-            Map<String, Object> document = modelService.getModelDocument(modelPath);
-            SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
-            Map<String, Double> effectiveParams = new LinkedHashMap<>(resolved.params());
-            if (params != null) {
-                effectiveParams.putAll(params);
+            SimInputs inputs = experimentService.inputsForRun(runId, modelPath, params);
+            var document = inputs.document();
+            CompiledSimModel compiled = modelService.compileDocument(inputs.expandedDocument());
+            SimResults results = compiled.run(seed, inputs.params(), new LinkedHashMap<>(inputs.initState()), cancel, runControl);
+            if (cancel.get() || jobService.isCancelRequested(job.jobId())
+                    || !experimentService.completeRun(runId, job.jobId(), results, null)) {
+                return terminalResult(job, modelPath, runId);
             }
-            List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
-            Map<String, Object> expandedDoc = SimPopulationExpander.expand(document, units);
-            Map<String, Object> snapshot = new LinkedHashMap<>();
-            snapshot.put("capturedAt", java.time.Instant.now().toString());
-            snapshot.put("adapterId", TreeLiveStateAdapter.ID);
-            snapshot.put("modelPath", modelPath);
-            snapshot.put("params", effectiveParams);
-            snapshot.put("initState", resolved.initState());
-            snapshot.put("bindingWarnings", resolved.warnings());
-            snapshot.put("matchedUnitCount", units.size());
-            snapshot.put("units", units.stream().map(u -> {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("objectPath", u.objectPath());
-                row.put("objectType", u.objectType());
-                row.put("templateId", u.templateId());
-                row.put("attrs", u.attrs());
-                return row;
-            }).toList());
-            experimentService.persistInputSnapshot(runId, snapshot);
-
-            CompiledSimModel compiled = modelService.compileDocument(expandedDoc);
-            Map<String, Object> initState = new LinkedHashMap<>(resolved.initState());
-            SimResults results = compiled.run(seed, effectiveParams, initState, cancel, runControl);
-            if (cancel.get() || jobService.isCancelRequested(job.jobId())) {
-                jobService.cancelJob(job.jobId(), "cancelled by request");
-                experimentService.completeRun(runId, job.jobId(), null, "cancelled");
-                resultMirror.mirrorCancelled(modelPath, runId);
-                experimentService.publishHubProgress(modelPath, 0, "cancelled");
-                Map<String, Object> out = new LinkedHashMap<>();
-                out.put("status", "CANCELLED");
-                out.put("runId", runId.toString());
-                return out;
-            }
-            experimentService.completeRun(runId, job.jobId(), results, null);
-            resultMirror.mirrorCompleted(modelPath, runId, results);
+            committed = true;
+            resultMirror.mirrorCompleted(modelPath, runId, results, document);
             SimWriteBackService.WriteBackReport writeBack;
             try {
                 writeBack = writeBackService.apply(document, modelPath, runId, results);
@@ -187,7 +142,16 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             out.put("writeBack", writeBack.toMap());
             return out;
         } catch (Exception ex) {
-            experimentService.completeRun(runId, job.jobId(), null, ex.getMessage());
+            if (committed) {
+                return Map.of("runId", runId.toString(), "status", "COMPLETED",
+                        "postRunWarning", ex.toString());
+            }
+            if (jobService.isCancelRequested(job.jobId())) {
+                return terminalResult(job, modelPath, runId);
+            }
+            if (!experimentService.completeRun(runId, job.jobId(), null, ex.toString())) {
+                return terminalResult(job, modelPath, runId);
+            }
             resultMirror.mirrorFailed(modelPath, runId, ex.getMessage());
             eventPublisher.publishFailed(modelPath, runId, ex.getMessage());
             experimentService.publishHubProgress(modelPath, 0, "failed: " + ex.getMessage());
@@ -198,5 +162,24 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             sessionRegistry.unregister(runId);
             watchdog.interrupt();
         }
+    }
+
+    private Map<String, Object> terminalResult(JobRequest job, String path, UUID id) {
+        if (jobService.isCancelRequested(job.jobId())
+                && experimentService.completeRun(id, job.jobId(), null, "cancelled")) {
+            jobService.cancelJob(job.jobId(), "cancelled by request");
+            resultMirror.mirrorCancelled(path, id);
+            experimentService.publishHubProgress(path, 0, "cancelled");
+            return Map.of("status", "CANCELLED", "runId", id.toString());
+        }
+        var run = experimentService.getRun(id);
+        if ("CANCELLED".equals(run.get("status")) && run.get("completed_at") != null) {
+            jobService.cancelJob(job.jobId(), "cancelled by request");
+            return Map.of("status", "CANCELLED", "runId", id.toString());
+        }
+        if ("COMPLETED".equals(run.get("status"))) {
+            return Map.of("status", "COMPLETED", "runId", id.toString(), "resultsHash", run.get("results_hash"));
+        }
+        throw new IllegalStateException("Run no longer owned or active: " + id);
     }
 }

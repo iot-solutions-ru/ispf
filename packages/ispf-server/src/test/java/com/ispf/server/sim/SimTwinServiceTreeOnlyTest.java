@@ -50,6 +50,21 @@ class SimTwinServiceTreeOnlyTest {
     }
 
     @Test
+    void rollingHorizonRefreshesBindingsForEachWindow() {
+        var doc = Map.<String, Object>of("id", "model");
+        when(modelService.getModelDocument("p")).thenReturn(doc);
+        when(modelService.compileDocument(any())).thenReturn(
+                SimExperimentDesignServiceExecuteTest.compileMm(1, 0.5, 1.0, 100));
+        when(bindingService.resolveBindings(doc, "p"))
+                .thenReturn(new SimTwinBindingService.ResolvedBindings(Map.of(), Map.of(), List.of("first")))
+                .thenReturn(new SimTwinBindingService.ResolvedBindings(Map.of(), Map.of(), List.of("second")));
+        var window = Map.of("durationMinutes", 10);
+        var result = service.runRollingHorizon(Map.of("modelPath", "p",
+                "plan", Map.of("windows", List.of(window, window))));
+        assertThat(result.get("bindingWarnings")).isEqualTo(List.of("window 0: first", "window 1: second"));
+    }
+
+    @Test
     void mapLiveStateRequiresModelPath() {
         assertThatThrownBy(() -> service.mapLiveState(Map.of(
                 "snapshot", Map.of("format", LiveStateSnapshot.FORMAT_OBJECT_TREE, "variables", List.of()),

@@ -135,6 +135,7 @@ public class SystemObjectStructureService {
         ensureStringVariable(path, "simLastRunId", "");
         ensureStringVariable(path, "simLastResultsHash", "");
         ensureDoubleVariable(path, "simForecastValue", 0.0);
+        ensureStringVariable(path, "simForecastMetaJson", "{}");
         ensureOwnerVariable(path);
     }
 

@@ -83,12 +83,12 @@ class SimExperimentDesignServiceExecuteTest {
         row.put("plan_json", planJson);
         row.put("created_by", "test");
         when(jdbcTemplate.queryForList(anyString(), eq(experimentId))).thenReturn(List.of(row));
-        when(modelService.compilePath(modelPath)).thenReturn(compileMm(1, 0.5, 1.0, 4_000));
+        when(modelService.compileDocument(org.mockito.ArgumentMatchers.anyMap())).thenReturn(compileMm(1, 0.5, 1.0, 4_000));
         when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
 
         SimExperimentDesignService service =
-                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, testBindings());
         Map<String, Object> result = service.executeDesignJob(
                 experimentId,
                 modelPath,
@@ -159,12 +159,12 @@ class SimExperimentDesignServiceExecuteTest {
         row.put("plan_json", planJson);
         row.put("created_by", "test");
         when(jdbcTemplate.queryForList(anyString(), eq(experimentId))).thenReturn(List.of(row));
-        when(modelService.compilePath(modelPath)).thenReturn(compileMm(1, 0.5, 1.0, 4_000));
+        when(modelService.compileDocument(org.mockito.ArgumentMatchers.anyMap())).thenReturn(compileMm(1, 0.5, 1.0, 4_000));
         when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
 
         SimExperimentDesignService service =
-                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, testBindings());
         Map<String, Object> result = service.executeDesignJob(
                 experimentId,
                 modelPath,
@@ -236,12 +236,12 @@ class SimExperimentDesignServiceExecuteTest {
             row.put("plan_json", planJson);
             row.put("created_by", "test");
             when(jdbcTemplate.queryForList(anyString(), eq(experimentId))).thenReturn(List.of(row));
-            when(modelService.compilePath(modelPath)).thenReturn(compileMm(1, 0.5, 1.0, 2_000));
+            when(modelService.compileDocument(org.mockito.ArgumentMatchers.anyMap())).thenReturn(compileMm(1, 0.5, 1.0, 2_000));
             when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
             when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
 
             SimExperimentDesignService service =
-                    new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                    new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, testBindings());
             Map<String, Object> result = service.executeDesignJob(
                     experimentId,
                     modelPath,
@@ -272,7 +272,7 @@ class SimExperimentDesignServiceExecuteTest {
                 .thenReturn(1);
 
         SimExperimentDesignService service =
-                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, testBindings());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("method", "GRID");
         body.put("primaryKpi", "sojourn.mean");
@@ -332,7 +332,7 @@ class SimExperimentDesignServiceExecuteTest {
         ))).isInstanceOf(IllegalArgumentException.class);
     }
 
-    private static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {
+    static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");
         doc.put("id", "crn-exec-mm");
@@ -357,5 +357,12 @@ class SimExperimentDesignServiceExecuteTest {
         doc.put("flow", flow);
         doc.put("outputs", Map.of("kpi", List.of("departures", "sojourn.mean")));
         return new SimModelCompiler().compile(doc);
+    }
+
+    private static SimTwinBindingService testBindings() {
+        var bindings = org.mockito.Mockito.mock(SimTwinBindingService.class);
+        org.mockito.Mockito.when(bindings.resolveBindings(org.mockito.ArgumentMatchers.anyMap(), org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new SimTwinBindingService.ResolvedBindings(java.util.Map.of(), java.util.Map.of(), java.util.List.of()));
+        return bindings;
     }
 }

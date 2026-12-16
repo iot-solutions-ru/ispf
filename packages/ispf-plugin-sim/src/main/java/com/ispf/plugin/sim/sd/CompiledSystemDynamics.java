@@ -168,9 +168,9 @@ public final class CompiledSystemDynamics {
         for (StockSeed s : stocks) {
             stockList.add(new Stock(s.id(), s.initial()));
         }
-        List<Aux> auxList = new ArrayList<>(aux.size());
+        List<SdAux> auxList = new ArrayList<>(aux.size());
         for (AuxSeed a : aux) {
-            auxList.add(new Aux(a.id(), a.formula()));
+            auxList.add(new SdAux(a.id(), a.formula()));
         }
         List<Flow> flowList = new ArrayList<>(flows.size());
         for (FlowSeed f : flows) {

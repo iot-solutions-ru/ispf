@@ -48,8 +48,8 @@ Twin = **CUSTOM** stamped from **INSTANCE**; solution hub = **SINGLETON**. See [
 
 ## Live state (tree only)
 
-1. Production runs resolve `bindings` / `population` from the **live object tree** at job start (`SimTwinBindingService`).
-2. `sim_runs.input_snapshot_json` stores an **audit copy** of those resolved inputs (`adapterId: tree`). It is not a second feed into the engine.
+1. At submission the server captures the model document, bound parameters, initial state and population from the tree (SimTwinBindingService). Scenario overrides take precedence.
+2. Single runs use sim_runs.input_snapshot_json. Designs and optimizers use inputSnapshot in plan_json. Later edits do not change these inputs. Older queued jobs without a snapshot resolve the tree at startup.
 3. `POST /api/v1/sim/twin/map` requires `modelPath`. An optional object-tree `snapshot` is a **thin import** only when `import:true`: each target path is tenant-scoped + write-ACL’d, **DEVICE** targets are refused, values are coerced to the existing variable schema, then bindings resolve from the tree. Table-format snapshots and any `mapping` body are rejected. Without `import:true`, use `/twin/bind-preview` for read-only resolve.
 4. `POST /api/v1/sim/twin/rolling-horizon` requires `modelPath` and uses tree bindings every window (with `CARRY_WINS`, warm-start still wins store/resource collisions); caller `mapping`/`snapshot` as an engine channel is rejected.
 5. Lab/tests may still use library `LiveStateMapper` / `SyntheticLiveStateAdapter` — not a production parallel channel.
@@ -79,3 +79,11 @@ Justified exceptions: `SimObjectAccessService` and catalog bootstraps (e.g. `Sim
 
 - [Analyst guide](analyst-guide.md) · [Bundle author guide](bundle-author-guide.md) · [API reference](api-reference.md)
 - ADR [0082](../decisions/0082-custom-des-sim-engine.md) · [0083](../decisions/0083-sim-model-v1-format.md)
+
+## Control and publication
+
+Rolling forecasts refresh bound variables before each window with a fixed population. Windows execute sequentially within the HTTP request without waiting for wall time.
+
+Pause, speed and inspection require the owning worker. On another replica running=true, localControl=false and holderId identify where to route the request. Cancellation uses the database.
+
+Set outputs.forecastKpi and outputs.forecastUnit. Without an explicit key the compatibility order is throughput, W, avgWait, departures. Read simForecastMetaJson together with simForecastValue after COMPLETED. Check matching runId and valid=true. Zero with valid=false indicates an absent KPI. PUBLISHING indicates a mirror update in progress.

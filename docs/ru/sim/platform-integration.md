@@ -48,8 +48,8 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 
 ## Live-state (только дерево)
 
-1. Прод-прогоны резолвят `bindings` / `population` из **живого дерева** в начале job (`SimTwinBindingService`).
-2. `sim_runs.input_snapshot_json` — **audit-копия** резолвнутых входов (`adapterId: tree`), не второй канал в движок.
+1. При постановке задания сервер фиксирует документ модели, параметры, начальное состояние и состав объектов из дерева (SimTwinBindingService). Параметры сценария имеют приоритет над привязками.
+2. Одиночный запуск читает sim_runs.input_snapshot_json, серии и оптимизатор используют inputSnapshot в plan_json. Изменение дерева после постановки не меняет эти входы. Для старых заданий без снимка входы берутся из дерева на старте.
 3. `POST /api/v1/sim/twin/map` требует `modelPath`. Опциональный object-tree `snapshot` — **тонкий импорт** только при `import:true`: каждый путь проверяется на tenant/ACL записи, цели **DEVICE** отвергаются, значения приводятся к схеме переменной, затем резолв bindings. Table-формат и любой `mapping` отвергаются. Без `import:true` для read-only используйте `/twin/bind-preview`.
 4. `POST /api/v1/sim/twin/rolling-horizon` требует `modelPath` и берёт входы из дерева на каждое окно (при `CARRY_WINS` тёплый старт всё ещё выигрывает коллизии store/resource); `mapping`/`snapshot` как канал движка отвергается.
 5. Лаборатория/тесты могут использовать `LiveStateMapper` / `SyntheticLiveStateAdapter` — это не прод-параллельный канал.
@@ -79,3 +79,11 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 
 - [Руководство аналитика](analyst-guide.md) · [Автор бандла](bundle-author-guide.md) · [Справочник API](api-reference.md)
 - ADR [0082](../decisions/0082-custom-des-sim-engine.md) · [0083](../decisions/0083-sim-model-v1-format.md)
+
+## Управление и публикация
+
+Скользящий прогноз заново читает привязки перед каждым окном. Состав объектов фиксируется на весь запрос. Окна рассчитываются последовательно в HTTP-запросе, без ожидания реального времени.
+
+Пауза, скорость и инспектор доступны на узле исполнения. На другом узле running=true и localControl=false вместе с holderId указывают, куда направить запрос. Отмена проходит через БД.
+
+Задайте outputs.forecastKpi и outputs.forecastUnit. Без ключа проверяются по порядку throughput, W, avgWait, departures. Читайте simForecastMetaJson вместе с simForecastValue после COMPLETED. Проверяйте совпадение runId и valid=true. При отсутствии KPI значение 0 с valid=false не является прогнозом. PUBLISHING означает, что запись полей ещё не завершена.

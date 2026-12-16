@@ -6,7 +6,6 @@ import com.ispf.core.model.FieldType;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
-import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.server.platform.PlatformJobService;
 import com.ispf.server.spi.SimObjectAccess;
 import tools.jackson.databind.ObjectMapper;
@@ -62,7 +61,7 @@ public class SimExperimentService {
             String createdBy,
             boolean async
     ) {
-        modelService.ensureSimModelStructure(modelPath);
+        SimInputs inputs = SimInputs.capture(modelPath, modelService, bindingService, params);
         UUID experimentId = UUID.randomUUID();
         UUID runId = UUID.randomUUID();
         Instant now = Instant.now();
@@ -114,6 +113,7 @@ public class SimExperimentService {
         payload.put("params", params != null ? params : Map.of());
         UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_RUN, payload, createdBy);
         jdbcTemplate.update("UPDATE sim_runs SET job_id = ? WHERE run_id = ?", jobId, runId);
+        jdbcTemplate.update("UPDATE sim_runs SET input_snapshot_json = ? WHERE run_id = ?", writeJson(inputs), runId);
         publishHubProgress(modelPath, 0, "queued");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("experimentId", experimentId.toString());
@@ -134,32 +134,36 @@ public class SimExperimentService {
             AtomicBoolean cancel,
             RunControl runControl
     ) {
-        Map<String, Object> document = modelService.getModelDocument(modelPath);
-        SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
-        Map<String, Double> effectiveParams = new LinkedHashMap<>(resolved.params());
-        if (params != null) {
-            effectiveParams.putAll(params);
+        SimInputs inputs = SimInputs.capture(modelPath, modelService, bindingService, params);
+        CompiledSimModel compiled = modelService.compileDocument(inputs.expandedDocument());
+        return compiled.run(seed, inputs.params(), new LinkedHashMap<>(inputs.initState()), cancel, runControl);
+    }
+
+    SimInputs inputsForRun(UUID runId, String path, Map<String, Double> params) {
+        String json = jdbcTemplate.queryForObject("SELECT input_snapshot_json FROM sim_runs WHERE run_id = ?",
+                String.class, runId);
+        if (json != null && !json.isBlank()) {
+            SimInputs saved = objectMapper.readValue(json, SimInputs.class);
+            if (saved.document() != null) {
+                if (!path.equals(saved.modelPath())) {
+                    throw new IllegalStateException("Run snapshot belongs to another model");
+                }
+                return saved;
+            }
         }
-        List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
-        Map<String, Object> expandedDoc = SimPopulationExpander.expand(document, units);
-        CompiledSimModel compiled = modelService.compileDocument(expandedDoc);
-        Map<String, Object> initState = new LinkedHashMap<>(resolved.initState());
-        return compiled.run(seed, effectiveParams, initState, cancel, runControl);
+        // Jobs queued by a version predating pinned model documents.
+        SimInputs inputs = SimInputs.capture(path, modelService, bindingService, params);
+        jdbcTemplate.update("UPDATE sim_runs SET input_snapshot_json = ? WHERE run_id = ?", writeJson(inputs), runId);
+        return inputs;
     }
 
     @Transactional
-    public void persistInputSnapshot(UUID runId, Map<String, Object> snapshot) {
-        jdbcTemplate.update(
-                "UPDATE sim_runs SET input_snapshot_json = ? WHERE run_id = ?",
-                writeJson(snapshot != null ? snapshot : Map.of()),
-                runId
-        );
-    }
-
-    @Transactional
-    public void markRunRunning(UUID runId, UUID jobId) {
+    public boolean markRunRunning(UUID runId, UUID jobId) {
+        if (!jobService.lockOwnedRun(jobId, false)) {
+            return false;
+        }
         Instant now = Instant.now();
-        jdbcTemplate.update(
+        int updated = jdbcTemplate.update(
                 """
                         UPDATE sim_runs
                         SET status = ?, started_at = COALESCE(started_at, ?), job_id = COALESCE(?, job_id)
@@ -172,6 +176,9 @@ public class SimExperimentService {
                 "QUEUED",
                 "RUNNING"
         );
+        if (updated == 0) {
+            return false;
+        }
         jdbcTemplate.update(
                 """
                         UPDATE sim_experiments SET status = ?, updated_at = ?
@@ -181,19 +188,24 @@ public class SimExperimentService {
                 Timestamp.from(now),
                 runId
         );
+        return true;
     }
 
     @Transactional
-    public void completeRun(UUID runId, UUID jobId, SimResults results, String error) {
+    public boolean completeRun(UUID runId, UUID jobId, SimResults results, String error) {
         Instant now = Instant.now();
+        boolean cancelled = "cancelled".equalsIgnoreCase(error);
+        if (!jobService.lockOwnedRun(jobId, cancelled)) {
+            return false;
+        }
         if (error != null) {
-            boolean cancelled = "cancelled".equalsIgnoreCase(error) || "CANCELLED".equalsIgnoreCase(error);
+            int updated;
             if (cancelled) {
-                int updated = jdbcTemplate.update(
+                updated = jdbcTemplate.update(
                         """
                                 UPDATE sim_runs
                                 SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
-                                WHERE run_id = ? AND status IN (?, ?, ?)
+                                WHERE run_id = ? AND status IN (?, ?, ?) AND completed_at IS NULL
                                 """,
                         "CANCELLED",
                         error,
@@ -222,7 +234,7 @@ public class SimExperimentService {
                 }
             } else {
                 // Do not overwrite an already-CANCELLED run with FAILED.
-                int updated = jdbcTemplate.update(
+                updated = jdbcTemplate.update(
                         """
                                 UPDATE sim_runs
                                 SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
@@ -251,7 +263,7 @@ public class SimExperimentService {
                     );
                 }
             }
-            return;
+            return updated > 0;
         }
         // Success must not resurrect a CANCELLED run.
         int updated = jdbcTemplate.update(
@@ -286,6 +298,7 @@ public class SimExperimentService {
                     "CANCELLED"
             );
         }
+        return updated > 0;
     }
 
     public Map<String, Object> getRun(UUID runId) {

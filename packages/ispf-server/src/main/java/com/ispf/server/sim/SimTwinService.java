@@ -115,7 +115,6 @@ public class SimTwinService {
         Map<String, Object> document = body.get("document") instanceof Map<?, ?> doc
                 ? (Map<String, Object>) doc
                 : modelService.getModelDocument(modelPath);
-        SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
         List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
         Map<String, Object> expanded = SimPopulationExpander.expand(document, units);
         CompiledSimModel model = modelService.compileDocument(expanded);
@@ -123,16 +122,17 @@ public class SimTwinService {
         RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
         boolean warmStart = body.get("warmStart") instanceof Boolean b ? b : true;
         WarmStartCollisionMode collisionMode = resolveCollisionMode(body);
-        // Live params apply every window; with CARRY_WINS warm-start still wins store/resource collisions.
-        LiveStateMapper.LiveStateRunInputs fixed = new LiveStateMapper.LiveStateRunInputs(
-                resolved.params(),
-                resolved.initState()
-        );
+        // Keep topology fixed while refreshing variable bindings for each window.
+        List<String> warnings = new ArrayList<>();
         RollingHorizonRunner runner = new RollingHorizonRunner(model, warmStart, collisionMode);
         AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
         List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
                 plan,
-                idx -> fixed,
+                idx -> {
+                    var current = bindingService.resolveBindings(document, modelPath);
+                    current.warnings().forEach(w -> warnings.add("window " + idx + ": " + w));
+                    return new LiveStateMapper.LiveStateRunInputs(current.params(), current.initState());
+                },
                 effectiveCancel
         );
         List<Map<String, Object>> windows = new ArrayList<>();
@@ -149,7 +149,7 @@ public class SimTwinService {
         out.put("windows", windows);
         out.put("cancelled", effectiveCancel.get());
         out.put("adapterId", TreeLiveStateAdapter.ID);
-        out.put("bindingWarnings", resolved.warnings());
+        out.put("bindingWarnings", warnings);
         return out;
     }
 

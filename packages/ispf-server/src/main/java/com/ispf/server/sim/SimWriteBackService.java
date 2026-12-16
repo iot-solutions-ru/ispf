@@ -109,7 +109,7 @@ public class SimWriteBackService {
             String mode = target.get("mode") != null ? String.valueOf(target.get("mode")) : "mixin";
             try {
                 if ("kpi".equalsIgnoreCase(mode) || "mixin".equalsIgnoreCase(mode)) {
-                    writes += writeMixinBundle(objectPath, runId, results, maxWrites - writes);
+                    writes += writeMixinBundle(objectPath, runId, results, maxWrites - writes, modelDocument);
                 } else if ("kpiKey".equalsIgnoreCase(mode)) {
                     String kpiKey = String.valueOf(target.getOrDefault("kpiKey", ""));
                     String variableName = target.get("variableName") != null
@@ -137,7 +137,7 @@ public class SimWriteBackService {
         return new WriteBackReport(true, writes, maxWrites, notes);
     }
 
-    private int writeMixinBundle(String objectPath, UUID runId, SimResults results, int remaining) {
+    private int writeMixinBundle(String objectPath, UUID runId, SimResults results, int remaining, Map<String, Object> document) {
         int writes = 0;
         if (remaining <= 0) {
             return 0;
@@ -158,8 +158,8 @@ public class SimWriteBackService {
             return writes;
         }
         // Prefer a conventional primary KPI when present; otherwise skip forecast scalar.
-        Double primary = firstNumericKpi(results.kpi(), "throughput", "W", "avgWait", "departures");
-        if (primary != null) {
+        Double primary = results.kpi().get(SimRunResultMirror.forecastKey(document, results.kpi()));
+        if (primary != null && Double.isFinite(primary)) {
             access.setAuthorizedVariableValue(
                     objectPath,
                     SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
@@ -186,19 +186,6 @@ public class SimWriteBackService {
         );
         writes++;
         return writes;
-    }
-
-    private static Double firstNumericKpi(Map<String, Double> kpi, String... keys) {
-        if (kpi == null || kpi.isEmpty()) {
-            return null;
-        }
-        for (String key : keys) {
-            Double v = kpi.get(key);
-            if (v != null) {
-                return v;
-            }
-        }
-        return kpi.values().iterator().next();
     }
 
     public record WriteBackReport(boolean enabled, int writes, int maxWrites, List<String> notes) {

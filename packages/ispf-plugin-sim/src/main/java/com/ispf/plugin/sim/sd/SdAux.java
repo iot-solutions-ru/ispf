@@ -5,14 +5,14 @@ import java.util.function.ToDoubleFunction;
 
 /**
  * Algebraic auxiliary variable: recomputed from stocks (and optionally other aux evaluated
- * earlier in declaration order). Aux has no memory — not integrated.
+ * earlier in declaration order). SdAux has no memory — not integrated.
  */
-public final class Aux {
+public final class SdAux {
 
     private final String id;
     private final ToDoubleFunction<SdModel> formula;
 
-    public Aux(String id, ToDoubleFunction<SdModel> formula) {
+    public SdAux(String id, ToDoubleFunction<SdModel> formula) {
         this.id = Objects.requireNonNull(id, "id");
         if (id.isBlank()) {
             throw new IllegalArgumentException("aux id must not be blank");

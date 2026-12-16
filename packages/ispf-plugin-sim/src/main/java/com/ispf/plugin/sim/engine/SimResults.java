@@ -78,7 +78,7 @@ public final class SimResults {
             StringBuilder sb = new StringBuilder();
             sb.append(masterSeed).append('|').append(horizonTicks).append('|').append(eventsProcessed);
             kpi.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e ->
-                    sb.append('|').append(e.getKey()).append('=').append(String.format("%.10f", e.getValue())));
+                    sb.append('|').append(e.getKey()).append('=').append(String.format(java.util.Locale.ROOT, "%.10f", e.getValue())));
             md.update(sb.toString().getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(md.digest());
         } catch (Exception ex) {

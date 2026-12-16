@@ -28,6 +28,8 @@ import java.util.function.Function;
 public final class ExperimentRunner {
 
     private final CompiledSimModel model;
+    private final Map<String, Double> boundParams;
+    private final Map<String, Object> initialState;
     private final Function<CompiledSimModel, Replication> replicationFactory;
 
     public ExperimentRunner(CompiledSimModel model) {
@@ -35,6 +37,17 @@ public final class ExperimentRunner {
     }
 
     ExperimentRunner(CompiledSimModel model, Function<CompiledSimModel, Replication> replicationFactory) {
+        this(model, replicationFactory, Map.of(), Map.of());
+    }
+
+    public ExperimentRunner(CompiledSimModel model, Map<String, Double> boundParams, Map<String, Object> initialState) {
+        this(model, Replication::new, boundParams, initialState);
+    }
+
+    private ExperimentRunner(CompiledSimModel model, Function<CompiledSimModel, Replication> replicationFactory,
+                             Map<String, Double> boundParams, Map<String, Object> initialState) {
+        this.boundParams = Map.copyOf(boundParams);
+        this.initialState = Map.copyOf(initialState);
         this.model = model;
         this.replicationFactory = replicationFactory;
     }
@@ -471,7 +484,11 @@ public final class ExperimentRunner {
 
     private SimResults runOneReplication(long seed, Map<String, Double> params, AtomicBoolean cancel) {
         Replication rep = replicationFactory.apply(model);
-        return rep.run(seed, params, Map.of(), cancel != null ? cancel : new AtomicBoolean(false));
+        Map<String, Double> effective = new java.util.LinkedHashMap<>(boundParams);
+        if (params != null) {
+            effective.putAll(params);
+        }
+        return rep.run(seed, effective, new java.util.LinkedHashMap<>(initialState), cancel != null ? cancel : new AtomicBoolean(false));
     }
 
     private static Set<String> resolveKpiKeysFromSpecOrResult(ExperimentSpec spec, SimResults firstResult) {

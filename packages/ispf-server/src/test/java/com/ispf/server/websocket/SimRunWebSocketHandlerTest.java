@@ -35,7 +35,7 @@ class SimRunWebSocketHandlerTest {
 
     @BeforeEach
     void setUp() {
-        registry = new SimRunSessionRegistry();
+        registry = new SimRunSessionRegistry(org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class));
         runAccessGuard = mock(SimRunAccessGuard.class);
         handler = new SimRunWebSocketHandler(new ObjectMapper(), registry, runAccessGuard);
         sent.clear();

@@ -38,7 +38,7 @@ class SimExperimentDesignServiceCancelTest {
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(0);
 
         SimExperimentDesignService service =
-                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, org.mockito.Mockito.mock(SimTwinBindingService.class));
         service.markExperimentCancelled(experimentId, jobId);
 
         verify(jdbcTemplate).update(
@@ -59,7 +59,7 @@ class SimExperimentDesignServiceCancelTest {
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
 
         SimExperimentDesignService service =
-                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService, org.mockito.Mockito.mock(SimTwinBindingService.class));
         service.markExperimentCancelled(experimentId, jobId);
 
         verify(jobService).updateProgress(jobId, 0, "cancelled");

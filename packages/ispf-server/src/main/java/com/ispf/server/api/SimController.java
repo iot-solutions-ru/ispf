@@ -561,7 +561,9 @@ public class SimController {
 
     private RunControl requireActiveControl(UUID runId) {
         return sessionRegistry.get(runId).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.CONFLICT, "Run is not interactively active: " + runId));
+                new ResponseStatusException(HttpStatus.CONFLICT, sessionRegistry.owner(runId)
+                        .map(owner -> "Interactive control requires the owning worker: " + owner)
+                        .orElse("Run is not interactively active: " + runId)));
     }
 
     private void requireReadRun(UUID runId, Authentication authentication) {

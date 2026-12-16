@@ -28,6 +28,22 @@ class GoldenPassportTest {
     private static final int RUNS = 3;
 
     @Test
+    @org.junit.jupiter.api.parallel.ResourceLock(org.junit.jupiter.api.parallel.Resources.LOCALE)
+    void resultHashDoesNotDependOnDecimalSeparator() {
+        var result = new SimResults(1, 10, 5, Map.of("throughput", 1.25), Map.of(), Map.of(), List.of(), "demo");
+        var category = java.util.Locale.Category.FORMAT;
+        var original = java.util.Locale.getDefault(category);
+        try {
+            java.util.Locale.setDefault(category, java.util.Locale.US);
+            var expected = result.resultsHash();
+            java.util.Locale.setDefault(category, java.util.Locale.forLanguageTag("ru-RU"));
+            assertThat(result.resultsHash()).isEqualTo(expected);
+        } finally {
+            java.util.Locale.setDefault(category, original);
+        }
+    }
+
+    @Test
     void fixedSeedProducesStableResultsHash() throws Exception {
         Map<String, Object> doc = goldModel();
         CompiledSimModel model = new SimModelCompiler().compile(doc);

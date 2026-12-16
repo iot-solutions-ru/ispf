@@ -205,15 +205,25 @@ public class PlatformJobService {
         int updated = jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
-                        SET cancel_requested = TRUE,
+                        SET cancel_requested = %s,
                             progress_message = COALESCE(progress_message, 'cancel requested')
                         WHERE job_id = ? AND status IN (?, ?)
-                        """,
+                        """.formatted(relationalDialect.booleanLiteral(true)),
                 jobId,
                 JobStatus.QUEUED.name(),
                 JobStatus.RUNNING.name()
         );
         return updated > 0;
+    }
+
+    /** Hold the job row until the surrounding run transaction commits. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public boolean lockOwnedRun(UUID jobId, boolean cancellationRequested) {
+        return jdbcTemplate.update("""
+                UPDATE platform_jobs SET progress_pct = COALESCE(progress_pct, 0)
+                WHERE job_id = ? AND holder_id = ? AND status = ? AND cancel_requested = %s
+                """.formatted(relationalDialect.booleanLiteral(cancellationRequested)),
+                jobId, instanceId, JobStatus.RUNNING.name()) == 1;
     }
 
     public boolean isCancelRequested(UUID jobId) {
@@ -266,9 +276,9 @@ public class PlatformJobService {
                 """
                         UPDATE platform_jobs
                         SET status = ?, error_message = ?, completed_at = ?, expires_at = NULL,
-                            cancel_requested = TRUE
+                            cancel_requested = %s
                         WHERE job_id = ? AND status IN (?, ?)
-                        """,
+                        """.formatted(relationalDialect.booleanLiteral(true)),
                 JobStatus.CANCELLED.name(),
                 truncate(message != null ? message : "cancelled", 4000),
                 Timestamp.from(now),

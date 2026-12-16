@@ -23,8 +23,8 @@ public final class SdModel {
 
     private final Map<String, Stock> stocks = new LinkedHashMap<>();
     private final List<Flow> flows = new ArrayList<>();
-    private final Map<String, Aux> aux = new LinkedHashMap<>();
-    private final List<Aux> auxOrder = new ArrayList<>();
+    private final Map<String, SdAux> aux = new LinkedHashMap<>();
+    private final List<SdAux> auxOrder = new ArrayList<>();
     private final Map<String, Double> params;
     private double timeMinutes;
 
@@ -32,11 +32,11 @@ public final class SdModel {
         this(stocks, flows, List.of(), Map.of());
     }
 
-    public SdModel(List<Stock> stocks, List<Flow> flows, List<Aux> auxiliaries) {
+    public SdModel(List<Stock> stocks, List<Flow> flows, List<SdAux> auxiliaries) {
         this(stocks, flows, auxiliaries, Map.of());
     }
 
-    public SdModel(List<Stock> stocks, List<Flow> flows, List<Aux> auxiliaries, Map<String, Double> params) {
+    public SdModel(List<Stock> stocks, List<Flow> flows, List<SdAux> auxiliaries, Map<String, Double> params) {
         Objects.requireNonNull(stocks, "stocks");
         Objects.requireNonNull(flows, "flows");
         Objects.requireNonNull(auxiliaries, "auxiliaries");
@@ -45,7 +45,7 @@ public final class SdModel {
                 throw new IllegalArgumentException("duplicate stock id '" + s.id() + "'");
             }
         }
-        for (Aux a : auxiliaries) {
+        for (SdAux a : auxiliaries) {
             if (this.stocks.containsKey(a.id())) {
                 throw new IllegalArgumentException("aux id '" + a.id() + "' collides with a stock");
             }
@@ -110,7 +110,7 @@ public final class SdModel {
      * Evaluate aux in declaration order (later aux may read earlier aux via {@link #auxValue}).
      */
     public double auxValue(String auxId) {
-        Aux a = aux.get(auxId);
+        SdAux a = aux.get(auxId);
         if (a == null) {
             throw new IllegalArgumentException("unknown aux '" + auxId + "'");
         }
@@ -123,7 +123,7 @@ public final class SdModel {
 
     public List<String> auxIds() {
         List<String> ids = new ArrayList<>(auxOrder.size());
-        for (Aux a : auxOrder) {
+        for (SdAux a : auxOrder) {
             ids.add(a.id());
         }
         return List.copyOf(ids);
@@ -142,10 +142,10 @@ public final class SdModel {
         return Collections.unmodifiableMap(snap);
     }
 
-    /** Aux values at the current stock levels (declaration order). */
+    /** SdAux values at the current stock levels (declaration order). */
     public Map<String, Double> auxSnapshot() {
         Map<String, Double> snap = new LinkedHashMap<>(auxOrder.size());
-        for (Aux a : auxOrder) {
+        for (SdAux a : auxOrder) {
             snap.put(a.id(), a.valueAt(this));
         }
         return Collections.unmodifiableMap(snap);

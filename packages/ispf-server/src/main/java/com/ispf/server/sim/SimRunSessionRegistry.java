@@ -17,6 +17,20 @@ public class SimRunSessionRegistry {
 
     private final ConcurrentHashMap<UUID, RunControl> active = new ConcurrentHashMap<>();
 
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    public SimRunSessionRegistry(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** Local controls are process-bound. Report the owner explicitly on other replicas. */
+    public Optional<String> owner(UUID id) {
+        return jdbc.query("""
+                SELECT j.holder_id FROM sim_runs r JOIN platform_jobs j ON j.job_id = r.job_id
+                WHERE r.run_id = ? AND r.status = 'RUNNING' AND j.status = 'RUNNING' AND j.holder_id IS NOT NULL
+                """, (rs, row) -> rs.getString(1), id).stream().findFirst();
+    }
+
     public void register(UUID runId, RunControl control) {
         if (runId == null || control == null) {
             return;
@@ -41,6 +55,11 @@ public class SimRunSessionRegistry {
     public Map<String, Object> statusOrInactive(UUID runId) {
         RunControl control = active.get(runId);
         if (control == null) {
+            var holder = runId == null ? Optional.<String>empty() : owner(runId);
+            if (holder.isPresent()) {
+                return Map.of("active", false, "running", true, "localControl", false,
+                        "holderId", holder.get(), "runId", runId.toString());
+            }
             return Map.of("active", false, "runId", runId != null ? runId.toString() : "");
         }
         Map<String, Object> status = new java.util.LinkedHashMap<>(control.toStatusMap());

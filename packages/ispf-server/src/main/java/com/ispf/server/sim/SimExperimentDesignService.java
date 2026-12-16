@@ -42,17 +42,20 @@ public class SimExperimentDesignService {
     private final ObjectMapper objectMapper;
     private final PlatformJobService jobService;
     private final SimModelService modelService;
+    private final SimTwinBindingService bindings;
 
     public SimExperimentDesignService(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             PlatformJobService jobService,
-            SimModelService modelService
+            SimModelService modelService,
+            @org.springframework.context.annotation.Lazy SimTwinBindingService bindings
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.jobService = jobService;
         this.modelService = modelService;
+        this.bindings = bindings;
     }
 
     @Transactional
@@ -233,6 +236,8 @@ public class SimExperimentDesignService {
             String createdBy,
             Instant now
     ) {
+        plan = new LinkedHashMap<>(plan);
+        plan.put("inputSnapshot", SimInputs.capture(modelPath, modelService, bindings, Map.of()));
         jdbcTemplate.update(
                 """
                         INSERT INTO sim_experiments
@@ -313,8 +318,13 @@ public class SimExperimentDesignService {
             Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
             ExperimentSpec spec = specFromPlan(plan);
 
-            CompiledSimModel compiled = modelService.compilePath(modelPath);
-            ExperimentRunner runner = new ExperimentRunner(compiled);
+            // Legacy queued designs predate snapshots.
+            SimInputs inputs = plan.containsKey("inputSnapshot")
+                    ? objectMapper.convertValue(plan.get("inputSnapshot"), SimInputs.class)
+                    : SimInputs.capture(modelPath, modelService, bindings, Map.of());
+            plan.put("inputSnapshot", inputs);
+            CompiledSimModel compiled = modelService.compileDocument(inputs.expandedDocument());
+            ExperimentRunner runner = new ExperimentRunner(compiled, inputs.params(), inputs.initState());
 
             jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
@@ -348,7 +358,7 @@ public class SimExperimentDesignService {
                 }
                 OptimizerApi.OptimizationRequest optReq = OptimizerApi.OptimizationRequest.fromMap(optimizerRequest);
                 OptimizerApi.OptimizationResult opt =
-                        OptimizerApi.optimize(compiled, optReq, effectiveCancel);
+                        OptimizerApi.optimize(compiled, optReq, effectiveCancel, runner);
                 resultsPayload.put("optimizer", opt.toMap());
             } else {
                 MonteCarloResult mc = runner.runMonteCarlo(spec, params, effectiveCancel);
