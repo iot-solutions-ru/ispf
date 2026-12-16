@@ -167,6 +167,25 @@ public final class RollingHorizonPlan {
         if (n == null) {
             throw new IllegalArgumentException(fieldName + " required");
         }
+        // Prefer exact integral types so large longs are not rounded through double.
+        if (n instanceof Long || n instanceof Integer || n instanceof Short || n instanceof Byte) {
+            return n.longValue();
+        }
+        if (n instanceof java.math.BigInteger bi) {
+            try {
+                return bi.longValueExact();
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException(fieldName + " out of long range, got " + raw, ex);
+            }
+        }
+        if (n instanceof java.math.BigDecimal bd) {
+            try {
+                return bd.longValueExact();
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException(
+                        fieldName + " must be a whole number of minutes within long range, got " + raw, ex);
+            }
+        }
         double v = n.doubleValue();
         if (!Double.isFinite(v)) {
             throw new IllegalArgumentException(fieldName + " must be a finite number, got " + raw);
@@ -174,6 +193,10 @@ public final class RollingHorizonPlan {
         if (Math.rint(v) != v) {
             throw new IllegalArgumentException(
                     fieldName + " must be a whole number of minutes (fractional not supported), got " + raw);
+        }
+        // Bound before the narrowing cast so a value outside the long range cannot truncate (CodeQL).
+        if (v >= (double) Long.MAX_VALUE || v <= (double) Long.MIN_VALUE) {
+            throw new IllegalArgumentException(fieldName + " out of long range, got " + raw);
         }
         return (long) v;
     }
