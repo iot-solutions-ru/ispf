@@ -306,6 +306,30 @@ class HistorianRangeCatchUpServiceTest {
     }
 
     @Test
+    void qualityChangeDuringReplaySurvivesEarlierAcknowledgement() {
+        var ranges = new MergingRanges();
+        var wal = new HistorianSampleWal(dir, 4096);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ClickHouseVariableHistorySecondaryWriteStore> secondary = mock(ObjectProvider.class);
+        var writer = mock(ClickHouseVariableHistorySecondaryWriteStore.class);
+        when(secondary.getIfAvailable()).thenReturn(writer);
+        var service = new HistorianRangeCatchUpService(wal, ranges, secondary);
+        var a = sampleAt(Instant.EPOCH, 5);
+        var b = new VariableHistoryWriteRecord(a.objectPath(), a.variableName(), a.fieldName(),
+                a.sampledAt(), a.observedAt(), a.valueDouble(), null, "BAD");
+        service.noteSecondaryFailure(List.of(a));
+        doAnswer(call -> {
+            service.noteSecondaryFailure(List.of(b));
+            return null;
+        }).doNothing().when(writer).appendBatch(anyList());
+        assertEquals(1, service.replay());
+        assertEquals(List.of(b), wal.readAll());
+        assertEquals(1, service.openRangeCount());
+        assertEquals(1, service.replay());
+        assertEquals(0, service.openRangeCount());
+    }
+
+    @Test
     void rangeReplacementDoesNotClobberConcurrentExtension() {
         var jdbc = new org.springframework.jdbc.core.JdbcTemplate(
                 new org.springframework.jdbc.datasource.DriverManagerDataSource(
