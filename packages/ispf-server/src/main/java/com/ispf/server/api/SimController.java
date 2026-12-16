@@ -303,21 +303,18 @@ public class SimController {
     }
 
     /**
-     * Optional thin façade for E6 SD trajectory LSQ calibration ({@code SdCalibration}).
-     * Distinct from distribution MLE {@link #calibration}. Auth required; write ACL when {@code modelPath} set.
-     * Body: {@code series[{t,y}]}, optional {@code params}, {@code initialLevel}, {@code stepMinutes}.
+     * Optional <em>demo</em> façade for E6 SD trajectory LSQ ({@code SdCalibration}): fits only
+     * {@code dP/dt = k·P} with hard sync caps. Distinct from distribution MLE {@link #calibration}.
+     * Auth required. {@code modelPath} is rejected (400) — not a full-model calibrator.
+     * Body: {@code series[{t,y}]}, optional single {@code params:[{name:k,…}]}, {@code initialLevel},
+     * {@code stepMinutes} (≥ 1e-3).
      */
     @PostMapping("/experiments/sd-calibration")
     public Map<String, Object> sdCalibration(
             @RequestBody Map<String, Object> body,
             Authentication authentication
     ) {
-        Object rawPath = body != null ? body.get("modelPath") : null;
-        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
-            String canonical = canonicalPath(modelPath, authentication);
-            requireScope(canonical, authentication);
-            objectAccessService.requireWrite(canonical, authentication);
-        } else if (authentication == null
+        if (authentication == null
                 || !authentication.isAuthenticated()
                 || authentication instanceof AnonymousAuthenticationToken) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");

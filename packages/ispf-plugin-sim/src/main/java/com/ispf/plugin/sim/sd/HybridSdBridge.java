@@ -18,8 +18,9 @@ import java.util.Objects;
  *       {@code integrator.integrateTo(sdModel, simTime)} so continuous state is current.</li>
  *   <li>On Sink disposal, if {@code desCoupling.onSink} is configured, calls
  *       {@link #onDesEvent} with kind {@code "sink"} (requires time match from step 2).</li>
- *   <li>On ABM/statechart transition, if {@code desCoupling.onStateTransition} is configured,
- *       calls {@link #onDesEvent} with kind {@code "stateTransition"}.</li>
+ *   <li>On <em>any</em> successful ABM/statechart transition (any agent / from→to), if
+ *       {@code desCoupling.onStateTransition} is configured, calls {@link #onDesEvent} with
+ *       kind {@code "stateTransition"}. Per-transition filters are not yet supported.</li>
  *   <li>After the DES loop, integrates to the horizon so pure-SD (no events) still advances.</li>
  * </ol>
  *

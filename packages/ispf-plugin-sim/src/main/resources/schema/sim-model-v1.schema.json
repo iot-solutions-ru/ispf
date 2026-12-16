@@ -127,7 +127,9 @@
             "runge_kutta",
             "adaptive-rk4",
             "adaptive_rk4",
-            "adaptive"
+            "adaptive",
+            "rk4-adaptive",
+            "rk4_adaptive"
           ]
         },
         "adaptiveRelTol": {
@@ -196,7 +198,7 @@
             },
             "onStateTransition": {
               "type": "object",
-              "description": "Stock id → level delta applied via HybridSdBridge on each ABM/statechart transition.",
+              "description": "Stock id → level delta applied via HybridSdBridge on every successful ABM/statechart transition (any agent / from→to; no filter yet).",
               "additionalProperties": { "type": "number" }
             }
           }

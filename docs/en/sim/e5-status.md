@@ -7,7 +7,7 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 | Area | What ships |
 |------|------------|
 | **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — object-tree or table snapshot JSON → `params` + store `initState`. Unknown snapshot `format` and blank mapping fields are rejected. |
-| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab impl: `SyntheticLiveStateAdapter` (deterministic seed/tick feed). **No** SAP/1C/MTL drivers in `ispf-server`. |
+| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab impl: `SyntheticLiveStateAdapter` (deterministic seed/tick feed). **Not** registered via `ServiceLoader` / Spring bean yet — callers construct adapters. **No** SAP/1C/MTL drivers in `ispf-server`. |
 | **Completeness report** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Configurable init target** | Mapper `initTarget` / `initTargetSuffix` (default `.tons`); per-store `targetSuffix` override for `initMapRows`. |
 | **Rolling horizon** | `RollingHorizonPlan` / `RollingHorizonWindow` / `RollingHorizonRunner` + `WarmStartState`. Per-window DES horizon = `durationMinutes`; optional warm-start carries `store.*.tons` and `resource.*.capacity` → next window. Sync caps: max **48** windows, **1440** min/window, **10080** min total (over → 400). Cancel: `AtomicBoolean` plumbed through runner/`SimTwinService.runRollingHorizon(body, cancel)`. |

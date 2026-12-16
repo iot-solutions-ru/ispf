@@ -102,7 +102,7 @@ public class SimTwinService {
      * {@code warmStartCollision} (CARRY_WINS|LIVE_WINS) wins when set; else {@code preferLive}
      * boolean; default {@link WarmStartCollisionMode#CARRY_WINS}.
      */
-    static WarmStartCollisionMode resolveCollisionMode(Map<String, Object> body) {
+    public static WarmStartCollisionMode resolveCollisionMode(Map<String, Object> body) {
         if (body == null) {
             return WarmStartCollisionMode.CARRY_WINS;
         }

@@ -9,8 +9,8 @@
 | **Схема** | Опциональный `systemDynamics` в sim-model-v1; `desCoupling.onSink` / `onStateTransition`; integrator `euler`\|`rk4`\|`adaptive-rk4`. |
 | **Интеграторы** | `EulerIntegrator`, `Rk4Integrator`, `AdaptiveRk4Integrator`. |
 | **Replication** | `integrateTo` перед DES-событием; deltas на Sink и на statechart transition; догон до горизонта. |
-| **ABM coupling** | `onStateTransition` → `HybridSdBridge` из `Replication`. |
-| **SD calibration** | `SdCalibration` — траекторный LSQ (отдельно от E3 `CalibrationApi` MLE). Опционально REST `POST .../experiments/sd-calibration`. |
+| **ABM coupling** | `onStateTransition` → `HybridSdBridge` на **каждый** успешный переход любого агента (фильтра agentType / from→to пока нет). |
+| **SD calibration** | `SdCalibration` — траекторный LSQ (отдельно от E3 MLE). Демо-REST `POST .../experiments/sd-calibration` только `dP/dt=k·P` с жёсткими лимитами; `modelPath` и несколько параметров → 400. |
 | **Тесты** | Conservation, RK4/Euler, adaptive vs fixed, Sink + statechart coupling, `SdCalibrationTest`. |
 
 ## Не заявлено

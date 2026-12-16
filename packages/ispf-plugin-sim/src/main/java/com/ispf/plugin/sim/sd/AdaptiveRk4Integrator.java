@@ -7,7 +7,7 @@ import java.util.Objects;
  * Adaptive classical RK4 via step-doubling (Hairer/Nørsett/Wanner style local error estimate).
  * {@link #stepMinutes()} is the <em>initial / maximum</em> step; the integrator may take
  * smaller steps to meet relative/absolute tolerances. Last segment step is truncated to land
- * exactly on {@code endTimeMinutes}.
+ * exactly on {@code endTimeMinutes} — the accepted step never exceeds the remaining interval.
  *
  * <p>Not a stiff/implicit solver — same autonomous stock ODE assumptions as {@link Rk4Integrator}.
  */
@@ -89,20 +89,23 @@ public final class AdaptiveRk4Integrator implements SdIntegrator {
                 throw new IllegalStateException("adaptive RK4 exceeded " + maxAttempts + " step attempts");
             }
             double remaining = endTimeMinutes - t;
-            if (remaining <= minStepMinutes * 0.5) {
-                // Final micro-step: accept fixed RK4 without doubling (tolerance already met nearby).
-                model.applyRk4Step(remaining);
-                t = endTimeMinutes;
-                model.setTimeMinutes(t);
-                steps++;
-                break;
-            }
-            h = Math.min(h, remaining);
+            // Remaining always wins: never advance past endTimeMinutes (even when remaining < minStep).
             h = Math.min(h, maxStepMinutes);
-            h = Math.max(h, minStepMinutes);
+            h = Math.max(h, Math.min(minStepMinutes, remaining));
+            h = Math.min(h, remaining);
 
+            boolean lastMicro = remaining <= minStepMinutes;
             Map<String, Double> y0 = model.stocksSnapshot();
             double t0 = t;
+
+            if (lastMicro) {
+                // Final step at or below minStep: fixed RK4, no doubling overhead.
+                model.applyRk4Step(h);
+                t = t0 + h;
+                model.setTimeMinutes(t);
+                steps++;
+                continue;
+            }
 
             // One full step of size h
             model.applyRk4Step(h);
@@ -133,7 +136,7 @@ public final class AdaptiveRk4Integrator implements SdIntegrator {
                 if (next >= h) {
                     next = h * 0.5;
                 }
-                h = Math.max(minStepMinutes, next);
+                h = Math.max(Math.min(minStepMinutes, remaining), next);
             }
         }
         model.setTimeMinutes(endTimeMinutes);
@@ -149,7 +152,6 @@ public final class AdaptiveRk4Integrator implements SdIntegrator {
         for (String id : y0.keySet()) {
             double yf = yFull.get(id);
             double yh = yHalf.get(id);
-            // Richardson: difference ≈ C h^{p+1}; scale for unit test of acceptance
             double diff = Math.abs(yh - yf);
             double scale = absTol + relTol * Math.max(Math.abs(y0.get(id)), Math.max(Math.abs(yf), Math.abs(yh)));
             if (scale <= 0.0) {

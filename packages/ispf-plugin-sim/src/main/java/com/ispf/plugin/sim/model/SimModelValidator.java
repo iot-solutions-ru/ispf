@@ -264,8 +264,31 @@ public final class SimModelValidator {
         }
 
         Object step = sd.get("stepMinutes");
-        if (step instanceof Number n && (!(n.doubleValue() > 0.0) || !Double.isFinite(n.doubleValue()))) {
-            errors.add(err("SD_BAD_STEP", "$.systemDynamics.stepMinutes", "stepMinutes must be positive and finite", "docs/en/sim/e6-status.md"));
+        double stepVal = Double.NaN;
+        if (step instanceof Number n) {
+            stepVal = n.doubleValue();
+            if (!(stepVal > 0.0) || !Double.isFinite(stepVal)) {
+                errors.add(err("SD_BAD_STEP", "$.systemDynamics.stepMinutes", "stepMinutes must be positive and finite", "docs/en/sim/e6-status.md"));
+            }
+        }
+        Object minStep = sd.get("adaptiveMinStepMinutes");
+        if (minStep instanceof Number mn) {
+            double minVal = mn.doubleValue();
+            if (!(minVal > 0.0) || !Double.isFinite(minVal)) {
+                errors.add(err(
+                        "SD_BAD_ADAPTIVE_MIN_STEP",
+                        "$.systemDynamics.adaptiveMinStepMinutes",
+                        "adaptiveMinStepMinutes must be positive and finite",
+                        "docs/en/sim/e6-status.md"
+                ));
+            } else if (Double.isFinite(stepVal) && minVal > stepVal) {
+                errors.add(err(
+                        "SD_BAD_ADAPTIVE_MIN_STEP",
+                        "$.systemDynamics.adaptiveMinStepMinutes",
+                        "adaptiveMinStepMinutes must be <= stepMinutes",
+                        "docs/en/sim/e6-status.md"
+                ));
+            }
         }
     }
 

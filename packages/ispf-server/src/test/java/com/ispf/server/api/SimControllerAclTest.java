@@ -276,6 +276,58 @@ class SimControllerAclTest {
     }
 
     @Test
+    void sdCalibrationRequiresAuthentication() {
+        assertThatThrownBy(() -> controller.sdCalibration(
+                Map.of("series", List.of(Map.of("t", 0.0, "y", 1.0))), null))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void sdCalibrationRejectsModelPathAndGarbage() {
+        assertThatThrownBy(() -> controller.sdCalibration(
+                Map.of("series", List.of(Map.of("t", 0.0, "y", 1.0)), "modelPath", MODEL), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        assertThatThrownBy(() -> controller.sdCalibration(Map.of("series", "nope"), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        assertThatThrownBy(() -> controller.sdCalibration(Map.of(
+                "series", List.of(Map.of("t", 0.0, "y", 1.0), Map.of("t", 1.0, "y", 1.1)),
+                "stepMinutes", 1e-9
+        ), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void twinRollingHorizonMapsUnknownCollisionModeToBadRequest() {
+        assertThatThrownBy(() -> SimTwinService.resolveCollisionMode(
+                Map.of("warmStartCollision", "NOPE")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("warmStartCollision");
+
+        when(twinService.runRollingHorizon(any())).thenThrow(
+                new IllegalArgumentException("unknown warmStartCollision 'NOPE'"));
+        assertThatThrownBy(() -> controller.twinRollingHorizon(
+                Map.of(
+                        "document", Map.of("format", "sim-model-v1"),
+                        "plan", Map.of("windows", List.of(Map.of("durationMinutes", 1))),
+                        "warmStartCollision", "NOPE"
+                ),
+                operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void twinMapRequiresReadWhenModelPathPresent() {
         denyRead(CLOSED);
         assertForbidden(() -> controller.twinMapLiveState(

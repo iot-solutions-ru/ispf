@@ -27,7 +27,8 @@ export ISPF_E3_SCALING_REPS="$REPS"
 export ISPF_E3_SCALING_THREADS="$THREADS"
 export ISPF_E3_SCALING_SEED="$BASE_SEED"
 
-./gradlew -q :packages:ispf-plugin-sim:test --tests com.ispf.plugin.sim.experiment.E3ScalingHarnessTest
+./gradlew -q :packages:ispf-plugin-sim:test -PincludeTags=benchmark \
+  --tests com.ispf.plugin.sim.experiment.E3ScalingHarnessTest
 
 echo "#"
 echo "# Done. Speeds are local wall-clock ratios only — not a 32-core SSP claim."

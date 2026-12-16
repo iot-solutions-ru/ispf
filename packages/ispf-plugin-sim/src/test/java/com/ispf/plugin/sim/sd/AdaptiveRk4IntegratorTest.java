@@ -50,6 +50,26 @@ class AdaptiveRk4IntegratorTest {
     }
 
     @Test
+    void doesNotOvershootEndpointWhenRemainderBetweenHalfAndMinStep() {
+        double k = 0.2;
+        double s0 = 3.0;
+        // minStep=0.1; end at 1.07 so last remainder is 0.07 ∈ (0.05, 0.1)
+        double end = 1.07;
+        double expected = s0 * Math.exp(k * end);
+
+        SdModel model = growthModel(s0, k);
+        AdaptiveRk4Integrator integ = new AdaptiveRk4Integrator(0.5, 0.1, 1e-8, 1e-12);
+        integ.integrateTo(model, end);
+
+        assertThat(model.timeMinutes()).isEqualTo(end);
+        assertThat(model.level("P")).isCloseTo(expected, within(1e-6 * expected));
+        // Fixed RK4 with tiny step as reference — no overshoot bias
+        SdModel fine = growthModel(s0, k);
+        new Rk4Integrator(0.01).integrateTo(fine, end);
+        assertThat(model.level("P")).isCloseTo(fine.level("P"), within(1e-4));
+    }
+
+    @Test
     void compileAdaptiveIntegratorFromSchema() {
         CompiledSystemDynamics sd = new CompiledSystemDynamics(
                 List.of(new CompiledSystemDynamics.StockSeed("P", 1.0)),

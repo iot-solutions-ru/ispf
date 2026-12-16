@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 class SdCalibrationTest {
@@ -63,5 +64,36 @@ class SdCalibrationTest {
         @SuppressWarnings("unchecked")
         Map<String, Double> fitted = (Map<String, Double>) out.get("fittedParams");
         assertThat(fitted.get("k")).isCloseTo(trueK, within(0.03));
+        assertThat(out).containsEntry("demo", true);
+    }
+
+    @Test
+    void fromMapRejectsModelPathAndMultiParamsAndTinyStep() {
+        List<Map<String, Object>> series = List.of(
+                Map.of("t", 0.0, "y", 1.0),
+                Map.of("t", 1.0, "y", 1.2)
+        );
+        assertThatThrownBy(() -> SdCalibration.submit(Map.of(
+                "series", series,
+                "modelPath", "root.platform.devices.x"
+        ))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("modelPath");
+
+        assertThatThrownBy(() -> SdCalibration.submit(Map.of(
+                "series", series,
+                "params", List.of(
+                        Map.of("name", "k", "lo", 0.0, "hi", 1.0, "initial", 0.2),
+                        Map.of("name", "extra", "lo", 0.0, "hi", 1.0, "initial", 0.1)
+                )
+        ))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exactly one parameter");
+
+        assertThatThrownBy(() -> SdCalibration.submit(Map.of(
+                "series", series,
+                "stepMinutes", 1e-6
+        ))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stepMinutes");
+
+        assertThatThrownBy(() -> SdCalibration.submit(Map.of(
+                "series", List.of(Map.of("t", 1.0, "y", 2.0)),
+                "params", List.of(Map.of("name", "k", "lo", 0.0, "hi", 1.0, "initial", 0.2))
+        ))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("initialLevel");
     }
 }

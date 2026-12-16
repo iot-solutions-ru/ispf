@@ -7,7 +7,7 @@
 | Область | Содержимое |
 |---------|------------|
 | **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
-| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → снимок. Лабораторная реализация: `SyntheticLiveStateAdapter` (детерминированный feed). **Нет** драйверов ERP в `ispf-server`. |
+| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → снимок. Лабораторная реализация: `SyntheticLiveStateAdapter` (детерминированный feed). Пока **не** через `ServiceLoader` / Spring bean — адаптер создаёт вызывающий код. **Нет** драйверов ERP в `ispf-server`. |
 | **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Init target** | `initTarget` / `initTargetSuffix` (по умолчанию `.tons`); override `targetSuffix` на store. |
 | **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. Синхронные лимиты: макс. **48** окон, **1440** мин/окно, **10080** мин суммарно (сверх → 400). Cancel: `AtomicBoolean` через runner/`SimTwinService.runRollingHorizon(body, cancel)`. |

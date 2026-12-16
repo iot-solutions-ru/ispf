@@ -12,8 +12,8 @@ E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plu
 | **Aux** | Algebraic `Aux` (declaration order; validator rejects forward refs / cycles); formulas: number / `const` / `proportional` / `linear` / CEL over stocks + **per-run** params. |
 | **Integrators** | `SdIntegrator`: `EulerIntegrator`, `Rk4Integrator` (fixed step), `AdaptiveRk4Integrator` (step-doubling; `stepMinutes` = max step). |
 | **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas. On statechart transition: optional `onStateTransition` deltas via `HybridSdBridge`. After the loop (unless cancelled): integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
-| **ABM auto-coupling** | `desCoupling.onStateTransition` → `HybridSdBridge.onDesEvent(..., "stateTransition", …)` from `Replication` attach/deliver paths. |
-| **SD calibration** | `SdCalibration` — trajectory LSQ / coordinate golden-section fit of SD params to a reference stock series. **Distinct** from E3 `CalibrationApi` (distribution MLE). Optional REST: `POST /api/v1/sim/experiments/sd-calibration`. |
+| **ABM auto-coupling** | `desCoupling.onStateTransition` → `HybridSdBridge.onDesEvent(..., "stateTransition", …)` from `Replication` attach/deliver paths. **v1 applies the same deltas on every successful transition of any agent** — no agentType / from→to filter yet. |
+| **SD calibration** | `SdCalibration` — trajectory LSQ / coordinate golden-section fit (library). **Distinct** from E3 `CalibrationApi` (distribution MLE). Demo REST `POST /api/v1/sim/experiments/sd-calibration` fits only `dP/dt=k·P` with hard caps (series ≤500, rounds ≤8, iters ≤40, step ≥1e-3, ≤50k RK4 steps/eval); rejects `modelPath` and multi-param bodies. |
 | **Example** | `examples/sim-sd/` — hybrid + pure SD; `SimSdCompileTest`, `SimSdAbmCouplingTest`. |
 | **Tests** | Conservation, growth/decay, RK4 vs Euler, adaptive vs fixed RK4 on smooth ODE, hybrid Sink + statechart coupling, schema compile/run, `SdCalibrationTest`. |
 
@@ -23,7 +23,7 @@ E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plu
 2. Each replication: `newModel(effectiveParams)` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
 3. On DES event at tick `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **before** handling the event.
 4. On Sink dispose: if `desCoupling.onSink` is set, `bridge.onDesEvent(simTime, "sink", deltas)`.
-5. On ABM/statechart transition: if `desCoupling.onStateTransition` is set, `bridge.onDesEvent(simTime, "stateTransition", deltas)`.
+5. On **any** successful ABM/statechart transition (any agent, any from→to): if `desCoupling.onStateTransition` is set, `bridge.onDesEvent(simTime, "stateTransition", deltas)`. Per-transition filters are deferred.
 6. After the calendar drains (skipped when cancelled): `integrateTo(horizonMinutes)` so models with no DES events still advance.
 
 ## Not claimed / not done

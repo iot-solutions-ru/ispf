@@ -4,6 +4,7 @@ import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.Replication;
 import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.plugin.sim.model.SimModelCompiler;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -15,12 +16,15 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Opt-in E3 scaling harness ({@code ISPF_E3_SCALING=1}). See {@code tools/sim/e3-scaling-harness.sh}.
- * Prints sequential vs parallel wall times — <strong>no SLA claim</strong>.
+ * Opt-in E3 scaling harness ({@code ISPF_E3_SCALING=1} + {@code -PincludeTags=benchmark}).
+ * See {@code tools/sim/e3-scaling-harness.sh}. Prints sequential vs parallel wall times —
+ * <strong>no SLA claim</strong>. Excluded from default test runs via {@code @Tag("benchmark")}.
  */
+@Tag("benchmark")
 class E3ScalingHarnessTest {
 
     @Test
+    @Tag("benchmark")
     @EnabledIfEnvironmentVariable(named = "ISPF_E3_SCALING", matches = "1")
     void printMcSpeedupForThreadCounts() throws Exception {
         int reps = parseInt(System.getenv("ISPF_E3_SCALING_REPS"), 24);

@@ -16,8 +16,20 @@ import java.util.function.Function;
  *
  * <p>Uses coordinate-descent / nested 1-D golden-section search over bounded parameters —
  * lab-quality, not a production optimizer claim.
+ *
+ * <p>The optional REST {@code fromMap}/{@code submit} path is a <strong>demo</strong> that fits
+ * only exponential growth {@code dP/dt = k·P} with a single parameter {@code k}. It rejects
+ * {@code modelPath} and multi-parameter bodies. Hard caps bound sync CPU cost.
  */
 public final class SdCalibration {
+
+    public static final int MAX_SERIES_POINTS = 500;
+    public static final int MAX_COORDINATE_ROUNDS = 8;
+    public static final int MAX_LINE_SEARCH_ITERS = 40;
+    public static final double MIN_STEP_MINUTES = 1e-3;
+    public static final double MAX_SERIES_TIME_MINUTES = 10_000.0;
+    /** Cap RK4 steps per SSE evaluation (approx {@code t_max / stepMinutes}). */
+    public static final int MAX_RK4_STEPS_PER_EVAL = 50_000;
 
     private SdCalibration() {
     }
@@ -42,7 +54,6 @@ public final class SdCalibration {
             for (ParamBound p : request.params()) {
                 double lo = p.lo();
                 double hi = p.hi();
-                // Golden-section minimize SSE along this coordinate
                 double a = lo;
                 double b = hi;
                 final double phi = (Math.sqrt(5.0) - 1.0) / 2.0;
@@ -139,6 +150,7 @@ public final class SdCalibration {
             out.put("points", points);
             out.put("rmse", points > 0 ? Math.sqrt(sse / points) : 0.0);
             out.put("kind", "sd-trajectory-lsq");
+            out.put("demo", true);
             return Map.copyOf(out);
         }
     }
@@ -156,11 +168,13 @@ public final class SdCalibration {
             params = List.copyOf(Objects.requireNonNull(params, "params"));
             Objects.requireNonNull(modelFactory, "modelFactory");
             Objects.requireNonNull(integratorFactory, "integratorFactory");
-            if (coordinateRounds < 1) {
-                throw new IllegalArgumentException("coordinateRounds must be >= 1");
+            if (coordinateRounds < 1 || coordinateRounds > MAX_COORDINATE_ROUNDS) {
+                throw new IllegalArgumentException(
+                        "coordinateRounds must be in 1.." + MAX_COORDINATE_ROUNDS);
             }
-            if (lineSearchIters < 1) {
-                throw new IllegalArgumentException("lineSearchIters must be >= 1");
+            if (lineSearchIters < 1 || lineSearchIters > MAX_LINE_SEARCH_ITERS) {
+                throw new IllegalArgumentException(
+                        "lineSearchIters must be in 1.." + MAX_LINE_SEARCH_ITERS);
             }
         }
 
@@ -169,17 +183,25 @@ public final class SdCalibration {
         }
 
         /**
-         * Builds a request for exponential growth {@code dP/dt = k * P} with reference series
-         * under key {@code series} / {@code params} from a REST-ish map. Used by the thin
-         * optional SD calibration endpoint.
+         * Demo REST request: exponential growth {@code dP/dt = k·P} with exactly one param {@code k}.
+         * Rejects {@code modelPath} and multi-param bodies. Caps series length, time, step, and search.
          */
         @SuppressWarnings("unchecked")
         public static CalibrationRequest fromMap(Map<String, Object> body) {
             Objects.requireNonNull(body, "body");
+            if (body.get("modelPath") != null && !String.valueOf(body.get("modelPath")).isBlank()) {
+                throw new IllegalArgumentException(
+                        "sd-calibration is a demo dP/dt=k·P fit; modelPath is not supported "
+                                + "(compile a factory via SdCalibration.fit in-process instead)");
+            }
+
             List<ReferencePoint> series = new ArrayList<>();
             Object rawSeries = body.get("series");
             if (!(rawSeries instanceof List<?> list) || list.isEmpty()) {
                 throw new IllegalArgumentException("series list required");
+            }
+            if (list.size() > MAX_SERIES_POINTS) {
+                throw new IllegalArgumentException("series length exceeds " + MAX_SERIES_POINTS);
             }
             String stockId = body.get("stockId") != null ? String.valueOf(body.get("stockId")) : "P";
             for (Object item : list) {
@@ -191,6 +213,10 @@ public final class SdCalibration {
                 Object yRaw = row.containsKey("y") ? row.get("y") : row.get("level");
                 if (!(tRaw instanceof Number t) || !(yRaw instanceof Number y)) {
                     throw new IllegalArgumentException("series rows need numeric t/y");
+                }
+                if (t.doubleValue() > MAX_SERIES_TIME_MINUTES) {
+                    throw new IllegalArgumentException(
+                            "series time exceeds " + MAX_SERIES_TIME_MINUTES + " minutes");
                 }
                 String sid = row.get("stockId") != null ? String.valueOf(row.get("stockId")) : stockId;
                 series.add(new ReferencePoint(t.doubleValue(), sid, y.doubleValue()));
@@ -214,11 +240,40 @@ public final class SdCalibration {
             if (bounds.isEmpty()) {
                 bounds.add(new ParamBound("k", 0.0, 2.0, 0.2));
             }
+            if (bounds.size() != 1) {
+                throw new IllegalArgumentException(
+                        "sd-calibration demo fits exactly one parameter (k); got " + bounds.size());
+            }
 
-            double p0 = body.get("initialLevel") instanceof Number n ? n.doubleValue() : series.getFirst().level();
             double step = body.get("stepMinutes") instanceof Number n ? n.doubleValue() : 0.05;
-            String paramName = bounds.getFirst().name();
+            if (!(step >= MIN_STEP_MINUTES) || !Double.isFinite(step)) {
+                throw new IllegalArgumentException(
+                        "stepMinutes must be >= " + MIN_STEP_MINUTES + " and finite");
+            }
+            double tMax = series.getLast().timeMinutes();
+            if (tMax / step > MAX_RK4_STEPS_PER_EVAL) {
+                throw new IllegalArgumentException(
+                        "t_max/stepMinutes exceeds " + MAX_RK4_STEPS_PER_EVAL
+                                + " RK4 steps per evaluation; increase stepMinutes or shorten series");
+            }
 
+            // P(0): explicit initialLevel, or first sample must be at t=0.
+            final double p0;
+            if (body.get("initialLevel") instanceof Number n) {
+                p0 = n.doubleValue();
+            } else {
+                ReferencePoint first = series.getFirst();
+                if (first.timeMinutes() != 0.0) {
+                    throw new IllegalArgumentException(
+                            "initialLevel required when first series point is not at t=0");
+                }
+                p0 = first.level();
+            }
+            if (!Double.isFinite(p0)) {
+                throw new IllegalArgumentException("initialLevel must be finite");
+            }
+
+            String paramName = bounds.getFirst().name();
             Function<Map<String, Double>, SdModel> factory = params -> {
                 double k = params.getOrDefault(paramName, 0.1);
                 Stock stock = new Stock(stockId, p0);
@@ -227,8 +282,8 @@ public final class SdCalibration {
             };
             Function<Map<String, Double>, SdIntegrator> integ = params -> new Rk4Integrator(step);
 
-            int rounds = body.get("coordinateRounds") instanceof Number n ? Math.max(1, n.intValue()) : 4;
-            int iters = body.get("lineSearchIters") instanceof Number n ? Math.max(1, n.intValue()) : 24;
+            int rounds = body.get("coordinateRounds") instanceof Number n ? n.intValue() : 4;
+            int iters = body.get("lineSearchIters") instanceof Number n ? n.intValue() : 24;
             return new CalibrationRequest(series, bounds, factory, integ, rounds, iters);
         }
     }
