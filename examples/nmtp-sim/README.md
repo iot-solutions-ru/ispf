@@ -9,6 +9,7 @@ Declarative `sim-model-v1` for the first industrial target (НМТП / metals ex
 | DES model JSON (stochastic) | `sim-model.json` |
 | DES model JSON (historical table example) | `sim-model-historical.json` |
 | Slim library composition (E4, synthetic) | [`nmtp-on-libraries/`](nmtp-on-libraries/) |
+| SYNTHETIC assumptions / provenance / ~300 fleet scale | [`synthetic/`](synthetic/) |
 | Application bundle skeleton | `bundle.json` |
 | Engine | `packages/ispf-plugin-sim` |
 | REST | `/api/v1/sim/**` |
@@ -42,6 +43,13 @@ Historical mode → `Source.mode=historical` + `arrivals: [{t, ...attrs}]` (see 
 dwell (`NmtpSyntheticHistoricalParityTest`). A later check on customer reference
 periods is still required and is **not** claimed here. The small
 `sim-model-historical.json` table (24 wagons) remains an example only.
+
+**Equipment modeling:** fleets are **resource pools** (default 24 slots across
+cranes/tractors/loaders/crews/berths), not named units. Every model number is
+catalogued as SYNTHETIC in [`synthetic/PARAMETER-PROVENANCE.md`](synthetic/PARAMETER-PROVENANCE.md).
+For a ~300 pool-slot stress profile use the generator in
+[`synthetic/EQUIPMENT-SCALE-300.md`](synthetic/EQUIPMENT-SCALE-300.md) — do not
+hand-expand ~300 individual units.
 
 ## Not ported (honest)
 

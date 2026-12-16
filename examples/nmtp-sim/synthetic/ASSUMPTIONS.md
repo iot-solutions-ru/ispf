@@ -4,6 +4,9 @@
 arrival logs; this period exists so historical-mode acceptance can run in CI.
 A later check on customer reference periods is still required outside this repo.
 
+Full parameter catalogue (all SYNTHETIC): [`PARAMETER-PROVENANCE.md`](PARAMETER-PROVENANCE.md).  
+~300 fleet scale (pool slots, not named units): [`EQUIPMENT-SCALE-300.md`](EQUIPMENT-SCALE-300.md).
+
 ## DES model under test
 
 The acceptance run uses the **real** NMTP historical document
