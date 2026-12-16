@@ -16,8 +16,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -128,18 +130,21 @@ final class JaamSimSupport {
         return HexFormat.of().formatHex(md.digest());
     }
 
-    static Proc runHeadlessBatch(Path jar, Path cfg, Path work, long timeoutSec) throws Exception {
-        Path outFile = work.resolve("probe-out.txt");
-        // Absolute cfg path — JaamSim writes .rep / -Logger.log beside the cfg.
-        Path cfgAbs = cfg.toAbsolutePath().normalize();
-        List<String> cmd = List.of(
-                currentJavaBinary(),
-                "-Djava.awt.headless=true",
-                "-jar", jar.toAbsolutePath().normalize().toString(),
-                "-headless", "-batch", cfgAbs.toString()
-        );
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.directory(work.toFile());
+    static void extractCfg(Path jar, String entryName, Path dest) throws IOException {
+        try (JarFile jf = new JarFile(jar.toFile())) {
+            ZipEntry e = jf.getEntry(entryName);
+            assertThat(e).as("example cfg %s in %s", entryName, jar).isNotNull();
+            try (InputStream in = jf.getInputStream(e)) {
+                Files.copy(in, dest);
+            }
+        }
+    }
+
+    /** Run an arbitrary JaamSim/java command; used by the GUI vs headless probe. */
+    static Proc run(List<String> cmd, Path cwd, long timeoutSec) throws Exception {
+        Path outFile = cwd.resolve("probe-out.txt");
+        ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(cmd));
+        pb.directory(cwd.toFile());
         pb.redirectErrorStream(true);
         pb.redirectOutput(outFile.toFile());
         Process p = pb.start();
@@ -149,21 +154,34 @@ final class JaamSimSupport {
             String partial = Files.isRegularFile(outFile)
                     ? Files.readString(outFile, StandardCharsets.UTF_8)
                     : "";
-            return new Proc(124, "TIMEOUT after " + timeoutSec + "s cmd=" + cmd + "\n" + partial, work);
+            return new Proc(124, "TIMEOUT after " + timeoutSec + "s cmd=" + cmd + "\n" + partial, cwd);
         }
         String out = Files.isRegularFile(outFile)
                 ? Files.readString(outFile, StandardCharsets.UTF_8)
                 : "";
+        return new Proc(p.exitValue(), out, cwd);
+    }
+
+    static Proc runHeadlessBatch(Path jar, Path cfg, Path work, long timeoutSec) throws Exception {
+        // Absolute cfg path — JaamSim writes .rep / -Logger.log beside the cfg.
+        Path cfgAbs = cfg.toAbsolutePath().normalize();
+        List<String> cmd = List.of(
+                currentJavaBinary(),
+                "-Djava.awt.headless=true",
+                "-jar", jar.toAbsolutePath().normalize().toString(),
+                "-headless", "-batch", cfgAbs.toString()
+        );
+        Proc proc = run(cmd, work, timeoutSec);
         Path rep = work.resolve(stripExt(cfg.getFileName().toString()) + ".rep");
         if (!Files.isRegularFile(rep) || Files.size(rep) < 64) {
             throw new AssertionError(
                     "JaamSim wrote empty/missing report " + rep
-                            + " (exit=" + p.exitValue() + "). "
+                            + " (exit=" + proc.exit() + "). "
                             + "JaamSim 2026-09 is known to no-op on JDK 25 under -headless -batch; "
                             + "pass -Dispf.jaamsim.java=/path/to/java-21. cmd=" + cmd
-                            + " out=" + out);
+                            + " out=" + proc.combined());
         }
-        return new Proc(p.exitValue(), out, work);
+        return proc;
     }
 
     private static String stripExt(String name) {

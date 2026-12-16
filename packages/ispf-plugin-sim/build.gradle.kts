@@ -13,16 +13,36 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform {
-        // Microbench / JaamSim jar download — keep out of pr-fast.
-        // Run with -PincludeTags=benchmark or -PincludeTags=jaamsim.
+        // Microbench / JaamSim jar download — keep out of pr-fast unless explicitly opted in.
+        // Opt-in: -PincludeTags=jaamsim|benchmark, or ISPF_JAAMSIM_PROBE=1 / ISPF_JAAMSIM_DES=1,
+        // or -Dispf.jaamsim.jar=… / -Pispf.jaamsim.jar=… (also forwarded into the test JVM below).
         val include = project.findProperty("includeTags")?.toString()
+        val jaamsimOptIn = jaamsimOptIn()
         when (include) {
             "benchmark" -> includeTags("benchmark")
             "jaamsim" -> includeTags("jaamsim")
             else -> {
                 excludeTags("benchmark")
-                excludeTags("jaamsim")
+                if (!jaamsimOptIn) {
+                    excludeTags("jaamsim")
+                }
             }
         }
     }
+    // Gradle does not forward -D props into forked test JVMs by default.
+    listOf("ispf.jaamsim.jar", "ispf.jaamsim.java").forEach { key ->
+        val value = System.getProperty(key)?.takeIf { it.isNotBlank() }
+            ?: project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+        if (value != null) {
+            systemProperty(key, value)
+        }
+    }
+}
+
+fun Project.jaamsimOptIn(): Boolean {
+    if (System.getenv("ISPF_JAAMSIM_PROBE") == "1") return true
+    if (System.getenv("ISPF_JAAMSIM_DES") == "1") return true
+    if (!System.getProperty("ispf.jaamsim.jar").isNullOrBlank()) return true
+    if (findProperty("ispf.jaamsim.jar")?.toString()?.isNotBlank() == true) return true
+    return false
 }
