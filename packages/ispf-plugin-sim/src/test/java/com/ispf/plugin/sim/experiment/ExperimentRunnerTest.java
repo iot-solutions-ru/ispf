@@ -9,8 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExperimentRunnerTest {
 
@@ -117,6 +119,42 @@ class ExperimentRunnerTest {
         assertThat(pair.replications()).isEqualTo(12);
         assertThat(pair.pairedDifference().n()).isEqualTo(12);
         assertThat(pair.perReplicationDifference()).hasSize(12);
+        assertThat(pair.pairedDifference().mean())
+                .as("more servers should reduce mean sojourn")
+                .isGreaterThan(0);
+    }
+
+    @Test
+    void cancelMidRunDiscardsPartialReplication() {
+        CompiledSimModel model = compileMm(1, 0.5, 1.0, 8_000);
+        ExperimentSpec spec = ExperimentSpec.builder()
+                .baseSeed(1L)
+                .minReplications(50)
+                .maxReplications(50)
+                .kpiNames(List.of("sojourn.mean"))
+                .build();
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicInteger started = new AtomicInteger();
+        ExperimentRunner runner = new ExperimentRunner(model, compiled -> {
+            if (started.incrementAndGet() >= 3) {
+                cancel.set(true);
+            }
+            return new com.ispf.plugin.sim.engine.Replication(compiled);
+        });
+        MonteCarloResult cancelled = runner.runMonteCarlo(spec, Map.of(), cancel);
+        assertThat(cancelled.replicationsRun()).isEqualTo(2);
+    }
+
+    @Test
+    void experimentSpecRejectsPrimaryKpiOutsideKpiNamesForCiStop() {
+        assertThatThrownBy(() -> ExperimentSpec.builder()
+                .stopRule(StopRule.CI_HALFWIDTH)
+                .primaryKpi("sojourn.mean")
+                .kpiNames(List.of("departures"))
+                .minReplications(5)
+                .maxReplications(10)
+                .build())
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {

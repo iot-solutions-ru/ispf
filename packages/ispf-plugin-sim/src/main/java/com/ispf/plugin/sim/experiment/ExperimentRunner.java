@@ -34,32 +34,43 @@ public final class ExperimentRunner {
     public MonteCarloResult runMonteCarlo(ExperimentSpec spec, Map<String, Double> params, AtomicBoolean cancel) {
         Map<String, Double> effective = mergeParams(spec.baseParams(), params);
         long salt = ReplicationSeeds.scenarioSalt(effective);
-        Set<String> kpiKeys = resolveKpiKeys(spec);
         Map<String, List<Double>> accum = new LinkedHashMap<>();
-        for (String k : kpiKeys) {
-            accum.put(k, new ArrayList<>());
-        }
+        Set<String> kpiKeys = null;
         List<Long> seedsUsed = new ArrayList<>();
         int n = 0;
         boolean stoppedEarly = false;
+        boolean cancelled = false;
 
         for (int i = 0; i < spec.maxReplications(); i++) {
             if (cancel != null && cancel.get()) {
+                cancelled = true;
                 stoppedEarly = true;
                 break;
             }
             long seed = ReplicationSeeds.seedForReplication(spec, i, salt);
             SimResults result = runOneReplication(seed, effective, cancel);
+            if (cancel != null && cancel.get()) {
+                cancelled = true;
+                stoppedEarly = true;
+                break;
+            }
+            if (kpiKeys == null) {
+                kpiKeys = resolveKpiKeysFromSpecOrResult(spec, result);
+                for (String k : kpiKeys) {
+                    accum.put(k, new ArrayList<>());
+                }
+            }
             seedsUsed.add(seed);
             n++;
-            for (String k : kpiKeys) {
-                accum.get(k).add(result.kpi().getOrDefault(k, Double.NaN));
-            }
+            recordKpiSamples(accum, kpiKeys, result);
             if (spec.stopRule() == StopRule.CI_HALFWIDTH && n >= spec.minReplications()) {
-                KpiEstimate primary = SampleStats.estimate(spec.primaryKpi(), accum.get(spec.primaryKpi()));
-                if (primary.halfWidth95() <= spec.ciHalfWidthTarget()) {
-                    stoppedEarly = n < spec.maxReplications();
-                    break;
+                List<Double> primarySamples = accum.get(spec.primaryKpi());
+                if (primarySamples != null && !primarySamples.isEmpty()) {
+                    KpiEstimate primary = SampleStats.estimate(spec.primaryKpi(), primarySamples);
+                    if (primary.halfWidth95() <= spec.ciHalfWidthTarget()) {
+                        stoppedEarly = n < spec.maxReplications();
+                        break;
+                    }
                 }
             }
             if (spec.stopRule() == StopRule.FIXED && n >= spec.maxReplications()) {
@@ -67,11 +78,21 @@ public final class ExperimentRunner {
             }
         }
 
+        if (kpiKeys == null) {
+            kpiKeys = Set.of();
+        }
         List<KpiEstimate> estimates = new ArrayList<>();
         for (String k : kpiKeys) {
-            estimates.add(SampleStats.estimate(k, accum.get(k)));
+            estimates.add(SampleStats.estimate(k, accum.getOrDefault(k, List.of())));
         }
-        return new MonteCarloResult(n, spec.stopRule(), spec.seedPolicy(), stoppedEarly, estimates, List.copyOf(seedsUsed));
+        return new MonteCarloResult(
+                n,
+                spec.stopRule(),
+                spec.seedPolicy(),
+                stoppedEarly || cancelled,
+                estimates,
+                List.copyOf(seedsUsed)
+        );
     }
 
     /** One-factor-at-a-time sensitivity table. */
@@ -83,6 +104,7 @@ public final class ExperimentRunner {
         List<VariationRow> rows = new ArrayList<>();
         int reps = spec.maxReplications();
         ExperimentSpec cellSpec = ExperimentSpec.builder()
+                .baseParams(spec.baseParams())
                 .baseSeed(spec.baseSeed())
                 .seedPolicy(spec.seedPolicy())
                 .stopRule(StopRule.FIXED)
@@ -93,6 +115,9 @@ public final class ExperimentRunner {
 
         for (ExperimentFactor factor : factors) {
             for (double level : factor.levels()) {
+                if (cancel != null && cancel.get()) {
+                    return rows;
+                }
                 Map<String, Double> params = new LinkedHashMap<>(spec.baseParams());
                 params.put(factor.parameterName(), level);
                 MonteCarloResult mc = runMonteCarlo(cellSpec, params, cancel);
@@ -127,10 +152,18 @@ public final class ExperimentRunner {
             }
             long seed = ReplicationSeeds.seedForReplication(spec, i, salt);
             double kpiA = runOneReplication(seed, a, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+            if (cancel != null && cancel.get()) {
+                break;
+            }
             double kpiB = runOneReplication(seed, b, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+            if (cancel != null && cancel.get()) {
+                break;
+            }
             samplesA.add(kpiA);
             samplesB.add(kpiB);
-            diffs.add(kpiA - kpiB);
+            if (!Double.isNaN(kpiA) && !Double.isNaN(kpiB)) {
+                diffs.add(kpiA - kpiB);
+            }
         }
         return new CrnPairResult(
                 diffs.size(),
@@ -152,13 +185,26 @@ public final class ExperimentRunner {
         return rep.run(seed, params, Map.of(), cancel != null ? cancel : new AtomicBoolean(false));
     }
 
-    private Set<String> resolveKpiKeys(ExperimentSpec spec) {
+    private static Set<String> resolveKpiKeysFromSpecOrResult(ExperimentSpec spec, SimResults firstResult) {
+        Set<String> keys;
         if (!spec.kpiNames().isEmpty()) {
-            return new LinkedHashSet<>(spec.kpiNames());
+            keys = new LinkedHashSet<>(spec.kpiNames());
+        } else {
+            keys = new LinkedHashSet<>(firstResult.kpi().keySet());
         }
-        // Probe one short replication for KPI keys
-        SimResults probe = runOneReplication(spec.baseSeed(), mergeParams(spec.baseParams(), Map.of()), new AtomicBoolean(false));
-        return new LinkedHashSet<>(probe.kpi().keySet());
+        if (spec.stopRule() == StopRule.CI_HALFWIDTH && spec.primaryKpi() != null && !spec.primaryKpi().isBlank()) {
+            keys.add(spec.primaryKpi());
+        }
+        return keys;
+    }
+
+    private static void recordKpiSamples(Map<String, List<Double>> accum, Set<String> kpiKeys, SimResults result) {
+        for (String k : kpiKeys) {
+            double v = result.kpi().getOrDefault(k, Double.NaN);
+            if (!Double.isNaN(v)) {
+                accum.get(k).add(v);
+            }
+        }
     }
 
     private static Map<String, Double> mergeParams(Map<String, Double> base, Map<String, Double> overlay) {

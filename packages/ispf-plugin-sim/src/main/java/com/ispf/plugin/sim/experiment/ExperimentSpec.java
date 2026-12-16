@@ -38,6 +38,9 @@ public final class ExperimentSpec {
         if (stopRule == StopRule.CI_HALFWIDTH && (primaryKpi == null || primaryKpi.isBlank())) {
             throw new IllegalArgumentException("primaryKpi is required for CI_HALFWIDTH");
         }
+        if (stopRule == StopRule.CI_HALFWIDTH && !kpiNames.isEmpty() && !kpiNames.contains(primaryKpi)) {
+            throw new IllegalArgumentException("primaryKpi must be included in kpiNames when kpiNames is specified");
+        }
     }
 
     public Map<String, Double> baseParams() {
@@ -127,7 +130,9 @@ public final class ExperimentSpec {
         }
 
         public Builder primaryKpi(String primaryKpi) {
-            this.primaryKpi = primaryKpi;
+            if (primaryKpi != null && !primaryKpi.isBlank()) {
+                this.primaryKpi = primaryKpi;
+            }
             return this;
         }
 

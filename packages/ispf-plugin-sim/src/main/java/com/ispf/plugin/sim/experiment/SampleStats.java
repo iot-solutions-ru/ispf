@@ -43,6 +43,12 @@ final class SampleStats {
         if (df >= 120) {
             return 1.96;
         }
+        if (df >= 60) {
+            return lerp(df, 60, 2.0, 120, 1.96);
+        }
+        if (df >= 30) {
+            return lerp(df, 30, 2.042, 60, 2.0);
+        }
         // Table for small df; adequate for Monte Carlo stopping MVP.
         return switch (df) {
             case 1 -> 12.706;
@@ -74,8 +80,13 @@ final class SampleStats {
             case 27 -> 2.052;
             case 28 -> 2.048;
             case 29 -> 2.045;
-            default -> 1.96 + (2.0 - 1.96) * Math.max(0, 30 - df) / 30.0;
+            default -> lerp(df, 29, 2.045, 30, 2.042);
         };
+    }
+
+    private static double lerp(int df, int dfLo, double tLo, int dfHi, double tHi) {
+        double f = (double) (df - dfLo) / (dfHi - dfLo);
+        return tLo + f * (tHi - tLo);
     }
 
 }

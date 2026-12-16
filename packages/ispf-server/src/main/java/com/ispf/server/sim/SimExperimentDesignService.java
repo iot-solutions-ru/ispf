@@ -21,12 +21,18 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Queues and runs E3 experiment designs (Monte Carlo, OFAT sensitivity) via {@code sim_experiment} jobs. */
 @Service
 public class SimExperimentDesignService {
+
+    public static final int MAX_REPLICATIONS = 10_000;
+    public static final int MAX_REPLICATIONS_PER_LEVEL = 1_000;
+    public static final int MAX_FACTOR_LEVELS = 50;
+    public static final int MAX_FACTORS = 32;
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -52,9 +58,10 @@ public class SimExperimentDesignService {
             String createdBy
     ) {
         modelService.ensureSimModelStructure(modelPath);
+        ExperimentSpec spec = toSpec(request);
+        validateMonteCarloSpec(spec);
         UUID experimentId = UUID.randomUUID();
         Instant now = Instant.now();
-        ExperimentSpec spec = toSpec(request);
         Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_MONTE_CARLO, spec, request.params());
         jdbcTemplate.update(
                 """
@@ -92,9 +99,12 @@ public class SimExperimentDesignService {
             String createdBy
     ) {
         modelService.ensureSimModelStructure(modelPath);
-        UUID experimentId = UUID.randomUUID();
+        if (request.factors() == null || request.factors().isEmpty()) {
+            throw new IllegalArgumentException("factors are required for sensitivity design");
+        }
         Instant now = Instant.now();
         ExperimentSpec spec = ExperimentSpec.builder()
+                .baseParams(request.baseParams() != null ? request.baseParams() : Map.of())
                 .baseSeed(request.baseSeed() != null ? request.baseSeed() : now.toEpochMilli())
                 .seedPolicy(parseSeedPolicy(request.seedPolicy()))
                 .minReplications(request.replicationsPerLevel())
@@ -102,6 +112,8 @@ public class SimExperimentDesignService {
                 .kpiNames(request.kpiNames())
                 .factors(request.factors().stream().map(SimExperimentDesignService::toFactor).toList())
                 .build();
+        validateSensitivitySpec(spec);
+        UUID experimentId = UUID.randomUUID();
         Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_SENSITIVITY, spec, Map.of());
         jdbcTemplate.update(
                 """
@@ -145,6 +157,18 @@ public class SimExperimentDesignService {
         return rows.getFirst();
     }
 
+    void markExperimentCancelled(UUID experimentId, UUID jobId) {
+        jdbcTemplate.update(
+                "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+                "CANCELLED",
+                Timestamp.from(Instant.now()),
+                experimentId
+        );
+        if (jobId != null) {
+            jobService.updateProgress(jobId, 0, "cancelled");
+        }
+    }
+
     /** Runs design inline (job worker / tests). */
     public Map<String, Object> executeDesignJob(
             UUID experimentId,
@@ -152,32 +176,54 @@ public class SimExperimentDesignService {
             String design,
             Map<String, Double> params,
             UUID jobId,
-            PlatformJobService jobService
+            PlatformJobService jobService,
+            AtomicBoolean cancel
     ) {
         Map<String, Object> row = getExperiment(experimentId);
         Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
         ExperimentSpec spec = specFromPlan(plan);
-        CompiledSimModel compiled = modelService.compilePath(modelPath);
-        ExperimentRunner runner = new ExperimentRunner(compiled);
-        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
 
-        Instant now = Instant.now();
+        CompiledSimModel compiled;
+        try {
+            compiled = modelService.compilePath(modelPath);
+        } catch (Exception ex) {
+            jdbcTemplate.update(
+                    "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
+                    "FAILED",
+                    Timestamp.from(Instant.now()),
+                    experimentId
+            );
+            throw ex;
+        }
+        ExperimentRunner runner = new ExperimentRunner(compiled);
+
         jdbcTemplate.update(
                 "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
                 "RUNNING",
-                Timestamp.from(now),
+                Timestamp.from(Instant.now()),
                 experimentId
         );
 
         Map<String, Object> resultsPayload = new LinkedHashMap<>();
         resultsPayload.put("design", design);
         try {
+            if (effectiveCancel.get()) {
+                markExperimentCancelled(experimentId, jobId);
+                resultsPayload.put("status", "CANCELLED");
+                return resultsPayload;
+            }
             if (ParallelExperimentFanOut.DESIGN_SENSITIVITY.equals(design)) {
-                List<VariationRow> table = runner.runOneFactorAtATime(spec, cancel);
+                List<VariationRow> table = runner.runOneFactorAtATime(spec, effectiveCancel);
                 resultsPayload.put("variationTable", variationToMaps(table));
             } else {
-                MonteCarloResult mc = runner.runMonteCarlo(spec, params, cancel);
+                MonteCarloResult mc = runner.runMonteCarlo(spec, params, effectiveCancel);
                 resultsPayload.put("monteCarlo", monteCarloToMap(mc));
+            }
+            if (effectiveCancel.get()) {
+                markExperimentCancelled(experimentId, jobId);
+                resultsPayload.put("status", "CANCELLED");
+                return resultsPayload;
             }
             plan.put("results", resultsPayload);
             plan.put("status", "COMPLETED");
@@ -185,21 +231,47 @@ public class SimExperimentDesignService {
                     "UPDATE sim_experiments SET status = ?, plan_json = ?, updated_at = ? WHERE experiment_id = ?",
                     "COMPLETED",
                     writeJson(plan),
-                    Timestamp.from(now),
+                    Timestamp.from(Instant.now()),
                     experimentId
             );
             if (jobId != null && jobService != null) {
                 jobService.updateProgress(jobId, 100, "completed");
             }
+            resultsPayload.put("status", "COMPLETED");
             return resultsPayload;
         } catch (Exception ex) {
+            String status = effectiveCancel.get() ? "CANCELLED" : "FAILED";
             jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
-                    "FAILED",
-                    Timestamp.from(now),
+                    status,
+                    Timestamp.from(Instant.now()),
                     experimentId
             );
             throw ex;
+        }
+    }
+
+    static void validateMonteCarloSpec(ExperimentSpec spec) {
+        if (spec.maxReplications() > MAX_REPLICATIONS || spec.minReplications() > MAX_REPLICATIONS) {
+            throw new IllegalArgumentException(
+                    "replications must not exceed " + MAX_REPLICATIONS + " (got max="
+                            + spec.maxReplications() + ", min=" + spec.minReplications() + ")");
+        }
+    }
+
+    static void validateSensitivitySpec(ExperimentSpec spec) {
+        if (spec.maxReplications() > MAX_REPLICATIONS_PER_LEVEL) {
+            throw new IllegalArgumentException(
+                    "replicationsPerLevel must not exceed " + MAX_REPLICATIONS_PER_LEVEL);
+        }
+        if (spec.factors().size() > MAX_FACTORS) {
+            throw new IllegalArgumentException("too many factors (max " + MAX_FACTORS + ")");
+        }
+        for (ExperimentFactor factor : spec.factors()) {
+            if (factor.levels().size() > MAX_FACTOR_LEVELS) {
+                throw new IllegalArgumentException(
+                        "factor " + factor.parameterName() + " has too many levels (max " + MAX_FACTOR_LEVELS + ")");
+            }
         }
     }
 
@@ -212,6 +284,11 @@ public class SimExperimentDesignService {
     }
 
     private static ExperimentSpec toSpec(MonteCarloDesignRequest request) {
+        int minRep = resolveReplicationCount(request.minReplications(), request.maxReplications());
+        int maxRep = resolveReplicationCount(request.maxReplications(), request.minReplications());
+        if (minRep > maxRep) {
+            maxRep = minRep;
+        }
         return ExperimentSpec.builder()
                 .baseParams(request.baseParams() != null ? request.baseParams() : Map.of())
                 .baseSeed(request.baseSeed() != null ? request.baseSeed() : System.currentTimeMillis())
@@ -219,19 +296,38 @@ public class SimExperimentDesignService {
                 .stopRule(parseStopRule(request.stopRule()))
                 .primaryKpi(request.primaryKpi())
                 .ciHalfWidthTarget(request.ciHalfWidthTarget() != null ? request.ciHalfWidthTarget() : 0.05)
-                .minReplications(request.minReplications() != null ? request.minReplications() : 10)
-                .maxReplications(request.maxReplications() != null ? request.maxReplications() : 10)
+                .minReplications(minRep)
+                .maxReplications(maxRep)
                 .kpiNames(request.kpiNames())
                 .build();
     }
 
-    private static ExperimentSpec specFromPlan(Map<String, Object> plan) {
+    static int resolveReplicationCount(Integer primary, Integer fallback) {
+        if (primary != null) {
+            return primary;
+        }
+        if (fallback != null) {
+            return fallback;
+        }
+        return 10;
+    }
+
+    static ExperimentSpec specFromPlan(Map<String, Object> plan) {
         @SuppressWarnings("unchecked")
         Map<String, Object> specMap = (Map<String, Object>) plan.get("spec");
         if (specMap == null) {
             throw new IllegalArgumentException("plan_json missing spec");
         }
         ExperimentSpec.Builder b = ExperimentSpec.builder();
+        if (specMap.get("baseParams") instanceof Map<?, ?> bp) {
+            Map<String, Double> baseParams = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : bp.entrySet()) {
+                if (e.getValue() instanceof Number num) {
+                    baseParams.put(String.valueOf(e.getKey()), num.doubleValue());
+                }
+            }
+            b.baseParams(baseParams);
+        }
         if (specMap.get("baseSeed") instanceof Number n) {
             b.baseSeed(n.longValue());
         }
@@ -268,8 +364,9 @@ public class SimExperimentDesignService {
         return b.build();
     }
 
-    private static Map<String, Object> specToMap(ExperimentSpec spec) {
+    static Map<String, Object> specToMap(ExperimentSpec spec) {
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("baseParams", spec.baseParams());
         m.put("baseSeed", spec.baseSeed());
         m.put("seedPolicy", spec.seedPolicy().name());
         m.put("stopRule", spec.stopRule().name());
@@ -328,14 +425,14 @@ public class SimExperimentDesignService {
         if (raw == null || raw.isBlank()) {
             return SeedPolicy.INDEPENDENT;
         }
-        return SeedPolicy.valueOf(raw.toUpperCase());
+        return SeedPolicy.valueOf(raw.toUpperCase(Locale.ROOT));
     }
 
     private static StopRule parseStopRule(String raw) {
         if (raw == null || raw.isBlank()) {
             return StopRule.FIXED;
         }
-        return StopRule.valueOf(raw.toUpperCase());
+        return StopRule.valueOf(raw.toUpperCase(Locale.ROOT));
     }
 
     private String writeJson(Object value) {
@@ -379,6 +476,7 @@ public class SimExperimentDesignService {
 
     public record SensitivityDesignRequest(
             String name,
+            Map<String, Double> baseParams,
             Long baseSeed,
             String seedPolicy,
             int replicationsPerLevel,

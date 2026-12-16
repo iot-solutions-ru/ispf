@@ -185,6 +185,7 @@ public class SimController {
                     canonical,
                     new SimExperimentDesignService.SensitivityDesignRequest(
                             request.name(),
+                            request.baseParams(),
                             request.baseSeed(),
                             request.seedPolicy(),
                             request.replicationsPerLevel(),
@@ -205,7 +206,12 @@ public class SimController {
             @PathVariable UUID experimentId,
             Authentication authentication
     ) {
-        Map<String, Object> row = experimentDesignService.getExperiment(experimentId);
+        Map<String, Object> row;
+        try {
+            row = experimentDesignService.getExperiment(experimentId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+        }
         String modelPath = String.valueOf(row.get("model_path"));
         String canonical = canonicalPath(modelPath, authentication);
         requireScope(canonical, authentication);
@@ -412,6 +418,7 @@ public class SimController {
     public record SensitivityExperimentRequest(
             String modelPath,
             String name,
+            Map<String, Double> baseParams,
             Long baseSeed,
             String seedPolicy,
             int replicationsPerLevel,

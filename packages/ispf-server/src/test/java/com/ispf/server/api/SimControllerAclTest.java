@@ -14,6 +14,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,7 @@ class SimControllerAclTest {
 
     private SimModelService modelService;
     private SimExperimentService experimentService;
+    private SimExperimentDesignService experimentDesignService;
     private ObjectAccessService objectAccessService;
     private SimRunSessionRegistry sessionRegistry;
     private SimController controller;
@@ -44,12 +46,13 @@ class SimControllerAclTest {
     void setUp() {
         modelService = mock(SimModelService.class);
         experimentService = mock(SimExperimentService.class);
+        experimentDesignService = mock(SimExperimentDesignService.class);
         objectAccessService = mock(ObjectAccessService.class);
         sessionRegistry = mock(SimRunSessionRegistry.class);
         controller = new SimController(
                 modelService,
                 experimentService,
-                mock(SimExperimentDesignService.class),
+                experimentDesignService,
                 objectAccessService,
                 sessionRegistry);
         operator = new UsernamePasswordAuthenticationToken("operator", "n/a");
@@ -192,6 +195,48 @@ class SimControllerAclTest {
         denyRead(CLOSED);
         assertForbidden(() -> controller.exportXlsx(runId, operator));
         verify(experimentService, never()).exportRunExcel(any());
+    }
+
+    @Test
+    void getExperimentReturns404WhenMissing() {
+        UUID id = UUID.randomUUID();
+        when(experimentDesignService.getExperiment(id))
+                .thenThrow(new IllegalArgumentException("Unknown experiment: " + id));
+        assertThatThrownBy(() -> controller.getExperiment(id, operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+                });
+    }
+
+    @Test
+    void startMonteCarloRequiresWrite() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.startMonteCarlo(
+                new SimController.MonteCarloExperimentRequest(
+                        CLOSED, null, null, null, null, null, null, null, null, null, null, null),
+                operator));
+        verify(experimentDesignService, never()).queueMonteCarlo(any(), any(), any());
+    }
+
+    @Test
+    void startSensitivityRequiresWrite() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.startSensitivity(
+                new SimController.SensitivityExperimentRequest(
+                        CLOSED, null, null, null, null, 3, null, List.of()),
+                operator));
+        verify(experimentDesignService, never()).queueSensitivity(any(), any(), any());
+    }
+
+    @Test
+    void getExperimentRequiresReadOnModelPath() {
+        UUID id = UUID.randomUUID();
+        when(experimentDesignService.getExperiment(id))
+                .thenReturn(Map.of("model_path", CLOSED));
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.getExperiment(id, operator));
     }
 
     @Test
