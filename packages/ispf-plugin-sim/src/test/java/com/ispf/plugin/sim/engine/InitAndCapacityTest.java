@@ -57,5 +57,13 @@ class InitAndCapacityTest {
         assertThat(r.entityStats().get("store.yard.tons")).isInstanceOf(Number.class);
         // After arrivals may add tons; starting from 42 means level stayed at least that early on.
         assertThat(((Number) r.entityStats().get("store.yard.tons")).doubleValue()).isGreaterThanOrEqualTo(42.0);
+
+        // Runtime override must change capacity: init already has 42 tons, so maxTons=1 blocks
+        // every Store enter while maxTons=1000 still admits arrivals → fewer departures when tight.
+        SimResults tight = model.run(1L, Map.of("craneCount", 5.0, "maxTons", 1.0), Map.of(), null);
+        SimResults loose = model.run(1L, Map.of("craneCount", 5.0, "maxTons", 1000.0), Map.of(), null);
+        assertThat(tight.kpi().getOrDefault("departures", 0.0))
+                .as("tight store capacity should throttle Sink departures")
+                .isLessThan(loose.kpi().getOrDefault("departures", 0.0));
     }
 }

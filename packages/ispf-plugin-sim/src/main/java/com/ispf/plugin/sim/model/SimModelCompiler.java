@@ -8,6 +8,9 @@ import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
+import com.ispf.plugin.sim.spi.SimBlockExpansionPass;
+import com.ispf.plugin.sim.spi.SimBlockProvider;
+import com.ispf.plugin.sim.spi.SimBlockProviders;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -20,26 +23,54 @@ import java.util.Map;
 /**
  * Compiles a sim-model-v1 document into {@link CompiledSimModel}.
  * CEL expressions are compiled once via {@link ExpressionEngine} when present.
+ * <p>
+ * Before validation, unknown {@code flow[].block} types are offered to
+ * {@link SimBlockProvider}s discovered via {@link java.util.ServiceLoader}
+ * (see {@link SimBlockExpansionPass}).
+ * </p>
  */
 public final class SimModelCompiler {
 
     private final ExpressionEngine expressionEngine;
     private final SimModelValidator validator = new SimModelValidator();
+    private final SimBlockExpansionPass expansionPass;
 
     public SimModelCompiler() {
         this(new ExpressionEngine());
     }
 
     public SimModelCompiler(ExpressionEngine expressionEngine) {
-        this.expressionEngine = expressionEngine;
+        this(expressionEngine, new SimBlockExpansionPass(SimBlockProviders.load()));
     }
 
+    public SimModelCompiler(ExpressionEngine expressionEngine, SimBlockExpansionPass expansionPass) {
+        this.expressionEngine = expressionEngine;
+        this.expansionPass = expansionPass;
+    }
+
+    public SimModelCompiler(ExpressionEngine expressionEngine, List<SimBlockProvider> providers) {
+        this(expressionEngine, new SimBlockExpansionPass(providers));
+    }
+
+    /**
+     * Expand provider macros then validate+compile. Does not mutate {@code doc}.
+     */
     public CompiledSimModel compile(Map<String, Object> doc) {
-        List<SimValidationError> errors = validator.validate(doc);
+        Map<String, Object> expanded = expansionPass.expand(doc);
+        List<SimValidationError> errors = validator.validate(expanded);
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("Invalid sim-model-v1: " + errors.getFirst().code()
                     + " at " + errors.getFirst().path() + " — " + errors.getFirst().hint());
         }
+        return compileValidated(expanded);
+    }
+
+    /** Expand {@link SimBlockProvider} macros without compiling (for tests / tooling). */
+    public Map<String, Object> expandProviders(Map<String, Object> doc) {
+        return expansionPass.expand(doc);
+    }
+
+    private CompiledSimModel compileValidated(Map<String, Object> doc) {
 
         String id = String.valueOf(doc.get("id"));
         String version = String.valueOf(doc.getOrDefault("version", "0.0.0"));

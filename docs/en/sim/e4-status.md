@@ -1,28 +1,32 @@
 # ISPF Sim E4 — industry libraries status (honest)
 
-E4 adds **template libraries** under `examples/sim-libraries/` — declarative `sim-model-v1` JSON (and optional SVG symbol stubs), optionally wrapped in a **bundle skeleton** for future marketplace packaging. No new industry logic ships as Java inside `ispf-server`.
+E4 ships **industry template libraries**, a **`SimBlockProvider` SPI**, a **marketplace packager** that inlines all six templates, and a **slim NMTP-on-libraries** composition. No new industry logic ships as Java inside `ispf-server` (provider macros live in `ispf-plugin-sim`).
 
-## Implemented in this foundation
+## Implemented
 
 | Area | What ships |
 |------|------------|
-| **Template folders** | `rail/`, `road/`, `pto-crane/`, `warehouse-stack/`, `berth-ship/`, `pedestrian/` — each with README, `sim-model.json`, placeholder `symbols/`. |
-| **Packaging sketch** | `examples/sim-libraries/marketplace-pack/bundle.json` — **draft** skeleton: `simModels[]` (rail only inlined) + `objects` SIM_MODEL slots + metadata listing sibling templates. |
-| **CI compile gate** | `SimLibraryTemplatesCompileTest` validates via `SimModelValidator`, compiles every template via `SimModelCompiler`, and asserts Sink departures > 0 (short horizon). |
-| **NMTP boundary** | Customer-scale NMTP remains in `examples/nmtp-sim/` as data; **no claim** that NMTP is rebuilt on these stencils. |
+| **Template folders** | `rail/`, `road/`, `pto-crane/`, `warehouse-stack/`, `berth-ship/`, `pedestrian/` — README with DES block inventory, `sim-model.json`, placeholder `symbols/`. |
+| **`SimBlockProvider` SPI** | `ServiceLoader` interface in `ispf-plugin-sim`; `SimModelCompiler` expands unknown `flow[].block` types before validate/compile. |
+| **Demo provider** | `DemoLibraryMacroProvider` — `LibRailShunt`, `LibRoadGate`, `LibPtoCrane`, `LibWarehouseStack`, `LibBerthShip`, `LibPedestrianChoke` (wrap/enrich library stencils; `seedSource: false` for chaining). |
+| **Marketplace packager** | `tools/sim-libraries/package_marketplace_bundle.py` + Gradle `packageSimLibraryMarketplaceBundle` / `checkSimLibraryMarketplaceBundle` — **all six** templates inlined into `marketplace-pack/bundle.json`. |
+| **Install path** | Bundle deploy works for the artifact. Marketplace one-click still needs listing + platform wiring (`installPath: bundle-deploy`). |
+| **CI compile gate** | `SimLibraryTemplatesCompileTest`, `SimBlockProviderTest`, `NmtpOnLibrariesCompileTest`. |
+| **NMTP-on-libraries** | `examples/nmtp-sim/nmtp-on-libraries/` — slim macro composition + `STATUS.md` element-count honesty (not a full NMTP rebuild). |
 
 ## Not claimed / not done
 
 | Topic | Honesty |
 |-------|---------|
-| **Certified domain packs** | Templates are **teaching stencils**, not validated engineering libraries or regulatory models. |
-| **Marketplace install** | Listing metadata is illustrative; **one-click marketplace install of library packs is not wired** in this PR. |
+| **Certified domain packs** | Templates remain **teaching stencils**, not validated engineering libraries or regulatory models. |
+| **Marketplace one-click** | Listing slug is reserved; **one-click install of this pack is not wired** — use bundle deploy. |
 | **Symbol libraries** | SVG files are placeholders, not a synchronized P&ID / SCADA symbol standard. |
-| **Auto-generated bundles** | No tool merges all six JSON files into a single marketplace artifact yet (rail only inlined in skeleton). |
+| **Full NMTP rebuild** | Customer-scale model stays at `examples/nmtp-sim/sim-model.json` (42 blocks). Slim composition does **not** claim KPI/historical parity. |
 | **Console UX** | No “pick industry template” wizard; files are repo + API first. |
+| **JaamSim** | Out of scope for E4 library work. |
 
 ## Related
 
 - E3 experiments: `docs/en/sim/e3-status.md`
 - Bundle `simModels[]`: `packages/ispf-server/src/main/resources/schema/bundle.schema.json`
-- NMTP example (separate): `examples/nmtp-sim/`
+- NMTP example: `examples/nmtp-sim/` · slim: `examples/nmtp-sim/nmtp-on-libraries/`

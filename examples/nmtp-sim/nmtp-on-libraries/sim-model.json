@@ -1,0 +1,57 @@
+{
+  "format": "sim-model-v1",
+  "id": "nmtp-on-libraries-slim",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "8h",
+    "warmup": "0",
+    "tickResolutionMs": 60000
+  },
+  "flow": [
+    {
+      "id": "rail",
+      "block": "LibRailShunt",
+      "agent": "Wagon",
+      "zone": "rail",
+      "next": "pto",
+      "comment": "Fragment: examples/sim-libraries/rail"
+    },
+    {
+      "id": "pto",
+      "block": "LibPtoCrane",
+      "seedSource": false,
+      "zone": "pto",
+      "next": "stack",
+      "comment": "Fragment: examples/sim-libraries/pto-crane (continues rail entities)"
+    },
+    {
+      "id": "stack",
+      "block": "LibWarehouseStack",
+      "seedSource": false,
+      "zone": "stack",
+      "comment": "Fragment: examples/sim-libraries/warehouse-stack"
+    },
+    {
+      "id": "road",
+      "block": "LibRoadGate",
+      "agent": "Truck",
+      "zone": "road",
+      "comment": "Parallel road gate (examples/sim-libraries/road)"
+    },
+    {
+      "id": "berth",
+      "block": "LibBerthShip",
+      "agent": "Ship",
+      "zone": "marine",
+      "comment": "Parallel berth/ship (examples/sim-libraries/berth-ship)"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures",
+      "sojourn.mean"
+    ]
+  }
+}

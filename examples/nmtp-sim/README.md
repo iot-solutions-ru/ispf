@@ -8,6 +8,7 @@ Declarative `sim-model-v1` for the first industrial target (НМТП / metals ex
 |----------|------|
 | DES model JSON (stochastic) | `sim-model.json` |
 | DES model JSON (historical table example) | `sim-model-historical.json` |
+| Slim library composition (E4, synthetic) | [`nmtp-on-libraries/`](nmtp-on-libraries/) |
 | Application bundle skeleton | `bundle.json` |
 | Engine | `packages/ispf-plugin-sim` |
 | REST | `/api/v1/sim/**` |

@@ -24,6 +24,11 @@ public final class SimModelValidator {
             "MoveTo", "Transporter"
     );
 
+    /** Built-in DES block types (not including {@code SimBlockProvider} macros). */
+    public static Set<String> knownBlockTypes() {
+        return KNOWN_BLOCKS;
+    }
+
     public List<SimValidationError> validate(Map<String, Object> doc) {
         List<SimValidationError> errors = new ArrayList<>();
         if (doc == null) {
