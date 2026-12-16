@@ -166,6 +166,10 @@ public final class SimModelValidator {
                 }
                 Object idObj = raw.get("id");
                 String id = idObj == null ? "" : String.valueOf(idObj);
+                boolean hasValue = raw.containsKey("value");
+                if (!hasValue) {
+                    errors.add(err("SD_MISSING_AUX_VALUE", path + ".value", "Aux value required", "docs/en/sim/e6-status.md"));
+                }
                 if (id.isBlank()) {
                     errors.add(err("SD_MISSING_AUX_ID", path + ".id", "Aux id required", "docs/en/sim/e6-status.md"));
                 } else if (stockIds.contains(id) || auxIndex.containsKey(id)) {
@@ -173,10 +177,9 @@ public final class SimModelValidator {
                 } else {
                     auxIndex.put(id, auxOrder.size());
                     auxOrder.add(id);
-                    auxValues.put(id, raw.get("value"));
-                }
-                if (!raw.containsKey("value")) {
-                    errors.add(err("SD_MISSING_AUX_VALUE", path + ".value", "Aux value required", "docs/en/sim/e6-status.md"));
+                    if (hasValue) {
+                        auxValues.put(id, raw.get("value"));
+                    }
                 }
                 ai++;
             }
@@ -186,6 +189,9 @@ public final class SimModelValidator {
         // Aux formula refs + declaration order / cycles (later aux may read earlier aux only).
         Map<String, Set<String>> auxDeps = new LinkedHashMap<>();
         for (String auxId : auxOrder) {
+            if (!auxValues.containsKey(auxId)) {
+                continue; // missing value already reported
+            }
             String path = "$.systemDynamics.aux[" + auxIndex.get(auxId) + "].value";
             Set<String> deps = new LinkedHashSet<>();
             validateSdFormula(auxValues.get(auxId), path, stockIds, auxIds, deps, errors);

@@ -27,6 +27,8 @@ public final class CompiledSystemDynamics {
     private final IntegratorKind integratorKind;
     /** Stock id → level delta applied via {@link HybridSdBridge} when an entity reaches Sink. */
     private final Map<String, Double> onSinkDeltas;
+    /** Document default parameters merged by {@link #newModel()} / {@link #newModel(Map)}. */
+    private final Map<String, Double> defaultParams;
 
     public CompiledSystemDynamics(
             List<StockSeed> stocks,
@@ -35,6 +37,18 @@ public final class CompiledSystemDynamics {
             double stepMinutes,
             IntegratorKind integratorKind,
             Map<String, Double> onSinkDeltas
+    ) {
+        this(stocks, flows, aux, stepMinutes, integratorKind, onSinkDeltas, Map.of());
+    }
+
+    public CompiledSystemDynamics(
+            List<StockSeed> stocks,
+            List<FlowSeed> flows,
+            List<AuxSeed> aux,
+            double stepMinutes,
+            IntegratorKind integratorKind,
+            Map<String, Double> onSinkDeltas,
+            Map<String, Double> defaultParams
     ) {
         this.stocks = List.copyOf(Objects.requireNonNull(stocks, "stocks"));
         this.flows = List.copyOf(Objects.requireNonNull(flows, "flows"));
@@ -47,6 +61,9 @@ public final class CompiledSystemDynamics {
         this.onSinkDeltas = onSinkDeltas == null || onSinkDeltas.isEmpty()
                 ? Map.of()
                 : Map.copyOf(onSinkDeltas);
+        this.defaultParams = defaultParams == null || defaultParams.isEmpty()
+                ? Map.of()
+                : Map.copyOf(defaultParams);
     }
 
     public double stepMinutes() {
@@ -65,7 +82,7 @@ public final class CompiledSystemDynamics {
         return !onSinkDeltas.isEmpty();
     }
 
-    /** Fresh mutable stock-flow model for one replication (no scenario params). */
+    /** Fresh mutable stock-flow model for one replication using compiled default params. */
     public SdModel newModel() {
         return newModel(Map.of());
     }
@@ -73,10 +90,14 @@ public final class CompiledSystemDynamics {
     /**
      * Fresh mutable stock-flow model for one replication.
      *
-     * @param params effective run parameters ({@code defaultParams} overridden by scenario /
-     *               {@code run(..., params, ...)}); CEL formulas read these via {@link SdModel#params()}
+     * @param params scenario / {@code run(..., params, ...)} overrides merged over compiled
+     *               {@link #defaultParams()}; CEL formulas read the result via {@link SdModel#params()}
      */
     public SdModel newModel(Map<String, Double> params) {
+        Map<String, Double> effective = new LinkedHashMap<>(defaultParams);
+        if (params != null && !params.isEmpty()) {
+            effective.putAll(params);
+        }
         List<Stock> stockList = new ArrayList<>(stocks.size());
         for (StockSeed s : stocks) {
             stockList.add(new Stock(s.id(), s.initial()));
@@ -89,7 +110,11 @@ public final class CompiledSystemDynamics {
         for (FlowSeed f : flows) {
             flowList.add(new Flow(f.id(), f.sourceId(), f.targetId(), f.rate()));
         }
-        return new SdModel(stockList, flowList, auxList, params);
+        return new SdModel(stockList, flowList, auxList, effective);
+    }
+
+    public Map<String, Double> defaultParams() {
+        return defaultParams;
     }
 
     public SdIntegrator newIntegrator() {

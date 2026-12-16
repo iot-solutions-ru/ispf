@@ -157,8 +157,23 @@ class SimSdCompileTest {
         SimResults faster = model.run(1L, Map.of("drainRate", 2.0), Map.of(), new AtomicBoolean(false));
         assertThat(faster.kpi().get("sd.I")).isCloseTo(80.0, within(1e-6));
 
+        // No-arg blueprint factory must keep document defaults (Bugbot / review nit).
+        assertThat(model.systemDynamics().newModel().params().get("drainRate")).isEqualTo(1.0);
         SdModel withOverride = model.newSdModel(Map.of("drainRate", 3.0));
         assertThat(withOverride.params().get("drainRate")).isEqualTo(3.0);
+    }
+
+    @Test
+    void missingAuxValueIsSingleValidationError() {
+        Map<String, Object> aux = new LinkedHashMap<>();
+        aux.put("id", "a");
+        List<SimValidationError> errors = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "aux", List.of(aux),
+                "flows", List.of()
+        )));
+        assertThat(errors).extracting(SimValidationError::code)
+                .containsOnly("SD_MISSING_AUX_VALUE");
     }
 
     @Test

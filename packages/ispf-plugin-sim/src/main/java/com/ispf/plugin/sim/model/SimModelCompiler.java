@@ -479,7 +479,7 @@ public final class SimModelCompiler {
 
         CompiledSystemDynamics systemDynamics = null;
         if (doc.get("systemDynamics") instanceof Map<?, ?>) {
-            systemDynamics = compileSystemDynamics(map(doc.get("systemDynamics")));
+            systemDynamics = compileSystemDynamics(map(doc.get("systemDynamics")), defaultParams);
         }
 
         // Document hash over canonical JSON of the validated document (not just id/version/size).
@@ -493,7 +493,10 @@ public final class SimModelCompiler {
         );
     }
 
-    private CompiledSystemDynamics compileSystemDynamics(Map<String, Object> sd) {
+    private CompiledSystemDynamics compileSystemDynamics(
+            Map<String, Object> sd,
+            Map<String, Double> defaultParams
+    ) {
         double step = sd.get("stepMinutes") instanceof Number n ? n.doubleValue() : 0.05;
         CompiledSystemDynamics.IntegratorKind kind = CompiledSystemDynamics.parseIntegrator(sd.get("integrator"));
 
@@ -537,7 +540,7 @@ public final class SimModelCompiler {
             onSink = CompiledSystemDynamics.parseDeltas(map(coupling).get("onSink"));
         }
 
-        return new CompiledSystemDynamics(stocks, flows, aux, step, kind, onSink);
+        return new CompiledSystemDynamics(stocks, flows, aux, step, kind, onSink, defaultParams);
     }
 
     private static String nullableId(Object raw) {
