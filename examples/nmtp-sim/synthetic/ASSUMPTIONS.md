@@ -54,6 +54,9 @@ NMTP process**, not a clone of a toy DES:
 - MoveTo travel times
 - SelectOutput dual unload queue asymmetry beyond gondola/hopper kind
 - Stochastic service draws (DES uses triangular/dist; aggregate uses means)
+- **CrewShift timing:** the aggregate retries the crew drain every minute until two
+  crews are free, which can shift later shifts; DES `crewShiftSrc` follows its own
+  arrival schedule. Unlikely to move KPIs past the 10% guide on this synthetic period.
 
 Do **not** force equality by sharing a simplified three-block structure.
 If these gaps dominate, report measured |rel| and keep the ≤10% guide.

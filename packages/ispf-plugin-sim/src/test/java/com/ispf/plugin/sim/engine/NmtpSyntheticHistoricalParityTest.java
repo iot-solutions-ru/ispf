@@ -25,7 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NmtpSyntheticHistoricalParityTest {
 
     private static final double REL_TOL = 0.10;
-    private static final double STACK_INIT = 5000.0;
 
     @Test
     void nmtpHistoricalSyntheticWithinTenPercentOfNmtpAggregate() throws Exception {
@@ -37,12 +36,13 @@ class NmtpSyntheticHistoricalParityTest {
         Map<String, Object> nmtp = loadNmtpHistoricalWithSyntheticPeriod();
         assertThat(nmtp.get("id")).as("must keep NMTP model id").isEqualTo("nmtp-metals-export-historical");
         assertFlowKeepsNmtpBlocks(nmtp);
+        double stackInit = stackInitTons(nmtp);
 
         SimResults des = new SimModelCompiler()
                 .compile(nmtp)
                 .run(seed, Map.of(), Map.of(), new AtomicBoolean(false));
 
-        double desDaily = desDailyLoading(des);
+        double desDaily = desDailyLoading(des, stackInit);
         double desDwell = desShipDwell(des);
 
         double loadRel = relDev(desDaily, agg.dailyLoadingTonsPerDay());
@@ -125,13 +125,31 @@ class NmtpSyntheticHistoricalParityTest {
         return Math.abs(des - agg) / Math.max(1e-9, Math.abs(agg));
     }
 
-    /**
-     * Daily loading = net tons added to stackW1 over the period / 7
-     * (init 5000 in NMTP historical model).
-     */
-    private static double desDailyLoading(SimResults r) {
+    /** Daily loading = net tons added to stackW1 over the period / 7. */
+    private static double desDailyLoading(SimResults r, double stackInit) {
         double stack = storeTons(r, "stackW1");
-        return Math.max(0.0, stack - STACK_INIT) / NmtpSyntheticPeriod.DAYS;
+        return Math.max(0.0, stack - stackInit) / NmtpSyntheticPeriod.DAYS;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static double stackInitTons(Map<String, Object> doc) {
+        Object init = doc.get("init");
+        if (!(init instanceof Map<?, ?> initMap)) {
+            return 0.0;
+        }
+        Object map = initMap.get("map");
+        if (!(map instanceof List<?> list)) {
+            return 0.0;
+        }
+        for (Object row : list) {
+            if (!(row instanceof Map<?, ?> m)) {
+                continue;
+            }
+            if ("stackW1.tons".equals(String.valueOf(m.get("target"))) && m.get("value") instanceof Number n) {
+                return n.doubleValue();
+            }
+        }
+        return 0.0;
     }
 
     private static double desShipDwell(SimResults r) {
