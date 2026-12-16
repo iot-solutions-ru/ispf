@@ -31,7 +31,7 @@
 | Метод | Путь | ACL | Заметки |
 |-------|------|-----|---------|
 | POST | `/api/v1/sim/twin/bind-preview` | read | Резолв `bindings` / `population` из **дерева** |
-| POST | `/api/v1/sim/twin/map` | read | Нужен `modelPath`. Опциональный object-tree `snapshot` = тонкий импорт в переменные, затем резолв. Table snapshot отвергается |
+| POST | `/api/v1/sim/twin/map` | read (write при импорте) | Нужен `modelPath`. Опциональный object-tree `snapshot` + `import:true` = тонкий импорт (tenant/ACL на каждый путь, без DEVICE), затем резолв. `mapping` / table snapshot отвергаются |
 | POST | `/api/v1/sim/twin/rolling-horizon` | write | Нужен `modelPath`; входы из bindings дерева. Канал `mapping`/`snapshot` отвергается |
 | POST | `/api/v1/sim/twin/plan-fact` | read | Заглушка сравнения KPI план/факт |
 

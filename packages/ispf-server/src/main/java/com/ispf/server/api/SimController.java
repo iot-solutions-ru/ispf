@@ -3,6 +3,7 @@ package com.ispf.server.api;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.plugin.sim.experiment.CalibrationApi;
 import com.ispf.plugin.sim.sd.SdCalibration;
 import com.ispf.server.sim.SimExperimentDesignService;
@@ -77,7 +78,11 @@ public class SimController {
         String canonicalParent = canonicalPath(parent, authentication);
         requireScope(canonicalParent, authentication);
         objectAccessService.requireWrite(canonicalParent, authentication);
-        String path = modelService.createModel(canonicalParent, request.name(), request.displayName(), request.document());
+        String path = VariableAclRequestContext.callAsMember(
+                authentication,
+                () -> modelService.createModel(
+                        canonicalParent, request.name(), request.displayName(), request.document())
+        );
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", path);
         return out;
@@ -103,7 +108,10 @@ public class SimController {
         String canonical = canonicalPath(path, authentication);
         requireScope(canonical, authentication);
         objectAccessService.requireWrite(canonical, authentication);
-        return modelService.saveModelDocument(canonical, document);
+        return VariableAclRequestContext.callAsMember(
+                authentication,
+                () -> modelService.saveModelDocument(canonical, document)
+        );
     }
 
     @PostMapping("/models/validate")
@@ -331,12 +339,31 @@ public class SimController {
         if (pathObj == null || String.valueOf(pathObj).isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
         }
-        requireScope(String.valueOf(pathObj), authentication);
-        objectAccessService.requireRead(String.valueOf(pathObj), authentication);
+        String modelPath = String.valueOf(pathObj);
+        requireScope(modelPath, authentication);
+        boolean importRequested = canonical.get("import") instanceof Boolean b && b
+                || canonical.get("import") != null
+                && "true".equalsIgnoreCase(String.valueOf(canonical.get("import")).trim());
+        if (importRequested || canonical.get("snapshot") instanceof Map<?, ?>) {
+            // Thin import writes tree variables — require write on the model; per-path checks in service.
+            objectAccessService.requireWrite(modelPath, authentication);
+        } else {
+            objectAccessService.requireRead(modelPath, authentication);
+        }
         try {
-            return twinService.mapLiveState(canonical);
+            return VariableAclRequestContext.callAsMember(
+                    authentication,
+                    () -> twinService.mapLiveState(canonical)
+            );
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            if (ex.getCause() instanceof ResponseStatusException rse) {
+                throw rse;
+            }
+            throw ex;
         }
     }
 
@@ -359,10 +386,12 @@ public class SimController {
         requireScope(modelPath, authentication);
         objectAccessService.requireRead(modelPath, authentication);
         try {
-            Map<String, Object> document = canonical.get("document") instanceof Map<?, ?> m
-                    ? (Map<String, Object>) m
-                    : modelService.getModelDocument(modelPath);
-            return twinBindingService.preview(document, modelPath);
+            return VariableAclRequestContext.callAsMember(authentication, () -> {
+                Map<String, Object> document = canonical.get("document") instanceof Map<?, ?> m
+                        ? (Map<String, Object>) m
+                        : modelService.getModelDocument(modelPath);
+                return twinBindingService.preview(document, modelPath);
+            });
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }

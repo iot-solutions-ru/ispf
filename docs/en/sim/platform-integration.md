@@ -44,8 +44,8 @@ Twin = **CUSTOM** stamped from **INSTANCE**; solution hub = **SINGLETON**. See [
 
 1. Production runs resolve `bindings` / `population` from the **live object tree** at job start (`SimTwinBindingService`).
 2. `sim_runs.input_snapshot_json` stores an **audit copy** of those resolved inputs (`adapterId: tree`). It is not a second feed into the engine.
-3. `POST /api/v1/sim/twin/map` requires `modelPath`. An optional object-tree `snapshot` is a **thin import**: values are written into tree variables through `SimObjectAccess`, then bindings resolve from the tree. Table-format snapshots are rejected.
-4. `POST /api/v1/sim/twin/rolling-horizon` requires `modelPath` and uses tree bindings; caller `mapping`/`snapshot` as an engine channel is rejected.
+3. `POST /api/v1/sim/twin/map` requires `modelPath`. An optional object-tree `snapshot` is a **thin import** only when `import:true`: each target path is tenant-scoped + write-ACL’d, **DEVICE** targets are refused, values are coerced to the existing variable schema, then bindings resolve from the tree. Table-format snapshots and any `mapping` body are rejected. Without `import:true`, use `/twin/bind-preview` for read-only resolve.
+4. `POST /api/v1/sim/twin/rolling-horizon` requires `modelPath` and uses tree bindings every window (with `CARRY_WINS`, warm-start still wins store/resource collisions); caller `mapping`/`snapshot` as an engine channel is rejected.
 5. Lab/tests may still use library `LiveStateMapper` / `SyntheticLiveStateAdapter` — not a production parallel channel.
 
 ## Results visibility

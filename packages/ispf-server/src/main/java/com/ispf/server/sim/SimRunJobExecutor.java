@@ -77,6 +77,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         if (jobService.isCancelRequested(job.jobId())) {
             jobService.cancelJob(job.jobId(), "cancelled by request");
             experimentService.completeRun(runId, job.jobId(), null, "cancelled");
+            resultMirror.mirrorCancelled(modelPath, runId);
             experimentService.publishHubProgress(modelPath, 0, "cancelled");
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("status", "CANCELLED");
@@ -146,6 +147,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             if (cancel.get() || jobService.isCancelRequested(job.jobId())) {
                 jobService.cancelJob(job.jobId(), "cancelled by request");
                 experimentService.completeRun(runId, job.jobId(), null, "cancelled");
+                resultMirror.mirrorCancelled(modelPath, runId);
                 experimentService.publishHubProgress(modelPath, 0, "cancelled");
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("status", "CANCELLED");
@@ -154,9 +156,23 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             }
             experimentService.completeRun(runId, job.jobId(), results, null);
             resultMirror.mirrorCompleted(modelPath, runId, results);
-            SimWriteBackService.WriteBackReport writeBack =
-                    writeBackService.apply(document, modelPath, runId, results);
-            eventPublisher.publishCompleted(modelPath, runId, results);
+            SimWriteBackService.WriteBackReport writeBack;
+            try {
+                writeBack = writeBackService.apply(document, modelPath, runId, results);
+                eventPublisher.publishCompleted(modelPath, runId, results);
+            } catch (RuntimeException postEx) {
+                // Run row + hub mirror already COMPLETED — do not flip mirror to FAILED.
+                experimentService.publishHubProgress(
+                        modelPath, 100, "completed (post-run side effects failed: " + postEx.getMessage() + ")");
+                jobService.updateProgress(job.jobId(), 100, "completed");
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("status", "COMPLETED");
+                out.put("runId", runId.toString());
+                out.put("resultsHash", results.resultsHash());
+                out.put("kpi", results.kpi());
+                out.put("postRunWarning", postEx.getMessage());
+                return out;
+            }
             experimentService.publishHubProgress(modelPath, 100, "completed");
             jobService.updateProgress(job.jobId(), 100, "completed");
             Map<String, Object> out = new LinkedHashMap<>();

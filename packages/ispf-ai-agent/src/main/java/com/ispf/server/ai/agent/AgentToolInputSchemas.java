@@ -1089,7 +1089,8 @@ public final class AgentToolInputSchemas {
                 props(
                         "modelPath", stringProp("Sim-model path (tree bindings are the live-state source)"),
                         "document", objectProp("Optional inline sim-model-v1 document override"),
-                        "snapshot", objectProp("Optional object-tree snapshot as thin import into tree variables")
+                        "snapshot", objectProp("Optional object-tree snapshot; requires import:true (thin write into tree vars)"),
+                        "import", booleanProp("Required true when snapshot is present (explicit thin tree import)")
                 ),
                 req("modelPath"),
                 true

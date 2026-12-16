@@ -8,6 +8,7 @@ import com.ispf.server.spi.SimObjectAccess;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,9 +36,11 @@ public class SimRunEventPublisher {
             .build();
 
     private final SimObjectAccess access;
+    private final ObjectMapper objectMapper;
 
-    public SimRunEventPublisher(SimObjectAccess access) {
+    public SimRunEventPublisher(SimObjectAccess access, ObjectMapper objectMapper) {
         this.access = access;
+        this.objectMapper = objectMapper;
     }
 
     public void publishCompleted(String modelPath, UUID runId, SimResults results) {
@@ -46,7 +49,7 @@ public class SimRunEventPublisher {
         row.put("status", "COMPLETED");
         row.put("resultsHash", results != null ? results.resultsHash() : "");
         row.put("error", "");
-        row.put("kpiJson", results != null ? String.valueOf(results.kpi()) : "{}");
+        row.put("kpiJson", toJson(results != null ? results.kpi() : Map.of()));
         fire(modelPath, RUN_COMPLETED, row);
     }
 
@@ -69,8 +72,17 @@ public class SimRunEventPublisher {
         row.put("status", "DEVIATION");
         row.put("resultsHash", detail != null ? String.valueOf(detail.getOrDefault("resultsHash", "")) : "");
         row.put("error", detail != null ? String.valueOf(detail.getOrDefault("message", "")) : "");
-        row.put("kpiJson", detail != null ? String.valueOf(detail.getOrDefault("kpiJson", "{}")) : "{}");
+        Object kpi = detail != null ? detail.getOrDefault("kpiJson", "{}") : "{}";
+        row.put("kpiJson", kpi instanceof String s ? s : toJson(kpi));
         fire(modelPath, FORECAST_DEVIATION, row);
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value != null ? value : Map.of());
+        } catch (Exception ex) {
+            return "{}";
+        }
     }
 
     private void fire(String modelPath, String eventName, Map<String, Object> row) {

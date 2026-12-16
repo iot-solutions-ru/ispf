@@ -52,13 +52,7 @@ public class SimRunResultMirror {
                     runId != null ? runId.toString() : "");
             writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH,
                     results.resultsHash() != null ? results.resultsHash() : "");
-            String kpiJson;
-            try {
-                kpiJson = objectMapper.writeValueAsString(results.kpi() != null ? results.kpi() : Map.of());
-            } catch (Exception ex) {
-                kpiJson = "{}";
-            }
-            writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, kpiJson);
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, kpiJson(results.kpi()));
             Double primary = firstNumericKpi(results.kpi(), "throughput", "W", "avgWait", "departures");
             if (primary != null) {
                 access.setSystemVariableValue(
@@ -82,15 +76,45 @@ public class SimRunResultMirror {
                     runId != null ? runId.toString() : "");
             Map<String, Object> kpi = new LinkedHashMap<>();
             kpi.put("error", error != null ? error : "");
-            try {
-                writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON,
-                        objectMapper.writeValueAsString(kpi));
-            } catch (Exception ex) {
-                writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, "{}");
-            }
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, kpiJson(kpi));
+            // Clear stale success mirrors so FAILED is not shown with a prior forecast/hash.
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
+            clearForecast(modelPath);
         } catch (RuntimeException ex) {
             log.debug("sim failure mirror skipped for {}: {}", modelPath, ex.toString());
         }
+    }
+
+    public void mirrorCancelled(String modelPath, UUID runId) {
+        if (modelPath == null || modelPath.isBlank()) {
+            return;
+        }
+        try {
+            writeString(modelPath, VAR_LAST_RUN_STATUS, "CANCELLED");
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RUN_ID,
+                    runId != null ? runId.toString() : "");
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_KPI_JSON, "{}");
+            writeString(modelPath, SimForecastMixinBootstrap.VAR_LAST_RESULTS_HASH, "");
+            clearForecast(modelPath);
+        } catch (RuntimeException ex) {
+            log.debug("sim cancel mirror skipped for {}: {}", modelPath, ex.toString());
+        }
+    }
+
+    private String kpiJson(Object kpi) {
+        try {
+            return objectMapper.writeValueAsString(kpi != null ? kpi : Map.of());
+        } catch (Exception ex) {
+            return "{}";
+        }
+    }
+
+    private void clearForecast(String modelPath) {
+        access.setSystemVariableValue(
+                modelPath,
+                SimForecastMixinBootstrap.VAR_FORECAST_VALUE,
+                DataRecord.single(DOUBLE_VALUE, Map.of("value", 0.0d))
+        );
     }
 
     private void writeString(String modelPath, String variable, String value) {

@@ -1,6 +1,13 @@
 package com.ispf.server.sim;
 
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.model.DataSchema;
+import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
 import com.ispf.plugin.sim.twin.LiveStateSnapshot;
+import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.spi.SimObjectAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,11 +18,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
+import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,18 +36,24 @@ class SimTwinServiceTreeOnlyTest {
     SimTwinBindingService bindingService;
     @Mock
     SimObjectAccess simObjectAccess;
+    @Mock
+    SimRunAccessGuard accessGuard;
+    @Mock
+    ObjectAccessService objectAccessService;
 
     private SimTwinService service;
 
     @BeforeEach
     void setUp() {
-        service = new SimTwinService(modelService, bindingService, simObjectAccess);
+        service = new SimTwinService(
+                modelService, bindingService, simObjectAccess, accessGuard, objectAccessService);
     }
 
     @Test
     void mapLiveStateRequiresModelPath() {
         assertThatThrownBy(() -> service.mapLiveState(Map.of(
-                "snapshot", Map.of("format", LiveStateSnapshot.FORMAT_OBJECT_TREE, "variables", List.of())
+                "snapshot", Map.of("format", LiveStateSnapshot.FORMAT_OBJECT_TREE, "variables", List.of()),
+                "import", true
         ))).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("modelPath");
     }
@@ -48,6 +62,7 @@ class SimTwinServiceTreeOnlyTest {
     void mapLiveStateRejectsTableSnapshotAsParallelChannel() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
         body.put("snapshot", Map.of(
                 "format", LiveStateSnapshot.FORMAT_TABLE,
                 "table", "mes",
@@ -59,9 +74,38 @@ class SimTwinServiceTreeOnlyTest {
     }
 
     @Test
+    void mapLiveStateRejectsMappingEvenWithSnapshot() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
+        body.put("mapping", Map.of("rows", List.of()));
+        body.put("snapshot", Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of()
+        ));
+        assertThatThrownBy(() -> service.mapLiveState(body))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("mapping");
+    }
+
+    @Test
+    void mapLiveStateRequiresImportFlagForSnapshot() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("snapshot", Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of()
+        ));
+        assertThatThrownBy(() -> service.mapLiveState(body))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("import:true");
+    }
+
+    @Test
     void mapLiveStateImportsObjectTreeThenResolvesBindings() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
         body.put("snapshot", Map.of(
                 "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
                 "variables", List.of(Map.of(
@@ -71,6 +115,12 @@ class SimTwinServiceTreeOnlyTest {
                 ))
         ));
         Map<String, Object> document = Map.of("format", "sim-model-v1");
+        when(accessGuard.canonicalPath(eq("root.apps.twin"), any())).thenReturn("root.apps.twin");
+        PlatformObject twin = new PlatformObject(
+                "twin-1", "root.apps.twin", ObjectType.CUSTOM, "twin", null, null, 0);
+        DataSchema schema = DataSchema.builder("doubleValue").field("value", FieldType.DOUBLE).build();
+        twin.addVariable(new Variable("speed", schema, true, true, DataRecord.single(schema, Map.of("value", 0.0))));
+        when(simObjectAccess.findByPath("root.apps.twin")).thenReturn(Optional.of(twin));
         when(modelService.getModelDocument("root.platform.sim-models.demo")).thenReturn(document);
         when(bindingService.preview(document, "root.platform.sim-models.demo")).thenReturn(Map.of(
                 "params", Map.of("craneCount", 4.0),
@@ -86,6 +136,30 @@ class SimTwinServiceTreeOnlyTest {
         verify(bindingService).preview(document, "root.platform.sim-models.demo");
         assertThat(out.get("params")).isEqualTo(Map.of("craneCount", 4.0));
         assertThat(out.get("adapterId")).isEqualTo(TreeLiveStateAdapter.ID);
+    }
+
+    @Test
+    void importRefusesDeviceTargets() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
+        body.put("snapshot", Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of(Map.of(
+                        "objectPath", "root.apps.dev1",
+                        "variableName", "temp",
+                        "value", 1
+                ))
+        ));
+        when(accessGuard.canonicalPath(eq("root.apps.dev1"), any())).thenReturn("root.apps.dev1");
+        PlatformObject device = new PlatformObject(
+                "dev-1", "root.apps.dev1", ObjectType.DEVICE, "dev", null, null, 0);
+        when(simObjectAccess.findByPath("root.apps.dev1")).thenReturn(Optional.of(device));
+
+        assertThatThrownBy(() -> service.mapLiveState(body))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("DEVICE");
+        verify(simObjectAccess, never()).setAuthorizedVariableValue(any(), any(), any());
     }
 
     @Test

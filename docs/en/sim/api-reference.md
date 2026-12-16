@@ -31,7 +31,7 @@ Job types: `sim_run`, `sim_experiment` via **`PlatformJobExecutor`** (not a sche
 | Method | Path | ACL | Notes |
 |--------|------|-----|--------|
 | POST | `/api/v1/sim/twin/bind-preview` | read | Resolve `bindings` / `population` from the **tree** |
-| POST | `/api/v1/sim/twin/map` | read | Requires `modelPath`. Optional object-tree `snapshot` = thin import into tree vars, then resolve. Table snapshots rejected |
+| POST | `/api/v1/sim/twin/map` | read (write if importing) | Requires `modelPath`. Optional object-tree `snapshot` + `import:true` = thin import (tenant/ACL per path, no DEVICE), then resolve. `mapping` / table snapshots rejected |
 | POST | `/api/v1/sim/twin/rolling-horizon` | write | Requires `modelPath`; live inputs from tree bindings. `mapping`/`snapshot` engine channel rejected |
 | POST | `/api/v1/sim/twin/plan-fact` | read | MES plan/fact KPI stub compare |
 

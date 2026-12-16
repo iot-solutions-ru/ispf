@@ -44,8 +44,8 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 
 1. Прод-прогоны резолвят `bindings` / `population` из **живого дерева** в начале job (`SimTwinBindingService`).
 2. `sim_runs.input_snapshot_json` — **audit-копия** резолвнутых входов (`adapterId: tree`), не второй канал в движок.
-3. `POST /api/v1/sim/twin/map` требует `modelPath`. Опциональный object-tree `snapshot` — **тонкий импорт** в переменные дерева через `SimObjectAccess`, затем резолв bindings. Table-формат отвергается.
-4. `POST /api/v1/sim/twin/rolling-horizon` требует `modelPath` и берёт входы из дерева; `mapping`/`snapshot` как канал движка отвергается.
+3. `POST /api/v1/sim/twin/map` требует `modelPath`. Опциональный object-tree `snapshot` — **тонкий импорт** только при `import:true`: каждый путь проверяется на tenant/ACL записи, цели **DEVICE** отвергаются, значения приводятся к схеме переменной, затем резолв bindings. Table-формат и любой `mapping` отвергаются. Без `import:true` для read-only используйте `/twin/bind-preview`.
+4. `POST /api/v1/sim/twin/rolling-horizon` требует `modelPath` и берёт входы из дерева на каждое окно (при `CARRY_WINS` тёплый старт всё ещё выигрывает коллизии store/resource); `mapping`/`snapshot` как канал движка отвергается.
 5. Лаборатория/тесты могут использовать `LiveStateMapper` / `SyntheticLiveStateAdapter` — это не прод-параллельный канал.
 
 ## Видимость результатов

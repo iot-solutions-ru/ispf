@@ -1,6 +1,7 @@
 package com.ispf.server.ai.agent;
 
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimTwinBindingService;
 import com.ispf.server.sim.SimTwinService;
@@ -68,16 +69,28 @@ final class AgentSimTwinTools {
             public String description() {
                 return "Resolve sim live params/initState from the object tree via model bindings. "
                         + "Args: modelPath (required); optional document; optional object-tree snapshot "
-                        + "as a thin import into tree variables (not a parallel engine channel). "
+                        + "with import:true (thin write into tree variables; not a parallel engine channel). "
                         + "Returns params, initState, initMap, completeness.";
             }
 
             @Override
             public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
                 try {
+                    boolean importRequested = arguments != null
+                            && (Boolean.TRUE.equals(arguments.get("import"))
+                            || "true".equalsIgnoreCase(String.valueOf(arguments.get("import"))));
                     enforceOptionalModelPath(
-                            arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, false);
-                    Map<String, Object> result = twinService.mapLiveState(arguments);
+                            arguments,
+                            context,
+                            objectAccessService,
+                            tenantScopeService,
+                            tenantVirtualRootService,
+                            importRequested || (arguments != null && arguments.get("snapshot") instanceof Map<?, ?>)
+                    );
+                    Map<String, Object> result = VariableAclRequestContext.callAsMember(
+                            context.authentication(),
+                            () -> twinService.mapLiveState(arguments)
+                    );
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
                     out.putAll(result);

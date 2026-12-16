@@ -7,12 +7,12 @@ import com.ispf.core.object.Variable;
 import com.ispf.server.event.EventService;
 import com.ispf.server.history.VariableHistoryService;
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.security.acl.VariableMemberAccessService;
 import com.ispf.server.spi.SimObjectAccess;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,6 +27,11 @@ import java.util.Set;
 
 /**
  * Server-side {@link SimObjectAccess}: ObjectManager + ACL + history + automation events.
+ * <p>
+ * ACL follows the same MEMBER vs SYSTEM seam as {@link WorkflowObjectAccessService} /
+ * Object Query: interactive HTTP/agent calls wrap with
+ * {@link VariableAclRequestContext#callAsMember}; platform jobs stay in SYSTEM mode and
+ * must not depend on an empty {@code SecurityContextHolder}.
  */
 @Service
 public class SimObjectAccessService implements SimObjectAccess {
@@ -86,15 +91,17 @@ public class SimObjectAccessService implements SimObjectAccess {
 
     @Override
     public Optional<Object> readVariableField(String objectPath, String variableName, String fieldName) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        VariableMemberAccessService vars = variableAccess.getIfAvailable();
-        if (vars != null) {
-            try {
-                if (!vars.canRead(objectPath, variableName, auth)) {
+        if (VariableAclRequestContext.isMemberEnforced()) {
+            VariableMemberAccessService vars = variableAccess.getIfAvailable();
+            if (vars != null) {
+                try {
+                    Authentication auth = VariableAclRequestContext.requireAuthentication();
+                    if (!vars.canRead(objectPath, variableName, auth)) {
+                        return Optional.empty();
+                    }
+                } catch (RuntimeException ex) {
                     return Optional.empty();
                 }
-            } catch (RuntimeException ex) {
-                return Optional.empty();
             }
         }
         Optional<PlatformObject> node = objectManager.tree().findByPath(objectPath);
@@ -151,24 +158,36 @@ public class SimObjectAccessService implements SimObjectAccess {
 
     @Override
     public void requireAuthorizedVariableRead(String objectPath, String variableName) {
-        VariableMemberAccessService vars = variableAccess.getIfAvailable();
-        if (vars == null) {
+        if (!VariableAclRequestContext.isMemberEnforced()) {
             return;
         }
-        vars.requireRead(objectPath, variableName, SecurityContextHolder.getContext().getAuthentication());
-    }
-
-    @Override
-    public void requireAuthorizedVariableWrite(String objectPath, String variableName) {
+        Authentication auth = VariableAclRequestContext.requireAuthentication();
         VariableMemberAccessService vars = variableAccess.getIfAvailable();
         if (vars == null) {
             ObjectAccessService objects = objectAccess.getIfAvailable();
             if (objects != null) {
-                objects.requireWrite(objectPath, SecurityContextHolder.getContext().getAuthentication());
+                objects.requireRead(objectPath, auth);
             }
             return;
         }
-        vars.requireWrite(objectPath, variableName, SecurityContextHolder.getContext().getAuthentication());
+        vars.requireRead(objectPath, variableName, auth);
+    }
+
+    @Override
+    public void requireAuthorizedVariableWrite(String objectPath, String variableName) {
+        if (!VariableAclRequestContext.isMemberEnforced()) {
+            return;
+        }
+        Authentication auth = VariableAclRequestContext.requireAuthentication();
+        VariableMemberAccessService vars = variableAccess.getIfAvailable();
+        if (vars == null) {
+            ObjectAccessService objects = objectAccess.getIfAvailable();
+            if (objects != null) {
+                objects.requireWrite(objectPath, auth);
+            }
+            return;
+        }
+        vars.requireWrite(objectPath, variableName, auth);
     }
 
     @Override

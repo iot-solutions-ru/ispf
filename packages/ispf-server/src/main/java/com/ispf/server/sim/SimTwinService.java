@@ -3,6 +3,9 @@ package com.ispf.server.sim;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.twin.LiveStateMapper;
 import com.ispf.plugin.sim.twin.LiveStateSnapshot;
@@ -14,7 +17,11 @@ import com.ispf.plugin.sim.twin.mes.PlanFactCompareResult;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareSpec;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiRow;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.spi.SimObjectAccess;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -25,49 +32,53 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Twin façades that resolve live inputs from the object tree ({@link SimTwinBindingService}).
- * Caller JSON snapshots are accepted only as a thin import into tree variables, never as a
- * parallel engine channel.
+ * Caller JSON snapshots are accepted only as an explicit thin import into tree variables
+ * ({@code import:true}), never as a parallel engine channel.
  */
 @Service
 public class SimTwinService {
 
-    private static final DataSchema STRING_VALUE = DataSchema.builder("stringValue")
-            .field("value", FieldType.STRING)
-            .build();
-    private static final DataSchema DOUBLE_VALUE = DataSchema.builder("doubleValue")
-            .field("value", FieldType.DOUBLE)
-            .build();
-
     private final SimModelService modelService;
     private final SimTwinBindingService bindingService;
     private final SimObjectAccess simObjectAccess;
+    private final SimRunAccessGuard accessGuard;
+    private final ObjectAccessService objectAccessService;
     private final PlanFactKpiComparator planFactComparator = new PlanFactKpiComparator.DefaultStub();
 
     public SimTwinService(
             SimModelService modelService,
             SimTwinBindingService bindingService,
-            SimObjectAccess simObjectAccess
+            SimObjectAccess simObjectAccess,
+            SimRunAccessGuard accessGuard,
+            ObjectAccessService objectAccessService
     ) {
         this.modelService = modelService;
         this.bindingService = bindingService;
         this.simObjectAccess = simObjectAccess;
+        this.accessGuard = accessGuard;
+        this.objectAccessService = objectAccessService;
     }
 
     /**
      * Resolve live params/init from the tree via model {@code bindings}.
-     * Optional {@code snapshot} (object-tree format only) is a thin import: values are written
-     * into tree variables through {@link SimObjectAccess}, then resolution runs from the tree.
-     * Table-format snapshots and mapping-only (no modelPath) are rejected.
+     * Optional {@code snapshot} (object-tree format only) requires {@code import:true}: values
+     * are written into tree variables through {@link SimObjectAccess}, then resolution runs
+     * from the tree. Table-format snapshots and any {@code mapping} channel are rejected.
      */
     @SuppressWarnings("unchecked")
     public Map<String, Object> mapLiveState(Map<String, Object> body) {
         String modelPath = requireModelPath(body);
-        if (body.get("mapping") instanceof Map<?, ?> && body.get("snapshot") == null) {
+        if (body.get("mapping") instanceof Map<?, ?>) {
             throw new IllegalArgumentException(
-                    "mapping without snapshot is not a live-state channel; use model bindings "
-                            + "or provide snapshot as a thin tree import (object-tree format)");
+                    "mapping is not a live-state channel; use model bindings "
+                            + "(optional snapshot requires import:true as a thin tree import)");
         }
         if (body.get("snapshot") instanceof Map<?, ?>) {
+            if (!isImportRequested(body)) {
+                throw new IllegalArgumentException(
+                        "snapshot requires import:true (thin write into tree variables); "
+                                + "omit snapshot for bind-only preview via /twin/bind-preview");
+            }
             importSnapshotIntoTree((Map<String, Object>) body.get("snapshot"));
         }
         Map<String, Object> document = body.get("document") instanceof Map<?, ?> doc
@@ -88,10 +99,6 @@ public class SimTwinService {
         return out;
     }
 
-    /**
-     * Sync rolling-horizon run. Live inputs come from tree bindings on {@code modelPath}
-     * (not from a caller JSON snapshot).
-     */
     public Map<String, Object> runRollingHorizon(Map<String, Object> body) {
         return runRollingHorizon(body, new AtomicBoolean(false));
     }
@@ -101,8 +108,8 @@ public class SimTwinService {
         if (body.get("snapshot") instanceof Map<?, ?> || body.get("mapping") instanceof Map<?, ?>) {
             throw new IllegalArgumentException(
                     "rolling-horizon live state must come from the object tree (model bindings); "
-                            + "mapping/snapshot is not a parallel channel — import via /twin/map first "
-                            + "or set bindings on the SIM_MODEL");
+                            + "mapping/snapshot is not a parallel channel — import via /twin/map "
+                            + "with import:true first, or set bindings on the SIM_MODEL");
         }
         String modelPath = requireModelPath(body);
         Map<String, Object> document = body.get("document") instanceof Map<?, ?> doc
@@ -116,6 +123,7 @@ public class SimTwinService {
         RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
         boolean warmStart = body.get("warmStart") instanceof Boolean b ? b : true;
         WarmStartCollisionMode collisionMode = resolveCollisionMode(body);
+        // Live params apply every window; with CARRY_WINS warm-start still wins store/resource collisions.
         LiveStateMapper.LiveStateRunInputs fixed = new LiveStateMapper.LiveStateRunInputs(
                 resolved.params(),
                 resolved.initState()
@@ -145,10 +153,6 @@ public class SimTwinService {
         return out;
     }
 
-    /**
-     * {@code warmStartCollision} (CARRY_WINS|LIVE_WINS) wins when set; else {@code preferLive}
-     * boolean; default {@link WarmStartCollisionMode#CARRY_WINS}.
-     */
     public static WarmStartCollisionMode resolveCollisionMode(Map<String, Object> body) {
         if (body == null) {
             return WarmStartCollisionMode.CARRY_WINS;
@@ -200,7 +204,8 @@ public class SimTwinService {
 
     /**
      * Thin import: object-tree snapshot variables → tree via {@link SimObjectAccess}.
-     * Table snapshots are rejected (would be a parallel live-state channel).
+     * Validates tenant scope + write ACL + non-DEVICE + schema fit for every target first,
+     * then writes (avoids leaving a partial import when a later target fails validation).
      */
     void importSnapshotIntoTree(Map<String, Object> snapshotDoc) {
         LiveStateSnapshot snapshot = LiveStateSnapshot.fromDocument(snapshotDoc);
@@ -209,20 +214,93 @@ public class SimTwinService {
                     "table-format snapshot is not a live-state channel; use object-tree format "
                             + "to import into tree variables, then resolve via bindings");
         }
+        Authentication auth = currentAuthentication();
+        record PendingWrite(String path, String variableName, DataRecord record) {
+        }
+        List<PendingWrite> pending = new ArrayList<>();
         for (LiveStateSnapshot.ObjectTreeVariable v : snapshot.objectTreeVariables()) {
             if (v.objectPath() == null || v.objectPath().isBlank()
                     || v.variableName() == null || v.variableName().isBlank()) {
                 continue;
             }
-            Object value = v.value();
-            DataRecord record;
-            if (value instanceof Number n) {
-                record = DataRecord.single(DOUBLE_VALUE, Map.of("value", n.doubleValue()));
-            } else {
-                record = DataRecord.single(STRING_VALUE, Map.of("value", value != null ? String.valueOf(value) : ""));
+            String canonical = accessGuard.canonicalPath(v.objectPath(), auth);
+            accessGuard.requireScope(canonical, auth);
+            if (auth != null) {
+                objectAccessService.requireWrite(canonical, auth);
             }
-            simObjectAccess.setAuthorizedVariableValue(v.objectPath(), v.variableName(), record);
+            PlatformObject node = simObjectAccess.findByPath(canonical).orElse(null);
+            if (node == null) {
+                throw new IllegalArgumentException("snapshot target object not found: " + canonical);
+            }
+            if (node.type() == ObjectType.DEVICE) {
+                throw new IllegalArgumentException(
+                        "snapshot import refuses DEVICE targets (telemetry hosts): " + canonical);
+            }
+            Variable variable = node.getVariable(v.variableName()).orElse(null);
+            if (variable == null) {
+                throw new IllegalArgumentException(
+                        "snapshot target variable not found: " + canonical + "." + v.variableName());
+            }
+            DataRecord record = coerceToVariableSchema(variable, v.value(), canonical, v.variableName());
+            pending.add(new PendingWrite(canonical, v.variableName(), record));
         }
+        for (PendingWrite write : pending) {
+            simObjectAccess.setAuthorizedVariableValue(write.path(), write.variableName(), write.record());
+        }
+    }
+
+    private static DataRecord coerceToVariableSchema(
+            Variable variable,
+            Object value,
+            String path,
+            String variableName
+    ) {
+        DataSchema schema = variable.schema();
+        if (schema == null || schema.fields() == null || schema.fields().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "snapshot target has no schema: " + path + "." + variableName);
+        }
+        FieldType type = schema.fields().getFirst().type();
+        try {
+            Object coerced = switch (type) {
+                case DOUBLE -> value instanceof Number n
+                        ? n.doubleValue()
+                        : Double.parseDouble(String.valueOf(value));
+                case LONG -> value instanceof Number n
+                        ? n.longValue()
+                        : Long.parseLong(String.valueOf(value));
+                case INTEGER -> value instanceof Number n
+                        ? n.intValue()
+                        : Integer.parseInt(String.valueOf(value));
+                case BOOLEAN -> value instanceof Boolean b
+                        ? b
+                        : Boolean.parseBoolean(String.valueOf(value));
+                case STRING -> value != null ? String.valueOf(value) : "";
+                default -> throw new IllegalArgumentException("unsupported field type " + type);
+            };
+            return DataRecord.single(schema, Map.of("value", coerced));
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException(
+                    "snapshot value does not fit variable schema "
+                            + path + "." + variableName + " (" + type + "): " + ex.getMessage(),
+                    ex
+            );
+        }
+    }
+
+    private static Authentication currentAuthentication() {
+        if (VariableAclRequestContext.isMemberEnforced()) {
+            return VariableAclRequestContext.requireAuthentication();
+        }
+        return SecurityContextHolder.getContext().getAuthentication();
+    }
+
+    private static boolean isImportRequested(Map<String, Object> body) {
+        Object flag = body.get("import");
+        if (flag instanceof Boolean b) {
+            return b;
+        }
+        return flag != null && "true".equalsIgnoreCase(String.valueOf(flag).trim());
     }
 
     private static String requireModelPath(Map<String, Object> body) {
