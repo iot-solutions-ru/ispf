@@ -1,0 +1,12 @@
+# Single-PC portable / bundled-JRE profile companion for `local`.
+# Activate as: --spring.profiles.active=local,portable-hardened
+#
+# Embedded H2 from the local profile; NO default admin/admin seeding.
+# First boot: GET /api/v1/auth/config → setupRequired=true, then
+# POST /api/v1/auth/setup {"username":"admin","password":"<≥8 chars>"}.
+
+ispf:
+  security:
+    seed-default-users: false
+    # Keep token auth; do not enable the local role header on a laptop that may leave the LAN.
+    local-role-header-enabled: false

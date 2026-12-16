@@ -10,6 +10,7 @@ Declarative `sim-model-v1` for the first industrial target (НМТП / metals ex
 | DES model JSON (historical table example) | `sim-model-historical.json` |
 | Slim library composition (E4, synthetic) | [`nmtp-on-libraries/`](nmtp-on-libraries/) |
 | SYNTHETIC assumptions / provenance / ~300 fleet scale | [`synthetic/`](synthetic/) |
+| INSTANCE twins + population binding (~300 units, 20+ models, personnel) | [`object-tree-fleet/`](object-tree-fleet/) |
 | Application bundle skeleton | `bundle.json` |
 | Engine | `packages/ispf-plugin-sim` |
 | REST | `/api/v1/sim/**` |
@@ -44,12 +45,17 @@ dwell (`NmtpSyntheticHistoricalParityTest`). A later check on customer reference
 periods is still required and is **not** claimed here. The small
 `sim-model-historical.json` table (24 wagons) remains an example only.
 
-**Equipment modeling:** fleets are **resource pools** (default 24 slots across
-cranes/tractors/loaders/crews/berths), not named units. Every model number is
-catalogued as SYNTHETIC in [`synthetic/PARAMETER-PROVENANCE.md`](synthetic/PARAMETER-PROVENANCE.md).
-For a ~300 pool-slot stress profile use the generator in
-[`synthetic/EQUIPMENT-SCALE-300.md`](synthetic/EQUIPMENT-SCALE-300.md) — do not
-hand-expand ~300 individual units.
+**Equipment modeling:** the DES still seizes **pool-shaped** resources
+(`resources[].kind: pool`). The canonical model binds twin counts via the root
+**`population`** section (Object Query `from` + `templateId`) over
+INSTANCE→CUSTOM twins under `root.apps.nmtp.*` (see
+[`object-tree-fleet/`](object-tree-fleet/): ~300 units, 28 SYNTHETIC models,
+personnel roles грузчики / докеры-механизаторы / стивидоры / тальманы).
+`capacity: "param.*"` remains the **CI fallback** when population is not
+resolved. Every model number is catalogued as SYNTHETIC in
+[`synthetic/PARAMETER-PROVENANCE.md`](synthetic/PARAMETER-PROVENANCE.md).
+A capacity-only ~300 overlay (no named units) remains in
+[`synthetic/EQUIPMENT-SCALE-300.md`](synthetic/EQUIPMENT-SCALE-300.md).
 
 ## Not ported (honest)
 

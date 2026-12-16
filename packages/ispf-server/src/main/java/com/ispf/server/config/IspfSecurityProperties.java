@@ -38,6 +38,13 @@ public class IspfSecurityProperties {
     private boolean strictStartup = false;
 
     /**
+     * When true (default), seed admin/developer/operator with well-known passwords on empty
+     * {@code platform_users}. Set false for the portable-hardened / bundled-JRE single-PC
+     * profile so first boot requires {@code POST /api/v1/auth/setup} (no admin/admin).
+     */
+    private boolean seedDefaultUsers = true;
+
+    /**
      * OIDC client id for Web Console (Authorization Code + PKCE).
      */
     private String oidcClientId = "ispf-web-console";
@@ -115,6 +122,14 @@ public class IspfSecurityProperties {
 
     public void setStrictStartup(boolean strictStartup) {
         this.strictStartup = strictStartup;
+    }
+
+    public boolean isSeedDefaultUsers() {
+        return seedDefaultUsers;
+    }
+
+    public void setSeedDefaultUsers(boolean seedDefaultUsers) {
+        this.seedDefaultUsers = seedDefaultUsers;
     }
 
     public Login getLogin() {

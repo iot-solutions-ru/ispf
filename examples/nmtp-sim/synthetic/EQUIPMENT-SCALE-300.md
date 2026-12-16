@@ -2,7 +2,14 @@
 
 ## Verdict
 
-Equipment in `examples/nmtp-sim/sim-model.json` is modeled as **resource pools with integer capacity**, not as individual named units. A credible in-repo path to “~300 equipment” is a **parameterized fleet-scale generator** that raises pool capacities (sum ≈ 300) and optionally emits a scenario overlay — **not** hand-authoring ~300 capacity-1 resources.
+Two honest paths exist for “~300 equipment” — both **SYNTHETIC**:
+
+| Path | What it is | Where |
+|------|------------|-------|
+| **A. Pool-slot overlay** | Raise `param.*` capacities so sum ≈ 300 (no named units) | This note + `generate_fleet_scale.py` |
+| **B. Population twins** | ~300 INSTANCE→CUSTOM twins (20+ models + personnel) bound via root `population[]` + Object Query `from` / `templateId` | [`../object-tree-fleet/`](../object-tree-fleet/) |
+
+The DES engine still seizes **pool-shaped** resources (no per-unit `crane-017` seize yet). Path B sets capacity from matched twin counts via `SimPopulationExpander`; `capacity: "param.*"` stays the CI fallback when population is unresolved.
 
 Provenance for every number: [`PARAMETER-PROVENANCE.md`](PARAMETER-PROVENANCE.md) (all **SYNTHETIC**).
 
@@ -12,10 +19,11 @@ Provenance for every number: [`PARAMETER-PROVENANCE.md`](PARAMETER-PROVENANCE.md
 
 | Layer | What exists | What does **not** exist |
 |-------|-------------|-------------------------|
-| Schema / JSON | `resources[]` with `"kind": "pool"` and `capacity` (literal or `param.*`) | Per-unit ids, serial numbers, home berth, MTBF |
-| Engine | `ResourcePool` — anonymous slots; seize/release by pool id + unit count | Individual unit state machines / calendars / pose |
+| Schema / JSON | `resources[]` `"kind": "pool"` + `capacity`; root `population[]` with OQ `from` / `templateId` | Per-unit seize by serial / MTBF state machines |
+| Object tree | INSTANCE→CUSTOM twins under `root.apps.nmtp` (~300, 28 models, 4 personnel roles) | Customer fleet register |
+| Engine | `ResourcePool` — anonymous slots; seize/release by pool id + unit count | Individual unit calendars / pose |
 | Flow | `Service` / `ResourceTask` / `Transporter` seize pools (`cranes`, `crews`, …) | Seize `crane-017` |
-| Agents | Wagons, trucks, ships, PTO tractors, CrewShift **entities** | Fleet equipment as agents |
+| Agents | Wagons, trucks, ships, PTO tractors, CrewShift **entities** | Fleet equipment as DES agents |
 | Viz (E2) | Entity `poseTrace` on network nodes | Per-crane 3D assets tied to pool slots |
 
 Default capacities (demo):
@@ -37,15 +45,14 @@ Honesty anchors: README (SYNTHETIC acceptance), `ASSUMPTIONS.md`, `docs/en/sim/e
 
 ## What “~300 equipment” means here
 
-Three interpretations; only one matches the engine without a major design change:
-
 | Interpretation | Meaning | Fit |
 |----------------|---------|-----|
-| **A. Pool-slot budget ≈ 300** | Sum of pool capacities ≈ 300 (≈12.5× the demo 24) | **Fits today** — change params / literals |
-| **B. ~300 named units** | `crane-001`… as capacity-1 pools or agents | Needs engine + flow + viz work; seizes are pool-id based |
-| **C. ~300 flow / topology elements** | Expand network or duplicate unload lines | Different question; not “equipment fleet” |
+| **A. Pool-slot budget ≈ 300** | Sum of pool capacities ≈ 300 (≈12.5× the demo 24) | **Fits today** — overlay / params |
+| **B. ~300 named INSTANCE twins** | Object-tree units + root `population[]` OQ `from` | **Shipped as SYNTHETIC fixture** — DES still pool-seize |
+| **C. Per-unit seize / MTBF** | Seize `crane-017`, individual calendars | **Not claimed** — needs engine + flow work |
+| **D. ~300 flow / topology elements** | Expand network or duplicate unload lines | Different question |
 
-**Recommendation: A.** Use ~300 as a **fleet-capacity stress / sizing profile** on the existing 5 pools. Keep individual-unit identity for a later twin/ABM slice if customer data requires per-asset downtime.
+**Recommendation:** use **B** when teaching digital-twin binding; use **A** for capacity-only stress without deploying the tree.
 
 Suggested SYNTHETIC allocation (sum = 300), proportional to today’s 4:6:4:8:2 mix (± rounding):
 

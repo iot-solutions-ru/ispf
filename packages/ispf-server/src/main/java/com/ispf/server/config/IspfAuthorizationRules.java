@@ -28,6 +28,7 @@ public final class IspfAuthorizationRules {
                 "/api/v1/auth/login",
                 "/api/v1/auth/logout",
                 "/api/v1/auth/config",
+                "/api/v1/auth/setup",
                 "/api/v1/auth/me",
                 "/actuator/health",
                 "/ws/**"

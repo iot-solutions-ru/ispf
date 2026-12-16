@@ -61,17 +61,17 @@ JSON also carries `source` / `sourceRationale` on each `parameters[]` entry (alw
 
 ---
 
-## 3. Resource pools (equipment abstraction)
+## 3. Resource pools + root `population` (equipment abstraction)
 
-| Id | Kind | Capacity | Calendar | Provenance | Rationale |
-|----|------|----------|----------|------------|-----------|
-| `cranes` | `pool` | `param.craneCount` (4) | — | SYNTHETIC | Interchangeable crane slots — **not** named units |
-| `tractors` | `pool` | `param.tractorCount` (6) | `shifts-2x12` | SYNTHETIC | Interchangeable tractor slots |
-| `loaders` | `pool` | `param.loaderCount` (4) | `shifts-2x12` | SYNTHETIC | Interchangeable loader slots |
-| `crews` | `pool` | `param.crewCount` (8) | `shifts-2x12` | SYNTHETIC | Interchangeable crew slots |
-| `berths` | `pool` | `param.berthCount` (2) | — | SYNTHETIC | Berth slots; parameterized for fleet-scale overlays |
+| Id | Kind | Capacity (fallback) | Root `population.from` | Calendar | Provenance | Rationale |
+|----|------|---------------------|------------------------|----------|------------|-----------|
+| `cranes` | `pool` | `param.craneCount` (4) | `root.apps.nmtp.equipment.cranes.*` + `templateId=nmtp-crane-v1` | — | SYNTHETIC | Twins set size when resolved; DES still pool-seize |
+| `tractors` | `pool` | `param.tractorCount` (6) | `…equipment.tractors.*` / `nmtp-tractor-v1` | `shifts-2x12` | SYNTHETIC | Terminal tractor twins |
+| `loaders` | `pool` | `param.loaderCount` (4) | loaders + reachstackers + forklifts templates | `shifts-2x12` | SYNTHETIC | Multiple population specs share `resourceId=loaders` |
+| `crews` | `pool` | `param.crewCount` (8) | personnel templates (грузчики / докеры / стивидоры / тальманы) | `shifts-2x12` | SYNTHETIC | Four personnel blueprints |
+| `berths` | `pool` | `param.berthCount` (2) | `…equipment.berths.*` / `nmtp-berth-v1` | — | SYNTHETIC | Berth twins; overlay can still raise param |
 
-Default **pool-slot total** = 4+6+4+8+2 = **24** (see scale note).
+Default **fallback** pool-slot total = 4+6+4+8+2 = **24**. Named-unit fixture (~300) + 28 models: [`../object-tree-fleet/`](../object-tree-fleet/).
 
 ---
 

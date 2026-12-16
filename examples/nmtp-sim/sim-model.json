@@ -163,30 +163,40 @@
     {
       "id": "cranes",
       "kind": "pool",
-      "capacity": "param.craneCount"
+      "capacity": "param.craneCount",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback when root population is not resolved"
     },
     {
       "id": "tractors",
       "kind": "pool",
       "capacity": "param.tractorCount",
-      "calendar": "shifts-2x12"
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback tractor pool"
     },
     {
       "id": "loaders",
       "kind": "pool",
       "capacity": "param.loaderCount",
-      "calendar": "shifts-2x12"
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback; population adds loaders+RS+FL counts"
     },
     {
       "id": "crews",
       "kind": "pool",
       "capacity": "param.crewCount",
-      "calendar": "shifts-2x12"
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback; population binds all personnel templates"
     },
     {
       "id": "berths",
       "kind": "pool",
-      "capacity": "param.berthCount"
+      "capacity": "param.berthCount",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback berth pool"
     }
   ],
   "calendars": {
@@ -822,6 +832,148 @@
         "loaderCount": 6
       },
       "seed": 2
+    }
+  ],
+  "population": [
+    {
+      "resourceId": "cranes",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.cranes.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-crane-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "tractors",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.tractors.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-tractor-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.loaders.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-loader-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.reachstackers.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-reachstacker-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.forklifts.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-forklift-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "berths",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.berths.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-berth-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.gruzchiki.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-gruzchik-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.docker-mehanizatory.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-docker-meh-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.stividory.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-stevedore-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.talmany.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-talman-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
     }
   ]
 }

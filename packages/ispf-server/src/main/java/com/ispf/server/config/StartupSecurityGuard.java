@@ -16,7 +16,8 @@ import java.util.Set;
 /**
  * Logs production-hardening warnings when unsafe defaults are active outside local/test.
  * With {@code ispf.security.strict-startup=true}, hard violations refuse startup.
- * Default users (admin/admin) in local/dev are intentional and are not flagged.
+ * Default users (admin/admin) in local/dev are intentional and are not flagged
+ * (unless {@code ispf.security.seed-default-users=false} / {@code portable-hardened}).
  * <p>
  * {@code require-signed-bundles} with an empty public key is checked on every profile,
  * including {@code local} and {@code test}. That case only refuses startup outside those

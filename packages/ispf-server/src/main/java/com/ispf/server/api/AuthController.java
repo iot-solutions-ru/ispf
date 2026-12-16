@@ -82,7 +82,44 @@ public class AuthController {
         }
         response.put("mfaEnabled", securityProperties.getMfa().isEnabled());
         response.put("mfaRequiredForAdmin", securityProperties.getMfa().isRequiredForAdmin());
+        boolean setupRequired = localProfile
+                && !securityProperties.isSeedDefaultUsers()
+                && !userService.hasAnyUsers();
+        response.put("setupRequired", setupRequired);
+        response.put("seedDefaultUsers", securityProperties.isSeedDefaultUsers());
         return response;
+    }
+
+    /**
+     * First-run password setup for hardened portable / bundled-JRE installs.
+     * Available only when default users are not seeded and {@code platform_users} is empty.
+     */
+    @PostMapping("/setup")
+    public Map<String, Object> setup(@Valid @RequestBody SetupRequest request) {
+        boolean localProfile = environment.acceptsProfiles(Profiles.of("local", "test"));
+        if (!localProfile || securityProperties.isSeedDefaultUsers()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Setup endpoint not available");
+        }
+        try {
+            Map<String, Object> created = userService.completeFirstRunSetup(
+                    request.username(),
+                    request.displayName(),
+                    request.password()
+            );
+            auditEventService.log(
+                    "security",
+                    "first_run_setup",
+                    String.valueOf(created.getOrDefault("username", "admin")),
+                    "user",
+                    String.valueOf(created.getOrDefault("username", "admin")),
+                    Map.of()
+            );
+            return created;
+        } catch (IllegalStateException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage(), ex);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
     }
 
     @PostMapping("/login")
@@ -234,6 +271,9 @@ public class AuthController {
     }
 
     public record LoginRequest(@NotBlank String username, @NotBlank String password, String totpCode) {
+    }
+
+    public record SetupRequest(String username, String displayName, @NotBlank String password) {
     }
 
     public record UpdateTimeZoneRequest(@NotBlank String timeZone) {
