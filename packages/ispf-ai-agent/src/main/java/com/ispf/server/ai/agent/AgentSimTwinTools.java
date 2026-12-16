@@ -1,17 +1,21 @@
 package com.ispf.server.ai.agent;
 
 import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimTwinBindingService;
 import com.ispf.server.sim.SimTwinService;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Thin agent wrappers for E5 digital-twin library façades ({@link SimTwinService}).
- * No ERP adapters — caller supplies snapshot / KPI JSON.
+ * Thin agent wrappers for E5 digital-twin library façades ({@link SimTwinService})
+ * and tree bind preview ({@link SimTwinBindingService}).
+ * No ERP adapters — caller supplies snapshot / KPI JSON (or modelPath + bindings document).
  */
 final class AgentSimTwinTools {
 
@@ -24,11 +28,28 @@ final class AgentSimTwinTools {
             TenantScopeService tenantScopeService,
             TenantVirtualRootService tenantVirtualRootService
     ) {
-        return List.of(
-                mapLiveStateTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService),
-                rollingHorizonTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService),
-                planFactTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService)
-        );
+        return all(twinService, null, null, objectAccessService, tenantScopeService, tenantVirtualRootService);
+    }
+
+    static List<PlatformAgentTool> all(
+            SimTwinService twinService,
+            SimTwinBindingService bindingService,
+            SimModelService modelService,
+            ObjectAccessService objectAccessService,
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
+        List<PlatformAgentTool> tools = new ArrayList<>();
+        if (twinService != null) {
+            tools.add(mapLiveStateTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService));
+            tools.add(rollingHorizonTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService));
+            tools.add(planFactTool(twinService, objectAccessService, tenantScopeService, tenantVirtualRootService));
+        }
+        if (bindingService != null && modelService != null) {
+            tools.add(bindPreviewTool(
+                    bindingService, modelService, objectAccessService, tenantScopeService, tenantVirtualRootService));
+        }
+        return List.copyOf(tools);
     }
 
     private static PlatformAgentTool mapLiveStateTool(
@@ -132,6 +153,54 @@ final class AgentSimTwinTools {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
                     out.put("compare", result);
+                    return out;
+                } catch (Exception ex) {
+                    return Map.of("status", "ERROR", "error", ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+                }
+            }
+        };
+    }
+
+    private static PlatformAgentTool bindPreviewTool(
+            SimTwinBindingService bindingService,
+            SimModelService modelService,
+            ObjectAccessService objectAccessService,
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
+        return new PlatformAgentTool() {
+            @Override
+            public String name() {
+                return "sim_bind_preview";
+            }
+
+            @Override
+            public String description() {
+                return "Preview sim-model-v1 bindings / population against the live object tree. "
+                        + "Args: modelPath (required for ACL + tree context); optional document override. "
+                        + "Returns params, init, matchedUnitCount, warnings (and expanded/snapshot).";
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public Map<String, Object> execute(Map<String, Object> arguments, AgentContext context) {
+                try {
+                    enforceOptionalModelPath(
+                            arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, false);
+                    String modelPath = stringArg(arguments, "modelPath");
+                    if (modelPath.isBlank()) {
+                        throw new IllegalArgumentException("modelPath is required");
+                    }
+                    Map<String, Object> document;
+                    if (arguments != null && arguments.get("document") instanceof Map<?, ?> rawDoc) {
+                        document = new LinkedHashMap<>((Map<String, Object>) rawDoc);
+                    } else {
+                        document = modelService.getModelDocument(modelPath);
+                    }
+                    Map<String, Object> result = bindingService.preview(document, modelPath);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("status", "OK");
+                    out.putAll(result);
                     return out;
                 } catch (Exception ex) {
                     return Map.of("status", "ERROR", "error", ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());

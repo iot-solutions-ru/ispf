@@ -11,6 +11,11 @@ import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
 import { SimExperimentWizard } from "./SimExperimentWizard";
 import { SimFlowEditor } from "./SimFlowEditor";
+import {
+  SimTwinBindingsEditor,
+  type SimBindingRow,
+  type SimPopulationRow,
+} from "./SimTwinBindingsEditor";
 import { EMPTY_POSE, appendPoseFrame, type PosePlayback } from "./posePlayback";
 
 const TAB_ACCENT = "#2563eb";
@@ -24,7 +29,7 @@ type Props = {
 
 type Scenario = { id: string; name: string; params: Record<string, number>; seed: number };
 
-type EditorTab = "json" | "flow" | "run" | "experiments";
+type EditorTab = "json" | "flow" | "twin" | "run" | "experiments";
 
 const FALLBACK_SCENARIOS: Scenario[] = [
   { id: "base", name: "base", params: {}, seed: 1 },
@@ -135,13 +140,58 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     }
   }, [text]);
 
+  const parsedJson = useMemo((): Record<string, unknown> | null => {
+    try {
+      const doc = JSON.parse(text) as unknown;
+      if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+      return doc as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }, [text]);
+
+  const twinBindings = useMemo((): SimBindingRow[] => {
+    const raw = parsedJson?.bindings;
+    return Array.isArray(raw) ? (raw as SimBindingRow[]) : [];
+  }, [parsedJson]);
+
+  const twinPopulation = useMemo((): SimPopulationRow[] => {
+    const raw = parsedJson?.population;
+    if (Array.isArray(raw)) return raw as SimPopulationRow[];
+    if (raw && typeof raw === "object") return [raw as SimPopulationRow];
+    return [];
+  }, [parsedJson]);
+
   const applyDocumentObject = useCallback(
-    (doc: SimModelFlowSlice) => {
+    (doc: SimModelFlowSlice | Record<string, unknown>) => {
       const nextText = JSON.stringify(doc, null, 2);
       setText(nextText);
       applyScenariosFromText(nextText);
     },
     [applyScenariosFromText],
+  );
+
+  const patchTwinDocument = useCallback(
+    (patch: { bindings?: SimBindingRow[]; population?: SimPopulationRow[] }) => {
+      const base = parsedJson ? { ...parsedJson } : {};
+      if (patch.bindings !== undefined) {
+        if (patch.bindings.length === 0) {
+          delete base.bindings;
+        } else {
+          base.bindings = patch.bindings;
+        }
+      }
+      if (patch.population !== undefined) {
+        if (patch.population.length === 0) {
+          delete base.population;
+        } else {
+          // Parent schema: root population is an array of {resourceId, from:{sourcePathPattern,...}}.
+          base.population = patch.population;
+        }
+      }
+      applyDocumentObject(base);
+    },
+    [parsedJson, applyDocumentObject],
   );
 
   const load = useCallback(async () => {
@@ -518,11 +568,15 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       </div>
       <div style={{ color: "#666", fontSize: 13 }}>{status}</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {(["json", "flow", "run", "experiments"] as const).map((tab) => (
+        {(["json", "flow", "twin", "run", "experiments"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
-            disabled={tab !== "json" && tab !== "experiments" && !parsedDoc}
+            disabled={
+              tab === "json" || tab === "experiments" || tab === "twin"
+                ? false
+                : !parsedDoc
+            }
             onClick={() => setActiveTab(tab)}
             style={{
               fontWeight: activeTab === tab ? 600 : 400,
@@ -533,9 +587,11 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
               ? t("sim.editor.tabJson")
               : tab === "flow"
                 ? t("sim.editor.tabFlow")
-                : tab === "run"
-                  ? t("sim.editor.tabRun")
-                  : t("sim.editor.tabExperiments")}
+                : tab === "twin"
+                  ? t("sim.editor.tabTwin")
+                  : tab === "run"
+                    ? t("sim.editor.tabRun")
+                    : t("sim.editor.tabExperiments")}
           </button>
         ))}
       </div>
@@ -550,6 +606,20 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
           spellCheck={false}
           style={{ flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
         />
+      ) : null}
+      {activeTab === "twin" ? (
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", border: "1px solid #ddd", padding: 12 }}>
+          {parsedJson ? (
+            <SimTwinBindingsEditor
+              bindings={twinBindings}
+              population={twinPopulation}
+              onBindingsChange={(bindings) => patchTwinDocument({ bindings })}
+              onPopulationChange={(population) => patchTwinDocument({ population })}
+            />
+          ) : (
+            <div style={{ color: "#888", fontSize: 13 }}>{t("sim.editor.twinNeedJson")}</div>
+          )}
+        </div>
       ) : null}
       {activeTab === "flow" && parsedDoc ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>

@@ -22,6 +22,8 @@ import com.ispf.server.driver.DeviceProvisioningService;
 import com.ispf.server.driver.DriverCatalog;
 import com.ispf.server.event.EventJournalStore;
 import com.ispf.server.event.EventService;
+import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimTwinBindingService;
 import com.ispf.server.sim.SimTwinService;
 import com.ispf.server.federation.FederationBindService;
 import com.ispf.server.function.FunctionDeployAuthzService;
@@ -161,6 +163,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             AlertRuleService alertRuleService,
             EventJournalStore eventJournalStore,
             SimTwinService simTwinService,
+            SimTwinBindingService simTwinBindingService,
+            SimModelService simModelService,
             TenantVirtualRootService tenantVirtualRootService
     ) {
         this(
@@ -227,6 +231,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 eventJournalStore,
                 null,
                 simTwinService,
+                simTwinBindingService,
+                simModelService,
                 tenantVirtualRootService
         );
     }
@@ -296,6 +302,8 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
             EventJournalStore eventJournalStore,
             ObjectProvider<FunctionDeployAuthzService> functionDeployAuthzServiceProvider,
             SimTwinService simTwinService,
+            SimTwinBindingService simTwinBindingService,
+            SimModelService simModelService,
             TenantVirtualRootService tenantVirtualRootService
     ) {
         this.operatorAgentToolPolicy = operatorAgentToolPolicy;
@@ -467,9 +475,11 @@ public class PlatformAgentToolRegistry implements McpToolCatalogPort {
                 operatorAgentMemoryService,
                 operatorAppDocumentService
         ));
-        if (simTwinService != null) {
+        if (simTwinService != null || simTwinBindingService != null) {
             tools.addAll(AgentSimTwinTools.all(
                     simTwinService,
+                    simTwinBindingService,
+                    simModelService,
                     objectAccessService,
                     tenantScopeService,
                     tenantVirtualRootService

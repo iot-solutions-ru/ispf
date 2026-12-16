@@ -739,5 +739,15 @@
   "platformRef.eventLabel": "Event",
   "platformRef.selectPlaceholder": "Select…",
   "platformRef.canonicalRef": "PlatformRef (slash address)",
-  "platformRef.insertRef": "Insert ref"
+  "platformRef.insertRef": "Insert ref",
+  "tab.simulation": "Simulation",
+  "simulation.title": "Simulation",
+  "simulation.hint": "Twin and simulation context for this object. Device telemetry hosts do not use this tab.",
+  "simulation.objectPath": "Object path",
+  "simulation.objectType": "Object type",
+  "simulation.templateId": "Template id",
+  "simulation.modelEditorHint": "Open the sim-model editor to edit JSON, flow, twin bindings, and population.",
+  "simulation.openModelEditor": "Open model editor",
+  "simulation.openEditorUnavailable": "Model editor is not available in this view.",
+  "simulation.twinHostHint": "Use this hub as a digital-twin host. Bind live variables from a SIM_MODEL document's bindings / population sections."
 }

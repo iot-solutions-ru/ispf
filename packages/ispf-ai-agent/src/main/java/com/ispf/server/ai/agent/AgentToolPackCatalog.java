@@ -294,6 +294,7 @@ public final class AgentToolPackCatalog {
         map.put("sim_map_live_state", ANALYTICS);
         map.put("sim_run_rolling_horizon", ANALYTICS);
         map.put("sim_compare_plan_fact", ANALYTICS);
+        map.put("sim_bind_preview", ANALYTICS);
 
         // security
         map.put("remember_app_memory", SECURITY);

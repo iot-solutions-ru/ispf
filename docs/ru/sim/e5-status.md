@@ -7,33 +7,23 @@
 | Область | Содержимое |
 |---------|------------|
 | **Live-state** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — JSON снимок → `params` и `initState`. |
-| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → снимок. Лабораторная реализация: `SyntheticLiveStateAdapter` (детерминированный feed). Пока **не** через `ServiceLoader` / Spring bean — адаптер создаёт вызывающий код. **Нет** драйверов ERP в `ispf-server`. |
+| **LiveStateAdapter SPI** | `SyntheticLiveStateAdapter` (лаборатория). Платформа: **`TreeLiveStateAdapter`** читает CUSTOM-двойники через **`SimObjectAccess`** (ACL + tenant). **Нет** драйверов ERP в `ispf-server`. |
+| **bindings / population** | Корневые секции sim-model-v1: PlatformRef / OQ / history; population из Object Query (`templateId` опционален); снимок входа в `sim_runs.input_snapshot_json`. |
+| **writeBack (opt-in)** | По умолчанию выкл.; лимит записей; только CUSTOM / MIXIN `sim-forecast-v1` — **никогда DEVICE**. Только текущее время (без будущих ts в history). |
+| **События / jobs** | `runCompleted` / `runFailed` / `forecastDeviation`. `PlatformJobExecutor`; sim jobs через `callForOwnerPath`. |
 | **Completeness** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
-| **Init target** | `initTarget` / `initTargetSuffix` (по умолчанию `.tons`); override `targetSuffix` на store. |
-| **Rolling horizon** | План окон + `WarmStartState`: горизонт DES = `durationMinutes`; перенос `store.*.tons` и `resource.*.capacity`. Синхронные лимиты: макс. **48** окон, **1440** мин/окно, **10080** мин суммарно (сверх → 400). Cancel: `AtomicBoolean` через runner/`SimTwinService.runRollingHorizon(body, cancel)`. |
-| **preferLive / коллизии** | `WarmStartCollisionMode`: **CARRY_WINS** (по умолчанию) или **LIVE_WINS**. REST/agent: `preferLive` или `warmStartCollision`. |
-| **Horizon override** | Перегрузка `Replication#run(..., horizonMinutes)`. |
-| **План/факт** | `PlanFactKpiComparator`, `DefaultStub`; абсолютный допуск по умолчанию **0** (относительный 5%). |
-| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` + ACL. |
-| **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact`. |
-| **Тесты** | `LiveStateMapperTest`, `SyntheticLiveStateAdapterTest`, `RollingHorizonPlanTest` (CARRY_WINS + LIVE_WINS), `PlanFactKpiComparatorTest`, ACL twin. |
-
-## Rolling horizon — честно
-
-| Ожидание | Факт |
-|----------|------|
-| Длительность окна задаёт горизонт DES | **Да** |
-| Состояние конца окна i → окно i+1 | **Да** при `warmStart=true` |
-| Коллизия carry vs live | По умолчанию **CARRY_WINS**; **LIVE_WINS** при `preferLive=true` / `warmStartCollision=LIVE_WINS` |
-| Смещение окна двигает модельное время | **Нет** — каждый прогон с нуля |
-| Синхронизация со сменами MES | **Нет** |
+| **Rolling horizon** | План окон + `WarmStartState`; лимиты 48 / 1440 / 10080. |
+| **preferLive / коллизии** | `CARRY_WINS` (по умолчанию) или `LIVE_WINS`. |
+| **План/факт** | `PlanFactKpiComparator`, `DefaultStub`. |
+| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact`, `/twin/bind-preview` + ACL. |
+| **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact`, **`sim_bind_preview`** (трек UI/agent). |
 
 ## Не заявлено / не сделано
 
 | Тема | Честность |
 |------|-----------|
 | **Адаптеры ERP** | JSON или интеграторский `LiveStateAdapter`; драйверов SAP/1C/MTL в ядре нет. |
-| **Фоновый опрос object-tree** | Нет cron job ISPF. |
+| **Будущие метки в history** | Не заявлено — write-back пишет текущие значения. |
 | **Перенос сущностей/очередей** | Только уровни store и capacity ресурсов. |
 
 ## См. также

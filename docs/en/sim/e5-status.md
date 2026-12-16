@@ -7,15 +7,19 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 | Area | What ships |
 |------|------------|
 | **Live-state connector** | `LiveStateSnapshot`, `LiveStateMapper`, `LiveStateConnector` — object-tree or table snapshot JSON → `params` + store `initState`. Unknown snapshot `format` and blank mapping fields are rejected. |
-| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab impl: `SyntheticLiveStateAdapter` (deterministic seed/tick feed). **Not** registered via `ServiceLoader` / Spring bean yet — callers construct adapters. **No** SAP/1C/MTL drivers in `ispf-server`. |
+| **LiveStateAdapter SPI** | `LiveStateAdapter#pull()` → `LiveStateSnapshot`. Lab: `SyntheticLiveStateAdapter`. Platform: **`TreeLiveStateAdapter`** reads CUSTOM twins via **`SimObjectAccess`** (ACL + tenant isolation). **No** SAP/1C/MTL drivers in `ispf-server`. |
+| **Bindings / population** | sim-model-v1 root `bindings` (PlatformRef / OQ aggregate / history aggregate) and `population` (OQ `from`, stable id = object path, optional `templateId`). Resolved by `SimTwinBindingService`; input snapshot persisted on `sim_runs.input_snapshot_json`. |
+| **Write-back (opt-in)** | `writeBack.enabled` default **false**; capped writes; CUSTOM / `sim-forecast-v1` MIXIN only — **never DEVICE**. Current-time values only (no future historian ts). |
+| **Events / jobs** | `runCompleted` / `runFailed` / `forecastDeviation` via `EventService`. `PlatformJobExecutor` extension; sim jobs use `callForOwnerPath`. |
 | **Completeness report** | `LiveStateMapper#completeness` — `coveragePct`, `bound`, `missing`, `totalBindings`. |
 | **Configurable init target** | Mapper `initTarget` / `initTargetSuffix` (default `.tons`); per-store `targetSuffix` override for `initMapRows`. |
 | **Rolling horizon** | `RollingHorizonPlan` / `RollingHorizonWindow` / `RollingHorizonRunner` + `WarmStartState`. Per-window DES horizon = `durationMinutes`; optional warm-start carries `store.*.tons` and `resource.*.capacity` → next window. Sync caps: max **48** windows, **1440** min/window, **10080** min total (over → 400). Cancel: `AtomicBoolean` plumbed through runner/`SimTwinService.runRollingHorizon(body, cancel)`. |
 | **preferLive / collision mode** | `WarmStartCollisionMode`: **CARRY_WINS** (default) or **LIVE_WINS**. REST/agent: `preferLive` boolean or `warmStartCollision`. Wired through `WarmStartState.mergeOverlay`, `RollingHorizonRunner`, `SimTwinService`, agent schema. |
 | **Horizon override** | `Replication#run(..., Double horizonMinutes)` / `CompiledSimModel#run` overload. |
 | **Plan/fact stub** | `PlanFactKpiComparator` + `DefaultStub`; default absolute tolerance **0** (relative 5%); `docs/en/sim/mes-plan-fact-compare-stub.md`. |
-| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact` via `SimTwinService` + ACL (`modelPath` when present). |
-| **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact` (`AgentSimTwinTools`, analytics pack). |
+| **REST** | `POST /api/v1/sim/twin/map`, `/twin/rolling-horizon`, `/twin/plan-fact`, `/twin/bind-preview` via twin services + ACL (`modelPath` when present). |
+| **Agent tools** | `sim_map_live_state`, `sim_run_rolling_horizon`, `sim_compare_plan_fact`, **`sim_bind_preview`**. |
+| **Console** | Inspector **Simulation** tab (CUSTOM / INSTANCE / SIM_MODEL); model editor Twin tab for bindings/population pickers (en/ru/de/zh). |
 | **Tests** | `LiveStateMapperTest`, `SyntheticLiveStateAdapterTest`, `RollingHorizonPlanTest` (CARRY_WINS + LIVE_WINS), `PlanFactKpiComparatorTest`, `SimControllerAclTest` twin cases. |
 
 ## Rolling horizon — honesty
@@ -33,7 +37,8 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 | Topic | Honesty |
 |-------|---------|
 | **Customer ERP adapters** | Snapshots are caller-supplied JSON or integrator `LiveStateAdapter`s; no SAP/1C/MTL drivers in core. |
-| **Scheduled object-tree pull** | No ISPF cron job; integrators fetch / adapt and call REST/library. |
+| **Scheduled object-tree pull** | Binding resolve runs at `sim_run` job start; no separate cron pull yet. BPMN/schedule triggers reuse `platform_jobs`. |
+| **Future-timestamped forecasts in history** | Not claimed — write-back writes current values only until the historian store is verified for future ts. |
 | **Certified twin accuracy** | Mapping rules are integrator-defined. |
 | **Entity / queue carry** | Warm-start exports store levels + resource capacities only — not in-flight entities. |
 
@@ -62,4 +67,5 @@ REST (auth required; ACL when `modelPath` is set):
 POST /api/v1/sim/twin/map
 POST /api/v1/sim/twin/rolling-horizon   # body may include preferLive / warmStartCollision
 POST /api/v1/sim/twin/plan-fact
+POST /api/v1/sim/twin/bind-preview     # resolve bindings/population against live tree
 ```

@@ -1118,6 +1118,14 @@ public final class AgentToolInputSchemas {
                 req("forecast", "fact"),
                 true
         ));
+        catalog.put("sim_bind_preview", objectSchema(
+                props(
+                        "modelPath", stringProp("Sim-model object path (ACL + Object Query context)"),
+                        "document", objectProp("Optional sim-model-v1 document override (bindings/population)")
+                ),
+                req("modelPath"),
+                true
+        ));
         catalog.put("update_workflow_status", objectSchema(
                 props(
                         "path", stringProp("Object tree path"),

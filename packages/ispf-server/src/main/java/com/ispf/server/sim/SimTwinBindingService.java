@@ -57,6 +57,8 @@ public class SimTwinBindingService {
         ResolvedBindings resolved = resolveBindings(document, modelPath);
         out.put("params", resolved.params());
         out.put("initState", resolved.initState());
+        out.put("init", resolved.initState());
+        out.put("warnings", resolved.warnings());
         List<SimPopulationExpander.MatchedUnit> units = resolvePopulationUnits(document, modelPath);
         Map<String, Object> expanded = SimPopulationExpander.expand(document, units);
         out.put("matchedUnitCount", units.size());

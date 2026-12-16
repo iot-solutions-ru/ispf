@@ -526,6 +526,14 @@ websocketEndpoints:
 websocketMessages: []
 
 mcpTools:
+  # sim_bind_preview is not exempt: ProbeFactory fills modelPath with tenant B; enforceOptionalModelPath
+  # + ObjectAccessService must deny without leaking B. Listed so the matrix inventory covers the new tool.
+  - key: sim_bind_preview
+    kind: filtered
+    reason: >-
+      Read-only bind preview under modelPath ACL (AgentSimTwinTools.enforceOptionalModelPath).
+      TARGETED probes use tenant B modelPath; success is allowed only when the caller's scope
+      already includes that path, and LEAK/MUTATION checks still apply (same bar as other sim_* tools).
   - key: configure_operator_ui
     kind: filtered
     reason: Writes the caller's own operator app; OperatorAppUiService tenant-qualifies the app id.
