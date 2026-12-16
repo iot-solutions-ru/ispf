@@ -1,9 +1,11 @@
 package com.ispf.server.api;
 
 import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimRunSessionRegistry;
 import com.ispf.server.tenant.TenantScopeService;
 import com.ispf.server.tenant.TenantVirtualRootService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,17 +35,20 @@ public class SimController {
     private final SimModelService modelService;
     private final SimExperimentService experimentService;
     private final ObjectAccessService objectAccessService;
+    private final SimRunSessionRegistry sessionRegistry;
     private TenantScopeService tenantScopeService;
     private TenantVirtualRootService tenantVirtualRootService;
 
     public SimController(
             SimModelService modelService,
             SimExperimentService experimentService,
-            ObjectAccessService objectAccessService
+            ObjectAccessService objectAccessService,
+            SimRunSessionRegistry sessionRegistry
     ) {
         this.modelService = modelService;
         this.experimentService = experimentService;
         this.objectAccessService = objectAccessService;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Autowired(required = false)
@@ -167,8 +172,64 @@ public class SimController {
     public Map<String, Object> cancel(@PathVariable UUID runId, Authentication authentication) {
         // Cancel mutates run/job state — require write on the model path (same bar as start).
         requireWriteRun(runId, authentication);
+        sessionRegistry.get(runId).ifPresent(rc -> rc.setPaused(false));
         boolean ok = experimentService.cancelRun(runId);
         return Map.of("runId", runId.toString(), "cancelRequested", ok);
+    }
+
+    @GetMapping("/runs/{runId}/control")
+    public Map<String, Object> getControl(@PathVariable UUID runId, Authentication authentication) {
+        requireReadRun(runId, authentication);
+        return sessionRegistry.statusOrInactive(runId);
+    }
+
+    @PostMapping("/runs/{runId}/pause")
+    public Map<String, Object> pause(@PathVariable UUID runId, Authentication authentication) {
+        requireWriteRun(runId, authentication);
+        RunControl control = requireActiveControl(runId);
+        control.setPaused(true);
+        return sessionRegistry.statusOrInactive(runId);
+    }
+
+    @PostMapping("/runs/{runId}/resume")
+    public Map<String, Object> resume(@PathVariable UUID runId, Authentication authentication) {
+        requireWriteRun(runId, authentication);
+        RunControl control = requireActiveControl(runId);
+        control.setPaused(false);
+        return sessionRegistry.statusOrInactive(runId);
+    }
+
+    @PutMapping("/runs/{runId}/speed")
+    public Map<String, Object> setSpeed(
+            @PathVariable UUID runId,
+            @RequestBody SpeedRequest request,
+            Authentication authentication
+    ) {
+        requireWriteRun(runId, authentication);
+        RunControl control = requireActiveControl(runId);
+        double speed = request != null && request.speed() != null ? request.speed() : 1.0;
+        try {
+            control.setSpeedMultiplier(speed);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+        return sessionRegistry.statusOrInactive(runId);
+    }
+
+    @PutMapping("/runs/{runId}/inspect")
+    public Map<String, Object> setInspect(
+            @PathVariable UUID runId,
+            @RequestBody InspectRequest request,
+            Authentication authentication
+    ) {
+        requireWriteRun(runId, authentication);
+        RunControl control = requireActiveControl(runId);
+        Integer entityId = null;
+        if (request != null && request.entityId() != null) {
+            entityId = request.entityId();
+        }
+        control.setInspectEntityId(entityId);
+        return sessionRegistry.statusOrInactive(runId);
     }
 
     @GetMapping("/runs/{runId}/export.xlsx")
@@ -180,6 +241,11 @@ public class SimController {
                 .contentType(MediaType.parseMediaType(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(bytes);
+    }
+
+    private RunControl requireActiveControl(UUID runId) {
+        return sessionRegistry.get(runId).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.CONFLICT, "Run is not interactively active: " + runId));
     }
 
     private void requireReadRun(UUID runId, Authentication authentication) {
@@ -226,5 +292,11 @@ public class SimController {
             Long seed,
             Boolean async
     ) {
+    }
+
+    public record SpeedRequest(Double speed) {
+    }
+
+    public record InspectRequest(Integer entityId) {
     }
 }

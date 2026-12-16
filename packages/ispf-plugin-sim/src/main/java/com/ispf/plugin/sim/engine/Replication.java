@@ -4,6 +4,10 @@ import com.ispf.plugin.sim.Entity;
 import com.ispf.plugin.sim.EntityManager;
 import com.ispf.plugin.sim.EventCalendar;
 import com.ispf.plugin.sim.EventKinds;
+import com.ispf.plugin.sim.abm.AgentMailbox;
+import com.ispf.plugin.sim.abm.SimMessage;
+import com.ispf.plugin.sim.abm.Statechart;
+import com.ispf.plugin.sim.abm.StatechartRuntime;
 import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.network.SimNetwork;
@@ -55,10 +59,12 @@ public final class Replication {
         EntityManager entities = new EntityManager();
         SimStatistics stats = new SimStatistics();
         List<Map<String, Object>> zoneTrace = new ArrayList<>();
+        List<Map<String, Object>> poseTrace = new ArrayList<>();
         List<Map<String, Object>> entityPassports = new ArrayList<>();
         WeatherMarkov weather = model.newWeather();
         Map<String, Set<Integer>> waitersBySignal = new HashMap<>();
         Map<String, Deque<Integer>> combineQueues = new HashMap<>();
+        Map<Integer, StatechartRuntime> statecharts = new HashMap<>();
 
         Map<String, ResourcePool> pools = new HashMap<>();
         for (var e : model.resourceCapacities().entrySet()) {
@@ -104,13 +110,20 @@ public final class Replication {
         // Zone playback on by default (acceptance / Excel). Disable with outputs.zoneTrace=false for microbench.
         boolean traceZones = !Boolean.FALSE.equals(model.outputs().get("zoneTrace"))
                 && !"false".equalsIgnoreCase(String.valueOf(model.outputs().getOrDefault("zoneTrace", "true")));
+        // Pose / path animation: on when networks exist unless outputs.poseTrace=false; or force with poseTrace=true.
+        boolean tracePoses = Boolean.TRUE.equals(model.outputs().get("poseTrace"))
+                || "true".equalsIgnoreCase(String.valueOf(model.outputs().getOrDefault("poseTrace", "")))
+                || (!networks.isEmpty()
+                && !Boolean.FALSE.equals(model.outputs().get("poseTrace"))
+                && !"false".equalsIgnoreCase(String.valueOf(model.outputs().getOrDefault("poseTrace", "true"))));
         ResourcePool[] poolArr = pools.values().toArray(ResourcePool[]::new);
         long now = 0L;
         long lastWeatherTick = 0L;
         boolean warmupCleared = model.warmupTicks() <= 0;
         EventCalendar.Event ev = new EventCalendar.Event();
         Ctx ctx = new Ctx(calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
-                zoneTrace, entityPassports, waitersBySignal, combineQueues, weather, effective, traceZones);
+                zoneTrace, poseTrace, entityPassports, waitersBySignal, combineQueues, weather, effective, traceZones,
+                tracePoses, statecharts, runControl);
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
@@ -131,6 +144,8 @@ public final class Replication {
         while (!calendar.isEmpty() && !cancelled.get()) {
             if (runControl != null) {
                 runControl.awaitBetweenEvents(cancelled);
+                runControl.paceWallClock(1L);
+                publishLiveControl(ctx, now, runControl);
             }
             if (cancelled.get()) {
                 break;
@@ -142,6 +157,7 @@ public final class Replication {
                 break;
             }
             now = ev.tick;
+            ctx.now = now;
             if (hasWeather) {
                 while (now - lastWeatherTick >= weatherStep) {
                     weather.step(rng.stream("weather"));
@@ -206,6 +222,10 @@ public final class Replication {
         int zoneCap = Math.min(zoneTrace.size(), 5_000);
         entityStats.put("zoneTrace", List.copyOf(zoneTrace.subList(0, zoneCap)));
         entityStats.put("zoneTraceTruncated", zoneTrace.size() > zoneCap);
+        int poseCap = Math.min(poseTrace.size(), 10_000);
+        entityStats.put("poseTrace", List.copyOf(poseTrace.subList(0, poseCap)));
+        entityStats.put("poseTraceTruncated", poseTrace.size() > poseCap);
+        entityStats.put("animationFrames", buildAnimationFrames(poseTrace, 500));
         if (weather != null) {
             entityStats.put("weather.final", weather.state());
         }
@@ -378,6 +398,7 @@ public final class Replication {
                 }
             }
         }
+        attachStatechart(entity, agent, ctx, now);
         if (entity.get("tons") == null) {
             entity.set("tons", ctx.params.getOrDefault("defaultTons", 70.0));
         }
@@ -448,6 +469,7 @@ public final class Replication {
         CompiledSimModel.BlockDef block = model.blocks().get(idx);
         entity.setCurrentBlockId(blockId);
         recordZone(ctx, now, entity, zoneOf(block), "enter");
+        deliverStatechartMessage(block, entity, ctx, now);
 
         switch (block.type()) {
             case "Sink", "Exit" -> disposeWithPassport(entity, block, ctx, now);
@@ -1232,6 +1254,7 @@ public final class Replication {
         List<String> path = net.shortestPath(block.fromNode(), block.toNode());
         entity.set("movePath", String.join(",", path));
         entity.set("movePathIdx", 0);
+        recordPoseAtNode(ctx, now, entity, net, block.fromNode(), "move_start");
         advanceSegment(block, entity, idx, ctx, net, now);
     }
 
@@ -1257,6 +1280,7 @@ public final class Replication {
             return;
         }
         entity.set("currentSegment", segId);
+        recordPoseAtNode(ctx, now, entity, net, seg.from, "segment_enter");
         double ticksPerSecond = model.ticksPerMinute() / 60.0;
         long travel = net.travelTicks(segId, Math.max(1e-9, ticksPerSecond));
         ctx.calendar.schedule(now + Math.max(1L, travel), EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
@@ -1274,6 +1298,7 @@ public final class Replication {
             SimNetwork.Segment seg = net.segment(String.valueOf(segObj));
             if (seg != null) {
                 seg.leave();
+                recordPoseAtNode(ctx, now, entity, net, seg.to, "segment_arrive");
             }
         }
         int pathIdx = entity.get("movePathIdx") instanceof Number n ? n.intValue() : 0;
@@ -1288,6 +1313,9 @@ public final class Replication {
         entity.set("movePath", null);
         entity.set("movePathIdx", 0);
         entity.set("currentSegment", null);
+        if (net != null) {
+            recordPoseAtNode(ctx, now, entity, net, block.toNode(), "move_end");
+        }
         if ("Transporter".equals(block.type()) || "MoveTo".equals(block.type())) {
             // Release only resources seized by this move block — not prior Seize holdings.
             releaseMoveHeld(entity, ctx, now);
@@ -1502,6 +1530,186 @@ public final class Replication {
         recordZone(ctx.zoneTrace, now, entity, zone, action);
     }
 
+    private void attachStatechart(Entity entity, String agentType, Ctx ctx, long now) {
+        String chartId = model.agentStatecharts().get(agentType);
+        if (chartId == null) {
+            return;
+        }
+        Statechart chart = model.statecharts().get(chartId);
+        if (chart == null) {
+            return;
+        }
+        StatechartRuntime rt = new StatechartRuntime(chart, new AgentMailbox(), guard ->
+                evaluateStatechartGuard(guard, entity, ctx));
+        ctx.statecharts.put(entity.id(), rt);
+        if (rt.stepSpontaneous()) {
+            ctx.stats.increment("statechart.transitions");
+        }
+        entity.set("statechart", chartId);
+        entity.set("statechart.state", rt.currentState());
+    }
+
+    private void deliverStatechartMessage(
+            CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now
+    ) {
+        StatechartRuntime rt = ctx.statecharts.get(entity.id());
+        if (rt == null) {
+            return;
+        }
+        Object msg = block.raw().get("deliverMessage");
+        if (msg == null) {
+            msg = block.raw().get("postMessage");
+        }
+        if (msg != null) {
+            String type = String.valueOf(msg);
+            if (!type.isBlank() && !"null".equals(type)) {
+                if (rt.onMessage(SimMessage.of(type))) {
+                    ctx.stats.increment("statechart.transitions");
+                }
+            }
+        } else if (rt.stepSpontaneous()) {
+            ctx.stats.increment("statechart.transitions");
+        }
+        entity.set("statechart.state", rt.currentState());
+    }
+
+    private boolean evaluateStatechartGuard(String guard, Entity entity, Ctx ctx) {
+        if (guard == null || guard.isBlank()) {
+            return true;
+        }
+        try {
+            Object out = evalCel(guard, entity, ctx, ctx.now);
+            if (out instanceof Boolean b) {
+                return b;
+            }
+            if (out == null) {
+                return false;
+            }
+            String s = String.valueOf(out);
+            return !"false".equalsIgnoreCase(s) && !"0".equals(s) && !s.isBlank();
+        } catch (Exception ignored) {
+            Object attr = entity.get(guard);
+            if (attr instanceof Boolean b) {
+                return b;
+            }
+            return attr != null && !"false".equalsIgnoreCase(String.valueOf(attr));
+        }
+    }
+
+    private void recordPoseAtNode(
+            Ctx ctx, long now, Entity entity, SimNetwork net, String nodeId, String action
+    ) {
+        if (!ctx.tracePoses || net == null || nodeId == null || nodeId.isBlank()) {
+            return;
+        }
+        if (ctx.poseTrace.size() > 50_000) {
+            return;
+        }
+        SimNetwork.Node node = net.node(nodeId);
+        if (node == null) {
+            return;
+        }
+        Map<String, Object> row = new LinkedHashMap<>(10);
+        row.put("t", now);
+        row.put("entityId", entity.id());
+        row.put("type", entity.typeId());
+        row.put("x", node.x);
+        row.put("y", node.y);
+        row.put("node", nodeId);
+        row.put("action", action);
+        Object seg = entity.get("currentSegment");
+        if (seg != null) {
+            row.put("segment", String.valueOf(seg));
+        }
+        ctx.poseTrace.add(row);
+        entity.set("pose.x", node.x);
+        entity.set("pose.y", node.y);
+        entity.set("pose.node", nodeId);
+    }
+
+    private static List<Map<String, Object>> buildAnimationFrames(
+            List<Map<String, Object>> poseTrace, int maxFrames
+    ) {
+        if (poseTrace.isEmpty() || maxFrames <= 0) {
+            return List.of();
+        }
+        Map<Long, Map<Integer, Map<String, Object>>> byTick = new LinkedHashMap<>();
+        for (Map<String, Object> row : poseTrace) {
+            long t = row.get("t") instanceof Number n ? n.longValue() : 0L;
+            int eid = row.get("entityId") instanceof Number n ? n.intValue() : -1;
+            byTick.computeIfAbsent(t, k -> new LinkedHashMap<>()).put(eid, row);
+        }
+        List<Long> ticks = new ArrayList<>(byTick.keySet());
+        if (ticks.size() > maxFrames) {
+            List<Long> sampled = new ArrayList<>(maxFrames);
+            double step = (double) (ticks.size() - 1) / (maxFrames - 1);
+            for (int i = 0; i < maxFrames; i++) {
+                sampled.add(ticks.get((int) Math.round(i * step)));
+            }
+            ticks = sampled;
+        }
+        List<Map<String, Object>> frames = new ArrayList<>(ticks.size());
+        for (Long t : ticks) {
+            Map<String, Object> frame = new LinkedHashMap<>();
+            frame.put("t", t);
+            List<Map<String, Object>> entities = new ArrayList<>();
+            for (Map<String, Object> row : byTick.get(t).values()) {
+                Map<String, Object> e = new LinkedHashMap<>();
+                e.put("id", row.get("entityId"));
+                e.put("x", row.get("x"));
+                e.put("y", row.get("y"));
+                e.put("type", row.get("type"));
+                entities.add(e);
+            }
+            frame.put("entities", entities);
+            frames.add(frame);
+        }
+        return frames;
+    }
+
+    private void publishLiveControl(Ctx ctx, long now, RunControl runControl) {
+        List<Map<String, Object>> entities = new ArrayList<>();
+        for (Entity e : ctx.entities.liveSnapshot()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", e.id());
+            row.put("type", e.typeId());
+            row.put("block", e.currentBlockId());
+            row.put("state", e.get("statechart.state"));
+            Object x = e.get("pose.x");
+            Object y = e.get("pose.y");
+            if (x instanceof Number nx) {
+                row.put("x", nx.doubleValue());
+            }
+            if (y instanceof Number ny) {
+                row.put("y", ny.doubleValue());
+            }
+            entities.add(row);
+        }
+        Map<String, Object> poses = new LinkedHashMap<>();
+        poses.put("t", now);
+        poses.put("entities", entities);
+        runControl.publishPoses(poses);
+
+        Integer inspectId = runControl.inspectEntityId();
+        if (inspectId == null) {
+            runControl.publishInspect(Map.of());
+            return;
+        }
+        Entity target = ctx.entities.get(inspectId);
+        if (target == null || target.isDisposed()) {
+            runControl.publishInspect(Map.of("entityId", inspectId, "missing", true));
+            return;
+        }
+        Map<String, Object> snap = new LinkedHashMap<>();
+        snap.put("entityId", target.id());
+        snap.put("type", target.typeId());
+        snap.put("block", target.currentBlockId());
+        snap.put("state", target.get("statechart.state"));
+        snap.put("t", now);
+        snap.put("attrs", new LinkedHashMap<>(target.attrs()));
+        runControl.publishInspect(snap);
+    }
+
     private void updateInSystem(Ctx ctx, long now) {
         ctx.stats.timeWeighted("inSystem").setLevel(now, ctx.entities.liveCount());
     }
@@ -1543,12 +1751,17 @@ public final class Replication {
         final Map<String, Deque<Integer>> blockQueues;
         final Map<String, SimNetwork> networks;
         final List<Map<String, Object>> zoneTrace;
+        final List<Map<String, Object>> poseTrace;
         final List<Map<String, Object>> entityPassports;
         final Map<String, Set<Integer>> waitersBySignal;
         final Map<String, Deque<Integer>> combineQueues;
         final WeatherMarkov weather;
         final Map<String, Double> params;
         final boolean traceZones;
+        final boolean tracePoses;
+        final Map<Integer, StatechartRuntime> statecharts;
+        final RunControl runControl;
+        long now;
 
         Ctx(
                 EventCalendar calendar,
@@ -1561,12 +1774,16 @@ public final class Replication {
                 Map<String, Deque<Integer>> blockQueues,
                 Map<String, SimNetwork> networks,
                 List<Map<String, Object>> zoneTrace,
+                List<Map<String, Object>> poseTrace,
                 List<Map<String, Object>> entityPassports,
                 Map<String, Set<Integer>> waitersBySignal,
                 Map<String, Deque<Integer>> combineQueues,
                 WeatherMarkov weather,
                 Map<String, Double> params,
-                boolean traceZones
+                boolean traceZones,
+                boolean tracePoses,
+                Map<Integer, StatechartRuntime> statecharts,
+                RunControl runControl
         ) {
             this.calendar = calendar;
             this.entities = entities;
@@ -1578,12 +1795,16 @@ public final class Replication {
             this.blockQueues = blockQueues;
             this.networks = networks;
             this.zoneTrace = zoneTrace;
+            this.poseTrace = poseTrace;
             this.entityPassports = entityPassports;
             this.waitersBySignal = waitersBySignal;
             this.combineQueues = combineQueues;
             this.weather = weather;
             this.params = params;
             this.traceZones = traceZones;
+            this.tracePoses = tracePoses;
+            this.statecharts = statecharts;
+            this.runControl = runControl;
         }
     }
 }

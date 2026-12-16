@@ -4,6 +4,7 @@ import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.platform.PlatformJobService;
@@ -117,9 +118,19 @@ public class SimExperimentService {
     }
 
     public SimResults runInline(String modelPath, Map<String, Double> params, long seed, AtomicBoolean cancel) {
+        return runInline(modelPath, params, seed, cancel, null);
+    }
+
+    public SimResults runInline(
+            String modelPath,
+            Map<String, Double> params,
+            long seed,
+            AtomicBoolean cancel,
+            RunControl runControl
+    ) {
         CompiledSimModel compiled = modelService.compilePath(modelPath);
         // init.map is compiled into the model; callers may still pass run-time overrides via a future API.
-        return compiled.run(seed, params, Map.of(), cancel);
+        return compiled.run(seed, params, Map.of(), cancel, runControl);
     }
 
     @Transactional

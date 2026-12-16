@@ -1,36 +1,35 @@
-# ISPF Sim E2 — foundation status (honest)
+# ISPF Sim E2 — product status (honest)
 
 E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Java in `ispf-server`.
 
-## Implemented in this foundation
+## Works now (in-repo product criteria)
 
 | Area | What ships |
 |------|------------|
-| **Schema** | `sim-model-v1` optional `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + validator allow-list). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` with unit tests (message transition, guard defer, unmatched drop, spontaneous non-consume). Deferred mailbox head (type matched, guard failed) blocks later messages until the guard passes — intentional E2 semantics. |
-| **Run controls (engine)** | `RunControl` pause **between** events; cancel exits a paused await; tests assert `resultsHash` unchanged with speed=1 and pause/resume at boundaries. |
-| **@ispf/sim-viz** | Flow round-trip (`fromSimModel` / `toSimModel`, preserves non-string `next` on layout drag), `SimCanvas2D`, `SimViewer3D` stub, vitest. |
-| **Web console** | `SimModelEditorPanel` tabs: JSON / Flow (`SimFlowEditor` + cytoscape) / Run (local pause/speed/inspect stubs; button labels are actions). |
+| **Flow ↔ JSON** | `@ispf/sim-viz` round-trip keeps empty structural diff (`id`/`block`/`next`); Flow tab palette adds `KNOWN_BLOCKS` types; layout drag preserves non-string `next`. |
+| **ABM v1 in DES** | `statecharts{}` compiled into `CompiledSimModel`; agents bind via `statechart` id; `Replication` attaches `StatechartRuntime` on create, steps on block `deliverMessage` / `postMessage` (and spontaneous). |
+| **Networks** | `SimNetwork` Dijkstra + occupancy; JSON Schema for `nodes`/`segments`; path cache on `shortestPath`; unit tests. |
+| **2D Run** | MoveTo/Transporter emit `poseTrace` + downsampled `animationFrames` into `entity_stats`; Run tab draws them with `SimCanvas2D` (live poses while job active, post-run playback). |
+| **3D beta** | `SimViewer3D` uses three.js WebGL (spheres); labeled **beta**; jsdom may report `beta-no-webgl`. **No 30fps claim in CI.** |
+| **Interactive run** | `SimRunJobExecutor` registers `RunControl` per active run; REST `GET/POST/PUT /api/v1/sim/runs/{id}/control\|pause\|resume\|speed\|inspect` (ACL: read for control status, write for mutate — same pattern as cancel). Run tab calls those APIs. |
 
-## Not claimed / not done
+## Still expert / lab (not auto-closed)
 
 | Criterion | Honesty |
 |-----------|---------|
 | **Analyst ≤1h** | Expert-assisted onboarding is **not** auto-closed; no certification gate in this slice. |
-| **NMTP per-wagon animation** | Not claimed until telemetry + viz are wired end-to-end. |
-| **2D 2000 entities @ 30fps** | `measureFps` exists; jsdom/CI does **not** prove 30fps on real canvas. |
-| **3D 500 entities @ 30fps** | `SimViewer3D` is a **beta stub** without WebGL. |
-| **Live interactive DES from UI** | Run tab controls are **local React state** only; REST/WebSocket stepping not wired. |
-| **Statecharts in DES loop** | ABM runtime is library + tests; not yet bound to `Replication` entity types. |
-| **CEL/expression guards on statecharts** | Guards are string predicates in tests; expression engine binding is future work. |
-| **paceWallClock / InteractiveClock** | Present for E3 interactive viewers; **not** called by the E2 DES event loop. |
+| **GPU 30fps (2D 2000 / 3D 500)** | Libraries and viewers exist; CI/jsdom does **not** prove real-display 30fps. |
+| **NMTP per-wagon** | Pose/animation frames are **synthetic network node coordinates** from MoveTo — not claimed as port telemetry wagon animation. |
+| **CEL-rich statechart guards** | Guards evaluate via CEL when possible, else entity attribute truthiness; full expression UX is still lab. |
+| **WebSocket live stream** | Interactive inspect/poses poll REST `/control`; no dedicated WS channel yet. |
 
 ## CI coverage
 
 | Suite | Where |
 |-------|--------|
-| `@ispf/sim-viz` vitest | `CI (pr-fast)` → `web-console` job when `apps/web-console/**` or `packages/ispf-sim-viz/**` change (`npm ci` + `npm test` in the package). |
-| ABM + `RunControl` | Backend `:packages:ispf-plugin-sim:test` via `packages/ispf-plugin-*/**` path filter. |
+| `@ispf/sim-viz` vitest | `CI (pr-fast)` → `web-console` job when `apps/web-console/**` or `packages/ispf-sim-viz/**` change. |
+| ABM + `RunControl` + networks + statechart bind | `:packages:ispf-plugin-sim:test` |
+| Sim REST ACL (incl. pause/resume/speed/inspect) | `:packages:ispf-server:test` → `SimControllerAclTest` |
 
 ## Related docs
 

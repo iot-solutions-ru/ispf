@@ -1,5 +1,6 @@
 package com.ispf.server.sim;
 
+import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.server.platform.PlatformJobService;
 import org.springframework.stereotype.Component;
@@ -14,10 +15,16 @@ public class SimRunJobExecutor {
 
     private final SimExperimentService experimentService;
     private final PlatformJobService jobService;
+    private final SimRunSessionRegistry sessionRegistry;
 
-    public SimRunJobExecutor(SimExperimentService experimentService, PlatformJobService jobService) {
+    public SimRunJobExecutor(
+            SimExperimentService experimentService,
+            PlatformJobService jobService,
+            SimRunSessionRegistry sessionRegistry
+    ) {
         this.experimentService = experimentService;
         this.jobService = jobService;
+        this.sessionRegistry = sessionRegistry;
     }
 
     public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
@@ -26,6 +33,7 @@ public class SimRunJobExecutor {
         long seed = ((Number) job.payload().getOrDefault("seed", 1L)).longValue();
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
         AtomicBoolean cancel = new AtomicBoolean(false);
+        RunControl runControl = new RunControl();
 
         // Honour cancel requested before the engine starts (QUEUED → cancel without running).
         if (jobService.isCancelRequested(job.jobId())) {
@@ -42,6 +50,7 @@ public class SimRunJobExecutor {
         experimentService.publishHubProgress(modelPath, 1, "running");
         jobService.updateProgress(job.jobId(), 1, "running");
         jobService.heartbeat(job.jobId());
+        sessionRegistry.register(runId, runControl);
 
         Thread watchdog = new Thread(() -> {
             while (!cancel.get()) {
@@ -54,6 +63,7 @@ public class SimRunJobExecutor {
                 try {
                     if (jobService.isCancelRequested(job.jobId())) {
                         cancel.set(true);
+                        runControl.setPaused(false);
                         return;
                     }
                     jobService.heartbeat(job.jobId());
@@ -66,7 +76,7 @@ public class SimRunJobExecutor {
         watchdog.start();
 
         try {
-            SimResults results = experimentService.runInline(modelPath, params, seed, cancel);
+            SimResults results = experimentService.runInline(modelPath, params, seed, cancel, runControl);
             if (cancel.get() || jobService.isCancelRequested(job.jobId())) {
                 jobService.cancelJob(job.jobId(), "cancelled by request");
                 experimentService.completeRun(runId, job.jobId(), null, "cancelled");
@@ -91,6 +101,8 @@ public class SimRunJobExecutor {
             throw ex;
         } finally {
             cancel.set(true);
+            runControl.setPaused(false);
+            sessionRegistry.unregister(runId);
             watchdog.interrupt();
         }
     }

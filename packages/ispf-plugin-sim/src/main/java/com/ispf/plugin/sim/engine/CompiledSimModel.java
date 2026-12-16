@@ -1,6 +1,7 @@
 package com.ispf.plugin.sim.engine;
 
 import com.ispf.expression.ExpressionEngine;
+import com.ispf.plugin.sim.abm.Statechart;
 import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.network.SimNetwork;
@@ -36,6 +37,10 @@ public final class CompiledSimModel {
     private final Map<String, Double> defaultParams;
     /** agentType -> default attribute values applied at Source create. */
     private final Map<String, Map<String, Object>> agentDefaults;
+    /** agentType -> statechart id from agents[].statechart. */
+    private final Map<String, String> agentStatecharts;
+    /** Named statecharts compiled from document statecharts{}. */
+    private final Map<String, Statechart> statecharts;
     /** Initial store levels compiled from init.map (storeId -> tons). */
     private final Map<String, Double> initStoreTons;
     private final Map<String, Object> outputs;
@@ -59,6 +64,8 @@ public final class CompiledSimModel {
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
             Map<String, Map<String, Object>> agentDefaults,
+            Map<String, String> agentStatecharts,
+            Map<String, Statechart> statecharts,
             Map<String, Double> initStoreTons,
             Map<String, Object> outputs,
             Supplier<WeatherMarkov> weatherFactory,
@@ -84,6 +91,8 @@ public final class CompiledSimModel {
         this.networks = Map.copyOf(networks);
         this.defaultParams = Map.copyOf(defaultParams);
         this.agentDefaults = agentDefaults == null ? Map.of() : copyAgentDefaults(agentDefaults);
+        this.agentStatecharts = agentStatecharts == null ? Map.of() : Map.copyOf(agentStatecharts);
+        this.statecharts = statecharts == null ? Map.of() : Map.copyOf(statecharts);
         this.initStoreTons = initStoreTons == null ? Map.of() : Map.copyOf(initStoreTons);
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
         this.weatherFactory = weatherFactory;
@@ -160,6 +169,14 @@ public final class CompiledSimModel {
 
     public Map<String, Map<String, Object>> agentDefaults() {
         return agentDefaults;
+    }
+
+    public Map<String, String> agentStatecharts() {
+        return agentStatecharts;
+    }
+
+    public Map<String, Statechart> statecharts() {
+        return statecharts;
     }
 
     public Map<String, Double> initStoreTons() {

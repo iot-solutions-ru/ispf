@@ -29,8 +29,72 @@
     "inputs": { "type": "object" },
     "distributions": { "type": "object" },
     "resources": { "type": "array" },
-    "agents": { "type": "array" },
-    "networks": { "type": "object" },
+    "agents": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "statechart": { "type": "string", "minLength": 1 },
+              "defaults": { "type": "object", "additionalProperties": true }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "statechart": { "type": "string", "minLength": 1 },
+              "defaults": { "type": "object", "additionalProperties": true }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "networks": {
+      "type": "object",
+      "description": "Named directed graphs for MoveTo / Transporter.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "x": { "type": "number" },
+                "y": { "type": "number" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "from", "to"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "from": { "type": "string", "minLength": 1 },
+                "to": { "type": "string", "minLength": 1 },
+                "lengthM": { "type": "number", "minimum": 0 },
+                "speedMps": { "type": "number", "exclusiveMinimum": 0 },
+                "capacity": { "type": "integer", "minimum": 1 }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
     "calendars": { "type": "object" },
     "weather": { "type": "object" },
     "flow": {

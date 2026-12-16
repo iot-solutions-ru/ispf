@@ -1,4 +1,10 @@
-import type { SimModelFlowSlice } from "@ispf/sim-viz";
+import {
+  SimCanvas2D,
+  SimViewer3D,
+  framesFromEntityStats,
+  scaleEntitiesToCanvas,
+  type SimModelFlowSlice,
+} from "@ispf/sim-viz";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
@@ -96,7 +102,17 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [runPaused, setRunPaused] = useState(false);
   const [runSpeed, setRunSpeed] = useState(1);
   const [inspectEntityId, setInspectEntityId] = useState("");
+  const [activeRunId, setActiveRunId] = useState<string>("");
+  const [controlStatus, setControlStatus] = useState<Record<string, unknown> | null>(null);
+  const [poseFrames, setPoseFrames] = useState<
+    Array<{ t: number; entities: Array<{ id: number | string; x: number; y: number; type?: string }> }>
+  >([]);
+  const [poseFrameIndex, setPoseFrameIndex] = useState(0);
   const pollAbort = useRef<AbortController | null>(null);
+  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
+  const viewer3dRef = useRef<HTMLDivElement | null>(null);
+  const simCanvasRef = useRef<SimCanvas2D | null>(null);
+  const simViewer3dRef = useRef<SimViewer3D | null>(null);
 
   const applyScenariosFromText = useCallback((documentText: string) => {
     const next = parseScenariosFromDocument(documentText);
@@ -196,18 +212,23 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     throw new Error("run poll timeout");
   }
 
-  function extractZoneTrace(finalRow: Record<string, unknown>): Array<Record<string, unknown>> {
+  function parseEntityStats(finalRow: Record<string, unknown>): Record<string, unknown> | null {
     const raw = finalRow.entity_stats_json ?? finalRow.entityStats ?? finalRow.entity_stats;
-    let stats: Record<string, unknown> | null = null;
     if (typeof raw === "string") {
       try {
-        stats = JSON.parse(raw) as Record<string, unknown>;
+        return JSON.parse(raw) as Record<string, unknown>;
       } catch {
-        stats = null;
+        return null;
       }
-    } else if (raw && typeof raw === "object") {
-      stats = raw as Record<string, unknown>;
     }
+    if (raw && typeof raw === "object") {
+      return raw as Record<string, unknown>;
+    }
+    return null;
+  }
+
+  function extractZoneTrace(finalRow: Record<string, unknown>): Array<Record<string, unknown>> {
+    const stats = parseEntityStats(finalRow);
     const zt = stats?.zoneTrace;
     if (!Array.isArray(zt)) {
       return [];
@@ -215,11 +236,147 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     return zt.filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
   }
 
+  async function pushRunControl(
+    runId: string,
+    action: "pause" | "resume" | "speed" | "inspect",
+    body?: Record<string, unknown>,
+  ) {
+    if (!runId) {
+      setStatus(t("sim.editor.needRun"));
+      return;
+    }
+    try {
+      let res: Record<string, unknown>;
+      if (action === "pause" || action === "resume") {
+        res = await request(`/api/v1/sim/runs/${runId}/${action}`, { method: "POST" });
+      } else if (action === "speed") {
+        res = await request(`/api/v1/sim/runs/${runId}/speed`, {
+          method: "PUT",
+          body: JSON.stringify(body ?? { speed: runSpeed }),
+        });
+      } else {
+        const entityId = inspectEntityId.trim() ? Number(inspectEntityId) : null;
+        res = await request(`/api/v1/sim/runs/${runId}/inspect`, {
+          method: "PUT",
+          body: JSON.stringify({ entityId: Number.isFinite(entityId as number) ? entityId : null }),
+        });
+      }
+      setControlStatus(res);
+      if (typeof res.paused === "boolean") {
+        setRunPaused(res.paused);
+      }
+      if (typeof res.speed === "number") {
+        setRunSpeed(res.speed);
+      }
+      setStatus(t("sim.editor.controlUpdated", { active: String(res.active ?? false) }));
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  useEffect(() => {
+    if (!activeRunId || activeTab !== "run") {
+      return;
+    }
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const res = await request<Record<string, unknown>>(`/api/v1/sim/runs/${activeRunId}/control`);
+        if (cancelled) return;
+        setControlStatus(res);
+        if (typeof res.paused === "boolean") {
+          setRunPaused(res.paused);
+        }
+        const poses = res.poses;
+        if (poses && typeof poses === "object") {
+          const entities = (poses as { entities?: unknown }).entities;
+          if (Array.isArray(entities) && entities.length > 0) {
+            const frame = {
+              t: Number((poses as { t?: unknown }).t ?? 0),
+              entities: entities.filter(
+                (e): e is { id: number | string; x: number; y: number; type?: string } =>
+                  !!e &&
+                  typeof e === "object" &&
+                  typeof (e as { x?: unknown }).x === "number" &&
+                  typeof (e as { y?: unknown }).y === "number",
+              ),
+            };
+            if (frame.entities.length > 0) {
+              setPoseFrames((prev) => {
+                const next = prev.length > 0 ? [...prev.slice(-200), frame] : [frame];
+                setPoseFrameIndex(next.length - 1);
+                return next;
+              });
+            }
+          }
+        }
+        if (res.active === false) {
+          return;
+        }
+      } catch {
+        // ignore transient poll errors while job finishes
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 750);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [activeRunId, activeTab]);
+
+  useEffect(() => {
+    const canvas = canvas2dRef.current;
+    if (!canvas) return;
+    if (!simCanvasRef.current) {
+      try {
+        simCanvasRef.current = new SimCanvas2D(canvas);
+      } catch {
+        return;
+      }
+    }
+    const frame = poseFrames[Math.min(poseFrameIndex, Math.max(0, poseFrames.length - 1))];
+    if (!frame) {
+      simCanvasRef.current.setEntities([]);
+      return;
+    }
+    const scaled = scaleEntitiesToCanvas(frame.entities, canvas.width, canvas.height);
+    simCanvasRef.current.setEntities(scaled);
+  }, [poseFrames, poseFrameIndex]);
+
+  useEffect(() => {
+    const host = viewer3dRef.current;
+    if (!host) return;
+    if (!simViewer3dRef.current) {
+      const viewer = new SimViewer3D();
+      viewer.create(host);
+      simViewer3dRef.current = viewer;
+    }
+    const frame = poseFrames[Math.min(poseFrameIndex, Math.max(0, poseFrames.length - 1))];
+    simViewer3dRef.current.setEntities(
+      (frame?.entities ?? []).map((e) => ({ id: e.id, x: e.x, y: e.y, z: 0 })),
+    );
+    return () => {
+      // keep viewer across frames; dispose on unmount only via separate effect
+    };
+  }, [poseFrames, poseFrameIndex]);
+
+  useEffect(() => {
+    return () => {
+      simViewer3dRef.current?.dispose();
+      simViewer3dRef.current = null;
+      simCanvasRef.current = null;
+    };
+  }, []);
+
   async function runQueued() {
     setBusy(true);
     setZonePreview("");
     setZoneRows([]);
     setZoneIndex(0);
+    setPoseFrames([]);
+    setPoseFrameIndex(0);
+    setControlStatus(null);
     try {
       const document = JSON.parse(text) as Record<string, unknown>;
       await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`, {
@@ -236,6 +393,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         }),
       });
       const runId = String(res.runId ?? "");
+      setActiveRunId(runId);
+      setActiveTab("run");
       setRunResult(JSON.stringify(res, null, 2));
       setStatus(t("sim.editor.queued", { status: String(res.status ?? ""), runId }));
       if (runId) {
@@ -246,6 +405,9 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         const rows = extractZoneTrace(finalRow);
         setZoneRows(rows);
         setZoneIndex(0);
+        const frames = framesFromEntityStats(parseEntityStats(finalRow));
+        setPoseFrames(frames);
+        setPoseFrameIndex(0);
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
@@ -381,9 +543,13 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         </div>
       ) : null}
       {activeTab === "run" ? (
-        <div style={{ flex: 1, border: "1px solid #ddd", padding: 12, fontSize: 13 }}>
+        <div style={{ flex: 1, border: "1px solid #ddd", padding: 12, fontSize: 13, overflow: "auto" }}>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" onClick={() => setRunPaused((p) => !p)}>
+            <button
+              type="button"
+              disabled={!activeRunId}
+              onClick={() => void pushRunControl(activeRunId, runPaused ? "resume" : "pause")}
+            >
               {runPaused ? t("sim.editor.runResume") : t("sim.editor.runPause")}
             </button>
             <label>
@@ -398,19 +564,75 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
                 style={{ width: 64 }}
               />
             </label>
+            <button
+              type="button"
+              disabled={!activeRunId}
+              onClick={() => void pushRunControl(activeRunId, "speed", { speed: runSpeed })}
+            >
+              {t("sim.editor.applySpeed")}
+            </button>
             <label>
               {t("sim.editor.inspectEntity")}{" "}
               <input
                 value={inspectEntityId}
                 onChange={(e) => setInspectEntityId(e.target.value)}
-                placeholder="entity-1"
-                style={{ width: 120 }}
+                placeholder="1"
+                style={{ width: 80 }}
               />
             </label>
+            <button
+              type="button"
+              disabled={!activeRunId}
+              onClick={() => void pushRunControl(activeRunId, "inspect")}
+            >
+              {t("sim.editor.applyInspect")}
+            </button>
+            <span style={{ color: "#666" }}>
+              runId={activeRunId || "—"} · frames={poseFrames.length}
+            </span>
           </div>
-          <p style={{ color: "#666", marginTop: 12 }}>{t("sim.editor.runStubHint")}</p>
-          <pre style={{ background: "#f6f6f6", padding: 8, marginTop: 8 }}>
-            {JSON.stringify({ paused: runPaused, speed: runSpeed, inspectEntityId: inspectEntityId || null }, null, 2)}
+          <p style={{ color: "#666", marginTop: 12 }}>{t("sim.editor.runControlHint")}</p>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
+            <canvas ref={canvas2dRef} width={420} height={240} style={{ border: "1px solid #ccc", background: "#1a1a2e" }} />
+            <div
+              ref={viewer3dRef}
+              style={{ width: 320, height: 240, border: "1px solid #ccc", background: "#0f172a" }}
+              title="3D beta"
+            />
+          </div>
+          {poseFrames.length > 0 ? (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+              <strong>{t("sim.editor.posePlayback")}</strong>
+              <button
+                type="button"
+                disabled={poseFrameIndex <= 0}
+                onClick={() => setPoseFrameIndex((i) => Math.max(0, i - 1))}
+              >
+                {t("sim.editor.zonePrev")}
+              </button>
+              <button
+                type="button"
+                disabled={poseFrameIndex >= poseFrames.length - 1}
+                onClick={() => setPoseFrameIndex((i) => Math.min(poseFrames.length - 1, i + 1))}
+              >
+                {t("sim.editor.zoneNext")}
+              </button>
+              <span>
+                {Math.min(poseFrameIndex + 1, poseFrames.length)}/{poseFrames.length}
+              </span>
+            </div>
+          ) : null}
+          <pre style={{ background: "#f6f6f6", padding: 8, marginTop: 8, maxHeight: 140, overflow: "auto" }}>
+            {JSON.stringify(
+              controlStatus ?? {
+                paused: runPaused,
+                speed: runSpeed,
+                inspectEntityId: inspectEntityId || null,
+                activeRunId: activeRunId || null,
+              },
+              null,
+              2,
+            )}
           </pre>
         </div>
       ) : null}

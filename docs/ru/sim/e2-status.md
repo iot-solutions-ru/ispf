@@ -1,38 +1,37 @@
-# ISPF Sim Э2 — статус фундамента (честно)
+# ISPF Sim Э2 — продуктовый статус (честно)
 
 Э2 опирается на **собственное DES-ядро** (Э1). Без JaamSim. Без отраслевого Java в `ispf-server`.
 
-## Реализовано в этом фундаменте
+## Работает сейчас (критерии в репозитории)
 
 | Область | Что вошло |
 |---------|-----------|
-| **Схема** | В `sim-model-v1` опциональны `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + allow-list валидатора). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` и unit-тесты (переход по сообщению, defer при guard, drop неподходящего, spontaneous без consume). Отложенное сообщение в голове ящика (тип подошёл, guard не прошёл) блокирует сообщения за ним, пока guard не станет истинным — осознанная семантика Э2. |
-| **Управление прогоном** | `RunControl` — пауза **между** событиями; cancel выходит из паузы; тесты на неизменность `resultsHash` при speed=1 и pause/resume на границах. |
-| **@ispf/sim-viz** | Round-trip flow (нестроковый `next` сохраняется при перетаскивании), `SimCanvas2D`, заглушка `SimViewer3D`, vitest. |
-| **Web console** | Вкладки JSON / Flow / Run в `SimModelEditorPanel` (Run — локальные заглушки; подписи кнопок — действия). |
+| **Flow ↔ JSON** | Round-trip `@ispf/sim-viz` даёт пустой structural diff; палитра Flow добавляет типы из `KNOWN_BLOCKS`; drag сохраняет нестроковый `next`. |
+| **ABM v1 в DES** | `statecharts{}` компилируются; агенты через `statechart`; `Replication` вешает `StatechartRuntime` и шагает по `deliverMessage` / `postMessage`. |
+| **Сети** | Dijkstra + occupancy; JSON Schema для `nodes`/`segments`; path cache; unit-тесты. |
+| **2D Run** | MoveTo/Transporter пишут `poseTrace` и `animationFrames`; вкладка Run рисует `SimCanvas2D` (live + post-run). |
+| **3D beta** | `SimViewer3D` на three.js (сферы); метка **beta**; в jsdom возможен `beta-no-webgl`. **30fps в CI не заявляется.** |
+| **Интерактивный прогон** | `RunControl` на живых jobs; REST pause/resume/speed/inspect (+ GET control); ACL как у cancel; Run-вкладка бьёт в API. |
 
-## Не заявлено / не сделано
+## Пока expert / lab (не закрыто автоматически)
 
 | Критерий | Честность |
 |----------|-----------|
 | **Аналитик ≤1 ч** | Экспертное сопровождение **не** закрывается автоматически. |
-| **Анимация вагонов НМТП** | Не заявлена, пока нет связки данных + viz. |
-| **2D 2000 @ 30fps** | API `measureFps` есть; jsdom/CI **не** доказывает 30fps на реальном canvas. |
-| **3D 500 @ 30fps** | `SimViewer3D` — **заглушка** без WebGL. |
-| **Живой DES из UI** | Run-вкладка — только локальный state; REST/WS stepping не подключён. |
-| **Statecharts в цикле DES** | ABM пока библиотека + тесты, не привязана к сущностям `Replication`. |
-| **CEL-guard в statecharts** | В тестах — предикаты по строке; движок выражений позже. |
-| **paceWallClock / InteractiveClock** | Зарезервированы под интерактив E3; **не** вызываются циклом DES в Э2. |
+| **GPU 30fps (2D 2000 / 3D 500)** | Зрители есть; CI/jsdom **не** доказывают 30fps на реальном дисплее. |
+| **НМТП per-wagon** | Позы — **синтетические** координаты узлов сети MoveTo, не телеметрия вагонов порта. |
+| **CEL-guard в statecharts** | CEL по возможности, иначе атрибут; полноценный UX — lab. |
+| **WebSocket live** | Inspect/poses через polling REST `/control`; отдельного WS ещё нет. |
 
 ## Покрытие CI
 
 | Набор | Где |
 |-------|-----|
-| vitest `@ispf/sim-viz` | `CI (pr-fast)` → джоба `web-console` при изменениях `apps/web-console/**` или `packages/ispf-sim-viz/**`. |
-| ABM + `RunControl` | Backend `:packages:ispf-plugin-sim:test` через фильтр `packages/ispf-plugin-*/**`. |
+| vitest `@ispf/sim-viz` | джоба `web-console` при изменениях console / sim-viz |
+| ABM + сети + bind | `:packages:ispf-plugin-sim:test` |
+| ACL REST | `SimControllerAclTest` |
 
 ## См. также
 
-- Э1: `docs/en/sim/e1-acceptance-status.md`
+- Э1: `docs/ru/sim/e1-acceptance-status.md`
 - ADR: `docs/en/decisions/0082-custom-des-sim-engine.md`, `0083-sim-model-v1-format.md`

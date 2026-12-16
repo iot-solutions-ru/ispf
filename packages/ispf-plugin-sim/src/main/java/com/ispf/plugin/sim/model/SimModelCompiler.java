@@ -1,6 +1,7 @@
 package com.ispf.plugin.sim.model;
 
 import com.ispf.expression.ExpressionEngine;
+import com.ispf.plugin.sim.abm.Statechart;
 import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.Distributions;
 import com.ispf.plugin.sim.distribution.WeatherMarkov;
@@ -179,7 +180,20 @@ public final class SimModelCompiler {
             }
         }
 
+        Map<String, Statechart> statecharts = new LinkedHashMap<>();
+        Object statechartsObj = doc.get("statecharts");
+        if (statechartsObj instanceof Map<?, ?> scm) {
+            for (var e : scm.entrySet()) {
+                String chartId = String.valueOf(e.getKey());
+                if (chartId.isBlank() || "null".equals(chartId)) {
+                    continue;
+                }
+                statecharts.put(chartId, Statechart.fromMap(map(e.getValue())));
+            }
+        }
+
         Map<String, Map<String, Object>> agentDefaults = new LinkedHashMap<>();
+        Map<String, String> agentStatecharts = new LinkedHashMap<>();
         Object agentsObj = doc.get("agents");
         if (agentsObj instanceof List<?> agentList) {
             for (Object item : agentList) {
@@ -188,13 +202,17 @@ public final class SimModelCompiler {
                 if (idObj == null || String.valueOf(idObj).isBlank()) {
                     continue;
                 }
+                String agentId = String.valueOf(idObj);
                 Map<String, Object> defaults = new LinkedHashMap<>();
                 if (am.get("defaults") instanceof Map<?, ?> dm) {
                     for (var e : dm.entrySet()) {
                         defaults.put(String.valueOf(e.getKey()), e.getValue());
                     }
                 }
-                agentDefaults.put(String.valueOf(idObj), defaults);
+                agentDefaults.put(agentId, defaults);
+                if (am.get("statechart") instanceof String sc && !sc.isBlank()) {
+                    agentStatecharts.put(agentId, sc);
+                }
             }
         } else if (agentsObj instanceof Map<?, ?> am) {
             for (var e : am.entrySet()) {
@@ -205,7 +223,18 @@ public final class SimModelCompiler {
                         defaults.put(String.valueOf(d.getKey()), d.getValue());
                     }
                 }
-                agentDefaults.put(String.valueOf(e.getKey()), defaults);
+                String agentId = String.valueOf(e.getKey());
+                agentDefaults.put(agentId, defaults);
+                if (body.get("statechart") instanceof String sc && !sc.isBlank()) {
+                    agentStatecharts.put(agentId, sc);
+                }
+            }
+        }
+        for (var e : agentStatecharts.entrySet()) {
+            if (!statecharts.containsKey(e.getValue())) {
+                throw new IllegalArgumentException(
+                        "Invalid sim-model-v1: agent '" + e.getKey() + "' references unknown statechart '"
+                                + e.getValue() + "'");
             }
         }
 
@@ -410,7 +439,8 @@ public final class SimModelCompiler {
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
                 distributions, resourceCapacities, resourceCapacityParams, resourceCalendars, calendars, networks,
-                defaultParams, agentDefaults, initStoreTons, outputs, weatherFactory, expressionEngine
+                defaultParams, agentDefaults, agentStatecharts, statecharts, initStoreTons, outputs, weatherFactory,
+                expressionEngine
         );
     }
 

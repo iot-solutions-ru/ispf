@@ -5,12 +5,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Directed graph of nodes/segments for MoveTo / Transporter. */
 public final class SimNetwork {
     private final String id;
     private final Map<String, Node> nodes = new HashMap<>();
     private final Map<String, Segment> segments = new HashMap<>();
+    /** Topology-only cache: from\\0to -> segment id path. Occupancy does not affect Dijkstra. */
+    private final Map<String, List<String>> pathCache = new ConcurrentHashMap<>();
 
     public SimNetwork(String id) {
         this.id = id;
@@ -22,10 +25,12 @@ public final class SimNetwork {
 
     public void addNode(String nodeId, double x, double y) {
         nodes.put(nodeId, new Node(nodeId, x, y));
+        pathCache.clear();
     }
 
     public void addSegment(String segId, String from, String to, double lengthM, double speedMps, int capacity) {
         segments.put(segId, new Segment(segId, from, to, lengthM, speedMps, capacity));
+        pathCache.clear();
     }
 
     public Segment segment(String id) {
@@ -36,7 +41,7 @@ public final class SimNetwork {
         return nodes.get(id);
     }
 
-    /** Fresh copy with zero occupancy for a new replication. */
+    /** Fresh copy with zero occupancy for a new replication (empty path cache). */
     public SimNetwork copyFresh() {
         SimNetwork copy = new SimNetwork(id);
         for (Node n : nodes.values()) {
@@ -49,6 +54,29 @@ public final class SimNetwork {
     }
 
     public List<String> shortestPath(String from, String to) {
+        if (from == null || to == null) {
+            return List.of();
+        }
+        if (from.equals(to)) {
+            return List.of();
+        }
+        String key = from + '\0' + to;
+        List<String> cached = pathCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        List<String> path = computeShortestPath(from, to);
+        List<String> frozen = List.copyOf(path);
+        pathCache.put(key, frozen);
+        return frozen;
+    }
+
+    /** Visible for tests — number of cached (from,to) pairs. */
+    public int pathCacheSize() {
+        return pathCache.size();
+    }
+
+    private List<String> computeShortestPath(String from, String to) {
         record Entry(String node, double dist) {
         }
         Map<String, Double> dist = new HashMap<>();

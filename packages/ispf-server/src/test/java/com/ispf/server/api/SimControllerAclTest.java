@@ -1,8 +1,10 @@
 package com.ispf.server.api;
 
+import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimRunSessionRegistry;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +35,7 @@ class SimControllerAclTest {
     private SimModelService modelService;
     private SimExperimentService experimentService;
     private ObjectAccessService objectAccessService;
+    private SimRunSessionRegistry sessionRegistry;
     private SimController controller;
     private Authentication operator;
 
@@ -40,7 +44,8 @@ class SimControllerAclTest {
         modelService = mock(SimModelService.class);
         experimentService = mock(SimExperimentService.class);
         objectAccessService = mock(ObjectAccessService.class);
-        controller = new SimController(modelService, experimentService, objectAccessService);
+        sessionRegistry = mock(SimRunSessionRegistry.class);
+        controller = new SimController(modelService, experimentService, objectAccessService, sessionRegistry);
         operator = new UsernamePasswordAuthenticationToken("operator", "n/a");
     }
 
@@ -114,6 +119,64 @@ class SimControllerAclTest {
         denyWrite(CLOSED);
         assertForbidden(() -> controller.cancel(runId, operator));
         verify(experimentService, never()).cancelRun(any());
+    }
+
+    @Test
+    void pauseRequiresWriteOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.pause(runId, operator));
+        verify(sessionRegistry, never()).get(any());
+    }
+
+    @Test
+    void resumeRequiresWriteOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.resume(runId, operator));
+        verify(sessionRegistry, never()).get(any());
+    }
+
+    @Test
+    void speedRequiresWriteOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.setSpeed(runId, new SimController.SpeedRequest(2.0), operator));
+        verify(sessionRegistry, never()).get(any());
+    }
+
+    @Test
+    void inspectRequiresWriteOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.setInspect(runId, new SimController.InspectRequest(1), operator));
+        verify(sessionRegistry, never()).get(any());
+    }
+
+    @Test
+    void getControlRequiresReadOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.getControl(runId, operator));
+        verify(sessionRegistry, never()).statusOrInactive(any());
+    }
+
+    @Test
+    void pauseUsesActiveSessionWhenWriteAllowed() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(MODEL);
+        RunControl control = new RunControl();
+        when(sessionRegistry.get(runId)).thenReturn(Optional.of(control));
+        when(sessionRegistry.statusOrInactive(runId)).thenReturn(Map.of("active", true, "paused", true));
+        Map<String, Object> out = controller.pause(runId, operator);
+        assertThat(control.isPaused()).isTrue();
+        assertThat(out.get("active")).isEqualTo(true);
+        verify(objectAccessService).requireWrite(MODEL, operator);
     }
 
     @Test
