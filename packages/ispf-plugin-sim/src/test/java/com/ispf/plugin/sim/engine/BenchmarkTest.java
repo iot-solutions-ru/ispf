@@ -1,6 +1,7 @@
 package com.ispf.plugin.sim.engine;
 
 import com.ispf.plugin.sim.model.SimModelCompiler;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -9,9 +10,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+@Tag("benchmark")
 class BenchmarkTest {
 
     @Test
+    @Tag("benchmark")
     void reportEventsPerSecondHonestly() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");
