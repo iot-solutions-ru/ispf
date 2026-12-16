@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { request } from "../../api/httpClient";
 
 type Props = {
@@ -9,9 +10,10 @@ type Props = {
 };
 
 /**
- * Э1 MVP editor: JSON document + validate/compile/run. Visual flow canvas is Э2.
+ * E1 MVP editor: JSON document + validate/compile/run. Visual flow canvas is E2.
  */
 export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: Props) {
+  const { t } = useTranslation("common");
   const [text, setText] = useState("{}");
   const [status, setStatus] = useState("");
   const [runResult, setRunResult] = useState<string>("");
@@ -24,13 +26,13 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         `/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`,
       );
       setText(JSON.stringify(res.document ?? {}, null, 2));
-      setStatus("Loaded");
+      setStatus(t("action.loading"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, [path]);
+  }, [path, t]);
 
   useEffect(() => {
     void load();
@@ -44,7 +46,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         method: "PUT",
         body: JSON.stringify(document),
       });
-      setStatus("Saved");
+      setStatus(t("action.saved"));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -60,7 +62,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         method: "POST",
         body: JSON.stringify(document),
       });
-      setStatus(res.valid ? "Valid" : `Invalid: ${JSON.stringify(res.errors)}`);
+      setStatus(res.valid ? t("sim.editor.valid") : t("sim.editor.invalid", { detail: JSON.stringify(res.errors) }));
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -86,7 +88,12 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         }),
       });
       setRunResult(JSON.stringify(res, null, 2));
-      setStatus(`Queued ${String(res.status)} runId=${String(res.runId ?? "")}`);
+      setStatus(
+        t("sim.editor.queued", {
+          status: String(res.status ?? ""),
+          runId: String(res.runId ?? ""),
+        }),
+      );
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
@@ -98,12 +105,28 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     <div style={{ display: "flex", flexDirection: "column", height: "100%", gap: 8, padding: 12 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <strong>{title || path}</strong>
-        <button type="button" disabled={busy} onClick={() => void load()}>Reload</button>
-        <button type="button" disabled={busy} onClick={() => void save()}>Save</button>
-        <button type="button" disabled={busy} onClick={() => void validate()}>Validate</button>
-        <button type="button" disabled={busy} onClick={() => void runQueued()}>Run (job)</button>
-        {onOpenProperties ? <button type="button" onClick={onOpenProperties}>Properties</button> : null}
-        {onClose ? <button type="button" onClick={onClose}>Close</button> : null}
+        <button type="button" disabled={busy} onClick={() => void load()}>
+          {t("action.reload")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void save()}>
+          {t("action.save")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void validate()}>
+          {t("action.validate")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void runQueued()}>
+          {t("action.runJob")}
+        </button>
+        {onOpenProperties ? (
+          <button type="button" onClick={onOpenProperties}>
+            {t("action.properties")}
+          </button>
+        ) : null}
+        {onClose ? (
+          <button type="button" onClick={onClose}>
+            {t("action.close")}
+          </button>
+        ) : null}
       </div>
       <div style={{ color: "#666", fontSize: 13 }}>{status}</div>
       <textarea
@@ -117,10 +140,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
           {runResult}
         </pre>
       ) : null}
-      <div style={{ fontSize: 12, color: "#666" }}>
-        Zone playback uses zoneTrace from run results. Full legacy nmtp-sim SPA is not in this repository —
-        this panel is the in-repo Э1 UI (scenarios/compare/Excel via REST).
-      </div>
+      <div style={{ fontSize: 12, color: "#666" }}>{t("sim.editor.zonePlaybackHint")}</div>
     </div>
   );
 }
