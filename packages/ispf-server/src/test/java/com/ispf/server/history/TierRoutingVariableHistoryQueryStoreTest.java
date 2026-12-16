@@ -79,9 +79,9 @@ class TierRoutingVariableHistoryQueryStoreTest {
         Instant from = now.minus(14, ChronoUnit.DAYS);
         Instant to = now;
 
-        when(warmStore.query(eq("path"), eq("temp"), eq("value"), eq(from), any(Instant.class), eq(100)))
+        when(warmStore.query(eq("path"), eq("temp"), eq("value"), eq(from), any(Instant.class), eq(99)))
                 .thenReturn(List.of(new VariableHistoryService.VariableHistorySample(from, 1.0, null)));
-        when(hotStore.query(eq("path"), eq("temp"), eq("value"), any(Instant.class), eq(to), eq(99)))
+        when(hotStore.query(eq("path"), eq("temp"), eq("value"), any(Instant.class), eq(to), eq(100)))
                 .thenReturn(List.of(new VariableHistoryService.VariableHistorySample(to, 2.0, null)));
 
         var result = router.query("path", "temp", "value", from, to, 100);
@@ -89,6 +89,27 @@ class TierRoutingVariableHistoryQueryStoreTest {
         assertThat(result).hasSize(2);
         assertThat(result.getFirst().value()).isEqualTo(1.0);
         assertThat(result.get(1).value()).isEqualTo(2.0);
+    }
+
+    @Test
+    void newestPointsFillLimitBeforeWarmRead() {
+        Instant now = Instant.now();
+        var latest = List.of(new VariableHistoryService.VariableHistorySample(now, 2.0, null));
+        when(hotStore.query(eq("p"), eq("t"), eq("value"), any(Instant.class), eq(now), eq(1)))
+                .thenReturn(latest);
+        assertThat(router.query("p", "t", "value", now.minus(14, ChronoUnit.DAYS), now, 1))
+                .isEqualTo(latest);
+        verify(warmStore, never()).query(any(), any(), any(), any(), any(), any(Integer.class));
+    }
+
+    @Test
+    void preservesOpenEndedBoundsWithinOneTier() {
+        Instant recent = Instant.now().minus(1, ChronoUnit.DAYS);
+        Instant old = recent.minus(14, ChronoUnit.DAYS);
+        router.query("p", "t", "value", recent, null, 2);
+        router.query("p", "t", "value", null, old, 2);
+        verify(hotStore).query("p", "t", "value", recent, null, 2);
+        verify(warmStore).query("p", "t", "value", null, old, 2);
     }
 
     @Test

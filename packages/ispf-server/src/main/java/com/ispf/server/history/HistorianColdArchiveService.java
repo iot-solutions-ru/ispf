@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -82,23 +84,23 @@ public class HistorianColdArchiveService {
         String firstFailure = null;
 
         for (ObjectVariableEntity entity : series) {
-            if (exportedSeries + failedSeries >= seriesLimit) {
-                break;
-            }
             String fieldName = "value";
-            List<VariableHistoryService.VariableHistorySample> samples = queryStore.query(
-                    entity.getObjectPath(),
-                    entity.getName(),
-                    fieldName,
-                    exportDayStart,
-                    exportDayEnd.minus(1, ChronoUnit.MILLIS),
-                    sampleLimit
-            );
-            if (samples.isEmpty()) {
-                skippedEmpty++;
-                continue;
-            }
             try {
+                if (exportedSeries + failedSeries >= seriesLimit) {
+                    if (queryStore.query(entity.getObjectPath(), entity.getName(), fieldName,
+                            exportDayStart, exportDayEnd.minusMillis(1), 1).isEmpty()) {
+                        skippedEmpty++;
+                        continue;
+                    }
+                    String reason = "maxSeriesPerRun=" + seriesLimit + " exceeded; remaining series not exported";
+                    log.error("Cold archive export day {} incomplete: {}", dayKey, reason);
+                    return new ColdArchiveRunResult(false, dayKey, exportedSeries, exportedSamples, skippedEmpty, reason);
+                }
+                var samples = readDay(entity, fieldName, exportDayStart, exportDayEnd, sampleLimit);
+                if (samples.isEmpty()) {
+                    skippedEmpty++;
+                    continue;
+                }
                 byte[] parquet = toParquet(entity, fieldName, samples);
                 String objectKey = objectKey(dayKey, entity, fieldName);
                 coldArchiveSink.put(objectKey, parquet);
@@ -153,6 +155,38 @@ public class HistorianColdArchiveService {
                 skippedEmpty,
                 null
         );
+    }
+
+    private List<VariableHistoryService.VariableHistorySample> readDay(
+            ObjectVariableEntity entity, String field, Instant start, Instant end, int limit
+    ) {
+        // Read newest first. Re-read the oldest timestamp of a full page so a tie
+        // split across pages cannot silently drop samples or duplicate them.
+        var samples = new ArrayDeque<VariableHistoryService.VariableHistorySample>();
+        Instant until = end.minusMillis(1);
+        while (true) {
+            int remaining = limit - samples.size();
+            int pageSize = remaining >= 10_000 ? 10_000 : remaining + 1;
+            var page = queryStore.query(entity.getObjectPath(), entity.getName(), field, start, until, pageSize);
+            if (page.size() > remaining) {
+                throw new IllegalStateException("maxSamplesPerSeries=" + limit + " exceeded");
+            }
+            if (page.size() < pageSize) {
+                page.reversed().forEach(samples::addFirst);
+                return new ArrayList<>(samples);
+            }
+            Instant boundary = page.getFirst().ts();
+            if (boundary.equals(page.getLast().ts())) {
+                throw new IllegalStateException("Cannot page 10000 samples at the same timestamp " + boundary);
+            }
+            for (var sample : page.reversed()) {
+                if (sample.ts().equals(boundary)) {
+                    break;
+                }
+                samples.addFirst(sample);
+            }
+            until = boundary;
+        }
     }
 
     Instant warmCutoff() {
