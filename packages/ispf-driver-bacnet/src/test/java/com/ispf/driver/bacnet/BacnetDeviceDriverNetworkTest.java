@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -128,6 +129,13 @@ class BacnetDeviceDriverNetworkTest {
         assertEquals("-20", driverObject.variables.get("sensor").firstRow().get("value"));
         assertEquals("open-loop", driverObject.variables.get("sensor").firstRow().get("reliability"));
         assertEquals("°C", driverObject.variables.get("sensor").firstRow().get("unit"));
+        server.setReliability(BacnetObjectType.ANALOG_INPUT, 62, 0);
+        driver.readPoints(Map.of(
+                "sensor", "analog-input:62:present-value",
+                "fan", "binary-output:4:present-value",
+                "mode", "multi-state-value:7:present-value"
+        ));
+        assertEquals("no-fault-detected", driverObject.variables.get("sensor").firstRow().get("reliability"));
         assertEquals("inactive", driverObject.variables.get("fan").firstRow().get("value"));
         assertEquals("3", driverObject.variables.get("mode").firstRow().get("value"));
         assertThrows(Exception.class, () -> driver.writePoint(
@@ -135,6 +143,39 @@ class BacnetDeviceDriverNetworkTest {
                 DataRecord.single(WRITE_SCHEMA, Map.of("value", 1))
         ));
 
+        driver.disconnect();
+    }
+
+    @Test
+    @Timeout(15)
+    void doesNotRepeatUnansweredReliability() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(SERVER_DEVICE_ID, serverPort, 18.5f);
+        server.addAnalogValue(2, 7.5f, BacnetEngineeringUnit.DEGREES_CELSIUS, true);
+        server.ignoreReliability(true);
+
+        BacnetDeviceDriverTest.StubDriverObject driverObject = driverObject(serverPort, clientBindPort, Map.of(
+                "timeoutMs", "400"
+        ));
+        BacnetDeviceDriver driver = connect(driverObject);
+        Map<String, String> points = Map.of(
+                "first", "analog-value:1:present-value",
+                "second", "analog-value:2:present-value"
+        );
+        driver.readPoints(points);
+        assertEquals(1, server.reliabilityRequests());
+        assertTrue(driverObject.variables.get("first").firstRow().get("value").toString().contains("18.5"));
+        assertTrue(driverObject.variables.get("second").firstRow().get("value").toString().contains("7.5"));
+        assertNull(driverObject.variables.get("first").firstRow().get("reliability"));
+
+        driver.readPoints(points);
+        assertEquals(1, server.reliabilityRequests());
+
+        driver.disconnect();
+        driver.connect();
+        driver.readPoints(points);
+        assertEquals(2, server.reliabilityRequests());
         driver.disconnect();
     }
 

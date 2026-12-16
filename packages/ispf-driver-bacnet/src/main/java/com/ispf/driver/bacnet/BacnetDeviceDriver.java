@@ -30,8 +30,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * BACnet/IP driver backed by the ISPF clean-room UDP codec.
  * <p>
  * Point mapping: {@code objectType:instance:property} e.g. {@code analog-input:1:present-value}.
- * A configured {@code remoteDeviceId} is checked. When it is omitted, Who-Is on host:port learns the one answering device instance.
- * Static connect reads {@code device:<remoteDeviceId>:object-name} and stays disconnected when the device does not answer.
+ * A configured {@code remoteDeviceId} is checked. When it is omitted or blank, Who-Is on host:port learns the one answering device instance.
+ * That learned instance is kept apart from the configured id and dropped on disconnect, including when object-name fails.
+ * Static connect reads {@code device:<id>:object-name} and stays disconnected when the device does not answer.
+ * A present-value poll also reads {@code reliability}. If the device does not answer, later polls in this connection do not ask again.
  * {@code characterSet5} is {@code iso-8859-1} or {@code windows-1251}. Encoding 5 on the wire is ISO 8859-1; Desigo often puts Windows-1251 octets there.
  */
 public class BacnetDeviceDriver implements DeviceDriver {
@@ -67,13 +69,18 @@ public class BacnetDeviceDriver implements DeviceDriver {
     private String bindAddress = "0.0.0.0";
     private int port = 47808;
     private int localDeviceId = 1234;
-    private Integer remoteDeviceId;
+    /** Configured instance. Null when the setting is omitted or blank, which means Who-Is. */
+    private Integer configuredRemoteDeviceId;
+    /** Instance learned by Who-Is for this connection. Cleared on disconnect and when connect fails. */
+    private Integer discoveredRemoteDeviceId;
     private String discoveryMode = "static";
     private int timeoutMs = 5000;
     private int bindPort = -1;
     private Charset characterSet5 = StandardCharsets.ISO_8859_1;
     private final Map<String, BacnetPoint> points = new ConcurrentHashMap<>();
     private final Map<String, String> unitCache = new ConcurrentHashMap<>();
+    /** A silent or rejected reliability read is not repeated until the next connect. */
+    private volatile boolean reliabilityUnsupported;
     private volatile boolean connected;
 
     @Override
@@ -88,11 +95,21 @@ public class BacnetDeviceDriver implements DeviceDriver {
         readConfig("bindAddress", value -> bindAddress = value.trim());
         readConfig("port", value -> port = Integer.parseInt(value));
         readConfig("localDeviceId", value -> localDeviceId = Integer.parseInt(value));
-        readConfig("remoteDeviceId", value -> remoteDeviceId = Integer.parseInt(value));
+        readConfig("remoteDeviceId", value -> configuredRemoteDeviceId = parseRemoteDeviceId(value));
         readConfig("discoveryMode", value -> discoveryMode = value.trim());
         readConfig("timeoutMs", value -> timeoutMs = Integer.parseInt(value));
         readConfig("bindPort", value -> bindPort = Integer.parseInt(value));
         readConfig("characterSet5", value -> characterSet5 = characterSet5(value));
+    }
+
+    /**
+     * Blank means the id is unset (Who-Is), including when a bound variable holds {@code ""}.
+     */
+    private static Integer parseRemoteDeviceId(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return Integer.parseInt(value.trim());
     }
 
     private static Charset characterSet5(String name) {
@@ -108,25 +125,31 @@ public class BacnetDeviceDriver implements DeviceDriver {
 
     @Override
     public void connect() throws DriverException {
+        disconnect();
         try {
             client = new BacnetIpClient(bindAddress, bindPort, host, port, timeoutMs);
-            if (remoteDeviceId == null) {
-                remoteDeviceId = client.discoverAnyRemoteDevice();
+            int deviceId;
+            if (configuredRemoteDeviceId == null) {
+                deviceId = client.discoverAnyRemoteDevice();
             } else if (isWhoIsDiscovery()) {
-                client.discoverRemoteDevice(remoteDeviceId);
+                deviceId = client.discoverRemoteDevice(configuredRemoteDeviceId);
             } else {
-                client.connectStatic(remoteDeviceId);
+                client.connectStatic(configuredRemoteDeviceId);
+                deviceId = configuredRemoteDeviceId;
             }
-            String deviceName = readDeviceName();
+            String deviceName = readDeviceName(deviceId);
+            if (configuredRemoteDeviceId == null) {
+                discoveredRemoteDeviceId = deviceId;
+            }
+            int reportedId = configuredRemoteDeviceId != null ? configuredRemoteDeviceId : discoveredRemoteDeviceId;
             connected = true;
-            String message = "Connected to BACnet device " + remoteDeviceId + " at " + host + ":" + port;
+            String message = "Connected to BACnet device " + reportedId + " at " + host + ":" + port;
             if (!deviceName.isBlank()) {
                 message = message + " (" + deviceName + ")";
             }
             driverObject.log(DriverLogLevel.INFO, message);
         } catch (Exception e) {
-            connected = false;
-            closeClient();
+            disconnect();
             String detail = e.getMessage() == null ? e.toString() : e.getMessage();
             throw new DriverTransientException(
                     "BACnet connect failed for local device " + localDeviceId + ": " + detail,
@@ -138,6 +161,9 @@ public class BacnetDeviceDriver implements DeviceDriver {
     @Override
     public void disconnect() {
         connected = false;
+        discoveredRemoteDeviceId = null;
+        reliabilityUnsupported = false;
+        unitCache.clear();
         closeClient();
     }
 
@@ -265,9 +291,9 @@ public class BacnetDeviceDriver implements DeviceDriver {
         });
     }
 
-    private String readDeviceName() throws BacnetException {
+    private String readDeviceName(int deviceId) throws BacnetException {
         BacnetValue raw = client.readProperty(
-                new BacnetObjectIdentifier(BacnetObjectType.DEVICE, remoteDeviceId),
+                new BacnetObjectIdentifier(BacnetObjectType.DEVICE, deviceId),
                 BacnetPropertyIdentifier.OBJECT_NAME
         );
         if (raw instanceof BacnetValue.CharacterStringValue text) {
@@ -277,6 +303,9 @@ public class BacnetDeviceDriver implements DeviceDriver {
     }
 
     private String readReliability(BacnetObjectIdentifier objectId) {
+        if (reliabilityUnsupported) {
+            return "";
+        }
         try {
             BacnetValue raw = client.readProperty(objectId, BacnetPropertyIdentifier.RELIABILITY);
             if (raw instanceof BacnetValue.EnumeratedValue enumerated) {
@@ -285,8 +314,10 @@ public class BacnetDeviceDriver implements DeviceDriver {
             if (raw instanceof BacnetValue.UnsignedValue unsigned) {
                 return BacnetValueDecoder.reliabilityName(unsigned.value());
             }
+            reliabilityUnsupported = true;
             return "";
         } catch (BacnetException e) {
+            reliabilityUnsupported = true;
             return "";
         }
     }

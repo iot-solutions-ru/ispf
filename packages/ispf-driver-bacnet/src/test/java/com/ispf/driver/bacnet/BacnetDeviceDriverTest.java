@@ -8,6 +8,7 @@ import com.ispf.core.object.PlatformObject;
 import com.ispf.driver.DeviceDriver;
 import com.ispf.driver.DriverException;
 import com.ispf.driver.bacnet.codec.BacnetPacketCodec;
+import com.ispf.driver.bacnet.codec.BacnetValue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -207,6 +208,152 @@ class BacnetDeviceDriverTest {
     }
 
     @Test
+    @Timeout(15)
+    void reconnectAfterDiscoveryLearnsTheReplacedDevice() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(41011, serverPort, 1f);
+        BindingConfigDriverObject object = discoveryObject(serverPort, clientBindPort, "2000");
+        BacnetDeviceDriver driver = new BacnetDeviceDriver();
+        driver.initialize(object);
+        driver.connect();
+        try {
+            assertTrue(object.lastLog.contains("device 41011"), object.lastLog);
+            driver.disconnect();
+            server.close();
+            server = new BacnetLoopbackServer(41022, serverPort, 1f);
+            driver.connect();
+            assertTrue(driver.isConnected());
+            assertTrue(object.lastLog.contains("device 41022"), object.lastLog);
+            assertFalse(object.lastLog.contains("device 41011"), object.lastLog);
+        } finally {
+            driver.disconnect();
+        }
+    }
+
+    @Test
+    @Timeout(15)
+    void failedDeviceNameDoesNotPinTheDiscoveredId() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        try (DatagramSocket socket = new DatagramSocket(new InetSocketAddress(LOOPBACK_HOST, serverPort))) {
+            socket.setSoTimeout(3000);
+            Thread responder = new Thread(() -> {
+                byte[] buffer = new byte[2048];
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                try {
+                    socket.receive(packet);
+                    byte[] iAm = BacnetPacketCodec.encodeIAm(11);
+                    socket.send(new DatagramPacket(iAm, iAm.length, packet.getSocketAddress()));
+                    socket.receive(packet);
+                } catch (Exception ignored) {
+                    // Closing the socket ends the peer. The client timeout is the failed connect.
+                }
+            });
+            responder.setDaemon(true);
+            responder.start();
+            BindingConfigDriverObject object = discoveryObject(serverPort, clientBindPort, "800");
+            BacnetDeviceDriver driver = new BacnetDeviceDriver();
+            driver.initialize(object);
+            assertThrows(DriverException.class, driver::connect);
+            assertFalse(driver.isConnected());
+            socket.close();
+            responder.join(1000);
+            server = new BacnetLoopbackServer(41022, serverPort, 1f);
+            driver.connect();
+            try {
+                assertTrue(driver.isConnected());
+                assertTrue(object.lastLog.contains("device 41022"), object.lastLog);
+                assertFalse(object.lastLog.contains("device 11"), object.lastLog);
+            } finally {
+                driver.disconnect();
+            }
+        }
+    }
+
+    @Test
+    @Timeout(10)
+    void blankRemoteDeviceIdVariableDoesNotFailInitialize() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        server = new BacnetLoopbackServer(2098178, serverPort, 1f);
+        StubDriverObject object = new StubDriverObject(Map.of(
+                "host", LOOPBACK_HOST,
+                "port", String.valueOf(serverPort),
+                "remoteDeviceId", "",
+                "bindAddress", LOOPBACK_HOST,
+                "bindPort", String.valueOf(clientBindPort),
+                "timeoutMs", "2000"
+        ));
+        BacnetDeviceDriver driver = new BacnetDeviceDriver();
+        driver.initialize(object);
+        driver.connect();
+        try {
+            assertTrue(driver.isConnected());
+            assertTrue(object.lastLog.contains("device 2098178"), object.lastLog);
+        } finally {
+            driver.disconnect();
+        }
+    }
+
+    @Test
+    @Timeout(10)
+    void whoIsSkipsAForeignPacket() throws Exception {
+        int serverPort = freePort();
+        int clientBindPort = freePort();
+        try (DatagramSocket socket = new DatagramSocket(new InetSocketAddress(LOOPBACK_HOST, serverPort))) {
+            socket.setSoTimeout(4000);
+            Thread responder = new Thread(() -> {
+                byte[] buffer = new byte[2048];
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                try {
+                    socket.receive(packet);
+                    byte[] foreign = new byte[] {(byte) 0x81, 0x0B, 0x00, 0x06, 0x01, 0x00};
+                    socket.send(new DatagramPacket(foreign, foreign.length, packet.getSocketAddress()));
+                    byte[] iAm = BacnetPacketCodec.encodeIAm(77);
+                    socket.send(new DatagramPacket(iAm, iAm.length, packet.getSocketAddress()));
+                    socket.receive(packet);
+                    BacnetPacketCodec.Message message = BacnetPacketCodec.decode(packet.getData(), packet.getLength());
+                    if (message instanceof BacnetPacketCodec.ReadPropertyRequestMessage read) {
+                        byte[] ack = BacnetPacketCodec.encodeReadPropertyAck(
+                                read.invokeId(),
+                                read.request(),
+                                new BacnetValue.CharacterStringValue(0, "peer".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                        );
+                        socket.send(new DatagramPacket(ack, ack.length, packet.getSocketAddress()));
+                    }
+                } catch (Exception ignored) {
+                    // The assertion is the client result when this peer does not answer.
+                }
+            });
+            responder.setDaemon(true);
+            responder.start();
+            BindingConfigDriverObject object = discoveryObject(serverPort, clientBindPort, "2000");
+            BacnetDeviceDriver driver = new BacnetDeviceDriver();
+            driver.initialize(object);
+            driver.connect();
+            try {
+                assertTrue(driver.isConnected());
+                assertTrue(object.lastLog.contains("device 77"), object.lastLog);
+                assertTrue(object.lastLog.contains("peer"), object.lastLog);
+            } finally {
+                driver.disconnect();
+            }
+        }
+    }
+
+    private static BindingConfigDriverObject discoveryObject(int serverPort, int clientBindPort, String timeoutMs) {
+        return new BindingConfigDriverObject(Map.of(
+                "host", LOOPBACK_HOST,
+                "port", String.valueOf(serverPort),
+                "remoteDeviceId", "",
+                "bindAddress", LOOPBACK_HOST,
+                "bindPort", String.valueOf(clientBindPort),
+                "timeoutMs", timeoutMs
+        ));
+    }
+
+    @Test
     @Timeout(10)
     void readsWindows1251DeviceName() throws Exception {
         int serverPort = freePort();
@@ -267,6 +414,7 @@ class BacnetDeviceDriverTest {
 
         private final Map<String, String> configuration;
         final Map<String, DataRecord> variables = new HashMap<>();
+        String lastLog = "";
 
         StubDriverObject(Map<String, String> configuration) {
             this.configuration = configuration;
@@ -300,6 +448,7 @@ class BacnetDeviceDriverTest {
 
         @Override
         public void log(DeviceDriver.DriverLogLevel level, String message) {
+            lastLog = message;
         }
 
         @Override

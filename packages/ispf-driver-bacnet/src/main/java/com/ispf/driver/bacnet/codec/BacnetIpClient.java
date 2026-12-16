@@ -43,7 +43,7 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeWhoIs(), configuredRemote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receive(deadline);
+            BacnetPacketCodec.Message message = receiveDiscovery(deadline);
             if (message instanceof BacnetPacketCodec.IAmMessage iAm && iAm.deviceId() == remoteDeviceId) {
                 return iAm.deviceId();
             }
@@ -61,9 +61,17 @@ public final class BacnetIpClient implements AutoCloseable {
         Map<Integer, InetSocketAddress> found = new LinkedHashMap<>();
         while (System.currentTimeMillis() < deadline) {
             long slice = found.isEmpty() ? deadline : Math.min(deadline, System.currentTimeMillis() + 400);
-            BacnetPacketCodec.Message message = receiveOrTimeout(slice);
+            BacnetPacketCodec.Message message;
+            try {
+                message = receiveDiscovery(slice);
+            } catch (BacnetException e) {
+                if (e.getCause() instanceof SocketTimeoutException) {
+                    break;
+                }
+                throw e;
+            }
             if (message == null) {
-                break;
+                continue;
             }
             if (message instanceof BacnetPacketCodec.IAmMessage iAm) {
                 InetSocketAddress from = lastSender != null ? lastSender : configuredRemote;
@@ -149,11 +157,15 @@ public final class BacnetIpClient implements AutoCloseable {
         }
     }
 
-    private BacnetPacketCodec.Message receiveOrTimeout(long deadline) throws BacnetException {
+    /**
+     * Next datagram during Who-Is. A foreign or truncated packet that fails to decode is skipped
+     * (returns null) so one bad datagram does not abort the search. Timeout and I/O errors still throw.
+     */
+    private BacnetPacketCodec.Message receiveDiscovery(long deadline) throws BacnetException {
         try {
             return receive(deadline);
         } catch (BacnetException e) {
-            if (e.getCause() instanceof SocketTimeoutException) {
+            if (e.getCause() == null) {
                 return null;
             }
             throw e;

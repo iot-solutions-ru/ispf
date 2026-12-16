@@ -18,6 +18,7 @@ import java.net.SocketAddress;
 import java.net.SocketException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * ISPF-owned BACnet/IP loopback device for UDP driver tests.
@@ -31,6 +32,8 @@ final class BacnetLoopbackServer implements AutoCloseable {
     private final Map<BacnetObjectIdentifier, LoopbackObject> objects = new ConcurrentHashMap<>();
     private int deviceNameEncoding = 0;
     private byte[] deviceNameOctets = "loopback".getBytes(StandardCharsets.US_ASCII);
+    private volatile boolean ignoreReliability;
+    private final AtomicInteger reliabilityRequests = new AtomicInteger();
     private final Thread worker;
     private volatile boolean running = true;
 
@@ -102,6 +105,14 @@ final class BacnetLoopbackServer implements AutoCloseable {
         this.deviceNameOctets = octets.clone();
     }
 
+    void ignoreReliability(boolean ignore) {
+        this.ignoreReliability = ignore;
+    }
+
+    int reliabilityRequests() {
+        return reliabilityRequests.get();
+    }
+
     void setReliability(BacnetObjectType type, int instance, int reliability) {
         LoopbackObject object = objects.get(new BacnetObjectIdentifier(type, instance));
         if (object == null) {
@@ -166,6 +177,10 @@ final class BacnetLoopbackServer implements AutoCloseable {
         } else if (message.request().property() == BacnetPropertyIdentifier.UNITS) {
             value = new BacnetValue.EnumeratedValue(object.unit().id());
         } else if (message.request().property() == BacnetPropertyIdentifier.RELIABILITY) {
+            reliabilityRequests.incrementAndGet();
+            if (ignoreReliability) {
+                return;
+            }
             value = new BacnetValue.EnumeratedValue(object.reliability());
         } else {
             return;

@@ -275,17 +275,23 @@ public final class BacnetPacketCodec {
     }
 
     private static int readTagLength(byte[] packet, Cursor cursor, int lengthNibble) throws BacnetException {
-        if (lengthNibble != 5) {
-            return lengthNibble;
+        int length = lengthNibble;
+        if (lengthNibble == 5) {
+            int extended = readByte(packet, cursor);
+            if (extended < 254) {
+                length = extended;
+            } else if (extended == 254) {
+                length = readUnsigned(packet, cursor, 2);
+            } else {
+                length = readUnsigned(packet, cursor, 4);
+            }
         }
-        int extended = readByte(packet, cursor);
-        if (extended < 254) {
-            return extended;
+        // The length is taken from the datagram. A 4-byte value can also be negative
+        // once it is wider than Integer.MAX_VALUE. Reject both before any caller allocates.
+        if (length < 0 || length > cursor.end - cursor.offset) {
+            throw new BacnetException("BACnet value length is outside the packet: " + length);
         }
-        if (extended == 254) {
-            return readUnsigned(packet, cursor, 2);
-        }
-        return readUnsigned(packet, cursor, 4);
+        return length;
     }
 
     private static BacnetValue.CharacterStringValue readCharacterString(byte[] packet, Cursor cursor, int length)
@@ -293,9 +299,13 @@ public final class BacnetPacketCodec {
         if (length < 1) {
             throw new BacnetException("BACnet character string is missing its encoding");
         }
+        if (length > cursor.end - cursor.offset) {
+            throw new BacnetException("BACnet character string length is outside the packet: " + length);
+        }
         int encoding = readByte(packet, cursor);
-        byte[] octets = new byte[length - 1];
-        for (int i = 0; i < octets.length; i++) {
+        int octetCount = length - 1;
+        byte[] octets = new byte[octetCount];
+        for (int i = 0; i < octetCount; i++) {
             octets[i] = (byte) readByte(packet, cursor);
         }
         return new BacnetValue.CharacterStringValue(encoding, octets);

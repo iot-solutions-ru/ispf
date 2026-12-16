@@ -82,6 +82,7 @@ final class BacnetValueDecoder {
             return reliabilityName(value);
         }
         if (point.property() == BacnetPropertyIdentifier.PRESENT_VALUE && point.objectType().isBinary()) {
+            // BACnet BinaryPV is inactive (0) or active (1). Any other enumeration is reported as inactive.
             return value == 1 ? "active" : "inactive";
         }
         if (point.property() == BacnetPropertyIdentifier.UNITS) {

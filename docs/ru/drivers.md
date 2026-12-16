@@ -778,15 +778,18 @@ BACnet/IP read/write property (`present-value`). Конфиг:
 | `host` | `127.0.0.1` | IP удалённого устройства (обязателен при `discoveryMode=static`) |
 | `port` | `47808` | UDP-порт удалённого BACnet/IP |
 | `localDeviceId` | `1234` | Instance локального BACnet-устройства |
-| `remoteDeviceId` | `1001` | Instance целевого удалённого устройства |
-| `discoveryMode` | `static` | `static` — использовать `host`/`port`; `whoIs` — обнаружение через Who-Is/I-Am (`host` опционален на loopback) |
+| `remoteDeviceId` | (пусто) | Instance удалённого устройства. Пустое или пропущенное значение шлёт Who-Is на `host`:`port` и берёт единственный ответивший instance. Несколько I-Am обрывают подключение и перечисляют каждый instance. Укажите instance, если с этого адреса отвечает больше одного устройства — так бывает за BACnet-маршрутизатором. Раньше по умолчанию было `1001`; устройство, в конфиге которого уже записано `1001`, по-прежнему использует его. |
+| `discoveryMode` | `static` | `static` с заданным `remoteDeviceId` подключается прямо по `host`/`port`. `whoIs` или `who-is` проверяет этот instance через Who-Is/I-Am (`host` по-прежнему по умолчанию loopback, если его не задали). Пустой `remoteDeviceId` ищет устройство через Who-Is в обоих режимах. |
 | `timeoutMs` | `5000` | Таймаут connect/read |
 | `bindAddress` | `0.0.0.0` | Локальный UDP bind address |
 | `bindPort` | как `port` | Локальный UDP bind port, если отличается от удалённого |
+| `characterSet5` | `iso-8859-1` | Кодировка BACnet character-string с encoding 5: `iso-8859-1` или `windows-1251`. На проводе encoding 5 — это ISO 8859-1; Desigo часто кладёт в него октеты Windows-1251. |
+
+Пропущенный `remoteDeviceId` больше не означает instance `1001`. Прежнее значение подключало станцию, известную только по host и port, не к тому устройству или ни к какому. Теперь по умолчанию Who-Is и ровно один ответ. Возвращать `1001` нельзя: пустой id снова стал бы скрытым подключением к этому instance. За маршрутизатором задайте `remoteDeviceId` явно.
 
 Маппинг точек: `objectType:instance:property` (например `analog-value:1:present-value`).
 
-**Выход read:** `value` (типизированная строка: analog float, binary `active`/`inactive`), `property`, опционально `unit` (Haystack-friendly, из BACnet `units` на analog present-value).
+**Выход read:** `value` (типизированная строка: analog float, binary `active`/`inactive`), `property`, опционально `unit` (Haystack-friendly, из BACnet `units` на analog present-value), опционально `reliability` (имя BACnet Reliability, например `no-fault-detected` или `open-loop`, у точки `present-value`, если устройство отвечает на `reliability`). Если ответа нет, драйвер запоминает это на время соединения, и следующие опросы не ждут полный `timeoutMs`. Следующий connect пробует ещё раз.
 
 **Write:** `analog-value` → `Real`; `binary-value` → `BinaryPV`. Только чтение: `analog-input`, `binary-input`.
 
