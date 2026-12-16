@@ -82,15 +82,32 @@ public final class ResourcePool {
         return false;
     }
 
-    public void enqueue(int units, int entityId) {
-        enqueue(units, entityId, 0);
+    /** @return assigned FIFO seq, or {@code -1} if units ≤ 0 */
+    public long enqueue(int units, int entityId) {
+        return enqueue(units, entityId, 0);
     }
 
-    public void enqueue(int units, int entityId, int priority) {
+    /** @return assigned FIFO seq, or {@code -1} if units ≤ 0 */
+    public long enqueue(int units, int entityId, int priority) {
+        return enqueue(units, entityId, priority, -1L);
+    }
+
+    /**
+     * Enqueue with optional preserved FIFO {@code seq}. Pass {@code seq >= 0} to keep place among
+     * equal-priority waiters after a multi-resource requeue; otherwise a new seq is assigned.
+     *
+     * @return assigned FIFO seq, or {@code -1} if units ≤ 0
+     */
+    public long enqueue(int units, int entityId, int priority, long seq) {
         if (units <= 0) {
-            return;
+            return -1L;
         }
-        waiters.add(new Waiter(entityId, units, priority, nextWaiterSeq++));
+        long useSeq = seq >= 0 ? seq : nextWaiterSeq++;
+        if (seq >= 0) {
+            nextWaiterSeq = Math.max(nextWaiterSeq, seq + 1);
+        }
+        waiters.add(new Waiter(entityId, units, priority, useSeq));
+        return useSeq;
     }
 
     /**

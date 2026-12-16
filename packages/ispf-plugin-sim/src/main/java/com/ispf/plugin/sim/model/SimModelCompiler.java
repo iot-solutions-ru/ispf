@@ -299,7 +299,7 @@ public final class SimModelCompiler {
             String networkId = b.get("network") != null ? String.valueOf(b.get("network")) : null;
             String fromNode = b.get("from") != null ? String.valueOf(b.get("from")) : null;
             String toNode = b.get("to") != null ? String.valueOf(b.get("to")) : null;
-            // 0 means "unset" so Batch can prefer batchSize; Transporter still defaults at runtime.
+            // 0 means "unset" so Batch prefers batchSize/size; runtime Batch falls back to 3.
             int transporterCap = b.get("trailerCapacity") instanceof Number n ? n.intValue() : 0;
             String zone = b.get("zone") != null ? String.valueOf(b.get("zone")) : bid;
             String conditionCel = b.get("condition") instanceof String cond ? cond : null;

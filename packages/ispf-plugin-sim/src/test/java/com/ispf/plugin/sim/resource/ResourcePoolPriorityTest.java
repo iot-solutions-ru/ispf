@@ -64,4 +64,20 @@ class ResourcePoolPriorityTest {
         assertThat(started).extracting(ResourcePool.Started::entityId).containsExactly(1);
         assertThat(pool.waitingEntityIds()).containsExactly(2, 3);
     }
+
+    @Test
+    void requeueWithPreservedSeqKeepsFifoAmongEquals() {
+        ResourcePool pool = new ResourcePool("p", 1);
+        assertThat(pool.trySeizeImmediate(1)).isTrue();
+        long seqEarly = pool.enqueue(1, 10, 0);
+        pool.enqueue(1, 11, 0);
+        // Simulate multi-resource bounce: entity 10 re-enqueued with same seq before 11 runs.
+        pool.release(1, 1L); // grants 10
+        // Put 10 back with preserved seq while 11 still waiting — after another release, 10 wins again.
+        pool.enqueue(1, 12, 0);
+        long kept = pool.enqueue(1, 10, 0, seqEarly);
+        assertThat(kept).isEqualTo(seqEarly);
+        List<ResourcePool.Started> started = pool.release(1, 2L);
+        assertThat(started.getFirst().entityId()).isEqualTo(10);
+    }
 }

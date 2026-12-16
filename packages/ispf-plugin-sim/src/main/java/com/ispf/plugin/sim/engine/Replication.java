@@ -100,8 +100,8 @@ public final class Replication {
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
-                List<HistArrival> table = arrivalTable(b);
-                if (table != null && !table.isEmpty()) {
+                ParsedArrivals table = arrivalTable(b);
+                if (table != null && !table.rows().isEmpty()) {
                     scheduleHistoricalArrivals(ctx, b, table);
                 } else if (table == null) {
                     scheduleNextArrival(ctx, b, now);
@@ -218,7 +218,7 @@ public final class Replication {
      * Historical / table Source: absolute arrival minutes listed on the block.
      * Preserves original row indices so attrs stay aligned after sorting by time.
      */
-    private List<HistArrival> arrivalTable(CompiledSimModel.BlockDef source) {
+    private ParsedArrivals arrivalTable(CompiledSimModel.BlockDef source) {
         Object mode = source.raw().get("mode");
         Object table = source.raw().get("arrivals");
         if (table == null) {
@@ -228,9 +228,10 @@ public final class Replication {
             return null;
         }
         if (!(table instanceof List<?> rows) || rows.isEmpty()) {
-            return List.of();
+            return new ParsedArrivals(List.of(), 0);
         }
         List<HistArrival> out = new ArrayList<>(rows.size());
+        int skipped = 0;
         for (int i = 0; i < rows.size(); i++) {
             Object row = rows.get(i);
             double minutes;
@@ -246,31 +247,34 @@ public final class Replication {
                 }
                 Double parsed = coerceMinutes(t);
                 if (parsed == null) {
+                    skipped++;
                     continue;
                 }
                 minutes = parsed;
             } else if (row instanceof String s) {
                 Double parsed = coerceMinutes(s);
                 if (parsed == null) {
+                    skipped++;
                     continue;
                 }
                 minutes = parsed;
             } else {
+                skipped++;
                 continue;
             }
             out.add(new HistArrival(Math.max(0L, Math.round(minutes * model.ticksPerMinute())), i));
         }
         out.sort(java.util.Comparator.comparingLong(HistArrival::tick));
-        return out;
+        return new ParsedArrivals(out, skipped);
     }
 
-    private void scheduleHistoricalArrivals(Ctx ctx, CompiledSimModel.BlockDef source, List<HistArrival> rows) {
+    private void scheduleHistoricalArrivals(Ctx ctx, CompiledSimModel.BlockDef source, ParsedArrivals parsed) {
         Integer idx = model.indexOf(source.id());
         if (idx == null) {
             return;
         }
         int scheduled = 0;
-        for (HistArrival ha : rows) {
+        for (HistArrival ha : parsed.rows()) {
             if (ha.tick() > model.horizonTicks()) {
                 continue;
             }
@@ -279,6 +283,10 @@ public final class Replication {
             scheduled++;
         }
         ctx.stats.add("historical.arrivals." + source.id(), scheduled);
+        if (parsed.skipped() > 0) {
+            ctx.stats.add("historical.skipped." + source.id(), parsed.skipped());
+            ctx.stats.add("historical.skipped", parsed.skipped());
+        }
     }
 
     private void onArrival(EventCalendar.Event ev, Ctx ctx, long now) {
@@ -340,6 +348,9 @@ public final class Replication {
     }
 
     private record HistArrival(long tick, int rowIndex) {
+    }
+
+    private record ParsedArrivals(List<HistArrival> rows, int skipped) {
     }
 
     private static Double coerceMinutes(Object raw) {
@@ -698,7 +709,8 @@ public final class Replication {
                 for (String g : got) {
                     resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
                 }
-                pool.enqueue(units, entity.id(), priority);
+                long seq = pool.enqueue(units, entity.id(), priority);
+                entity.set("waitingSeq", seq);
                 return false;
             }
             got.add(res);
@@ -729,7 +741,8 @@ public final class Replication {
                 for (String g : got) {
                     resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
                 }
-                pool.enqueue(units, entity.id(), priority);
+                long seq = pool.enqueue(units, entity.id(), priority);
+                entity.set("waitingSeq", seq);
                 return false;
             }
             got.add(res);
@@ -861,7 +874,8 @@ public final class Replication {
                 if (granted != null) {
                     resumeReleasedWaiters(granted.release(units, now), grantedResource, ctx, now);
                 }
-                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx));
+                long keepSeq = waiter.get("waitingSeq") instanceof Number n ? n.longValue() : -1L;
+                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx), keepSeq);
                 waiter.set("waitingBlock", wb.id());
                 waiter.set("waitingKind", kind);
                 return;
