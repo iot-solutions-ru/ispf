@@ -1,6 +1,8 @@
 package com.ispf.server.sim;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.platform.PlatformJobService;
+import com.ispf.server.spi.PlatformJobExecutor;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -10,7 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
-public class SimExperimentDesignJobExecutor {
+public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
 
     private final SimExperimentDesignService designService;
     private final PlatformJobService jobService;
@@ -23,8 +25,25 @@ public class SimExperimentDesignJobExecutor {
         this.jobService = jobService;
     }
 
-    public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
+    @Override
+    public boolean supports(String jobType) {
+        return PlatformJobService.TYPE_SIM_EXPERIMENT.equals(jobType);
+    }
+
+    @Override
+    public Map<String, Object> execute(JobRequest job) {
         String modelPath = String.valueOf(job.payload().get("modelPath"));
+        if (modelPath == null || modelPath.isBlank() || "null".equals(modelPath)) {
+            throw new IllegalArgumentException("Job payload missing modelPath");
+        }
+        return ObjectTreeTenantContext.callForOwnerPath(modelPath, () -> executeOwned(job, modelPath));
+    }
+
+    public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
+        return execute(new JobRequest(job.jobId(), job.jobType(), job.payload()));
+    }
+
+    private Map<String, Object> executeOwned(JobRequest job, String modelPath) {
         UUID experimentId = UUID.fromString(String.valueOf(job.payload().get("experimentId")));
         String design = String.valueOf(job.payload().getOrDefault("design", "monte_carlo"));
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));

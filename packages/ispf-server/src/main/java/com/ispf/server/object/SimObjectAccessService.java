@@ -1,0 +1,256 @@
+package com.ispf.server.object;
+
+import com.ispf.core.model.DataRecord;
+import com.ispf.core.object.ObjectType;
+import com.ispf.core.object.PlatformObject;
+import com.ispf.core.object.Variable;
+import com.ispf.server.event.EventService;
+import com.ispf.server.history.VariableHistoryService;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableMemberAccessService;
+import com.ispf.server.spi.SimObjectAccess;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Server-side {@link SimObjectAccess}: ObjectManager + ACL + history + automation events.
+ */
+@Service
+public class SimObjectAccessService implements SimObjectAccess {
+
+    private final ObjectManager objectManager;
+    private final ObjectProvider<ObjectAccessService> objectAccess;
+    private final ObjectProvider<VariableMemberAccessService> variableAccess;
+    private final ObjectProvider<VariableHistoryService> historyService;
+    private final ObjectProvider<EventService> eventService;
+
+    public SimObjectAccessService(
+            ObjectManager objectManager,
+            ObjectProvider<ObjectAccessService> objectAccess,
+            ObjectProvider<VariableMemberAccessService> variableAccess,
+            ObjectProvider<VariableHistoryService> historyService,
+            ObjectProvider<EventService> eventService
+    ) {
+        this.objectManager = objectManager;
+        this.objectAccess = objectAccess;
+        this.variableAccess = variableAccess;
+        this.historyService = historyService;
+        this.eventService = eventService;
+    }
+
+    @Override
+    public boolean isInitialized() {
+        return objectManager.isInitialized();
+    }
+
+    @Override
+    public Optional<PlatformObject> findByPath(String path) {
+        return objectManager.tree().findByPath(path);
+    }
+
+    @Override
+    public PlatformObject require(String path) {
+        return objectManager.require(path);
+    }
+
+    @Override
+    public List<PlatformObject> childrenOf(String path) {
+        return objectManager.tree().childrenOf(path);
+    }
+
+    @Override
+    public List<PlatformObject> findByPathPrefix(String prefix) {
+        return objectManager.tree().findByPathPrefix(prefix);
+    }
+
+    @Override
+    public List<PlatformObject> findCandidates(String pathPrefix, Set<ObjectType> types) {
+        Set<ObjectType> effective = types == null || types.isEmpty()
+                ? EnumSet.allOf(ObjectType.class)
+                : EnumSet.copyOf(types);
+        return objectManager.tree().findCandidates(pathPrefix == null ? "" : pathPrefix, effective);
+    }
+
+    @Override
+    public Optional<Object> readVariableField(String objectPath, String variableName, String fieldName) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        VariableMemberAccessService vars = variableAccess.getIfAvailable();
+        if (vars != null) {
+            try {
+                if (!vars.canRead(objectPath, variableName, auth)) {
+                    return Optional.empty();
+                }
+            } catch (RuntimeException ex) {
+                return Optional.empty();
+            }
+        }
+        Optional<PlatformObject> node = objectManager.tree().findByPath(objectPath);
+        if (node.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Variable> variable = node.get().getVariable(variableName);
+        if (variable.isEmpty()) {
+            return Optional.empty();
+        }
+        String field = fieldName == null || fieldName.isBlank() ? "value" : fieldName;
+        return variable.get().value().map(record -> {
+            if (record.rowCount() == 0) {
+                return null;
+            }
+            Map<String, Object> row = record.firstRow();
+            if (row.containsKey(field)) {
+                return row.get(field);
+            }
+            if ("value".equals(field) && row.size() == 1) {
+                return row.values().iterator().next();
+            }
+            return null;
+        });
+    }
+
+    @Override
+    public void setAuthorizedVariableValue(String objectPath, String variableName, DataRecord value) {
+        requireAuthorizedVariableWrite(objectPath, variableName);
+        objectManager.setVariableValue(objectPath, variableName, value);
+    }
+
+    @Override
+    public void requireAuthorizedVariableRead(String objectPath, String variableName) {
+        VariableMemberAccessService vars = variableAccess.getIfAvailable();
+        if (vars == null) {
+            return;
+        }
+        vars.requireRead(objectPath, variableName, SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Override
+    public void requireAuthorizedVariableWrite(String objectPath, String variableName) {
+        VariableMemberAccessService vars = variableAccess.getIfAvailable();
+        if (vars == null) {
+            ObjectAccessService objects = objectAccess.getIfAvailable();
+            if (objects != null) {
+                objects.requireWrite(objectPath, SecurityContextHolder.getContext().getAuthentication());
+            }
+            return;
+        }
+        vars.requireWrite(objectPath, variableName, SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Override
+    public void fireAutomation(String objectPath, String eventName, DataRecord payload) {
+        EventService events = eventService.getIfAvailable();
+        if (events == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "EventService unavailable");
+        }
+        events.fireAutomation(objectPath, eventName, payload);
+    }
+
+    @Override
+    public List<Map<String, Object>> queryHistory(
+            String objectPath,
+            String variableName,
+            String fieldName,
+            Instant from,
+            Instant to,
+            int limit
+    ) {
+        VariableHistoryService history = historyService.getIfAvailable();
+        if (history == null) {
+            return List.of();
+        }
+        try {
+            requireAuthorizedVariableRead(objectPath, variableName);
+            var response = history.query(objectPath, variableName, fieldName, from, to, limit);
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (var sample : response.samples()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("ts", sample.ts() != null ? sample.ts().toString() : null);
+                row.put("value", sample.value());
+                row.put("text", sample.text());
+                out.add(row);
+            }
+            return out;
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+    }
+
+    @Override
+    public Optional<Double> aggregateHistory(
+            String objectPath,
+            String variableName,
+            String fieldName,
+            Instant from,
+            Instant to,
+            String fn
+    ) {
+        VariableHistoryService history = historyService.getIfAvailable();
+        if (history == null) {
+            return Optional.empty();
+        }
+        try {
+            requireAuthorizedVariableRead(objectPath, variableName);
+            var response = history.aggregate(objectPath, variableName, fieldName, from, to, "1h", 256);
+            String op = fn == null ? "avg" : fn.trim().toLowerCase();
+            List<VariableHistoryService.VariableHistoryBucket> buckets = response.buckets();
+            if (buckets == null || buckets.isEmpty()) {
+                return Optional.empty();
+            }
+            return switch (op) {
+                case "count" -> Optional.of(buckets.stream()
+                        .mapToDouble(VariableHistoryService.VariableHistoryBucket::count)
+                        .sum());
+                case "sum" -> {
+                    double sum = 0.0;
+                    boolean any = false;
+                    for (var b : buckets) {
+                        if (b.avg() != null && b.count() > 0) {
+                            sum += b.avg() * b.count();
+                            any = true;
+                        }
+                    }
+                    yield any ? Optional.of(sum) : Optional.empty();
+                }
+                case "min" -> {
+                    var min = buckets.stream()
+                            .map(VariableHistoryService.VariableHistoryBucket::min)
+                            .filter(v -> v != null)
+                            .mapToDouble(Double::doubleValue)
+                            .min();
+                    yield min.isPresent() ? Optional.of(min.getAsDouble()) : Optional.empty();
+                }
+                case "max" -> {
+                    var max = buckets.stream()
+                            .map(VariableHistoryService.VariableHistoryBucket::max)
+                            .filter(v -> v != null)
+                            .mapToDouble(Double::doubleValue)
+                            .max();
+                    yield max.isPresent() ? Optional.of(max.getAsDouble()) : Optional.empty();
+                }
+                default -> {
+                    var avg = buckets.stream()
+                            .map(VariableHistoryService.VariableHistoryBucket::avg)
+                            .filter(v -> v != null)
+                            .mapToDouble(Double::doubleValue)
+                            .average();
+                    yield avg.isPresent() ? Optional.of(avg.getAsDouble()) : Optional.empty();
+                }
+            };
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+}

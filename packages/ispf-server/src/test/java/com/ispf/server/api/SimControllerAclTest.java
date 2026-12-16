@@ -7,6 +7,7 @@ import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
+import com.ispf.server.sim.SimTwinBindingService;
 import com.ispf.server.sim.SimTwinService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,7 @@ class SimControllerAclTest {
         experimentService = mock(SimExperimentService.class);
         experimentDesignService = mock(SimExperimentDesignService.class);
         twinService = mock(SimTwinService.class);
+        SimTwinBindingService twinBindingService = mock(SimTwinBindingService.class);
         objectAccessService = mock(ObjectAccessService.class);
         sessionRegistry = mock(SimRunSessionRegistry.class);
         SimRunAccessGuard runAccessGuard = new SimRunAccessGuard(experimentService, objectAccessService);
@@ -59,6 +61,7 @@ class SimControllerAclTest {
                 experimentService,
                 experimentDesignService,
                 twinService,
+                twinBindingService,
                 objectAccessService,
                 sessionRegistry,
                 runAccessGuard);

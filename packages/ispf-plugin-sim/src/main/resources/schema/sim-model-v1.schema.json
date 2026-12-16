@@ -254,6 +254,44 @@
         "type": "object",
         "additionalProperties": true
       }
+    },
+    "bindings": {
+      "type": "array",
+      "description": "Resolve params/init from PlatformRef, Object Query aggregate, or history aggregate (ADR-0083).",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "toParam": { "type": "string" },
+          "toInit": { "type": "string" },
+          "from": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              { "type": "object", "additionalProperties": true }
+            ]
+          }
+        }
+      }
+    },
+    "population": {
+      "description": "Generate resource units / agents from an Object Query from-spec; stable id = object path.",
+      "oneOf": [
+        { "type": "object", "additionalProperties": true },
+        {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true }
+        }
+      ]
+    },
+    "writeBack": {
+      "type": "object",
+      "description": "Optional opt-in KPI/forecast write-back onto CUSTOM twins (never DEVICE). Off unless enabled=true.",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "maxWritesPerRun": { "type": "integer", "minimum": 1 },
+        "targets": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+      }
     }
   }
 }

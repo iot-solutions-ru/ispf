@@ -2,17 +2,19 @@
 
 ## Status
 
-**Proposed** (2026-12-16) — Э0 / Э1 MVP for ISPF Sim.
+**Accepted** (amended 2026-12-16) — Э0–Э6 ISPF Sim; twin integration via `SimObjectAccess` / `PlatformJobExecutor`.
 
 ## Context
 
 Customers need discrete-event simulation (DES) inside ISPF for planning, twin forecasts, and resource sizing (first target: NMTP metals export). Embedding JaamSim, SimPy, or Salabim would add license and runtime coupling; the product choice is a **first-party DES kernel**, with those engines used only as **test-side references**.
 
-Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic engines in platform, industry logic as data), [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md) (own BPMN subset precedent).
+A digital twin in ISPF is a **CUSTOM** object stamped from an **INSTANCE** blueprint (SINGLETON = solution logic hub; MIXIN = variables/rules). Per [0060](0060-solution-authoring-constraints.md), **DEVICE** holds only driver / raw telemetry — never twin logic or sim write-back targets.
+
+Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic engines in platform, industry logic as data), [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md) (own BPMN subset precedent), [0048](0048-object-tree-port.md) (AI `ObjectTreePort` seam).
 
 ## Decision
 
-1. **Own DES kernel** in `packages/ispf-plugin-sim` (pure Java, no Spring). Э1 Spring/REST services live under `com.ispf.server.sim` inside `packages/ispf-server` (same pattern as `MimicService`) so jobs/`ObjectManager` wire without a new SPI seam; a future `ispf-server-sim` extract remains compatible with the workflow precedent. The product document’s names `ispf-sim-engine` / `ispf-sim-server` are aliases in prose only.
+1. **Own DES kernel** in `packages/ispf-plugin-sim` (pure Java, no Spring). Spring/REST services live under `com.ispf.server.sim` inside `packages/ispf-server`. Tree / history / automation access for twin bindings goes through **`SimObjectAccess`** in `ispf-server-spi` (same seam style as `WorkflowObjectAccess` — no direct `ObjectManager` import from sim integration code). Job types are handled by **`PlatformJobExecutor`** beans; the worker scheduler no longer hardcodes `report_run` / `sim_run`. Sim jobs wrap work in `ObjectTreeTenantContext.callForOwnerPath(modelPath, …)` so background execution runs as the model owner. The product document’s names `ispf-sim-engine` / `ispf-sim-server` are aliases in prose only.
 2. **Model as data:** declarative JSON `sim-model-v1` on `ObjectType.SIM_MODEL` (`sim-model-v1` intrinsic), also deployable via bundle section `simModels[]`. Industry models (e.g. NMTP) are application bundles — **no** industry Java in `ispf-server`.
 3. **CEL** from `ispf-expression` is a **compile-time** dependency of the plugin: expressions compile once at model load; the hot path only evaluates. (Unlike workflow, where CEL is injected from the server layer.)
 4. **Execution:** replications run as `platform_jobs` type `sim_run` on replicas with the `jobs` capability (`compute` / `unified`). Progress: job `result`/payload progress fields + hub variables on the experiment SINGLETON (visible over `/ws/objects`). Cancellation: job status `CANCELLED` + cooperative cancel flag. Extend RUNNING reclaim via heartbeat/`expires_at` refresh (default TTL 1800 s is too short for long horizons without heartbeat).
@@ -27,6 +29,9 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 9. **Network state:** each replication clones networks via `SimNetwork.copyFresh()` so segment occupancy never leaks across replications. Dijkstra uses a distance-keyed priority queue (stale entries skipped).
 10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication). `completeRun` never overwrites an already-`CANCELLED` row with `COMPLETED`/`FAILED`.
 11. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
+12. **Twin live state:** `TreeLiveStateAdapter` reads the object tree via `SimObjectAccess` (ACL + tenant isolation). Resolved input snapshots are persisted on `sim_runs.input_snapshot_json` for reproducibility.
+13. **Opt-in write-back** (default off, capped writes): KPI / forecast scalars onto CUSTOM twins or a child forecast object via the `sim-forecast-v1` MIXIN (history-enabled vars). Never write DEVICE. Do not insert future-timestamped historian points unless the store is verified to accept them — current-time values only.
+14. **Events:** `runCompleted` / `runFailed` / `forecastDeviation` via `EventService.fireAutomation` on the model path (subscribers optional; best-effort if journal off).
 
 ## Consequences
 

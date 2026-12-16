@@ -134,6 +134,15 @@ public class SimExperimentService {
     }
 
     @Transactional
+    public void persistInputSnapshot(UUID runId, Map<String, Object> snapshot) {
+        jdbcTemplate.update(
+                "UPDATE sim_runs SET input_snapshot_json = ? WHERE run_id = ?",
+                writeJson(snapshot != null ? snapshot : Map.of()),
+                runId
+        );
+    }
+
+    @Transactional
     public void markRunRunning(UUID runId, UUID jobId) {
         Instant now = Instant.now();
         jdbcTemplate.update(
@@ -270,7 +279,7 @@ public class SimExperimentService {
                 """
                         SELECT run_id, experiment_id, job_id, model_path, model_sha256, master_seed, status,
                                params_json, kpi_json, entity_stats_json, results_hash, error_message,
-                               created_at, started_at, completed_at, created_by
+                               input_snapshot_json, created_at, started_at, completed_at, created_by
                         FROM sim_runs WHERE run_id = ?
                         """,
                 runId

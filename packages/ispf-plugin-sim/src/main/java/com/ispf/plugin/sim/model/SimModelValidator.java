@@ -15,7 +15,8 @@ public final class SimModelValidator {
     private static final Set<String> ROOT_FIELDS = Set.of(
             "format", "id", "version", "time", "parameters", "inputs", "distributions",
             "resources", "agents", "networks", "calendars", "flow", "systemDynamics",
-            "init", "outputs", "weather", "scenarios", "diagramJson", "statecharts"
+            "init", "outputs", "weather", "scenarios", "diagramJson", "statecharts",
+            "bindings", "population", "writeBack"
     );
 
     private static final Set<String> KNOWN_BLOCKS = Set.of(
@@ -63,6 +64,29 @@ public final class SimModelValidator {
         }
         if (hasSd) {
             validateSystemDynamics(map(doc.get("systemDynamics")), errors);
+        }
+        if (doc.containsKey("bindings")) {
+            validateBindings(doc.get("bindings"), errors);
+        }
+        if (doc.containsKey("population")) {
+            validatePopulation(doc.get("population"), errors);
+        }
+        if (doc.get("writeBack") instanceof Map<?, ?> wb) {
+            if (wb.containsKey("enabled") && !(wb.get("enabled") instanceof Boolean)) {
+                errors.add(err(
+                        "WRITEBACK_BAD_ENABLED",
+                        "$.writeBack.enabled",
+                        "writeBack.enabled must be boolean (default false)",
+                        "docs/en/decisions/0083-sim-model-v1-format.md"
+                ));
+            }
+        } else if (doc.containsKey("writeBack")) {
+            errors.add(err(
+                    "WRITEBACK_BAD",
+                    "$.writeBack",
+                    "writeBack must be an object",
+                    "docs/en/decisions/0083-sim-model-v1-format.md"
+            ));
         }
         Set<String> calendarIds = new HashSet<>();
         Object calObj = doc.get("calendars");
@@ -501,6 +525,69 @@ public final class SimModelValidator {
                         "docs/en/sim/e6-status.md"
                 ));
             }
+        }
+    }
+
+    private void validateBindings(Object raw, List<SimValidationError> errors) {
+        String docRef = "docs/en/decisions/0083-sim-model-v1-format.md";
+        if (!(raw instanceof List<?> list)) {
+            errors.add(err("BINDINGS_BAD", "$.bindings", "bindings must be an array", docRef));
+            return;
+        }
+        int i = 0;
+        for (Object item : list) {
+            String path = "$.bindings[" + i + "]";
+            if (!(item instanceof Map<?, ?> m)) {
+                errors.add(err("BINDING_BAD", path, "binding must be an object", docRef));
+                i++;
+                continue;
+            }
+            boolean hasTarget = (m.get("toParam") != null && !String.valueOf(m.get("toParam")).isBlank())
+                    || (m.get("toInit") != null && !String.valueOf(m.get("toInit")).isBlank());
+            if (!hasTarget) {
+                errors.add(err("BINDING_MISSING_TARGET", path, "toParam or toInit required", docRef));
+            }
+            if (m.get("from") == null) {
+                errors.add(err("BINDING_MISSING_FROM", path + ".from", "from required", docRef));
+            }
+            i++;
+        }
+    }
+
+    private void validatePopulation(Object raw, List<SimValidationError> errors) {
+        String docRef = "docs/en/decisions/0083-sim-model-v1-format.md";
+        List<?> list;
+        if (raw instanceof List<?> l) {
+            list = l;
+        } else if (raw instanceof Map<?, ?>) {
+            list = List.of(raw);
+        } else {
+            errors.add(err("POPULATION_BAD", "$.population", "population must be an object or array", docRef));
+            return;
+        }
+        int i = 0;
+        for (Object item : list) {
+            String path = "$.population[" + i + "]";
+            if (!(item instanceof Map<?, ?> m)) {
+                errors.add(err("POPULATION_BAD_ENTRY", path, "population entry must be an object", docRef));
+                i++;
+                continue;
+            }
+            boolean hasTarget = (m.get("resourceId") != null && !String.valueOf(m.get("resourceId")).isBlank())
+                    || (m.get("agentType") != null && !String.valueOf(m.get("agentType")).isBlank());
+            if (!hasTarget) {
+                errors.add(err("POPULATION_MISSING_TARGET", path, "resourceId or agentType required", docRef));
+            }
+            if (!(m.get("from") instanceof Map<?, ?> from) || from.get("sourcePathPattern") == null
+                    || String.valueOf(from.get("sourcePathPattern")).isBlank()) {
+                errors.add(err(
+                        "POPULATION_MISSING_FROM",
+                        path + ".from",
+                        "from.sourcePathPattern required (Object Query)",
+                        docRef
+                ));
+            }
+            i++;
         }
     }
 

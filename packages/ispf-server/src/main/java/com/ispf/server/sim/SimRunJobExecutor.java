@@ -1,34 +1,69 @@
 package com.ispf.server.sim;
 
+import com.ispf.core.object.ObjectTreeTenantContext;
+import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
+import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.server.platform.PlatformJobService;
+import com.ispf.server.spi.PlatformJobExecutor;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
-public class SimRunJobExecutor {
+public class SimRunJobExecutor implements PlatformJobExecutor {
 
     private final SimExperimentService experimentService;
+    private final SimModelService modelService;
+    private final SimTwinBindingService bindingService;
+    private final SimWriteBackService writeBackService;
+    private final SimRunEventPublisher eventPublisher;
     private final PlatformJobService jobService;
     private final SimRunSessionRegistry sessionRegistry;
 
     public SimRunJobExecutor(
             SimExperimentService experimentService,
+            SimModelService modelService,
+            SimTwinBindingService bindingService,
+            SimWriteBackService writeBackService,
+            SimRunEventPublisher eventPublisher,
             PlatformJobService jobService,
             SimRunSessionRegistry sessionRegistry
     ) {
         this.experimentService = experimentService;
+        this.modelService = modelService;
+        this.bindingService = bindingService;
+        this.writeBackService = writeBackService;
+        this.eventPublisher = eventPublisher;
         this.jobService = jobService;
         this.sessionRegistry = sessionRegistry;
     }
 
-    public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
+    @Override
+    public boolean supports(String jobType) {
+        return PlatformJobService.TYPE_SIM_RUN.equals(jobType);
+    }
+
+    @Override
+    public Map<String, Object> execute(JobRequest job) {
         String modelPath = String.valueOf(job.payload().get("modelPath"));
+        if (modelPath == null || modelPath.isBlank() || "null".equals(modelPath)) {
+            throw new IllegalArgumentException("Job payload missing modelPath");
+        }
+        return ObjectTreeTenantContext.callForOwnerPath(modelPath, () -> executeOwned(job, modelPath));
+    }
+
+    /** Retained for unit tests that pass {@link PlatformJobService.ClaimedJob}. */
+    public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
+        return execute(new JobRequest(job.jobId(), job.jobType(), job.payload()));
+    }
+
+    private Map<String, Object> executeOwned(JobRequest job, String modelPath) {
         UUID runId = UUID.fromString(String.valueOf(job.payload().get("runId")));
         long seed = ((Number) job.payload().getOrDefault("seed", 1L)).longValue();
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
@@ -76,7 +111,35 @@ public class SimRunJobExecutor {
         watchdog.start();
 
         try {
-            SimResults results = experimentService.runInline(modelPath, params, seed, cancel, runControl);
+            Map<String, Object> document = modelService.getModelDocument(modelPath);
+            SimTwinBindingService.ResolvedBindings resolved = bindingService.resolveBindings(document, modelPath);
+            Map<String, Double> effectiveParams = new LinkedHashMap<>(resolved.params());
+            if (params != null) {
+                effectiveParams.putAll(params);
+            }
+            List<SimPopulationExpander.MatchedUnit> units = bindingService.resolvePopulationUnits(document, modelPath);
+            Map<String, Object> expandedDoc = SimPopulationExpander.expand(document, units);
+            Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("capturedAt", java.time.Instant.now().toString());
+            snapshot.put("adapterId", TreeLiveStateAdapter.ID);
+            snapshot.put("modelPath", modelPath);
+            snapshot.put("params", effectiveParams);
+            snapshot.put("initState", resolved.initState());
+            snapshot.put("bindingWarnings", resolved.warnings());
+            snapshot.put("matchedUnitCount", units.size());
+            snapshot.put("units", units.stream().map(u -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("objectPath", u.objectPath());
+                row.put("objectType", u.objectType());
+                row.put("templateId", u.templateId());
+                row.put("attrs", u.attrs());
+                return row;
+            }).toList());
+            experimentService.persistInputSnapshot(runId, snapshot);
+
+            CompiledSimModel compiled = modelService.compileDocument(expandedDoc);
+            Map<String, Object> initState = new LinkedHashMap<>(resolved.initState());
+            SimResults results = compiled.run(seed, effectiveParams, initState, cancel, runControl);
             if (cancel.get() || jobService.isCancelRequested(job.jobId())) {
                 jobService.cancelJob(job.jobId(), "cancelled by request");
                 experimentService.completeRun(runId, job.jobId(), null, "cancelled");
@@ -87,6 +150,9 @@ public class SimRunJobExecutor {
                 return out;
             }
             experimentService.completeRun(runId, job.jobId(), results, null);
+            SimWriteBackService.WriteBackReport writeBack =
+                    writeBackService.apply(document, modelPath, runId, results);
+            eventPublisher.publishCompleted(modelPath, runId, results);
             experimentService.publishHubProgress(modelPath, 100, "completed");
             jobService.updateProgress(job.jobId(), 100, "completed");
             Map<String, Object> out = new LinkedHashMap<>();
@@ -94,9 +160,11 @@ public class SimRunJobExecutor {
             out.put("runId", runId.toString());
             out.put("resultsHash", results.resultsHash());
             out.put("kpi", results.kpi());
+            out.put("writeBack", writeBack.toMap());
             return out;
         } catch (Exception ex) {
             experimentService.completeRun(runId, job.jobId(), null, ex.getMessage());
+            eventPublisher.publishFailed(modelPath, runId, ex.getMessage());
             experimentService.publishHubProgress(modelPath, 0, "failed: " + ex.getMessage());
             throw ex;
         } finally {

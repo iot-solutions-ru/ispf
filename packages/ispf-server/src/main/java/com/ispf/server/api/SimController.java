@@ -10,6 +10,7 @@ import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
 import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
+import com.ispf.server.sim.SimTwinBindingService;
 import com.ispf.server.sim.SimTwinService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,7 @@ public class SimController {
     private final SimExperimentService experimentService;
     private final SimExperimentDesignService experimentDesignService;
     private final SimTwinService twinService;
+    private final SimTwinBindingService twinBindingService;
     private final ObjectAccessService objectAccessService;
     private final SimRunSessionRegistry sessionRegistry;
     private final SimRunAccessGuard runAccessGuard;
@@ -49,6 +51,7 @@ public class SimController {
             SimExperimentService experimentService,
             SimExperimentDesignService experimentDesignService,
             SimTwinService twinService,
+            SimTwinBindingService twinBindingService,
             ObjectAccessService objectAccessService,
             SimRunSessionRegistry sessionRegistry,
             SimRunAccessGuard runAccessGuard
@@ -57,6 +60,7 @@ public class SimController {
         this.experimentService = experimentService;
         this.experimentDesignService = experimentDesignService;
         this.twinService = twinService;
+        this.twinBindingService = twinBindingService;
         this.objectAccessService = objectAccessService;
         this.sessionRegistry = sessionRegistry;
         this.runAccessGuard = runAccessGuard;
@@ -324,6 +328,34 @@ public class SimController {
         requireReadStub(body, authentication);
         try {
             return twinService.mapLiveState(canonicalizeModelPath(body, authentication));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Preview resolved {@code bindings} / {@code population} against the live object tree.
+     * Body: {@code modelPath} and optional {@code document} override.
+     */
+    @PostMapping("/twin/bind-preview")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> twinBindPreview(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        Map<String, Object> canonical = canonicalizeModelPath(body != null ? body : Map.of(), authentication);
+        Object pathObj = canonical.get("modelPath");
+        if (pathObj == null || String.valueOf(pathObj).isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
+        }
+        String modelPath = String.valueOf(pathObj);
+        requireScope(modelPath, authentication);
+        objectAccessService.requireRead(modelPath, authentication);
+        try {
+            Map<String, Object> document = canonical.get("document") instanceof Map<?, ?> m
+                    ? (Map<String, Object>) m
+                    : modelService.getModelDocument(modelPath);
+            return twinBindingService.preview(document, modelPath);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }
