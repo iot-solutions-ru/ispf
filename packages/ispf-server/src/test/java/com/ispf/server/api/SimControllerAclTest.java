@@ -5,6 +5,7 @@ import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
 import com.ispf.server.sim.SimTwinService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -52,13 +53,15 @@ class SimControllerAclTest {
         twinService = mock(SimTwinService.class);
         objectAccessService = mock(ObjectAccessService.class);
         sessionRegistry = mock(SimRunSessionRegistry.class);
+        SimRunAccessGuard runAccessGuard = new SimRunAccessGuard(experimentService, objectAccessService);
         controller = new SimController(
                 modelService,
                 experimentService,
                 experimentDesignService,
                 twinService,
                 objectAccessService,
-                sessionRegistry);
+                sessionRegistry,
+                runAccessGuard);
         operator = new UsernamePasswordAuthenticationToken("operator", "n/a", List.of());
     }
 

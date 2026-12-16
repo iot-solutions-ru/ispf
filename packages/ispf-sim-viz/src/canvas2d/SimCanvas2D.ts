@@ -1,7 +1,15 @@
-export type EntityDot = { id: string | number; x: number; y: number; color?: string };
+export type EntityDot = {
+  id: string | number;
+  x: number;
+  y: number;
+  color?: string;
+  /** Wagon-style markers use {@code rect}; default circle. */
+  shape?: "circle" | "rect";
+};
 
 /**
  * Lightweight Canvas2D entity plotter (up to N entities). Used by web-console Run tab previews.
+ * Draws multiple entities along a network (per-entity type/shape when present).
  */
 export class SimCanvas2D {
   private readonly canvas: HTMLCanvasElement;
@@ -22,10 +30,16 @@ export class SimCanvas2D {
     ctx.fillStyle = "#1a1a2e";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const e of entities) {
-      ctx.beginPath();
       ctx.fillStyle = e.color ?? "#4cc9f0";
-      ctx.arc(e.x, e.y, radius, 0, Math.PI * 2);
-      ctx.fill();
+      if (e.shape === "rect") {
+        const w = radius * 2.4;
+        const h = radius * 1.6;
+        ctx.fillRect(e.x - w / 2, e.y - h / 2, w, h);
+      } else {
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 

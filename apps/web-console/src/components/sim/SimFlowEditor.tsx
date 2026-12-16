@@ -40,7 +40,7 @@ export function SimFlowEditor({ document, onDocumentChange, height = 420 }: Prop
             label: "data(label)",
             "text-valign": "center",
             "text-halign": "center",
-            "background-color": "#4f46e5",
+            "background-color": "#2563eb",
             color: "#fff",
             "font-size": 10,
             width: 72,

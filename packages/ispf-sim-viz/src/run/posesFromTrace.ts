@@ -27,7 +27,7 @@ export function framesFromEntityStats(stats: Record<string, unknown> | null | un
   if (!Array.isArray(pose) || pose.length === 0) {
     return [];
   }
-  const byTick = new Map<number, Map<string | number, EntityDot>>();
+  const byTick = new Map<number, Map<string | number, { id: number | string; x: number; y: number; type?: string }>>();
   for (const raw of pose) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as PoseRow;
@@ -39,16 +39,23 @@ export function framesFromEntityStats(stats: Record<string, unknown> | null | un
       at = new Map();
       byTick.set(t, at);
     }
-    at.set(id, { id, x: row.x, y: row.y });
+    at.set(id, { id, x: row.x, y: row.y, type: typeof row.type === "string" ? row.type : undefined });
   }
   return [...byTick.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([t, map]) => ({ t, entities: [...map.values()] }));
 }
 
-/** Scale model coordinates into canvas pixels. */
+/** Scale model coordinates into canvas pixels (preserves color/shape/type). */
 export function scaleEntitiesToCanvas(
-  entities: Array<{ id: number | string; x: number; y: number; color?: string }>,
+  entities: Array<{
+    id: number | string;
+    x: number;
+    y: number;
+    color?: string;
+    shape?: "circle" | "rect";
+    type?: string;
+  }>,
   width: number,
   height: number,
   pad = 24,
@@ -75,5 +82,6 @@ export function scaleEntitiesToCanvas(
     x: pad + ((e.x - minX) / spanX) * usableW,
     y: pad + ((e.y - minY) / spanY) * usableH,
     color: e.color,
+    shape: e.shape,
   }));
 }
