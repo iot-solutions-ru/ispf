@@ -145,14 +145,14 @@ public final class RollingHorizonPlan {
             throw new IllegalArgumentException(fieldName + " required");
         }
         double v = n.doubleValue();
-        if (Double.isNaN(v) || Double.isInfinite(v)) {
+        if (!Double.isFinite(v)) {
             throw new IllegalArgumentException(fieldName + " must be a finite number, got " + raw);
         }
         if (Math.rint(v) != v) {
             throw new IllegalArgumentException(
                     fieldName + " must be a whole number of minutes (fractional not supported), got " + raw);
         }
-        return n.longValue();
+        return (long) v;
     }
 
     private static Number number(Object raw, Number defaultValue) {

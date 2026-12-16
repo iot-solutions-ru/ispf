@@ -83,6 +83,15 @@ class RollingHorizonPlanTest {
     }
 
     @Test
+    void rejectsNonFiniteDurationMinutes() {
+        assertThatThrownBy(() -> RollingHorizonPlan.fromDocument(Map.of(
+                "windows", List.of(Map.of("durationMinutes", Double.POSITIVE_INFINITY))
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("finite");
+    }
+
+    @Test
     void runnerExecutesOneIndependentReplicationPerWindow() throws Exception {
         Map<String, Object> doc = MAPPER.readValue("""
                 {
