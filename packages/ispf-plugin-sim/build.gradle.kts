@@ -29,6 +29,15 @@ tasks.test {
             }
         }
     }
+    // Env/property opt-in must invalidate UP-TO-DATE after a green default run.
+    inputs.property("ispf.jaamsim.probe", System.getenv("ISPF_JAAMSIM_PROBE") ?: "")
+    inputs.property("ispf.jaamsim.des", System.getenv("ISPF_JAAMSIM_DES") ?: "")
+    inputs.property(
+        "ispf.jaamsim.jar",
+        System.getProperty("ispf.jaamsim.jar")
+            ?: project.findProperty("ispf.jaamsim.jar")?.toString()
+            ?: ""
+    )
     // Gradle does not forward -D props into forked test JVMs by default.
     listOf("ispf.jaamsim.jar", "ispf.jaamsim.java").forEach { key ->
         val value = System.getProperty(key)?.takeIf { it.isNotBlank() }

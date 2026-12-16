@@ -24,8 +24,9 @@ SvcDist RandomSeed { 2 }
 SvcDist Mean { 1 s }
 
 # Match ISPF/SimPy/Salabim: open 95 of every 100 (down 95–100, 195–200, …).
-# JaamSim Interval = uptime between failures; Duration = downtime → cycle 100 s.
-Failures Interval { 95 s }
+# Interval = time between downtime starts; FirstDowntime pins the first close at 95 s.
+Failures FirstDowntime { 95 s }
+Failures Interval { 100 s }
 Failures Duration { 5 s }
 
 Generator NextComponent { Queue1 }
@@ -36,7 +37,8 @@ Generator BaseName { Unit }
 Line NextComponent { Logger }
 Line WaitQueue { Queue1 }
 Line ServiceTime { SvcDist }
-Line ImmediateBreakdownList { Failures }
+# Wait for in-progress service (ISPF calendar only blocks new seize).
+Line OpportunisticBreakdownList { Failures }
 
 Logger NextComponent { Stats }
 Logger DataSource { { this.obj.TotalTime/1[s] } }
