@@ -210,6 +210,15 @@ class SimSdCompileTest {
         )));
         assertThat(badOnSink).extracting(SimValidationError::code).contains("SD_UNKNOWN_ONSINK", "SD_BAD_ONSINK");
 
+        // Omitted stepMinutes defaults to 0.05 in compiler — min step must still be <= that default.
+        List<SimValidationError> badAdaptiveMin = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "flows", List.of(),
+                "integrator", "adaptive-rk4",
+                "adaptiveMinStepMinutes", 0.1
+        )));
+        assertThat(badAdaptiveMin).extracting(SimValidationError::code).contains("SD_BAD_ADAPTIVE_MIN_STEP");
+
         List<Map<String, Object>> cyclicAux = new ArrayList<>();
         cyclicAux.add(Map.of("id", "a", "value", Map.of("proportional", Map.of("aux", "b", "k", 1))));
         cyclicAux.add(Map.of("id", "b", "value", Map.of("proportional", Map.of("aux", "a", "k", 1))));

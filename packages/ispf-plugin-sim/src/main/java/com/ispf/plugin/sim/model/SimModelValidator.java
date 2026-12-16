@@ -263,11 +263,15 @@ public final class SimModelValidator {
             );
         }
 
+        // Match SimModelCompiler default when stepMinutes is omitted.
+        final double defaultStepMinutes = 0.05;
         Object step = sd.get("stepMinutes");
-        double stepVal = Double.NaN;
+        double stepVal = defaultStepMinutes;
+        boolean stepExplicitBad = false;
         if (step instanceof Number n) {
             stepVal = n.doubleValue();
             if (!(stepVal > 0.0) || !Double.isFinite(stepVal)) {
+                stepExplicitBad = true;
                 errors.add(err("SD_BAD_STEP", "$.systemDynamics.stepMinutes", "stepMinutes must be positive and finite", "docs/en/sim/e6-status.md"));
             }
         }
@@ -281,11 +285,12 @@ public final class SimModelValidator {
                         "adaptiveMinStepMinutes must be positive and finite",
                         "docs/en/sim/e6-status.md"
                 ));
-            } else if (Double.isFinite(stepVal) && minVal > stepVal) {
+            } else if (!stepExplicitBad && minVal > stepVal) {
                 errors.add(err(
                         "SD_BAD_ADAPTIVE_MIN_STEP",
                         "$.systemDynamics.adaptiveMinStepMinutes",
-                        "adaptiveMinStepMinutes must be <= stepMinutes",
+                        "adaptiveMinStepMinutes must be <= stepMinutes (default "
+                                + defaultStepMinutes + " when omitted)",
                         "docs/en/sim/e6-status.md"
                 ));
             }
