@@ -1,15 +1,26 @@
 # Sim cross-check (test-side only)
 
 Python SimPy / Salabim references for CI. **Not** runtime dependencies of ISPF.
+**SimPy/Salabim are not installed in pr-fast CI.**
 
-Primary CI gate lives in `packages/ispf-plugin-sim` tests:
+Primary scripts:
 
-- `src/test/resources/reference/mm1_simpy_reference.py` — always prints analytical M/M/1; optional `--simpy`
-- `src/test/resources/reference/mm1_salabim_reference.py` — always prints analytical M/M/1; optional `--salabim`
-- `GoldenPassportTest.ciGateRunsPythonAnalyticalReferenceScripts` runs both via `python3` in the default suite
+- `packages/ispf-plugin-sim/src/test/resources/reference/mm1_simpy_reference.py`
+- `packages/ispf-plugin-sim/src/test/resources/reference/mm1_salabim_reference.py`
 
-Optional workspace script (skipped if SimPy missing):
+Flags:
+
+| Flag | Behaviour |
+|------|-----------|
+| (none) | Analytical JSON smoke |
+| `--des` / `--simpy` / `--salabim` | Real DES when package importable; exit 0 with `{source,W,Wq?,L?,departures,seed,horizon}` |
+| `--compare-welch` | Multi-seed mean W + Welch note |
+
+Java: `DesCrossCheckTest` (analytical always; DES aborts via Assumptions when missing).
+
+Docs: `docs/en/sim/crosscheck-simpy-salabim.md`.
 
 ```bash
 python tools/sim-crosscheck/mm1_simpy.py
+python tools/sim-crosscheck/mm1_simpy.py --des
 ```
