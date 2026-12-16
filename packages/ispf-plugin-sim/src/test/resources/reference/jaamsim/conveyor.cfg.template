@@ -37,8 +37,9 @@ Generator BaseName { Unit }
 Line NextComponent { Logger }
 Line WaitQueue { Queue1 }
 Line ServiceTime { SvcDist }
-# Wait for in-progress service (ISPF calendar only blocks new seize).
-Line OpportunisticBreakdownList { Failures }
+# Forced = finish current service then go down (not Immediate interrupt;
+# not Opportunistic wait-for-empty-queue). Closest to ISPF calendar seize.
+Line ForcedBreakdownList { Failures }
 
 Logger NextComponent { Stats }
 Logger DataSource { { this.obj.TotalTime/1[s] } }
