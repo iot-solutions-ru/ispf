@@ -29,9 +29,10 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 9. **Network state:** each replication clones networks via `SimNetwork.copyFresh()` so segment occupancy never leaks across replications. Dijkstra uses a distance-keyed priority queue (stale entries skipped).
 10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication). `completeRun` never overwrites an already-`CANCELLED` row with `COMPLETED`/`FAILED`.
 11. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
-12. **Twin live state:** `TreeLiveStateAdapter` reads the object tree via `SimObjectAccess` (ACL + tenant isolation). Resolved input snapshots are persisted on `sim_runs.input_snapshot_json` for reproducibility.
-13. **Opt-in write-back** (default off, capped writes): KPI / forecast scalars onto CUSTOM twins or a child forecast object via the `sim-forecast-v1` MIXIN (history-enabled vars). Never write DEVICE. Do not insert future-timestamped historian points unless the store is verified to accept them — current-time values only.
+12. **Twin live state (no bypass):** the object tree via `SimObjectAccess` / PlatformRef / Object Query / `VariableHistoryService` is the **only** live-state source for production runs (`SimTwinBindingService`). `TreeLiveStateAdapter` is the tree adapter shape. Resolved inputs are audited on `sim_runs.input_snapshot_json` (`adapterId: tree`) — not a parallel engine feed. REST `/twin/map` may accept an object-tree snapshot only as a **thin import into tree variables**, then resolve from the tree; table snapshots and mapping/snapshot-as-engine-channel are rejected.
+13. **Results on the platform:** every `sim_run` mirrors status/KPI/forecast onto SIM_MODEL hub variables (`simLastRunStatus`, `simKpiJson`, `simForecastValue`, …) via `SimRunResultMirror`. Opt-in write-back (default off, capped) additionally targets CUSTOM twins / `sim-forecast-v1` MIXIN. Never write DEVICE. Current-time historian values only (no future ts until the store is verified). `sim_*` tables remain storage of record.
 14. **Events:** `runCompleted` / `runFailed` / `forecastDeviation` via `EventService.fireAutomation` on the model path (subscribers optional; best-effort if journal off).
+15. **No platform bypasses:** sim integration must not call `ObjectManager`/repositories directly, hardwire job types in the scheduler, or use HTTP-to-self for tree state. UI uses object panels; AI uses ObjectTreePort-style tools (`sim_bind_preview`); bundles use `simModels[]`. Acceptance includes a bypass audit (see [platform-integration.md](../sim/platform-integration.md)).
 
 ## Consequences
 
@@ -53,5 +54,7 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 
 - [0083-sim-model-v1-format](0083-sim-model-v1-format.md)
 - [docs/en/sim/validation-plan.md](../sim/validation-plan.md)
+- [docs/en/sim/platform-integration.md](../sim/platform-integration.md)
+- [docs/en/sim/api-reference.md](../sim/api-reference.md)
 - [0001-app-platform-boundary](0001-app-platform-boundary.md)
 - [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md)

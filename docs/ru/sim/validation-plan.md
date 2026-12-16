@@ -1,3 +1,5 @@
+> **Язык:** Русское издание. Канонический английский: [en/sim/validation-plan.md](../../en/sim/validation-plan.md).
+
 # План валидации ISPF Sim (Э0/Э1)
 
 ## Уровни

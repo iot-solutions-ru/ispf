@@ -1,6 +1,10 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/e5-status.md](../../ru/sim/e5-status.md).
+
 # ISPF Sim E5 — digital twin connector status (honest)
 
 E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) plus thin server façades (`SimTwinService`, `/api/v1/sim/twin/*`, agent tools). **No industry / ERP Java** is added to `ispf-server` core.
+
+Guides (not just status): [platform-integration.md](platform-integration.md) · [analyst-guide.md](analyst-guide.md) · [bundle-author-guide.md](bundle-author-guide.md) · [api-reference.md](api-reference.md) · [README.md](README.md).
 
 ## Implemented
 
@@ -44,9 +48,12 @@ E5 adds digital-twin hooks in `ispf-plugin-sim` (`com.ispf.plugin.sim.twin.*`) p
 
 ## Related
 
-- E4 libraries: `docs/en/sim/e4-status.md`
-- Plan/fact stub: `docs/en/sim/mes-plan-fact-compare-stub.md`
-- E3 experiments: `docs/en/sim/e3-status.md`
+- [Platform integration](platform-integration.md) (no-bypass audit checklist)
+- [API reference](api-reference.md)
+- E4 libraries: [e4-status.md](e4-status.md)
+- Plan/fact stub: [mes-plan-fact-compare-stub.md](mes-plan-fact-compare-stub.md)
+- E3 experiments: [e3-status.md](e3-status.md)
+- ADR [0082](../decisions/0082-custom-des-sim-engine.md) · [0083](../decisions/0083-sim-model-v1-format.md)
 
 ## Usage
 

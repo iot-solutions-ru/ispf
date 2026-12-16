@@ -745,7 +745,7 @@
   "simulation.hint": "Контекст цифрового двойника и симуляции для этого объекта. DEVICE-телеметрия эту вкладку не использует.",
   "simulation.objectPath": "Путь объекта",
   "simulation.objectType": "Тип объекта",
-  "simulation.templateId": "Template id",
+  "simulation.templateId": "ID шаблона",
   "simulation.modelEditorHint": "Откройте редактор sim-model, чтобы править JSON, flow, twin-привязки и population.",
   "simulation.openModelEditor": "Открыть редактор модели",
   "simulation.openEditorUnavailable": "Редактор модели в этом представлении недоступен.",

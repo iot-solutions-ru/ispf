@@ -60,7 +60,7 @@
   "sim.editor.wagonPoseHint": "Маркеры вагонов — синтетические координаты узлов сети MoveTo, не телеметрия порта. Янтарные прямоугольники = Wagon; голубые круги = прочие.",
   "sim.editor.wagonsOnly": "Только вагоны (Wagon)",
   "sim.editor.applySpeed": "Применить скорость",
-  "sim.editor.applyInspect": "Inspect",
+  "sim.editor.applyInspect": "Просмотр",
   "sim.editor.posePlayback": "Воспроизведение поз",
   "sim.editor.viewer3dBeta": "3D (бета)",
   "sim.editor.controlUpdated": "Управление прогоном обновлено (active={{active}})",
@@ -94,7 +94,7 @@
   "sim.editor.expParamsA": "Params A (JSON)",
   "sim.editor.expParamsB": "Params B (JSON)",
   "sim.editor.expOptMethod": "Метод оптимизатора",
-  "sim.editor.expOptSense": "Sense",
+  "sim.editor.expOptSense": "Sense (направление)",
   "sim.editor.expQueued": "Эксперимент {{status}} id={{experimentId}}",
   "sim.editor.expPollHint": "Опрос GET /api/v1/sim/experiments/{id} до COMPLETED / FAILED / CANCELLED / TRUNCATED.",
   "sim.editor.expWaiting": "Ожидание результата…",
@@ -188,10 +188,12 @@
   "sim.population.hint": "Object Query from-спека для раскрытия resource units / agents.",
   "sim.population.add": "+ Популяция",
   "sim.population.empty": "Спецификаций популяции пока нет.",
-  "sim.population.resourceId": "Resource id",
+  "sim.population.resourceId": "ID ресурса",
   "sim.population.agentType": "Тип агента",
   "sim.population.sourcePathPattern": "sourcePathPattern",
   "sim.population.objectTypes": "objectTypes",
   "sim.population.templateId": "templateId (необяз.)",
-  "sim.population.remove": "Удалить"
+  "sim.population.remove": "Удалить",
+  "sim.bindings.structuredSourceHint": "Структурированный источник ({{kind}}) — правьте через JSON или оставьте как есть.",
+  "sim.population.agentTypePlaceholder": "Wagon"
 }

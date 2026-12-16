@@ -193,5 +193,7 @@
   "sim.population.sourcePathPattern": "sourcePathPattern",
   "sim.population.objectTypes": "objectTypes",
   "sim.population.templateId": "templateId (optional)",
-  "sim.population.remove": "Remove"
+  "sim.population.remove": "Remove",
+  "sim.bindings.structuredSourceHint": "Structured source ({{kind}}) — edit via JSON or keep as-is.",
+  "sim.population.agentTypePlaceholder": "Wagon"
 }

@@ -319,7 +319,7 @@ export function SimTwinBindingsEditor({
                   <input
                     value={row.agentType ?? ""}
                     onChange={(e) => updatePopulation(index, { agentType: e.target.value })}
-                    placeholder="Wagon"
+                    placeholder={t("sim.population.agentTypePlaceholder")}
                   />
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: "1 / -1" }}>

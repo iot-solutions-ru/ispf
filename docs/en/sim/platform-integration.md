@@ -1,0 +1,75 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/platform-integration.md](../../ru/sim/platform-integration.md).
+
+# ISPF Sim — platform integration
+
+> **Status:** Stable for Э5 tree twin path. Honest stage limits: [e5-status.md](e5-status.md).
+
+How ISPF Sim plugs into native platform mechanisms. **No bypasses:** live state, ACL, jobs, events, UI, AI tools, and bundles use the same seams as other platform features.
+
+## Mental model
+
+```text
+SIM_MODEL (root.platform.sim-models.*)
+  modelJson          ← sim-model-v1 document (bindings / population / writeBack / flow)
+  runProgress*       ← hub progress during jobs
+  simLastRunStatus   ← always mirrored after a run
+  simKpiJson / simForecastValue / simLastRunId / simLastResultsHash
+
+CUSTOM twin (from INSTANCE)  ← optional writeBack targets + sim-forecast-v1 MIXIN
+DEVICE                       ← drivers / raw telemetry only (never twin host / write-back)
+
+platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath(modelPath)
+                         └── SimObjectAccess (tree / history / events)
+```
+
+Twin = **CUSTOM** stamped from **INSTANCE**; solution hub = **SINGLETON**. See [application principles](../application-principles.md) and ADR [0060](../decisions/0060-solution-authoring-constraints.md).
+
+## Seams
+
+| Concern | Platform seam | Sim code |
+|---------|---------------|----------|
+| Tree / ACL / tenant | `SimObjectAccess` (`ispf-server-spi`) | `SimTwinBindingService`, write-back, result mirror, events |
+| History aggregates | `VariableHistoryService` via SPI | `historyAggregate` binding sources |
+| Object Query / population | `ObjectQueryService` + optional `templateId` | `population[].from` |
+| Jobs | `PlatformJobExecutor` | `SimRunJobExecutor`, `SimExperimentDesignJobExecutor` |
+| Tenant on background work | `ObjectTreeTenantContext.callForOwnerPath` | Every `sim_run` |
+| Events | `EventService.fireAutomation` | `runCompleted` / `runFailed` / `forecastDeviation` |
+| UI | Object editor **Simulation** tab + `SIM_MODEL` specialized editor | Console locales en/ru/de/zh |
+| AI | ObjectTreePort-style tools + `sim_bind_preview` | Agent pack |
+| Bundles | `simModels[]` in standard `bundle.json` | Bundle applier |
+
+`SimObjectAccessService` may call `ObjectManager` **inside the SPI implementation** (same pattern as `WorkflowObjectAccessService`). Sim services and the `sim_run` function handler must **not** import `ObjectManager`.
+
+## Live state (tree only)
+
+1. Production runs resolve `bindings` / `population` from the **live object tree** at job start (`SimTwinBindingService`).
+2. `sim_runs.input_snapshot_json` stores an **audit copy** of those resolved inputs (`adapterId: tree`). It is not a second feed into the engine.
+3. `POST /api/v1/sim/twin/map` requires `modelPath`. An optional object-tree `snapshot` is a **thin import**: values are written into tree variables through `SimObjectAccess`, then bindings resolve from the tree. Table-format snapshots are rejected.
+4. `POST /api/v1/sim/twin/rolling-horizon` requires `modelPath` and uses tree bindings; caller `mapping`/`snapshot` as an engine channel is rejected.
+5. Lab/tests may still use library `LiveStateMapper` / `SyntheticLiveStateAdapter` — not a production parallel channel.
+
+## Results visibility
+
+| Surface | When |
+|---------|------|
+| Hub vars `simLastRunStatus`, `simKpiJson`, `simForecastValue`, `simLastRunId`, `simLastResultsHash` | **Always** after `sim_run` (`SimRunResultMirror`) |
+| Hub `runProgressPct` / `runProgressMessage` | During the job |
+| Automation events on the model path | `runCompleted` / `runFailed` (best-effort) |
+| Opt-in CUSTOM twin write-back | Only if `writeBack.enabled=true` (never DEVICE) |
+| `sim_runs` / `sim_experiments` tables | Storage of record + REST poll |
+
+## No-bypass audit checklist
+
+Grep expectations for acceptance (should be empty or justified):
+
+- No `ObjectManager` imports under `com.ispf.server.sim` or `SimRunFunctionHandler` (SPI only).
+- No hardwired `sim_run` / `sim_experiment` switch in `PlatformJobWorkerScheduler`.
+- No HTTP client from sim runtime back into ISPF REST for tree/state.
+- No engine path that consumes caller JSON snapshots without importing into the tree first.
+
+Justified exceptions: `SimObjectAccessService` and catalog bootstraps (e.g. `SimForecastMixinBootstrap`) that persist MIXIN blueprints — same class of code as other platform bootstraps.
+
+## Related
+
+- [Analyst guide](analyst-guide.md) · [Bundle author guide](bundle-author-guide.md) · [API reference](api-reference.md)
+- ADR [0082](../decisions/0082-custom-des-sim-engine.md) · [0083](../decisions/0083-sim-model-v1-format.md)

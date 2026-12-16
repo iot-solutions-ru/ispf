@@ -33,6 +33,7 @@ If you are opening ISPF for the first time, read these four pages in order:
 | **Configure alarms and BPMN workflows** | [Alarms, events, and correlators](automation.md) · [BPMN workflows](workflows.md) |
 | **Store trends and compute shift/hourly aggregates** | [Variable history](variable-history.md) · [Historian storage tiers](historian-tiers.md) · [Historian cookbook](analytics-historian-cookbook.md) |
 | **Build and package a complete application** | [Solution developer guide](solution-developer-guide.md) · [Application architecture rules](application-principles.md) · [Applications API](applications.md) |
+| **Run discrete-event simulation / digital twin on the object tree** | [ISPF Sim index](sim/README.md) · [Analyst guide](sim/analyst-guide.md) · [Platform integration](sim/platform-integration.md) |
 | **Build a custom React web UI for operators** | [Custom React UI (external IDE & UI packs)](external-ide.md) |
 | **Deploy to a server, cluster, or offline site** | [Deployment](deployment.md) · [Air-gap (offline) install](air-gap-deployment.md) · [Security & RBAC](security.md) · [Observability](observability.md) |
 | **Contribute to the platform core** | [Contributing](../../CONTRIBUTING.md) · [Local dev & QA](getting-started.md#contribute-local-dev--qa) · [Testing](testing.md) · [Architecture](architecture.md) · [ADRs](decisions/readme.md) |
@@ -138,6 +139,11 @@ Document maturity labels (`Stable`, `Beta`, `Lab`, `Charter`, `Internal`) are ex
 | [MES reference solution](reference-mes-platform.md) | Beta | Structure of the `mes-platform` reference bundle |
 | [MES end-to-end walkthrough](reference-mes-walkthrough.md) | Lab | Running a complete work-order scenario |
 | [Manufacturing patterns](manufacturing-patterns.md) | Charter | Designing traceability, BoM, quality checks, and ERP exchange as bundles |
+| [ISPF Sim — documentation index](sim/README.md) | Beta | Discrete-event simulation on the platform object tree (Э1–Э6) |
+| [ISPF Sim — platform integration](sim/platform-integration.md) | Stable | `SimObjectAccess`, bindings/population, tree live state, write-back, jobs, events, no-bypass audit |
+| [ISPF Sim — analyst guide](sim/analyst-guide.md) | Beta | Console Simulation tab, model editor, runs, KPIs |
+| [ISPF Sim — bundle author guide](sim/bundle-author-guide.md) | Beta | Shipping solutions on the sim kernel (`simModels[]`) |
+| [ISPF Sim — API / events reference](sim/api-reference.md) | Beta | REST, BFF/functions, automation events |
 | [AI Studio & MCP](ai-development.md) | Beta | Using the built-in AI assistant and connecting external IDEs via MCP |
 | [AI agent API](ai-agent.md) | Beta | REST endpoints, approval flow, and execution modes for the AI agent |
 | [Agent routing reference](agent-knowledge.md) | Internal | Internal reference used by the AI ContextPack |

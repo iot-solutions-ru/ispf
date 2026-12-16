@@ -1,3 +1,5 @@
+> **Язык:** Русское издание. Канонический английский: [en/sim/e6-status.md](../../en/sim/e6-status.md).
+
 # ISPF Sim Э6 — system dynamics (честно)
 
 Э6 добавляет **опциональный** путь system dynamics в `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, алгебраические aux, фиксированные Euler / RK4, **adaptive RK4** (step-doubling), компиляция `systemDynamics` в `CompiledSimModel`, гибрид через `HybridSdBridge` (Sink + ABM statechart). **Не** производственная калибровка отрасли.

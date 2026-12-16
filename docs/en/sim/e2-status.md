@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/e2-status.md](../../ru/sim/e2-status.md).
+
 # ISPF Sim E2 — product status (honest)
 
 E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Java in `ispf-server`.

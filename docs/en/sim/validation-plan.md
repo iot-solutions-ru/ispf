@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/validation-plan.md](../../ru/sim/validation-plan.md).
+
 # ISPF Sim validation plan (Э0/Э1)
 
 ## Scope

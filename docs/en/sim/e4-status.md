@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/e4-status.md](../../ru/sim/e4-status.md).
+
 # ISPF Sim E4 — industry libraries status (honest)
 
 E4 ships **industry template libraries**, a **`SimBlockProvider` SPI**, a **marketplace packager** that inlines all six templates, a **local catalog fixture** for one-click lab install, a **−40% NMTP-on-libraries** composition, and a **3D asset pack skeleton**. No new industry logic ships as Java inside `ispf-server` (provider macros live in `ispf-plugin-sim`).

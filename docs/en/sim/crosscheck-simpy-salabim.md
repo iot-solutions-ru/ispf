@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/crosscheck-simpy-salabim.md](../../ru/sim/crosscheck-simpy-salabim.md).
+
 # SimPy / Salabim DES cross-check
 
 > **Status:** Test-side only. Hub: [validation-plan.md](validation-plan.md).

@@ -55,5 +55,7 @@
 | [0079-mysql-metadata-certification](0079-mysql-metadata-certification.md) | Charter сертификации метаданных MySQL 8.x (amends 0037) — **Accepted** (B1 Prod Yes только на MySQL Community Server 8.4.x + MariaDB Connector/J, owner extension; opt-in single-engine B2 Prod Yes на той же ячейке, cluster по-прежнему refuse; остальные ячейки MySQL — **P-MYSQL-SKU-RERUN**; серверы MariaDB — refuse; TLS не сертифицирован, **P-MYSQL-TLS**) |
 | [0080-oracle-metadata-certification](0080-oracle-metadata-certification.md) | Charter сертификации метаданных Oracle B1 (amends 0037) — **Accepted**; amended 2026-11-22: B1 Prod Yes на Oracle Database Free 23.26.x + `ojdbc17` от оператора, owner override; другие издания **P-ORACLE-SKU** |
 | [0081-mssql-historian-switch-retention](0081-mssql-historian-switch-retention.md) | Месячный SWITCH retention историка MSSQL — **Accepted as design** (lab dry-run + confirm; staging DDL; JVM/schedule запрещены; capped Prod Yes B2 не использует это как product retention) |
+| [0082-custom-des-sim-engine](0082-custom-des-sim-engine.md) | Собственное ядро DES (ISPF Sim) — **Accepted** (`SimObjectAccess`, `PlatformJobExecutor`, live-state только из дерева, запрет обходов) |
+| [0083-sim-model-v1-format](0083-sim-model-v1-format.md) | Формат документа `sim-model-v1` — **Accepted** (`bindings`, `population`, `writeBack`, зеркала результатов на хабе) |
 
 **Цепочки тем (порядок чтения):** [en/decisions/readme.md § Topic chains](../../en/decisions/readme.md#topic-chains-read-in-order).

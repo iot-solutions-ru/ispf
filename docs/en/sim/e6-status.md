@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/e6-status.md](../../ru/sim/e6-status.md).
+
 # ISPF Sim E6 — system dynamics status (honest)
 
 E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, algebraic aux, fixed-step Euler / RK4, **adaptive RK4** (step-doubling), sim-model `systemDynamics` compilation onto `CompiledSimModel`, and **Replication** hybrid integration via `HybridSdBridge` (Sink + ABM statechart). **Not production-calibrated.**

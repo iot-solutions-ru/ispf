@@ -1,0 +1,75 @@
+> **Язык:** Русское издание. Канонический английский: [en/sim/platform-integration.md](../../en/sim/platform-integration.md).
+
+# ISPF Sim — интеграция с платформой
+
+> **Статус:** Стабильно для Э5 tree twin path. Честные ограничения этапа: [e5-status.md](e5-status.md).
+
+Как ISPF Sim встраивается в нативные механизмы платформы. **Без обходов:** live-state, ACL, jobs, события, UI, AI-инструменты и бандлы используют те же швы, что и остальные возможности платформы.
+
+## Модель
+
+```text
+SIM_MODEL (root.platform.sim-models.*)
+  modelJson          ← документ sim-model-v1 (bindings / population / writeBack / flow)
+  runProgress*       ← прогресс во время job
+  simLastRunStatus   ← всегда зеркалится после прогона
+  simKpiJson / simForecastValue / simLastRunId / simLastResultsHash
+
+CUSTOM-двойник (из INSTANCE)  ← опциональные цели writeBack + MIXIN sim-forecast-v1
+DEVICE                        ← только драйверы / сырая телеметрия (не хост двойника)
+
+platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath(modelPath)
+                         └── SimObjectAccess (дерево / история / события)
+```
+
+Двойник = **CUSTOM** из **INSTANCE**; хаб решения = **SINGLETON**. См. [принципы приложений](../application-principles.md) и ADR [0060](../decisions/0060-solution-authoring-constraints.md).
+
+## Швы
+
+| Задача | Шов платформы | Код Sim |
+|--------|---------------|---------|
+| Дерево / ACL / tenant | `SimObjectAccess` (`ispf-server-spi`) | bindings, write-back, зеркало результатов, события |
+| Агрегаты истории | `VariableHistoryService` через SPI | источники `historyAggregate` |
+| Object Query / population | `ObjectQueryService` + опциональный `templateId` | `population[].from` |
+| Jobs | `PlatformJobExecutor` | `SimRunJobExecutor`, `SimExperimentDesignJobExecutor` |
+| Tenant в фоне | `ObjectTreeTenantContext.callForOwnerPath` | каждый `sim_run` |
+| События | `EventService.fireAutomation` | `runCompleted` / `runFailed` / `forecastDeviation` |
+| UI | вкладка **Симуляция** + специализированный редактор `SIM_MODEL` | локали en/ru/de/zh |
+| AI | инструменты в стиле ObjectTreePort + `sim_bind_preview` | agent pack |
+| Бандлы | `simModels[]` в стандартном `bundle.json` | applier бандла |
+
+`SimObjectAccessService` может вызывать `ObjectManager` **внутри реализации SPI** (как `WorkflowObjectAccessService`). Sim-сервисы и обработчик функции `sim_run` **не** импортируют `ObjectManager`.
+
+## Live-state (только дерево)
+
+1. Прод-прогоны резолвят `bindings` / `population` из **живого дерева** в начале job (`SimTwinBindingService`).
+2. `sim_runs.input_snapshot_json` — **audit-копия** резолвнутых входов (`adapterId: tree`), не второй канал в движок.
+3. `POST /api/v1/sim/twin/map` требует `modelPath`. Опциональный object-tree `snapshot` — **тонкий импорт** в переменные дерева через `SimObjectAccess`, затем резолв bindings. Table-формат отвергается.
+4. `POST /api/v1/sim/twin/rolling-horizon` требует `modelPath` и берёт входы из дерева; `mapping`/`snapshot` как канал движка отвергается.
+5. Лаборатория/тесты могут использовать `LiveStateMapper` / `SyntheticLiveStateAdapter` — это не прод-параллельный канал.
+
+## Видимость результатов
+
+| Поверхность | Когда |
+|-------------|-------|
+| Переменные хаба `simLastRunStatus`, `simKpiJson`, `simForecastValue`, … | **Всегда** после `sim_run` (`SimRunResultMirror`) |
+| `runProgressPct` / `runProgressMessage` | Во время job |
+| Automation-события на пути модели | `runCompleted` / `runFailed` (best-effort) |
+| Opt-in write-back на CUSTOM | Только при `writeBack.enabled=true` (никогда DEVICE) |
+| Таблицы `sim_runs` / `sim_experiments` | Хранилище записи + опрос REST |
+
+## Чеклист аудита обходов
+
+Ожидания grep для приёмки (пусто или с обоснованием):
+
+- Нет импортов `ObjectManager` в `com.ispf.server.sim` и `SimRunFunctionHandler` (только SPI).
+- Нет жёсткого `switch` по `sim_run` / `sim_experiment` в `PlatformJobWorkerScheduler`.
+- Нет HTTP-клиента из runtime sim обратно в REST ISPF за деревом/состоянием.
+- Нет пути движка, который ест JSON snapshot вызывающего без импорта в дерево.
+
+Обоснованные исключения: реализация `SimObjectAccessService` и bootstrap каталога (например `SimForecastMixinBootstrap`) — тот же класс кода, что и другие platform bootstraps.
+
+## Связанное
+
+- [Руководство аналитика](analyst-guide.md) · [Автор бандла](bundle-author-guide.md) · [Справочник API](api-reference.md)
+- ADR [0082](../decisions/0082-custom-des-sim-engine.md) · [0083](../decisions/0083-sim-model-v1-format.md)

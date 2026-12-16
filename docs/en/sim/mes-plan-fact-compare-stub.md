@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/mes-plan-fact-compare-stub.md](../../ru/sim/mes-plan-fact-compare-stub.md).
+
 # MES plan/fact comparison — library stub (E5)
 
 E5 documents a **stub interface** for comparing simulation **forecast KPIs** against **operational fact** rows (MES tables, historian rollups, or ERP extracts). No customer ERP adapter ships in `ispf-plugin-sim`.

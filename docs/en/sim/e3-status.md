@@ -1,3 +1,5 @@
+> **Language:** Canonical English. Russian edition: [ru/sim/e3-status.md](../../ru/sim/e3-status.md).
+
 # ISPF Sim E3 — experiment service status (honest)
 
 E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives in `ispf-plugin-sim`; server wiring stays under `packages/ispf-server/.../sim/`.
