@@ -184,6 +184,9 @@ public class SimExperimentDesignService {
         // Validate parse + method requirements at enqueue time → 400, not a failed job.
         OptimizerApi.OptimizationRequest parsed = OptimizerApi.OptimizationRequest.fromMap(optimizerRequest);
         validateOptimizerRequest(parsed);
+        // Persist resolved seeds so job re-parse does not draw a new System.currentTimeMillis().
+        optimizerRequest.put("baseSeed", parsed.experimentSpec().baseSeed());
+        optimizerRequest.put("searchSeed", parsed.searchSeed());
 
         Instant now = Instant.now();
         UUID experimentId = UUID.randomUUID();
@@ -210,11 +213,7 @@ public class SimExperimentDesignService {
 
     static void validateOptimizerRequest(OptimizerApi.OptimizationRequest request) {
         switch (request.method()) {
-            case GRID -> {
-                if (request.factors() == null || request.factors().isEmpty()) {
-                    throw new IllegalArgumentException("GRID optimizer requires factors with levels");
-                }
-            }
+            case GRID -> OptimizerApi.validateGridCellCount(request.factors());
             case GA, CMA_ES -> {
                 if (request.continuousBounds() == null || request.continuousBounds().isEmpty()) {
                     throw new IllegalArgumentException(

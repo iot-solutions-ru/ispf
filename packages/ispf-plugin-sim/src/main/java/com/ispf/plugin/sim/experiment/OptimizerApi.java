@@ -31,28 +31,19 @@ public final class OptimizerApi {
     public static final int MAX_POPULATION_SIZE = 200;
     public static final int DEFAULT_REPLICATIONS = 5;
 
+    /** Test-only override; {@code <= 0} uses {@link #MAX_EVALUATIONS}. Not a product API. */
+    private static int evaluationCapOverride = 0;
+
     private OptimizerApi() {
     }
 
-    /**
-     * REST/library entry: parse request map and run when a compiled model is supplied via
-     * {@code _compiledModel} (server injects) or when the request is a pure plan echo without eval.
-     * Prefer {@link #optimize(CompiledSimModel, OptimizationRequest, AtomicBoolean)} from Java.
-     */
-    public static Map<String, Object> submitPlan(Map<String, Object> request) {
-        if (request == null) {
-            throw new IllegalArgumentException("optimizer request required");
-        }
-        Object compiled = request.get("_compiledModel");
-        if (!(compiled instanceof CompiledSimModel model)) {
-            throw new IllegalArgumentException(
-                    "optimizer requires a compiled model (server must inject modelPath compile); "
-                            + "library callers use OptimizerApi.optimize(...)");
-        }
-        OptimizationRequest plan = OptimizationRequest.fromMap(request);
-        AtomicBoolean cancel = new AtomicBoolean(false);
-        OptimizationResult result = optimize(model, plan, cancel);
-        return result.toMap();
+    /** Test-only: {@code <= 0} clears the override. Not a product API. */
+    public static void setEvaluationCapOverrideForTests(int capOrZeroToClear) {
+        evaluationCapOverride = capOrZeroToClear;
+    }
+
+    static int evaluationCap() {
+        return evaluationCapOverride > 0 ? evaluationCapOverride : MAX_EVALUATIONS;
     }
 
     public static OptimizationResult optimize(
@@ -91,12 +82,13 @@ public final class OptimizerApi {
         List<Map<String, Double>> cells = cartesian(factors);
         List<CandidateEval> evaluated = new ArrayList<>();
         int evals = 0;
+        int cap = evaluationCap();
         boolean truncated = false;
         for (Map<String, Double> cell : cells) {
             if (cancel.get()) {
                 break;
             }
-            if (evals >= MAX_EVALUATIONS) {
+            if (evals >= cap) {
                 truncated = true;
                 break;
             }
@@ -106,7 +98,7 @@ public final class OptimizerApi {
                 evals++;
             }
         }
-        return OptimizationResult.fromEvaluations("GRID", request, evaluated, cancel.get(), truncated);
+        return OptimizationResult.fromEvaluations("GRID", request, evaluated, cancel.get(), truncated, cap);
     }
 
     private static OptimizationResult runGenetic(
@@ -133,11 +125,23 @@ public final class OptimizerApi {
         List<CandidateEval> history = new ArrayList<>();
         CandidateEval best = null;
         int evals = 0;
+        int cap = evaluationCap();
+        boolean truncated = false;
 
-        for (int gen = 0; gen < gens && !cancel.get() && evals < MAX_EVALUATIONS; gen++) {
+        for (int gen = 0; gen < gens && !cancel.get(); gen++) {
+            // Cap mid-search (remaining gens/individuals skipped) → TRUNCATED.
+            // Finishing the planned search exactly on the evaluation cap is COMPLETED.
+            if (evals >= cap) {
+                truncated = true;
+                break;
+            }
             List<Scored> scored = new ArrayList<>();
             for (double[] genes : population) {
-                if (cancel.get() || evals >= MAX_EVALUATIONS) {
+                if (cancel.get()) {
+                    break;
+                }
+                if (evals >= cap) {
+                    truncated = true;
                     break;
                 }
                 Map<String, Double> params = genesToParams(bounds, genes);
@@ -152,7 +156,7 @@ public final class OptimizerApi {
                     best = ev;
                 }
             }
-            if (scored.isEmpty() || cancel.get()) {
+            if (scored.isEmpty() || cancel.get() || truncated) {
                 break;
             }
             scored.sort(Comparator.comparingDouble(s -> objective.minimize()
@@ -172,8 +176,7 @@ public final class OptimizerApi {
             }
             population = next;
         }
-        boolean truncated = !cancel.get() && evals >= MAX_EVALUATIONS;
-        return OptimizationResult.fromEvaluations("GA", request, history, cancel.get(), truncated);
+        return OptimizationResult.fromEvaluations("GA", request, history, cancel.get(), truncated, cap);
     }
 
     private static OptimizationResult runCmaEs(
@@ -206,9 +209,21 @@ public final class OptimizerApi {
 
         List<CandidateEval> history = new ArrayList<>();
         int evals = 0;
-        for (int gen = 0; gen < gens && !cancel.get() && evals < MAX_EVALUATIONS; gen++) {
+        int cap = evaluationCap();
+        boolean truncated = false;
+        for (int gen = 0; gen < gens && !cancel.get(); gen++) {
+            // Cap mid-search (remaining gens/individuals skipped) → TRUNCATED.
+            // Finishing the planned search exactly on the evaluation cap is COMPLETED.
+            if (evals >= cap) {
+                truncated = true;
+                break;
+            }
             List<Scored> scored = new ArrayList<>(lambda);
-            for (int i = 0; i < lambda && !cancel.get() && evals < MAX_EVALUATIONS; i++) {
+            for (int i = 0; i < lambda && !cancel.get(); i++) {
+                if (evals >= cap) {
+                    truncated = true;
+                    break;
+                }
                 double[] x = new double[dim];
                 for (int d = 0; d < dim; d++) {
                     x[d] = clamp(mean[d] + sigma[d] * rng.nextGaussian(), bounds.get(d));
@@ -222,7 +237,7 @@ public final class OptimizerApi {
                 scored.add(new Scored(x, ev));
                 evals++;
             }
-            if (scored.isEmpty()) {
+            if (scored.isEmpty() || truncated) {
                 break;
             }
             scored.sort(Comparator.comparingDouble(s -> objective.minimize()
@@ -255,8 +270,7 @@ public final class OptimizerApi {
                 mean[d] = clamp(newMean[d], bounds.get(d));
             }
         }
-        boolean truncated = !cancel.get() && evals >= MAX_EVALUATIONS;
-        return OptimizationResult.fromEvaluations("CMA_ES", request, history, cancel.get(), truncated);
+        return OptimizationResult.fromEvaluations("CMA_ES", request, history, cancel.get(), truncated, cap);
     }
 
     private static CandidateEval evaluateCandidate(
@@ -278,7 +292,14 @@ public final class OptimizerApi {
         return new CandidateEval(Map.copyOf(params), value, mc);
     }
 
-    private static List<Map<String, Double>> cartesian(List<ExperimentFactor> factors) {
+    /**
+     * Rejects GRID factor lists whose Cartesian product exceeds {@link #MAX_GRID_CELLS}.
+     * Used at enqueue validation and again before allocating cells in {@link #cartesian}.
+     */
+    public static void validateGridCellCount(List<ExperimentFactor> factors) {
+        if (factors == null || factors.isEmpty()) {
+            throw new IllegalArgumentException("GRID optimizer requires factors with levels");
+        }
         long product = 1L;
         for (ExperimentFactor factor : factors) {
             int levels = factor.levels().size();
@@ -295,6 +316,14 @@ public final class OptimizerApi {
         if (product > MAX_GRID_CELLS) {
             throw new IllegalArgumentException(
                     "GRID cell count " + product + " exceeds cap " + MAX_GRID_CELLS);
+        }
+    }
+
+    private static List<Map<String, Double>> cartesian(List<ExperimentFactor> factors) {
+        validateGridCellCount(factors);
+        long product = 1L;
+        for (ExperimentFactor factor : factors) {
+            product *= factor.levels().size();
         }
         List<Map<String, Double>> out = new ArrayList<>((int) product);
         out.add(new LinkedHashMap<>());
@@ -440,8 +469,10 @@ public final class OptimizerApi {
                     kpiNames.add(String.valueOf(name));
                 }
             }
-            // Always record the objective KPI so FIXED-stop Monte Carlo does not drop it.
-            if (!kpiNames.contains(primaryKpi)) {
+            // Empty kpiNames means "all KPIs" (ExperimentRunner). Only when the caller
+            // supplies an explicit list, ensure primaryKpi is included so CEL/KPI objectives
+            // and FIXED-stop Monte Carlo still see it — without dropping the others.
+            if (!kpiNames.isEmpty() && !kpiNames.contains(primaryKpi)) {
                 kpiNames.add(primaryKpi);
             }
             Map<String, Double> baseParams = doubleMap(raw.get("baseParams"));
@@ -542,6 +573,17 @@ public final class OptimizerApi {
                 boolean cancelled,
                 boolean truncated
         ) {
+            return fromEvaluations(method, request, evaluated, cancelled, truncated, evaluationCap());
+        }
+
+        static OptimizationResult fromEvaluations(
+                String method,
+                OptimizationRequest request,
+                List<CandidateEval> evaluated,
+                boolean cancelled,
+                boolean truncated,
+                int evaluationCap
+        ) {
             boolean minimize = request.sense() == Sense.MINIMIZE;
             List<CandidateEval> sorted = new ArrayList<>(evaluated);
             sorted.sort(Comparator.comparingDouble(e -> minimize ? e.objectiveValue() : -e.objectiveValue()));
@@ -567,7 +609,7 @@ public final class OptimizerApi {
                 default -> "Discrete/grid enumeration of factor levels.";
             };
             if (truncated && !cancelled) {
-                note = note + " Search stopped at evaluation cap (" + MAX_EVALUATIONS
+                note = note + " Search stopped at evaluation cap (" + evaluationCap
                         + "); result is partial, not a full search.";
             }
             String status = cancelled ? "CANCELLED" : (truncated ? "TRUNCATED" : "COMPLETED");

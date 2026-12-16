@@ -149,6 +149,85 @@ class OptimizerApiTest {
         assertThat(request.experimentSpec().kpiNames()).contains("departures", "sojourn.mean");
     }
 
+    @Test
+    void omittedKpiNamesStayEmptyMeaningAllKpis() {
+        OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GRID",
+                "primaryKpi", "sojourn.mean",
+                "factors", List.of(Map.of("parameterName", "serversCount", "levels", List.of(1.0, 2.0)))
+        ));
+        assertThat(request.experimentSpec().kpiNames()).isEmpty();
+    }
+
+    @Test
+    void gridEvalCapMarksTruncatedNotCompleted() {
+        OptimizerApi.setEvaluationCapOverrideForTests(2);
+        try {
+            CompiledSimModel model = compileMm(1, 0.5, 1.0, 2_000);
+            OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                    "method", "GRID",
+                    "sense", "MINIMIZE",
+                    "primaryKpi", "sojourn.mean",
+                    "replicationsPerCandidate", 1,
+                    "baseSeed", 99L,
+                    "factors", List.of(Map.of(
+                            "parameterName", "serversCount",
+                            "levels", List.of(1.0, 2.0, 3.0, 4.0)
+                    ))
+            ));
+            OptimizerApi.OptimizationResult result = OptimizerApi.optimize(model, request, new AtomicBoolean(false));
+            assertThat(result.status()).isEqualTo("TRUNCATED");
+            assertThat(result.truncated()).isTrue();
+            assertThat(result.evaluations()).isEqualTo(2);
+            assertThat(result.note()).contains("evaluation cap (2)");
+        } finally {
+            OptimizerApi.setEvaluationCapOverrideForTests(0);
+        }
+    }
+
+    @Test
+    void geneticExactEvalCapWithoutSkippingGenerationIsCompleted() {
+        OptimizerApi.setEvaluationCapOverrideForTests(4);
+        try {
+            CompiledSimModel model = compileMm(1, 0.5, 1.0, 2_000);
+            // pop=4 × gens=1 = 4 evaluations — finishes exactly on the cap with no skipped generation.
+            OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                    "method", "GA",
+                    "sense", "MINIMIZE",
+                    "primaryKpi", "sojourn.mean",
+                    "replicationsPerCandidate", 1,
+                    "baseSeed", 5L,
+                    "populationSize", 4,
+                    "generations", 1,
+                    "continuousBounds", List.of(Map.of(
+                            "parameterName", "serversCount",
+                            "min", 1.0,
+                            "max", 3.0
+                    ))
+            ));
+            OptimizerApi.OptimizationResult result = OptimizerApi.optimize(model, request, new AtomicBoolean(false));
+            assertThat(result.evaluations()).isEqualTo(4);
+            assertThat(result.status()).isEqualTo("COMPLETED");
+            assertThat(result.truncated()).isFalse();
+        } finally {
+            OptimizerApi.setEvaluationCapOverrideForTests(0);
+        }
+    }
+
+    @Test
+    void validateGridCellCountRejectsOversizeProduct() {
+        List<Double> levels = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            levels.add((double) i);
+        }
+        assertThatThrownBy(() -> OptimizerApi.validateGridCellCount(List.of(
+                new ExperimentFactor("a", levels),
+                new ExperimentFactor("b", levels)
+        )))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("GRID cell count");
+    }
+
     private static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");

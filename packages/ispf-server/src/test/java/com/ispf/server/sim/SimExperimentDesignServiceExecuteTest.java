@@ -1,12 +1,15 @@
 package com.ispf.server.sim;
 
 import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.experiment.ExperimentFactor;
+import com.ispf.plugin.sim.experiment.OptimizerApi;
 import com.ispf.plugin.sim.experiment.ParallelExperimentFanOut;
 import com.ispf.plugin.sim.model.SimModelCompiler;
 import com.ispf.server.platform.PlatformJobService;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -105,6 +109,227 @@ class SimExperimentDesignServiceExecuteTest {
         assertThat(((Number) crn.get("replications")).intValue()).isGreaterThan(0);
         verify(jobService).updateProgress(eq(jobId), eq(100.0), eq("completed"));
         verify(jdbcTemplate).update(contains("plan_json"), eq("COMPLETED"), any(), any(), eq(experimentId));
+    }
+
+    @Test
+    void optimizerJobPutsOptimizerInResult() {
+        UUID experimentId = UUID.randomUUID();
+        UUID jobId = UUID.randomUUID();
+        String modelPath = "root.platform.sim.models.opt-demo";
+
+        Map<String, Object> optimizerRequest = new LinkedHashMap<>();
+        optimizerRequest.put("method", "GRID");
+        optimizerRequest.put("sense", "MINIMIZE");
+        optimizerRequest.put("primaryKpi", "sojourn.mean");
+        optimizerRequest.put("replicationsPerCandidate", 2);
+        optimizerRequest.put("baseSeed", 11L);
+        optimizerRequest.put("searchSeed", 11L);
+        optimizerRequest.put("factors", List.of(Map.of(
+                "parameterName", "serversCount",
+                "levels", List.of(1.0, 2.0)
+        )));
+
+        Map<String, Object> plan = new LinkedHashMap<>();
+        plan.put("type", ParallelExperimentFanOut.DESIGN_OPTIMIZER);
+        plan.put("spec", Map.of(
+                "baseSeed", 11L,
+                "seedPolicy", "INDEPENDENT",
+                "stopRule", "FIXED",
+                "primaryKpi", "sojourn.mean",
+                "minReplications", 2,
+                "maxReplications", 2,
+                "kpiNames", List.of(),
+                "useParallel", false
+        ));
+        plan.put("params", Map.of());
+        plan.put("optimizerRequest", optimizerRequest);
+
+        String planJson;
+        try {
+            planJson = new ObjectMapper().writeValueAsString(plan);
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("experiment_id", experimentId);
+        row.put("model_path", modelPath);
+        row.put("name", "opt");
+        row.put("status", "QUEUED");
+        row.put("plan_json", planJson);
+        row.put("created_by", "test");
+        when(jdbcTemplate.queryForList(anyString(), eq(experimentId))).thenReturn(List.of(row));
+        when(modelService.compilePath(modelPath)).thenReturn(compileMm(1, 0.5, 1.0, 4_000));
+        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
+
+        SimExperimentDesignService service =
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+        Map<String, Object> result = service.executeDesignJob(
+                experimentId,
+                modelPath,
+                ParallelExperimentFanOut.DESIGN_OPTIMIZER,
+                Map.of(),
+                jobId,
+                jobService,
+                new AtomicBoolean(false)
+        );
+
+        assertThat(result.get("status")).isEqualTo("COMPLETED");
+        assertThat(result.get("design")).isEqualTo(ParallelExperimentFanOut.DESIGN_OPTIMIZER);
+        assertThat(result.get("optimizer")).isInstanceOf(Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> opt = (Map<String, Object>) result.get("optimizer");
+        assertThat(opt.get("method")).isEqualTo("GRID");
+        assertThat(opt.get("bestParams")).isInstanceOf(Map.class);
+        verify(jobService).updateProgress(eq(jobId), eq(100.0), eq("completed"));
+        verify(jdbcTemplate).update(contains("plan_json"), eq("COMPLETED"), any(), any(), eq(experimentId));
+    }
+
+    @Test
+    void optimizerGridEvalCapMarksExperimentTruncated() {
+        OptimizerApi.setEvaluationCapOverrideForTests(2);
+        try {
+            UUID experimentId = UUID.randomUUID();
+            UUID jobId = UUID.randomUUID();
+            String modelPath = "root.platform.sim.models.opt-trunc";
+
+            Map<String, Object> optimizerRequest = new LinkedHashMap<>();
+            optimizerRequest.put("method", "GRID");
+            optimizerRequest.put("sense", "MINIMIZE");
+            optimizerRequest.put("primaryKpi", "sojourn.mean");
+            optimizerRequest.put("replicationsPerCandidate", 1);
+            optimizerRequest.put("baseSeed", 21L);
+            optimizerRequest.put("searchSeed", 21L);
+            optimizerRequest.put("factors", List.of(Map.of(
+                    "parameterName", "serversCount",
+                    "levels", List.of(1.0, 2.0, 3.0, 4.0)
+            )));
+
+            Map<String, Object> plan = new LinkedHashMap<>();
+            plan.put("type", ParallelExperimentFanOut.DESIGN_OPTIMIZER);
+            plan.put("spec", Map.of(
+                    "baseSeed", 21L,
+                    "seedPolicy", "INDEPENDENT",
+                    "stopRule", "FIXED",
+                    "primaryKpi", "sojourn.mean",
+                    "minReplications", 1,
+                    "maxReplications", 1,
+                    "kpiNames", List.of(),
+                    "useParallel", false
+            ));
+            plan.put("params", Map.of());
+            plan.put("optimizerRequest", optimizerRequest);
+
+            String planJson;
+            try {
+                planJson = new ObjectMapper().writeValueAsString(plan);
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("experiment_id", experimentId);
+            row.put("model_path", modelPath);
+            row.put("name", "opt-trunc");
+            row.put("status", "QUEUED");
+            row.put("plan_json", planJson);
+            row.put("created_by", "test");
+            when(jdbcTemplate.queryForList(anyString(), eq(experimentId))).thenReturn(List.of(row));
+            when(modelService.compilePath(modelPath)).thenReturn(compileMm(1, 0.5, 1.0, 2_000));
+            when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+            when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
+
+            SimExperimentDesignService service =
+                    new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+            Map<String, Object> result = service.executeDesignJob(
+                    experimentId,
+                    modelPath,
+                    ParallelExperimentFanOut.DESIGN_OPTIMIZER,
+                    Map.of(),
+                    jobId,
+                    jobService,
+                    new AtomicBoolean(false)
+            );
+
+            assertThat(result.get("status")).isEqualTo("TRUNCATED");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> opt = (Map<String, Object>) result.get("optimizer");
+            assertThat(opt.get("status")).isEqualTo("TRUNCATED");
+            verify(jobService).updateProgress(eq(jobId), eq(100.0), eq("truncated"));
+            verify(jdbcTemplate).update(contains("plan_json"), eq("TRUNCATED"), any(), any(), eq(experimentId));
+        } finally {
+            OptimizerApi.setEvaluationCapOverrideForTests(0);
+        }
+    }
+
+    @Test
+    void queueOptimizerPersistsResolvedSeedsBeforeSave() throws Exception {
+        String modelPath = "root.platform.sim.models.opt-seed";
+        when(jobService.submit(eq(PlatformJobService.TYPE_SIM_EXPERIMENT), any(), eq("tester")))
+                .thenReturn(UUID.randomUUID());
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(1);
+
+        SimExperimentDesignService service =
+                new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService, modelService);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("method", "GRID");
+        body.put("primaryKpi", "sojourn.mean");
+        body.put("factors", List.of(Map.of(
+                "parameterName", "serversCount",
+                "levels", List.of(1.0, 2.0)
+        )));
+        // Omit baseSeed/searchSeed — enqueue must materialize them before plan_json write.
+        service.queueOptimizer(modelPath, body, "tester");
+
+        ArgumentCaptor<Object> planJsonCaptor = ArgumentCaptor.forClass(Object.class);
+        verify(jdbcTemplate).update(
+                anyString(),
+                any(),
+                eq(modelPath),
+                any(),
+                eq("QUEUED"),
+                planJsonCaptor.capture(),
+                any(),
+                eq("tester"),
+                any()
+        );
+        @SuppressWarnings("unchecked")
+        Map<String, Object> plan = new ObjectMapper().readValue(
+                String.valueOf(planJsonCaptor.getValue()),
+                Map.class
+        );
+        @SuppressWarnings("unchecked")
+        Map<String, Object> storedReq = (Map<String, Object>) plan.get("optimizerRequest");
+        assertThat(storedReq.get("baseSeed")).isInstanceOf(Number.class);
+        assertThat(storedReq.get("searchSeed")).isInstanceOf(Number.class);
+        assertThat(((Number) storedReq.get("baseSeed")).longValue())
+                .isEqualTo(((Number) storedReq.get("searchSeed")).longValue());
+    }
+
+    @Test
+    void validateOptimizerRequestRejectsOversizeGrid() {
+        List<Double> levels = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            levels.add((double) i);
+        }
+        OptimizerApi.OptimizationRequest request = OptimizerApi.OptimizationRequest.fromMap(Map.of(
+                "method", "GRID",
+                "primaryKpi", "sojourn.mean",
+                "factors", List.of(
+                        Map.of("parameterName", "a", "levels", levels),
+                        Map.of("parameterName", "b", "levels", levels)
+                )
+        ));
+        assertThatThrownBy(() -> SimExperimentDesignService.validateOptimizerRequest(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("GRID cell count");
+        // Sanity: helper used by enqueue validates the same product.
+        assertThatThrownBy(() -> OptimizerApi.validateGridCellCount(List.of(
+                new ExperimentFactor("a", levels),
+                new ExperimentFactor("b", levels)
+        ))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static CompiledSimModel compileMm(int servers, double arrival, double service, long horizonMin) {
