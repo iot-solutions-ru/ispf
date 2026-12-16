@@ -136,9 +136,29 @@ public final class ResourcePool {
      * of consideration is preserved.
      */
     public List<Started> release(int units, long now) {
+        return release(units, now, true);
+    }
+
+    /**
+     * Release units; optionally pack waiters. Use {@code startWaiters=false} when a resource
+     * calendar is closed so capacity returns without starting new work.
+     */
+    public List<Started> release(int units, long now, boolean startWaiters) {
         advanceTime(now);
         available = Math.min(capacity, available + units);
         seizedNow = Math.max(0, seizedNow - units);
+        if (!startWaiters) {
+            return List.of();
+        }
+        return grantWaiters(now);
+    }
+
+    /**
+     * Pack waiters from current {@link #available} without releasing additional units
+     * (e.g. when a shift calendar reopens).
+     */
+    public List<Started> grantWaiters(long now) {
+        advanceTime(now);
         List<Started> started = new ArrayList<>();
         if (waiters.isEmpty()) {
             return started;

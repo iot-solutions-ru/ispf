@@ -29,6 +29,8 @@ public final class CompiledSimModel {
     private final Map<String, Integer> resourceCapacities;
     /** resourceId -> parameter name that overrides capacity at run time (from capacity: "param.X"). */
     private final Map<String, String> resourceCapacityParams;
+    /** resourceId -> calendar id (shift gating for seize). */
+    private final Map<String, String> resourceCalendars;
     private final Map<String, ShiftCalendar> calendars;
     private final Map<String, SimNetwork> networks;
     private final Map<String, Double> defaultParams;
@@ -52,6 +54,7 @@ public final class CompiledSimModel {
             Map<String, Distribution> distributions,
             Map<String, Integer> resourceCapacities,
             Map<String, String> resourceCapacityParams,
+            Map<String, String> resourceCalendars,
             Map<String, ShiftCalendar> calendars,
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
@@ -76,6 +79,7 @@ public final class CompiledSimModel {
         this.distributions = Map.copyOf(distributions);
         this.resourceCapacities = Map.copyOf(resourceCapacities);
         this.resourceCapacityParams = resourceCapacityParams == null ? Map.of() : Map.copyOf(resourceCapacityParams);
+        this.resourceCalendars = resourceCalendars == null ? Map.of() : Map.copyOf(resourceCalendars);
         this.calendars = Map.copyOf(calendars);
         this.networks = Map.copyOf(networks);
         this.defaultParams = Map.copyOf(defaultParams);
@@ -136,6 +140,10 @@ public final class CompiledSimModel {
 
     public Map<String, String> resourceCapacityParams() {
         return resourceCapacityParams;
+    }
+
+    public Map<String, String> resourceCalendars() {
+        return resourceCalendars;
     }
 
     public Map<String, ShiftCalendar> calendars() {

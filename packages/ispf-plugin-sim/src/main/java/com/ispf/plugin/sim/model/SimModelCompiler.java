@@ -55,7 +55,9 @@ public final class SimModelCompiler {
             ticksPerMinute = 60_000.0 / n.doubleValue();
         }
         long horizonTicks = parseHorizon(time.get("horizon"), ticksPerMinute);
-        long warmupTicks = parseHorizon(time.get("warmup"), ticksPerMinute);
+        // Missing warmup must be 0 — parseHorizon(null) defaults to 15d (horizon default), which
+        // would silently reset KPI counters mid-run and break λ̂ / Little checks.
+        long warmupTicks = time.get("warmup") == null ? 0L : parseHorizon(time.get("warmup"), ticksPerMinute);
 
         Map<String, Double> defaultParams = new LinkedHashMap<>();
         Object paramsObj = doc.get("parameters");
@@ -97,6 +99,7 @@ public final class SimModelCompiler {
 
         Map<String, Integer> resourceCapacities = new LinkedHashMap<>();
         Map<String, String> resourceCapacityParams = new LinkedHashMap<>();
+        Map<String, String> resourceCalendars = new LinkedHashMap<>();
         Object resourcesObj = doc.get("resources");
         if (resourcesObj instanceof List<?> list) {
             for (Object r : list) {
@@ -112,6 +115,9 @@ public final class SimModelCompiler {
                     cap = defaultParams.getOrDefault(pn, 1.0).intValue();
                 }
                 resourceCapacities.put(rid, cap);
+                if (rm.get("calendar") instanceof String calId && !calId.isBlank()) {
+                    resourceCalendars.put(rid, calId);
+                }
             }
         }
 
@@ -403,7 +409,7 @@ public final class SimModelCompiler {
 
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
-                distributions, resourceCapacities, resourceCapacityParams, calendars, networks,
+                distributions, resourceCapacities, resourceCapacityParams, resourceCalendars, calendars, networks,
                 defaultParams, agentDefaults, initStoreTons, outputs, weatherFactory, expressionEngine
         );
     }

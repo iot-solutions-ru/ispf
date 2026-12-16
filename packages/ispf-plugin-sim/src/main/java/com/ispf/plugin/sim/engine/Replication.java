@@ -310,8 +310,21 @@ public final class Replication {
                 return;
             }
         }
+        // Optional finite system capacity (M/M/1/K-style loss): skip create when live ≥ K.
+        int systemCap = source.raw().get("systemCapacity") instanceof Number n
+                ? n.intValue()
+                : (source.raw().get("capacity") instanceof Number n2 ? n2.intValue() : 0);
+        if (systemCap > 0 && ctx.entities.liveCount() >= systemCap) {
+            ctx.stats.increment("lost." + (source.agentType() != null ? source.agentType() : "Entity"));
+            ctx.stats.increment("lost");
+            if (arrivalTable(source) == null) {
+                scheduleNextArrival(ctx, source, now);
+            }
+            return;
+        }
         String agent = source.agentType() != null ? source.agentType() : "Entity";
         Entity entity = ctx.entities.create(agent, now);
+        updateInSystem(ctx, now);
         Map<String, Object> defaults = model.agentDefaults().get(agent);
         if (defaults != null) {
             for (var e : defaults.entrySet()) {
@@ -475,6 +488,7 @@ public final class Replication {
         }
         recordZone(ctx.zoneTrace, now, entity, zoneOf(block), "sink");
         ctx.entities.dispose(entity);
+        updateInSystem(ctx, now);
     }
 
     private void holdOrGate(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
@@ -522,6 +536,7 @@ public final class Replication {
         enter(next, entity, ctx, now);
         for (int i = 1; i < copies; i++) {
             Entity child = ctx.entities.create(entity.typeId(), now);
+            updateInSystem(ctx, now);
             child.set("tons", entity.get("tons"));
             child.set("splitFrom", entity.id());
             ctx.stats.increment("arrivals." + child.typeId());
@@ -575,6 +590,7 @@ public final class Replication {
                 ctx.entities.dispose(e);
             }
         }
+        updateInSystem(ctx, now);
         lead.set("tons", tons);
         lead.set("batchSize", batch.size());
         lead.set("assembled", true);
@@ -698,6 +714,7 @@ public final class Replication {
     private boolean seizeAll(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
         if (resources.isEmpty()) {
+            observeQueueWait(entity, ctx, now);
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
@@ -708,17 +725,24 @@ public final class Replication {
             if (pool == null) {
                 continue;
             }
+            ShiftCalendar cal = resourceCalendar(res);
+            if (cal != null && !cal.isOpen(now)) {
+                for (String g : got) {
+                    releasePool(ctx.pools.get(g), units, now, g, ctx);
+                }
+                enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
+                return false;
+            }
             if (!pool.trySeizeImmediate(units)) {
                 for (String g : got) {
-                    resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
+                    releasePool(ctx.pools.get(g), units, now, g, ctx);
                 }
-                long seq = pool.enqueue(units, entity.id(), priority);
-                entity.set("waitingSeq", seq);
-                entity.set("waitingPool", res);
+                enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
                 return false;
             }
             got.add(res);
         }
+        observeQueueWait(entity, ctx, now);
         entity.set("seizedResources", String.join(",", got));
         entity.set("seizedResource", got.isEmpty() ? null : got.getFirst());
         entity.set("seizedUnits", units);
@@ -731,6 +755,7 @@ public final class Replication {
     private boolean seizeForMove(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
         List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
         if (resources.isEmpty()) {
+            observeQueueWait(entity, ctx, now);
             return true;
         }
         int units = Math.max(1, block.seizeUnits());
@@ -741,20 +766,98 @@ public final class Replication {
             if (pool == null) {
                 continue;
             }
+            ShiftCalendar cal = resourceCalendar(res);
+            if (cal != null && !cal.isOpen(now)) {
+                for (String g : got) {
+                    releasePool(ctx.pools.get(g), units, now, g, ctx);
+                }
+                enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
+                return false;
+            }
             if (!pool.trySeizeImmediate(units)) {
                 for (String g : got) {
-                    resumeReleasedWaiters(ctx.pools.get(g).release(units, now), g, ctx, now);
+                    releasePool(ctx.pools.get(g), units, now, g, ctx);
                 }
-                long seq = pool.enqueue(units, entity.id(), priority);
-                entity.set("waitingSeq", seq);
-                entity.set("waitingPool", res);
+                enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
                 return false;
             }
             got.add(res);
         }
+        observeQueueWait(entity, ctx, now);
         entity.set("moveHeldResources", String.join(",", got));
         entity.set("moveHeldUnits", units);
         return true;
+    }
+
+    private ShiftCalendar resourceCalendar(String resourceId) {
+        String calId = model.resourceCalendars().get(resourceId);
+        return calId != null ? model.calendars().get(calId) : null;
+    }
+
+    private void enqueueWaiting(
+            ResourcePool pool, Entity entity, int units, int priority, String res,
+            CompiledSimModel.BlockDef block, Ctx ctx, long now, ShiftCalendar closedCal
+    ) {
+        long seq = pool.enqueue(units, entity.id(), priority);
+        entity.set("waitingSeq", seq);
+        entity.set("waitingPool", res);
+        if (entity.get("queueWaitStartTick") == null) {
+            entity.set("queueWaitStartTick", now);
+        }
+        updateQueueStats(ctx, now, res);
+        if (closedCal != null) {
+            Integer idx = model.indexOf(block.id());
+            if (idx != null) {
+                long wake = closedCal.nextOpenTick(now);
+                if (wake <= now) {
+                    wake = now + Math.max(1L, (long) model.ticksPerMinute());
+                }
+                if (wake <= model.horizonTicks()) {
+                    ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, entity.id(), idx, 0L);
+                }
+            }
+        }
+    }
+
+    private void releasePool(ResourcePool pool, int units, long now, String res, Ctx ctx) {
+        if (pool == null) {
+            return;
+        }
+        ShiftCalendar cal = resourceCalendar(res);
+        boolean open = cal == null || cal.isOpen(now);
+        List<ResourcePool.Started> started = pool.release(units, now, open);
+        updateQueueStats(ctx, now, res);
+        if (open) {
+            resumeReleasedWaiters(started, res, ctx, now);
+        } else if (!pool.waitingEntityIds().isEmpty()) {
+            scheduleCalendarWakeForPool(pool, res, cal, ctx, now);
+        }
+    }
+
+    private void scheduleCalendarWakeForPool(
+            ResourcePool pool, String res, ShiftCalendar cal, Ctx ctx, long now
+    ) {
+        if (cal == null) {
+            return;
+        }
+        long wake = cal.nextOpenTick(now);
+        if (wake <= now) {
+            wake = now + Math.max(1L, (long) model.ticksPerMinute());
+        }
+        if (wake > model.horizonTicks()) {
+            return;
+        }
+        for (Integer eid : pool.waitingEntityIds()) {
+            Entity waiter = ctx.entities.get(eid);
+            if (waiter == null || waiter.isDisposed()) {
+                continue;
+            }
+            String wb = waiter.get("waitingBlock") != null ? String.valueOf(waiter.get("waitingBlock")) : null;
+            Integer wIdx = model.indexOf(wb);
+            if (wIdx != null) {
+                ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, eid, wIdx, 0L);
+            }
+        }
     }
 
     /** Higher number = higher priority for resource queues / ResourceTask calendar ordering. */
@@ -796,11 +899,7 @@ public final class Replication {
         entity.set("seizedResource", null);
         entity.set("seizedUnits", 0);
         for (String res : resources) {
-            ResourcePool pool = ctx.pools.get(res);
-            if (pool == null) {
-                continue;
-            }
-            resumeReleasedWaiters(pool.release(units, now), res, ctx, now);
+            releasePool(ctx.pools.get(res), units, now, res, ctx);
         }
     }
 
@@ -816,17 +915,14 @@ public final class Replication {
             if (part.isBlank()) {
                 continue;
             }
-            ResourcePool pool = ctx.pools.get(part);
-            if (pool == null) {
-                continue;
-            }
-            resumeReleasedWaiters(pool.release(units, now), part, ctx, now);
+            releasePool(ctx.pools.get(part), units, now, part, ctx);
         }
     }
 
     private void resumeReleasedWaiters(
             List<ResourcePool.Started> started, String grantedResource, Ctx ctx, long now
     ) {
+        updateQueueStats(ctx, now, grantedResource);
         for (ResourcePool.Started s : started) {
             Entity waiter = ctx.entities.get(s.entityId());
             if (waiter == null || waiter.isDisposed()) {
@@ -866,18 +962,16 @@ public final class Replication {
             if (pool == null) {
                 continue;
             }
-            if (!pool.trySeizeImmediate(units)) {
+            ShiftCalendar cal = resourceCalendar(res);
+            if ((cal != null && !cal.isOpen(now)) || !pool.trySeizeImmediate(units)) {
                 for (String g : got) {
                     if (!g.equals(grantedResource)) {
-                        ResourcePool p = ctx.pools.get(g);
-                        if (p != null) {
-                            resumeReleasedWaiters(p.release(units, now), g, ctx, now);
-                        }
+                        releasePool(ctx.pools.get(g), units, now, g, ctx);
                     }
                 }
                 ResourcePool granted = ctx.pools.get(grantedResource);
                 if (granted != null) {
-                    resumeReleasedWaiters(granted.release(units, now), grantedResource, ctx, now);
+                    releasePool(granted, units, now, grantedResource, ctx);
                 }
                 // seq is per-pool; only reuse when requeueing into the same pool that issued it.
                 String prevPool = waiter.get("waitingPool") != null
@@ -889,10 +983,24 @@ public final class Replication {
                 waiter.set("waitingPool", res);
                 waiter.set("waitingBlock", wb.id());
                 waiter.set("waitingKind", kind);
+                if (waiter.get("queueWaitStartTick") == null) {
+                    waiter.set("queueWaitStartTick", now);
+                }
+                updateQueueStats(ctx, now, res);
+                if (cal != null && !cal.isOpen(now)) {
+                    long wake = cal.nextOpenTick(now);
+                    if (wake <= now) {
+                        wake = now + Math.max(1L, (long) model.ticksPerMinute());
+                    }
+                    if (wake <= model.horizonTicks()) {
+                        ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, waiter.id(), wIdx, 0L);
+                    }
+                }
                 return;
             }
             got.add(res);
         }
+        observeQueueWait(waiter, ctx, now);
         if ("move".equals(kind) || "MoveTo".equals(wb.type()) || "Transporter".equals(wb.type())) {
             waiter.set("moveHeldResources", String.join(",", got));
             waiter.set("moveHeldUnits", units);
@@ -917,6 +1025,39 @@ public final class Replication {
     }
 
     private void startMove(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
+        // Transporter trailerCapacity: accumulate entities like Batch, then haul the lead.
+        if ("Transporter".equals(block.type()) && block.transporterCapacity() > 0
+                && !Boolean.TRUE.equals(entity.get("transporterBatched"))) {
+            int cap = block.transporterCapacity();
+            if (entity.get("trailers") instanceof Number n && n.intValue() > cap) {
+                entity.set("trailers", cap);
+            }
+            Deque<Integer> q = ctx.combineQueues.computeIfAbsent(block.id(), k -> new ArrayDeque<>());
+            q.addLast(entity.id());
+            if (q.size() < cap) {
+                return;
+            }
+            List<Entity> batch = new ArrayList<>();
+            while (!q.isEmpty() && batch.size() < cap) {
+                Entity e = ctx.entities.get(q.removeFirst());
+                if (e != null && !e.isDisposed()) {
+                    batch.add(e);
+                }
+            }
+            if (batch.isEmpty()) {
+                return;
+            }
+            Entity lead = batch.getFirst();
+            for (Entity e : batch) {
+                if (e != lead) {
+                    ctx.entities.dispose(e);
+                }
+            }
+            updateInSystem(ctx, now);
+            lead.set("trailers", batch.size());
+            lead.set("transporterBatched", true);
+            entity = lead;
+        }
         if (block.seizeResources() != null && !block.seizeResources().isEmpty()
                 && entity.get("moveHeldResources") == null) {
             if (!seizeForMove(block, entity, ctx, now)) {
@@ -1030,6 +1171,28 @@ public final class Replication {
                 && "custom".equals(String.valueOf(entity.get("waitingKind")))) {
             enterCustom(block, entity, ctx, now, false);
             return;
+        }
+        // Resource-calendar wake: grant waiters when the shift reopens (avoid double-enqueue via enter).
+        String kind = entity.get("waitingKind") != null ? String.valueOf(entity.get("waitingKind")) : null;
+        String poolId = entity.get("waitingPool") != null ? String.valueOf(entity.get("waitingPool")) : null;
+        if (poolId != null && ("seize".equals(kind) || "service".equals(kind) || "move".equals(kind)
+                || kind == null)) {
+            ResourcePool pool = ctx.pools.get(poolId);
+            ShiftCalendar cal = resourceCalendar(poolId);
+            if (cal != null && !cal.isOpen(now)) {
+                long wake = cal.nextOpenTick(now);
+                if (wake <= now) {
+                    wake = now + Math.max(1L, (long) model.ticksPerMinute());
+                }
+                if (wake <= model.horizonTicks()) {
+                    ctx.calendar.schedule(wake, EventKinds.HOLD_CHECK, entity.id(), ev.arg1, 0L);
+                }
+                return;
+            }
+            if (pool != null && (cal == null || cal.isOpen(now))) {
+                resumeReleasedWaiters(pool.grantWaiters(now), poolId, ctx, now);
+                return;
+            }
         }
         enter(block.id(), entity, ctx, now);
     }
@@ -1168,6 +1331,32 @@ public final class Replication {
         row.put("zone", zone);
         row.put("action", action);
         trace.add(row);
+    }
+
+    private void updateInSystem(Ctx ctx, long now) {
+        ctx.stats.timeWeighted("inSystem").setLevel(now, ctx.entities.liveCount());
+    }
+
+    private void updateQueueStats(Ctx ctx, long now, String poolId) {
+        ResourcePool touched = poolId != null ? ctx.pools.get(poolId) : null;
+        if (touched != null) {
+            ctx.stats.timeWeighted("queue." + poolId).setLevel(now, touched.queueLength());
+        }
+        int sum = 0;
+        for (ResourcePool p : ctx.pools.values()) {
+            sum += p.queueLength();
+        }
+        ctx.stats.timeWeighted("queueLen").setLevel(now, sum);
+    }
+
+    private void observeQueueWait(Entity entity, Ctx ctx, long now) {
+        Object start = entity.get("queueWaitStartTick");
+        double waitMin = 0.0;
+        if (start instanceof Number n) {
+            waitMin = Math.max(0.0, (now - n.longValue()) / model.ticksPerMinute());
+        }
+        ctx.stats.observation("queueWait").observe(waitMin);
+        entity.set("queueWaitStartTick", null);
     }
 
     /** Bundles replication-local mutable state to keep method signatures short. */

@@ -34,5 +34,43 @@ public final class ShiftCalendar {
         return windows.isEmpty(); // empty calendar = always open
     }
 
+    /**
+     * Next tick at which this calendar is open. Returns {@code now} if already open.
+     * With a repeating {@code periodTicks}, scans the current and next period windows.
+     */
+    public long nextOpenTick(long now) {
+        if (isOpen(now)) {
+            return now;
+        }
+        if (windows.isEmpty()) {
+            return now;
+        }
+        if (periodTicks <= 0) {
+            long best = Long.MAX_VALUE;
+            for (Window w : windows) {
+                if (w.start >= now && w.start < best) {
+                    best = w.start;
+                }
+            }
+            return best == Long.MAX_VALUE ? now : best;
+        }
+        long tMod = Math.floorMod(now, periodTicks);
+        long periodStart = now - tMod;
+        long bestAbs = Long.MAX_VALUE;
+        for (Window w : windows) {
+            if (tMod < w.start) {
+                bestAbs = Math.min(bestAbs, periodStart + w.start);
+            }
+        }
+        if (bestAbs != Long.MAX_VALUE) {
+            return bestAbs;
+        }
+        long firstStart = Long.MAX_VALUE;
+        for (Window w : windows) {
+            firstStart = Math.min(firstStart, w.start);
+        }
+        return periodStart + periodTicks + firstStart;
+    }
+
     private record Window(long start, long end) {}
 }

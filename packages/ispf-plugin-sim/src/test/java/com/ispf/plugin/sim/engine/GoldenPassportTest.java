@@ -41,38 +41,42 @@ class GoldenPassportTest {
 
     @Test
     void crossCheckDesAgainstPythonAnalyticalMm1() throws Exception {
-        // §5: compare DES sojourn to analytical W from the CI python reference (not script smoke alone).
-        // Plan allows ~15% relative error; 1-min ticks are coarse ⇒ assert ≤25% and Little's law.
+        // §5 cross-check: DES vs analytical W; Little uses measured time-weighted L (not λW tautology).
+        // Full 100-seed suite lives in AnalyticalQueueingSuiteTest.
         double analyticalW = readAnalyticalWFromPython("mm1_simpy_reference.py");
         assertThat(analyticalW).isEqualTo(2.0);
+        double analyticalL = 1.0; // λ=0.5, μ=1 → L=ρ/(1-ρ)=1
 
         Map<String, Object> doc = mm1Doc();
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         double sumW = 0;
+        double sumL = 0;
         double sumArrivals = 0;
         double sumDepartures = 0;
         int reps = 12;
-        long horizonMin = 20_000L;
         for (int i = 0; i < reps; i++) {
             SimResults r = model.run(1000L + i, Map.of(), Map.of(), new AtomicBoolean(false));
             sumW += r.kpi().getOrDefault("sojourn.mean", 0.0);
+            sumL += r.kpi().getOrDefault("inSystem.avg", 0.0);
             sumArrivals += r.kpi().getOrDefault("arrivals", 0.0);
             sumDepartures += r.kpi().getOrDefault("departures", 0.0);
+            double horizonMin = r.horizonTicks() / model.ticksPerMinute();
+            double lambdaHat = r.kpi().getOrDefault("departures", 0.0) / Math.max(1e-9, horizonMin);
+            double L = r.kpi().getOrDefault("inSystem.avg", 0.0);
+            double W = r.kpi().getOrDefault("sojourn.mean", 0.0);
+            double little = Math.abs(L - lambdaHat * W) / Math.max(1e-9, Math.max(L, lambdaHat * W));
+            assertThat(little).as("seed %d Little measured L", i).isLessThan(0.05);
         }
         double meanW = sumW / reps;
-        double relErr = Math.abs(meanW - analyticalW) / analyticalW;
-        assertThat(relErr)
-                .as("DES meanW=%.3f vs analytical %.3f (rel err)", meanW, analyticalW)
-                .isLessThanOrEqualTo(0.25);
-
-        // Little's law smoke: λ̂ ≈ departures/horizon; L̂ ≈ λ̂ * W; require rough consistency.
-        double lambdaHat = (sumDepartures / reps) / horizonMin;
-        double Lhat = lambdaHat * meanW;
-        double Lanalytic = analyticalW * 0.5; // ρ/(1-ρ)=1 for λ=0.5,μ=1
-        assertThat(Math.abs(Lhat - Lanalytic) / Lanalytic)
-                .as("Little L̂=%.3f vs analytic %.3f", Lhat, Lanalytic)
-                .isLessThanOrEqualTo(0.35);
+        double meanL = sumL / reps;
+        assertThat(Math.abs(meanW - analyticalW) / analyticalW)
+                .as("DES meanW=%.3f vs analytical %.3f", meanW, analyticalW)
+                .isLessThanOrEqualTo(0.15);
+        assertThat(Math.abs(meanL - analyticalL) / analyticalL)
+                .as("DES meanL=%.3f vs analytical %.3f (time-weighted)", meanL, analyticalL)
+                .isLessThanOrEqualTo(0.20);
         assertThat(sumArrivals).isGreaterThan(0);
+        assertThat(sumDepartures).isGreaterThan(0);
     }
 
     @Test
@@ -132,7 +136,7 @@ class GoldenPassportTest {
         doc.put("format", "sim-model-v1");
         doc.put("id", "mm1-ref");
         doc.put("version", "1.0.0");
-        doc.put("time", Map.of("unit", "min", "horizon", "20000m", "tickResolutionMs", 60_000));
+        doc.put("time", Map.of("unit", "min", "horizon", "20000m", "tickResolutionMs", 1_000));
         doc.put("distributions", List.of(
                 Map.of("id", "arr", "type", "exponential", "mean", 2.0),
                 Map.of("id", "svc", "type", "exponential", "mean", 1.0)
@@ -155,7 +159,7 @@ class GoldenPassportTest {
         ));
         flow.add(Map.of("id", "sink", "block", "Sink"));
         doc.put("flow", flow);
-        doc.put("outputs", Map.of("kpi", List.of("departures", "sojourn.mean")));
+        doc.put("outputs", Map.of("kpi", List.of("departures", "sojourn.mean", "inSystem.avg", "queueWait.mean")));
         return doc;
     }
 }
