@@ -45,6 +45,8 @@
   "sim.editor.zonePrev": "Zurück",
   "sim.editor.zoneNext": "Weiter",
   "sim.editor.zonePlaybackHint": "Zonenwiedergabe schreitet entity_stats.zoneTrace des abgeschlossenen Laufs ab (auch Excel-Blatt ZoneTrace). Die vollständige Legacy-nmtp-sim-SPA liegt nicht in diesem Repository — dieses Panel ist die In-Repo-E1-UI (Szenarien/Vergleich/Excel/Zonen per REST).",
+  "sim.editor.scenarios": "Szenarien",
+  "sim.editor.scenariosHint": "Aus document.scenarios[], falls vorhanden; sonst base / moreCranes. JSON unten oder im Modelldokument bearbeiten.",
   "action.undo": "Rückgängig",
   "action.redo": "Wiederholen",
   "action.save": "Speichern",

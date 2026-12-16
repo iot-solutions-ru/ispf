@@ -45,6 +45,8 @@
   "sim.editor.zonePrev": "上一步",
   "sim.editor.zoneNext": "下一步",
   "sim.editor.zonePlaybackHint": "分区回放逐步展示已完成运行的 entity_stats.zoneTrace（Excel 工作表 ZoneTrace 亦有）。完整旧版 nmtp-sim SPA 源码不在本仓库——此面板为仓库内 E1 UI（经 REST 的场景/对比/Excel/分区）。",
+  "sim.editor.scenarios": "场景",
+  "sim.editor.scenariosHint": "若有 document.scenarios[] 则用之；否则 base / moreCranes。可在下方 JSON 或模型文档中编辑。",
   "action.undo": "撤销",
   "action.redo": "重做",
   "action.save": "保存",
