@@ -14,6 +14,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HistoricalSourceTest {
 
     @Test
+    void allUnparseableRowsStillCountAsSkipped() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "hist-all-skip");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "50m", "tickResolutionMs", 60_000));
+        List<Map<String, Object>> arrivals = new ArrayList<>();
+        arrivals.add(Map.of("t", "10:30", "tons", 1));
+        arrivals.add(Map.of("t", "bad", "tons", 2));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "src");
+        src.put("block", "Source");
+        src.put("agent", "Job");
+        src.put("mode", "historical");
+        src.put("arrivals", arrivals);
+        src.put("next", "sink");
+        flow.add(src);
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("arrivals", 0.0)).isEqualTo(0.0);
+        assertThat(r.kpi().getOrDefault("historical.skipped", 0.0)).isEqualTo(2.0);
+    }
+
+    @Test
     void unparseableTimesAreCountedAsSkipped() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");

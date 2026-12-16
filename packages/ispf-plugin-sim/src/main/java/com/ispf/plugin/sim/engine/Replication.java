@@ -101,12 +101,12 @@ public final class Replication {
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
                 ParsedArrivals table = arrivalTable(b);
-                if (table != null && !table.rows().isEmpty()) {
+                if (table != null) {
+                    // Always record skip counts, even when every row failed to parse.
                     scheduleHistoricalArrivals(ctx, b, table);
-                } else if (table == null) {
+                } else {
                     scheduleNextArrival(ctx, b, now);
                 }
-                // empty historical table ⇒ no arrivals (intentional)
             }
         }
 
@@ -1107,16 +1107,11 @@ public final class Replication {
         return Math.max(1L, Math.round(minutes * model.ticksPerMinute()));
     }
 
-    private static final Set<String> CEL_RESERVED = Set.of(
-            "true", "false", "null", "in", "as", "break", "const", "continue", "else",
-            "for", "function", "if", "import", "let", "loop", "package", "namespace",
-            "return", "var", "void", "while", "context", "self", "parent", "input", "payload"
-    );
-
     /**
      * Evaluate sim CEL with entity attributes and scenario params under {@code context}/{@code input}.
      * Bare identifiers ({@code tons > 50}) are rewritten to {@code context.tons > 50} so authors
-     * need not prefix every attribute. {@code now} is the current tick.
+     * need not prefix every attribute. {@code now} is elapsed <em>minutes</em> (model time unit);
+     * {@code nowTick} is the raw calendar tick.
      */
     private Object evalCel(String expression, Entity entity, Ctx ctx, long now) {
         Map<String, Object> vars = new LinkedHashMap<>();
@@ -1130,8 +1125,9 @@ public final class Replication {
             vars.put("entityType", entity.typeId());
             vars.put("entityId", (double) entity.id());
         }
-        // CEL dyn compares cleanly with doubles (int literals + Integer attrs otherwise fail at runtime).
-        vars.put("now", (double) now);
+        double tpm = Math.max(1e-12, model.ticksPerMinute());
+        vars.put("now", now / tpm);
+        vars.put("nowTick", (double) now);
         String qualified = qualifyBareIdents(expression, "context");
         try {
             return model.expressionEngine().evaluate(qualified, null, vars);
@@ -1152,86 +1148,9 @@ public final class Replication {
         return value;
     }
 
-    /**
-     * Prefix bare CEL identifiers with {@code prefix.} unless already qualified or reserved.
-     * Skips content inside single- or double-quoted string literals.
-     */
+    /** Visible for tests — see {@link CelIdentQualifier}. */
     static String qualifyBareIdents(String expression, String prefix) {
-        if (expression == null || expression.isBlank()) {
-            return expression;
-        }
-        StringBuilder out = new StringBuilder(expression.length() + 16);
-        boolean inSingle = false;
-        boolean inDouble = false;
-        for (int i = 0; i < expression.length(); ) {
-            char c = expression.charAt(i);
-            if (inSingle) {
-                out.append(c);
-                if (c == '\\' && i + 1 < expression.length()) {
-                    out.append(expression.charAt(++i));
-                } else if (c == '\'') {
-                    inSingle = false;
-                }
-                i++;
-                continue;
-            }
-            if (inDouble) {
-                out.append(c);
-                if (c == '\\' && i + 1 < expression.length()) {
-                    out.append(expression.charAt(++i));
-                } else if (c == '"') {
-                    inDouble = false;
-                }
-                i++;
-                continue;
-            }
-            if (c == '\'') {
-                inSingle = true;
-                out.append(c);
-                i++;
-                continue;
-            }
-            if (c == '"') {
-                inDouble = true;
-                out.append(c);
-                i++;
-                continue;
-            }
-            if (Character.isLetter(c) || c == '_') {
-                int start = i;
-                i++;
-                while (i < expression.length()) {
-                    char n = expression.charAt(i);
-                    if (Character.isLetterOrDigit(n) || n == '_') {
-                        i++;
-                    } else {
-                        break;
-                    }
-                }
-                String ident = expression.substring(start, i);
-                boolean afterDot = start > 0 && expression.charAt(start - 1) == '.';
-                // 1e3 / 1.5E-2: exponent letter continues a numeric literal — do not qualify.
-                boolean continuesNumber = start > 0 && (Character.isDigit(expression.charAt(start - 1))
-                        || (expression.charAt(start - 1) == '.'
-                        && start > 1
-                        && Character.isDigit(expression.charAt(start - 2))));
-                int j = i;
-                while (j < expression.length() && Character.isWhitespace(expression.charAt(j))) {
-                    j++;
-                }
-                // size(x) / has(m, 'k') — keep function names unqualified.
-                boolean isFunction = j < expression.length() && expression.charAt(j) == '(';
-                if (!afterDot && !continuesNumber && !isFunction && !CEL_RESERVED.contains(ident)) {
-                    out.append(prefix).append('.').append(ident);
-                } else {
-                    out.append(ident);
-                }
-                continue;
-            }
-            out.append(c);
-            i++;
-        }
-        return out.toString();
+        return CelIdentQualifier.qualify(expression, prefix);
     }
 
     private static String zoneOf(CompiledSimModel.BlockDef block) {

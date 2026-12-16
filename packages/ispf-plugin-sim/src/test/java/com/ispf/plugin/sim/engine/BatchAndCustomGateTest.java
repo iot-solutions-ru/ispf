@@ -161,6 +161,10 @@ class BatchAndCustomGateTest {
         assertThat(Replication.qualifyBareIdents("has(m, 'k')", "context")).isEqualTo("has(context.m, 'k')");
         assertThat(Replication.qualifyBareIdents("x > 1e3", "context")).isEqualTo("context.x > 1e3");
         assertThat(Replication.qualifyBareIdents("y >= 1.5E2", "context")).isEqualTo("context.y >= 1.5E2");
+        assertThat(Replication.qualifyBareIdents("items.exists(x, x > 0)", "context"))
+                .isEqualTo("context.items.exists(x, x > 0)");
+        assertThat(Replication.qualifyBareIdents("name == r\"gate\"", "context"))
+                .isEqualTo("context.name == r\"gate\"");
     }
 
     @Test
