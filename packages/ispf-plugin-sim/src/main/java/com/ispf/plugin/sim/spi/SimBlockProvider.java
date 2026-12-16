@@ -12,10 +12,12 @@ import java.util.Set;
  * Implementations need a public no-arg constructor.
  * </p>
  * <p>
- * The compiler runs an expansion pass before validation: unknown {@code flow[].block}
- * values are offered to every loaded provider; the first that
+ * The compiler runs a <strong>single-level</strong> expansion pass before validation:
+ * unknown {@code flow[].block} values are offered to every loaded provider; the first that
  * {@link #supports(String) supports} the type expands it. Built-in types are never
- * offered to providers.
+ * offered to providers. Blocks emitted by an expansion are not re-offered in the same
+ * pass — providers must expand directly to built-in DES types (or leave unknowns for
+ * {@code UNKNOWN_BLOCK}).
  * </p>
  */
 public interface SimBlockProvider {

@@ -17,7 +17,9 @@ Each library includes:
 - `sim-model.json` — minimal compiling model (short horizon in CI)
 - `symbols/*.svg` — placeholder diagram glyphs (not a certified P&ID library)
 
-**SPI:** `SimBlockProvider` + shipped `DemoLibraryMacroProvider` expand the `Lib*` macros above (plus composition macro `LibNmtpExportSpine`) into built-in DES blocks at compile time (`ServiceLoader`). Set `compact: true` to drop teaching-only branches.
+**SPI:** `SimBlockProvider` + shipped `DemoLibraryMacroProvider` expand the `Lib*` macros above (plus composition macro `LibNmtpExportSpine`) into built-in DES blocks at compile time (`ServiceLoader`). Expansion is **single-level** (macros must emit built-ins). Set `compact: true` to drop teaching-only branches.
+
+**Shared `ensure*` merges:** when several identical macros appear in one model, `SimBlockCompileContext.ensureParameter` / `ensureResource` / `ensureDistribution` / `ensureCalendar` / `ensureNetwork` keep the first declaration of each name/id and skip duplicates — they do not overwrite. Use distinct resource/param names per instance if capacities must differ.
 
 **Marketplace packaging:** [`marketplace-pack/`](marketplace-pack/) — packager inlines all six JSON files into `bundle.json` + `listing.manifest.json`. **Local one-click:** [`local-catalog/`](local-catalog/) — set `ISPF_MARKETPLACE_LOCAL_DIR` and `POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install`. Console: **System → Solutions**. Remote publish still needs human credentials.
 

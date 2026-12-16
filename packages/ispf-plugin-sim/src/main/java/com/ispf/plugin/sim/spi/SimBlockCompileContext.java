@@ -10,6 +10,12 @@ import java.util.Objects;
  * Mutable view of a sim-model document while {@link SimBlockProvider}s expand macros.
  * Providers may ensure resources, distributions, networks, calendars, and parameters
  * exist (prefixed) so composed models do not collide.
+ * <p>
+ * {@code ensure*} methods are idempotent by name/id: when several identical macros
+ * expand in one document, the second call keeps the first parameter/resource/etc.
+ * and does not overwrite defaults. Authors that need distinct capacities should pass
+ * distinct ids (or distinct param names) on each macro instance.
+ * </p>
  */
 public final class SimBlockCompileContext {
 

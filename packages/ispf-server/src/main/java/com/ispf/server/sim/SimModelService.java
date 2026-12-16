@@ -70,7 +70,8 @@ public class SimModelService {
     @Transactional
     public Map<String, Object> saveModelDocument(String path, Map<String, Object> document) {
         ensureSimModelStructure(path);
-        List<SimValidationError> errors = validator.validate(document);
+        // Validate the provider-expanded form; persist the authoring document (macros intact).
+        List<SimValidationError> errors = validateExpanded(document);
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("Invalid sim-model-v1: " + errors.getFirst().code()
                     + " at " + errors.getFirst().path());
@@ -90,11 +91,20 @@ public class SimModelService {
     }
 
     public Map<String, Object> validate(Map<String, Object> document) {
-        List<SimValidationError> errors = validator.validate(document);
+        List<SimValidationError> errors = validateExpanded(document);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("valid", errors.isEmpty());
         out.put("errors", errors.stream().map(SimValidationError::toMap).toList());
         return out;
+    }
+
+    /**
+     * Expands {@code SimBlockProvider} macros, then runs structural validation.
+     * Does not mutate {@code document} ({@link SimModelCompiler#expandProviders} copies).
+     */
+    private List<SimValidationError> validateExpanded(Map<String, Object> document) {
+        Map<String, Object> expanded = compiler.expandProviders(document);
+        return validator.validate(expanded);
     }
 
     public CompiledSimModel compilePath(String path) {

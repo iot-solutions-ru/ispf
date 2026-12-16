@@ -1,6 +1,6 @@
 # ISPF Sim Э4 — отраслевые библиотеки (честно)
 
-Э4 поставляет **шаблонные библиотеки**, SPI **`SimBlockProvider`**, **упаковщик marketplace**, который вшивает все шесть шаблонов, **локальный каталог** для lab-установки в один клик, композицию **NMTP-on-libraries (−40%)** и **скелет 3D asset pack**. Новая отраслевая логика **не** пишется на Java в `ispf-server` (макросы провайдера — в `ispf-plugin-sim`).
+Э4 поставляет **шаблонные библиотеки**, SPI **`SimBlockProvider`**, **упаковщик для каталога**, который вшивает все шесть шаблонов, **локальный каталог** для lab-установки в один клик, композицию **NMTP-on-libraries (−40%)** и **скелет 3D asset pack**. Новая отраслевая логика **не** пишется на Java в `ispf-server` (макросы провайдера — в `ispf-plugin-sim`).
 
 ## Реализовано
 
@@ -9,7 +9,7 @@
 | **Каталог шаблонов** | `rail/`, `road/`, `pto-crane/`, `warehouse-stack/`, `berth-ship/`, `pedestrian/` — README с инвентарём DES-блоков, `sim-model.json`, `symbols/`. |
 | **SPI `SimBlockProvider`** | Интерфейс через `ServiceLoader` в `ispf-plugin-sim`; компилятор раскрывает неизвестные `flow[].block` до валидации. |
 | **Демо-провайдер** | `DemoLibraryMacroProvider` — макросы `Lib*` + `LibNmtpExportSpine`; `compact: true` убирает учебные ветки; `seedSource: false` для цепочек. |
-| **Упаковщик** | `tools/sim-libraries/package_marketplace_bundle.py` + задачи Gradle — **все шесть** шаблонов вшиты в `marketplace-pack/bundle.json` + `listing.manifest.json`. |
+| **Упаковщик** | `tools/sim-libraries/package_marketplace_bundle.py` + задачи Gradle — **все шесть** шаблонов вшиты в `marketplace-pack/bundle.json` + `listing.manifest.json` (упаковщик для каталога; развёртывание пакета — через install API / локальную фикстуру). |
 | **Локальная установка** | Фикстура `examples/sim-libraries/local-catalog/` — `ISPF_MARKETPLACE_LOCAL_DIR`, затем `GET/POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install`. Тест: `SimLibraryMarketplaceLocalInstallTest`. |
 | **Путь в консоли** | **System → Solutions** (каталог решений). Блок Marketplace — удалённый хост; lab — локальная фикстура. |
 | **CI** | Тесты шаблонов, SPI и `nmtp-on-libraries`. |
