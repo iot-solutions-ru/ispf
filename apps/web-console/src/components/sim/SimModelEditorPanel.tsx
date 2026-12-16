@@ -22,7 +22,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [runResult, setRunResult] = useState<string>("");
   const [zonePreview, setZonePreview] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  const [scenarios, setScenarios] = useState<Scenario[]>([
+  const [scenarios] = useState<Scenario[]>([
     { id: "base", name: "base", params: {}, seed: 1 },
     { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
   ]);
