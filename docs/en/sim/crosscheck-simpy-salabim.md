@@ -2,7 +2,10 @@
 
 > **Status:** Test-side only. Hub: [validation-plan.md](validation-plan.md).
 
-Python SimPy and Salabim are **not** ISPF runtime dependencies and are **not** installed in `pr-fast` CI. The default gate is analytical M/M/1 JSON from the reference scripts.
+Python SimPy and Salabim are **not** ISPF runtime dependencies. They are installed in
+**`pr-fast` CI** (`pip install simpy salabim greenlet`) and required there via
+`ISPF_DES_CROSSCHECK=1` on the backend job. Locally, without that env flag and without
+the packages, DES assertions are skipped (`Assumptions.assumeTrue(false)`).
 
 ## Scripts
 
@@ -10,6 +13,8 @@ Python SimPy and Salabim are **not** ISPF runtime dependencies and are **not** i
 |--------|------|
 | `packages/ispf-plugin-sim/src/test/resources/reference/mm1_simpy_reference.py` | Analytical smoke; optional `--des` / `--simpy` |
 | `packages/ispf-plugin-sim/src/test/resources/reference/mm1_salabim_reference.py` | Analytical smoke; optional `--des` / `--salabim` |
+| `packages/ispf-plugin-sim/src/test/resources/reference/des_models_simpy.py` | Five §5 models + M/M/1 (`--model … --des`) |
+| `packages/ispf-plugin-sim/src/test/resources/reference/des_models_salabim.py` | Same models (needs `greenlet`) |
 | `tools/sim-crosscheck/mm1_simpy.py` | Workspace helper (same flags) |
 
 Default (no flags) prints analytical KPIs:
@@ -22,10 +27,9 @@ python3 packages/ispf-plugin-sim/src/test/resources/reference/mm1_simpy_referenc
 ## Local DES
 
 ```bash
-pip install --user simpy          # and/or: pip install --user salabim
-python3 .../mm1_simpy_reference.py --des --lambda 0.5 --mu 1 --horizon 20000 --seed 1000
-# → {"source":"simpy","W":...,"departures":...,"seed":1000,"horizon":20000}
-python3 .../mm1_simpy_reference.py --des --compare-welch --seeds 8
+pip install --user 'simpy>=4.1,<5' 'salabim>=24.0,<27' greenlet
+export ISPF_DES_CROSSCHECK=1
+./gradlew :packages:ispf-plugin-sim:test --tests com.ispf.plugin.sim.engine.DesCrossCheckTest
 ```
 
 ## Java gate
@@ -33,9 +37,20 @@ python3 .../mm1_simpy_reference.py --des --compare-welch --seeds 8
 `DesCrossCheckTest`:
 
 1. Always runs the analytical script smoke.
-2. Tries `python3 script --des`. If the package is missing, the DES assertion is **aborted** (`Assumptions.assumeTrue(false)`) with a message that SimPy/Salabim are **not** in CI — that path is **not** a green DES cross-check.
-3. When DES is available: runs ISPF M/M/1 for the same λ, μ, horizon, seeds and asserts `|W_ispf - W_ref| / W_ref < 0.2` (or overlapping seed bands). With enough seeds, document Welch \(p > 0.05\) locally; CI does not require it.
+2. With `ISPF_DES_CROSSCHECK=1` (CI): missing SimPy/Salabim **fails** the build.
+3. Without the flag (local default): missing packages **skip** DES assertions.
+4. When DES is available: five §5 models (bank, jobshop, berth, conveyor, assembly) plus
+   M/M/1 vs SimPy and Salabim. Gates: overlapping 95% t-CIs of mean sojourn across 8 seeds,
+   Welch \(p > 0.05\), sojourn KS \(D \le 0.15\).
+
+## JaamSim (opt-in, not CI)
+
+Same five models via `JaamSimDesCrossCheckTest` when `ISPF_JAAMSIM_DES=1` (or jar property).
+Not a platform dependency. JDK 25 writes an empty `.rep` — use JDK 17–21 for the subprocess.
+See `packages/ispf-plugin-sim/src/test/resources/reference/README.md`.
 
 ## Reproducibility honesty
 
-Same-seed ×3 hash equality is gated on **one host** (`MmQueueTest` / `GoldenPassportTest`). **Two-host** bit-identical reproducibility is **unproven** in this repository.
+Same-seed ×3 hash equality is gated on **one host** (`GoldenPassportTest` + committed fixture).
+**Two-host** bit-identical reproducibility is **unproven** in this repository (artifact
+`build/test-results/sim-golden-passport.txt` is for a second host to compare).

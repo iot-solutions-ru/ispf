@@ -130,7 +130,7 @@ class JaamSimDesCrossCheckTest {
                 .as("%s 95%% t-CI overlap ISPF[%.4f,%.4f] vs JaamSim[%.4f,%.4f]",
                         label, ciA[0], ciA[1], ciB[0], ciB[1])
                 .isTrue();
-        assertThat(Math.min(1.0, welchP))
+        assertThat(welchP)
                 .as("%s Welch p=%.4f (need >0.05)", label, welchP)
                 .isGreaterThan(0.05);
         assertThat(sojournA).as("%s ISPF sojourns", label).isNotEmpty();

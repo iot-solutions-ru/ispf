@@ -10,9 +10,9 @@ Verify the custom DES kernel (`ispf-plugin-sim`) before trusting NMTP results.
 |-------|--------|-----------|
 | RNG / distributions | Sample moments / smoke | No NaN; means within loose tolerance |
 | Analytical queues (§5) | See below | Suite gate in CI |
-| Cross-check | Optional Python SimPy/Salabim scripts (test-side only) | Overlapping CI / Welch p>0.05 when scripts present |
-| Reproducibility | Golden passport | Same seed + model → identical `resultsHash` |
-| Performance | Events/s on host | Report honestly with CPU model; aspirational ≥ 1e6 events/s |
+| Cross-check | SimPy/Salabim in `pr-fast` (`ISPF_DES_CROSSCHECK=1`); JaamSim opt-in only | Overlapping 95% CI, Welch p>0.05, KS D≤0.15 on five §5 models |
+| Reproducibility | Golden passport | Same seed + model → identical `resultsHash` on **3 same-JVM runs** (pinned fixture). Two-host comparison is **not** claimed from one runner |
+| Performance | Events/s on host | Documented target ≥ 1e6 events/s (full DES); lab may satisfy; do not loosen the target. Local agent TARGET_MISS is not an Э1 merge blocker |
 
 ## §5 Analytical queueing suite
 
@@ -47,4 +47,14 @@ Implemented by `AnalyticalQueueingSuiteTest` (plus smoke in `MmQueueTest` / `Gol
 
 ## Non-goals
 
-External engines are **not** runtime dependencies. CI may skip Python cross-checks if interpreters/packages are absent.
+External engines (SimPy, Salabim, JaamSim) are **not** runtime / shipping dependencies.
+Own DES kernel remains first-party (ADR-0082). JaamSim is never a platform core.
+
+## Э1 honesty checklist
+
+| Item | Status |
+|------|--------|
+| SYNTHETIC NMTP historical ≤10% | Gated; not customer `nm_simulate` |
+| Legacy nmtp-sim SPA parity | **Not claimed** — SPA sources not in this repo |
+| Two-host golden hash | **Not executed** here (single Ubuntu agent / CI host) |
+| Full-DES ≥1e6 evt/s | Lab path (owner); target unchanged |

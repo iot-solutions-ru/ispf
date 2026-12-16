@@ -195,7 +195,7 @@ class DesCrossCheckTest {
                 .as("%s 95%% t-CI of mean W must overlap ISPF[%.4f,%.4f] vs ref[%.4f,%.4f]",
                         label, ciA[0], ciA[1], ciB[0], ciB[1])
                 .isTrue();
-        assertThat(Math.min(1.0, welchP))
+        assertThat(welchP)
                 .as("%s Welch two-sample p=%.4f (need >0.05); ISPF=%.4f ref=%.4f", label, welchP, meanA, meanB)
                 .isGreaterThan(0.05);
 
@@ -296,7 +296,8 @@ class DesCrossCheckTest {
                 (v1 / n1) * (v1 / n1) / Math.max(1, n1 - 1)
                         + (v2 / n2) * (v2 / n2) / Math.max(1, n2 - 1)
         );
-        return 2.0 * studentTSf(Math.abs(t), df);
+        // Two-sided: 2 × one-sided normal-approx t tail, clamped to [0, 1].
+        return Math.min(1.0, Math.max(0.0, 2.0 * studentTSf(Math.abs(t), df)));
     }
 
     private static double ksTwoSample(List<Double> a, List<Double> b) {
@@ -370,10 +371,10 @@ class DesCrossCheckTest {
     }
 
     /** Two-sided survival approx via normal for df≥7 (adequate for gate p>0.05). */
+    /** One-sided upper-tail probability P(T ≥ t) via Hill → normal approximation. */
     private static double studentTSf(double t, double df) {
-        // Hill's approximation of the t CDF tail → convert to normal-ish for large df.
         double z = t * (1.0 - 1.0 / (4.0 * df)) / Math.sqrt(1.0 + t * t / (2.0 * df));
-        return 2.0 * (1.0 - normalCdf(Math.abs(z)));
+        return 1.0 - normalCdf(Math.abs(z));
     }
 
     private static double normalCdf(double x) {
