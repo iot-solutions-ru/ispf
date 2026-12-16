@@ -1,0 +1,105 @@
+package com.ispf.plugin.sim.resource;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+/** Capacity pool with FIFO waiters and all-or-nothing seize. */
+public final class ResourcePool {
+    private final String id;
+    private final int capacity;
+    private int available;
+    private final Deque<Waiter> waiters = new ArrayDeque<>();
+    private long busyTicksAccum;
+    private long lastTick;
+    private int seizedNow;
+
+    public ResourcePool(String id, int capacity) {
+        this.id = id;
+        this.capacity = Math.max(0, capacity);
+        this.available = this.capacity;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public int capacity() {
+        return capacity;
+    }
+
+    public int available() {
+        return available;
+    }
+
+    public int queueLength() {
+        return waiters.size();
+    }
+
+    public void advanceTime(long tick) {
+        if (tick > lastTick) {
+            busyTicksAccum += (long) seizedNow * (tick - lastTick);
+            lastTick = tick;
+        }
+    }
+
+    public double utilization(long now) {
+        advanceTime(now);
+        long horizon = Math.max(1L, now);
+        return busyTicksAccum / (double) (capacity * horizon);
+    }
+
+    /**
+     * Immediate seize if capacity free and no queue; otherwise enqueue.
+     *
+     * @return true if seized immediately
+     */
+    public boolean trySeizeOrEnqueue(int units, int entityId) {
+        if (units <= 0) {
+            return true;
+        }
+        if (available >= units && waiters.isEmpty()) {
+            available -= units;
+            seizedNow += units;
+            return true;
+        }
+        waiters.addLast(new Waiter(entityId, units));
+        return false;
+    }
+
+    /**
+     * Release units and start waiters that now fit. Returns entity ids that obtained resources.
+     */
+    public List<Started> release(int units, long now) {
+        advanceTime(now);
+        available = Math.min(capacity, available + units);
+        seizedNow = Math.max(0, seizedNow - units);
+        List<Started> started = new ArrayList<>();
+        while (!waiters.isEmpty()) {
+            Waiter w = waiters.peekFirst();
+            if (available < w.units) {
+                break;
+            }
+            waiters.removeFirst();
+            available -= w.units;
+            seizedNow += w.units;
+            started.add(new Started(w.entityId, w.units));
+        }
+        return started;
+    }
+
+    public List<Integer> waitingEntityIds() {
+        List<Integer> ids = new ArrayList<>();
+        for (Waiter w : waiters) {
+            ids.add(w.entityId);
+        }
+        return ids;
+    }
+
+    public record Started(int entityId, int units) {
+    }
+
+    private record Waiter(int entityId, int units) {
+    }
+}

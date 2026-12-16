@@ -1,0 +1,153 @@
+package com.ispf.plugin.sim.engine;
+
+import com.ispf.plugin.sim.dist.Distribution;
+import com.ispf.plugin.sim.network.SimNetwork;
+import com.ispf.plugin.sim.resource.ShiftCalendar;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+
+/**
+ * Compiled, immutable simulation model ready for {@link Replication#run}.
+ */
+public final class CompiledSimModel {
+
+    private final String id;
+    private final String version;
+    private final String modelSha256;
+    private final long horizonTicks;
+    private final long warmupTicks;
+    private final double ticksPerMinute;
+    private final List<BlockDef> blocks;
+    private final Map<String, Integer> blockIndex;
+    private final Map<String, Distribution> distributions;
+    private final Map<String, Integer> resourceCapacities;
+    private final Map<String, ShiftCalendar> calendars;
+    private final Map<String, SimNetwork> networks;
+    private final Map<String, Double> defaultParams;
+    private final Map<String, Object> outputs;
+    private final Function<Map<String, Object>, Boolean> delayPredicate;
+
+    public CompiledSimModel(
+            String id,
+            String version,
+            String modelSha256,
+            long horizonTicks,
+            long warmupTicks,
+            double ticksPerMinute,
+            List<BlockDef> blocks,
+            Map<String, Distribution> distributions,
+            Map<String, Integer> resourceCapacities,
+            Map<String, ShiftCalendar> calendars,
+            Map<String, SimNetwork> networks,
+            Map<String, Double> defaultParams,
+            Map<String, Object> outputs
+    ) {
+        this.id = id;
+        this.version = version;
+        this.modelSha256 = modelSha256;
+        this.horizonTicks = horizonTicks;
+        this.warmupTicks = warmupTicks;
+        this.ticksPerMinute = ticksPerMinute;
+        this.blocks = List.copyOf(blocks);
+        Map<String, Integer> idx = new LinkedHashMap<>();
+        for (int i = 0; i < blocks.size(); i++) {
+            idx.put(blocks.get(i).id(), i);
+        }
+        this.blockIndex = Map.copyOf(idx);
+        this.distributions = Map.copyOf(distributions);
+        this.resourceCapacities = Map.copyOf(resourceCapacities);
+        this.calendars = Map.copyOf(calendars);
+        this.networks = Map.copyOf(networks);
+        this.defaultParams = Map.copyOf(defaultParams);
+        this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
+        this.delayPredicate = null;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public String version() {
+        return version;
+    }
+
+    public String modelSha256() {
+        return modelSha256;
+    }
+
+    public long horizonTicks() {
+        return horizonTicks;
+    }
+
+    public long warmupTicks() {
+        return warmupTicks;
+    }
+
+    public double ticksPerMinute() {
+        return ticksPerMinute;
+    }
+
+    public List<BlockDef> blocks() {
+        return blocks;
+    }
+
+    public Integer indexOf(String blockId) {
+        return blockIndex.get(blockId);
+    }
+
+    public Map<String, Distribution> distributions() {
+        return distributions;
+    }
+
+    public Map<String, Integer> resourceCapacities() {
+        return resourceCapacities;
+    }
+
+    public Map<String, ShiftCalendar> calendars() {
+        return calendars;
+    }
+
+    public Map<String, SimNetwork> networks() {
+        return networks;
+    }
+
+    public Map<String, Double> defaultParams() {
+        return defaultParams;
+    }
+
+    public Map<String, Object> outputs() {
+        return outputs;
+    }
+
+    public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
+        return new Replication(this).run(seed, params, initState, cancel);
+    }
+
+    /** One flow block. */
+    public record BlockDef(
+            String id,
+            String type,
+            String agentType,
+            String next,
+            List<String> nextCandidates,
+            List<Double> nextProbabilities,
+            String seizeResource,
+            int seizeUnits,
+            String delayDist,
+            double delayConstantMinutes,
+            String untilCalendar,
+            String storeId,
+            double storeCapacityTons,
+            String networkId,
+            String fromNode,
+            String toNode,
+            int transporterCapacity,
+            String zone,
+            Map<String, Object> raw
+    ) {
+    }
+}

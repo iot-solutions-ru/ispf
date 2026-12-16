@@ -468,6 +468,9 @@ public class ObjectController {
             if (request.type() == ObjectType.WORKFLOW) {
                 workflowService.ensureWorkflowStructure(created.path());
             }
+            if (request.type() == ObjectType.SIM_MODEL) {
+                systemObjectStructureService.ensureSimModelStructure(created.path());
+            }
             if (request.type() == ObjectType.ALERT) {
                 automationTreeService.ensureAlertRuleStructure(created.path());
             }

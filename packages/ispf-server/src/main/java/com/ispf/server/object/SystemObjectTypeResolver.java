@@ -18,6 +18,7 @@ public final class SystemObjectTypeResolver {
             Map.entry("root.platform.bindings", ObjectType.BINDINGS),
             Map.entry("root.platform.migrations", ObjectType.MIGRATIONS),
             Map.entry("root.platform.workflows", ObjectType.WORKFLOWS),
+            Map.entry("root.platform.sim-models", ObjectType.SIM_MODELS),
             Map.entry("root.platform.alert-rules", ObjectType.ALERT_RULES),
             Map.entry("root.platform.correlators", ObjectType.CORRELATORS),
             Map.entry("root.platform.queries", ObjectType.QUERIES),

@@ -4,9 +4,11 @@ import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.driver.ingress.ElasticWorkerScaler;
 import com.ispf.server.config.ClusterProperties;
 import com.ispf.server.report.ReportService;
+import com.ispf.server.sim.SimRunJobExecutor;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +29,7 @@ public class PlatformJobWorkerScheduler {
     private final ClusterProperties clusterProperties;
     private final PlatformJobService jobService;
     private final ReportService reportService;
+    private final ObjectProvider<SimRunJobExecutor> simRunJobExecutor;
     private final AtomicInteger activeJobs = new AtomicInteger();
     private final ExecutorService executor;
     private ElasticWorkerScaler scaler;
@@ -34,11 +37,13 @@ public class PlatformJobWorkerScheduler {
     public PlatformJobWorkerScheduler(
             ClusterProperties clusterProperties,
             PlatformJobService jobService,
-            ReportService reportService
+            ReportService reportService,
+            ObjectProvider<SimRunJobExecutor> simRunJobExecutor
     ) {
         this.clusterProperties = clusterProperties;
         this.jobService = jobService;
         this.reportService = reportService;
+        this.simRunJobExecutor = simRunJobExecutor;
         this.executor = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "platform-job-worker");
             thread.setDaemon(true);
@@ -106,6 +111,14 @@ public class PlatformJobWorkerScheduler {
             @SuppressWarnings("unchecked")
             Map<String, Object> parameters = (Map<String, Object>) job.payload().getOrDefault("parameters", Map.of());
             return ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
+        }
+        if (PlatformJobService.TYPE_SIM_RUN.equals(job.jobType())) {
+            SimRunJobExecutor executor = simRunJobExecutor.getIfAvailable();
+            if (executor == null) {
+                throw new IllegalStateException("Sim run executor is not available");
+            }
+            String modelPath = stringPayload(job.payload(), "modelPath");
+            return ObjectTreeTenantContext.callForOwnerPath(modelPath, () -> executor.execute(job));
         }
         throw new IllegalArgumentException("Unsupported job type: " + job.jobType());
     }

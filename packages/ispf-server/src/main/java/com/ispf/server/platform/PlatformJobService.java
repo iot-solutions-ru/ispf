@@ -25,12 +25,14 @@ import java.util.UUID;
 public class PlatformJobService {
 
     public static final String TYPE_REPORT_RUN = "report_run";
+    public static final String TYPE_SIM_RUN = "sim_run";
 
     public enum JobStatus {
         QUEUED,
         RUNNING,
         COMPLETED,
-        FAILED
+        FAILED,
+        CANCELLED
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -195,6 +197,86 @@ public class PlatformJobService {
     public String instanceId() {
         return instanceId;
     }
+
+    /** Cooperative cancel for long-running jobs (ISPF Sim). */
+    @Transactional
+    public boolean requestCancel(UUID jobId) {
+        int updated = jdbcTemplate.update(
+                """
+                        UPDATE platform_jobs
+                        SET cancel_requested = TRUE,
+                            progress_message = COALESCE(progress_message, 'cancel requested')
+                        WHERE job_id = ? AND status IN (?, ?)
+                        """,
+                jobId,
+                JobStatus.QUEUED.name(),
+                JobStatus.RUNNING.name()
+        );
+        return updated > 0;
+    }
+
+    public boolean isCancelRequested(UUID jobId) {
+        List<Boolean> rows = jdbcTemplate.query(
+                "SELECT cancel_requested FROM platform_jobs WHERE job_id = ?",
+                (rs, rowNum) -> rs.getBoolean(1),
+                jobId
+        );
+        return !rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst());
+    }
+
+    @Transactional
+    public void updateProgress(UUID jobId, double progressPct, String message) {
+        jdbcTemplate.update(
+                """
+                        UPDATE platform_jobs
+                        SET progress_pct = ?, progress_message = ?
+                        WHERE job_id = ? AND status = ? AND holder_id = ?
+                        """,
+                progressPct,
+                truncate(message, 500),
+                jobId,
+                JobStatus.RUNNING.name(),
+                instanceId
+        );
+    }
+
+    /** Refresh RUNNING reclaim lease (default TTL 1800s is too short for long sim horizons). */
+    @Transactional
+    public void heartbeat(UUID jobId) {
+        Instant now = Instant.now();
+        Duration runningTtl = Duration.ofSeconds(clusterProperties.jobRunningTtlSeconds());
+        jdbcTemplate.update(
+                """
+                        UPDATE platform_jobs
+                        SET expires_at = ?
+                        WHERE job_id = ? AND status = ? AND holder_id = ?
+                        """,
+                Timestamp.from(now.plus(runningTtl)),
+                jobId,
+                JobStatus.RUNNING.name(),
+                instanceId
+        );
+    }
+
+    @Transactional
+    public void cancelJob(UUID jobId, String message) {
+        Instant now = Instant.now();
+        jdbcTemplate.update(
+                """
+                        UPDATE platform_jobs
+                        SET status = ?, error_message = ?, completed_at = ?, expires_at = NULL,
+                            cancel_requested = TRUE
+                        WHERE job_id = ? AND status IN (?, ?)
+                        """,
+                JobStatus.CANCELLED.name(),
+                truncate(message != null ? message : "cancelled", 4000),
+                Timestamp.from(now),
+                jobId,
+                JobStatus.QUEUED.name(),
+                JobStatus.RUNNING.name()
+        );
+    }
+
 
     public List<JobView> listRunningByHolder(String holderId) {
         return jdbcTemplate.query(

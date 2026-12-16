@@ -144,6 +144,21 @@
     "workflows": {
       "type": "array"
     },
+    "simModels": {
+      "type": "array",
+      "description": "ISPF Sim model documents (sim-model-v1) upserted as SIM_MODEL objects",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "displayName": { "type": ["string", "null"] },
+          "parentPath": { "type": ["string", "null"] },
+          "document": { "type": "object" }
+        }
+      }
+    },
     "migrations": {
       "type": "array"
     },

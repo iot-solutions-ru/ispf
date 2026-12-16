@@ -1,0 +1,44 @@
+# ADR-0064: Custom DES simulation engine (ISPF Sim)
+
+## Status
+
+**Proposed** (2026-12-16) — Э0 / Э1 MVP for ISPF Sim.
+
+## Context
+
+Customers need discrete-event simulation (DES) inside ISPF for planning, twin forecasts, and resource sizing (first target: NMTP metals export). Embedding JaamSim, SimPy, or Salabim would add license and runtime coupling; the product choice is a **first-party DES kernel**, with those engines used only as **test-side references**.
+
+Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic engines in platform, industry logic as data), [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md) (own BPMN subset precedent).
+
+## Decision
+
+1. **Own DES kernel** in `packages/ispf-plugin-sim` (pure Java, no Spring). Э1 Spring/REST services live under `com.ispf.server.sim` inside `packages/ispf-server` (same pattern as `MimicService`) so jobs/`ObjectManager` wire without a new SPI seam; a future `ispf-server-sim` extract remains compatible with the workflow precedent. The product document’s names `ispf-sim-engine` / `ispf-sim-server` are aliases in prose only.
+2. **Model as data:** declarative JSON `sim-model-v1` on `ObjectType.SIM_MODEL` (`sim-model-v1` intrinsic), also deployable via bundle section `simModels[]`. Industry models (e.g. NMTP) are application bundles — **no** industry Java in `ispf-server`.
+3. **CEL** from `ispf-expression` is a **compile-time** dependency of the plugin: expressions compile once at model load; the hot path only evaluates. (Unlike workflow, where CEL is injected from the server layer.)
+4. **Execution:** replications run as `platform_jobs` type `sim_run` on replicas with the `jobs` capability (`compute` / `unified`). Progress: job `result`/payload progress fields + hub variables on the experiment SINGLETON (visible over `/ws/objects`). Cancellation: job status `CANCELLED` + cooperative cancel flag. Extend RUNNING reclaim via heartbeat/`expires_at` refresh (default TTL 1800 s is too short for long horizons without heartbeat).
+5. **AuthZ:** reuse `ObjectAccessService` + function `invokeRoles`; **no** new `sim-*` platform roles in Э1.
+6. **Storage:** platform tables `sim_*` in PostgreSQL (H2 inherits the PG Flyway pack). ClickHouse is **not** required for Э1.
+7. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly).
+8. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
+
+## Consequences
+
+- New catalog type `SIM_MODEL` / folder `SIM_MODELS` under `root.platform.sim-models`.
+- Bundle schema grows `simModels[]`; Context Pack regeneration on `main` will pick up schema (feature PRs must not commit regenerated packs).
+- Scorecard / docs must call this a **DES MVP subset**, not AnyLogic parity.
+- Benchmark target ≥ 1M events/s is aspirational; CI reports measured events/s and host CPU honestly.
+
+## Alternatives considered
+
+| Alternative | Rejected because |
+|-------------|------------------|
+| Embed JaamSim / Salabim | License + impedance with tree/ACL/CEL |
+| Keep aggregate PL/pgSQL only (nmtp-sim) | Cannot meet individual entity / movement requirements |
+| Industry Java solvers in `ispf-server` | Violates ADR-0001 |
+
+## Related
+
+- [0065-sim-model-v1-format](0065-sim-model-v1-format.md)
+- [docs/en/sim/validation-plan.md](../sim/validation-plan.md)
+- [0001-app-platform-boundary](0001-app-platform-boundary.md)
+- [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md)

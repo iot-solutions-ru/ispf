@@ -23,6 +23,10 @@ public enum ObjectType {
     /** Workflow catalog folder. */
     WORKFLOWS,
     WORKFLOW,
+    /** Simulation model catalog folder. */
+    SIM_MODELS,
+    /** Discrete-event simulation model document ({@code sim-model-v1}). */
+    SIM_MODEL,
     /** Alert rule catalog folder. */
     ALERT_RULES,
     ALERT,

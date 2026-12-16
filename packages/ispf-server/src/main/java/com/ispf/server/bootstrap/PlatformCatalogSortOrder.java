@@ -42,6 +42,7 @@ public final class PlatformCatalogSortOrder {
             "root.platform.reports",
             "root.platform.correlators",
             "root.platform.workflows",
+            "root.platform.sim-models",
             ObjectQueryCatalog.QUERIES_ROOT,
             EventFilterObjectService.EVENT_FILTERS_ROOT,
             ProcessProgramPaths.PROCESS_PROGRAMS_ROOT,

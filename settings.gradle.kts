@@ -22,6 +22,7 @@ include(
     "packages:ispf-export-parquet",
     "packages:ispf-plugin-blueprint",
     "packages:ispf-plugin-workflow",
+    "packages:ispf-plugin-sim",
     "packages:ispf-ai-api",
     "packages:ispf-ai-openai-compatible",
     "packages:ispf-ai-ollama",

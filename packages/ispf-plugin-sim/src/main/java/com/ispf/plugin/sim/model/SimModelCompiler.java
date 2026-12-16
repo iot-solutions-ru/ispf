@@ -1,0 +1,317 @@
+package com.ispf.plugin.sim.model;
+
+import com.ispf.expression.ExpressionEngine;
+import com.ispf.plugin.sim.dist.Distribution;
+import com.ispf.plugin.sim.dist.Distributions;
+import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.network.SimNetwork;
+import com.ispf.plugin.sim.resource.ShiftCalendar;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Compiles a sim-model-v1 document into {@link CompiledSimModel}.
+ * CEL expressions are compiled once via {@link ExpressionEngine} when present.
+ */
+public final class SimModelCompiler {
+
+    private final ExpressionEngine expressionEngine;
+    private final SimModelValidator validator = new SimModelValidator();
+
+    public SimModelCompiler() {
+        this(new ExpressionEngine());
+    }
+
+    public SimModelCompiler(ExpressionEngine expressionEngine) {
+        this.expressionEngine = expressionEngine;
+    }
+
+    public CompiledSimModel compile(Map<String, Object> doc) {
+        List<SimValidationError> errors = validator.validate(doc);
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException("Invalid sim-model-v1: " + errors.getFirst().code()
+                    + " at " + errors.getFirst().path() + " — " + errors.getFirst().hint());
+        }
+
+        String id = String.valueOf(doc.get("id"));
+        String version = String.valueOf(doc.getOrDefault("version", "0.0.0"));
+        Map<String, Object> time = map(doc.get("time"));
+        String unit = String.valueOf(time.getOrDefault("unit", "min"));
+        double ticksPerMinute = switch (unit) {
+            case "s", "sec", "second" -> 1.0 / 60.0;
+            case "ms" -> 1.0 / 60_000.0;
+            case "h", "hour" -> 60.0;
+            default -> 1.0; // minutes: 1 tick = 1 minute by default for MVP models
+        };
+        // Prefer explicit tickResolutionMs
+        if (time.get("tickResolutionMs") instanceof Number n) {
+            ticksPerMinute = 60_000.0 / n.doubleValue();
+        }
+        long horizonTicks = parseHorizon(time.get("horizon"), ticksPerMinute);
+        long warmupTicks = parseHorizon(time.get("warmup"), ticksPerMinute);
+
+        Map<String, Double> defaultParams = new LinkedHashMap<>();
+        Object paramsObj = doc.get("parameters");
+        if (paramsObj instanceof List<?> list) {
+            for (Object p : list) {
+                Map<String, Object> pm = map(p);
+                String name = String.valueOf(pm.get("name"));
+                if (pm.get("default") instanceof Number n) {
+                    defaultParams.put(name, n.doubleValue());
+                }
+            }
+        } else if (paramsObj instanceof Map<?, ?> pm) {
+            for (var e : pm.entrySet()) {
+                if (e.getValue() instanceof Number n) {
+                    defaultParams.put(String.valueOf(e.getKey()), n.doubleValue());
+                } else if (e.getValue() instanceof Map<?, ?> nested && nested.get("default") instanceof Number n) {
+                    defaultParams.put(String.valueOf(e.getKey()), n.doubleValue());
+                }
+            }
+        }
+
+        Map<String, Distribution> distributions = new LinkedHashMap<>();
+        Map<String, Object> distMap = map(doc.get("distributions"));
+        for (var e : distMap.entrySet()) {
+            distributions.put(e.getKey(), Distributions.fromSpec(map(e.getValue())));
+        }
+
+        Map<String, Integer> resourceCapacities = new LinkedHashMap<>();
+        Object resourcesObj = doc.get("resources");
+        if (resourcesObj instanceof List<?> list) {
+            for (Object r : list) {
+                Map<String, Object> rm = map(r);
+                String rid = String.valueOf(rm.get("id"));
+                int cap = 1;
+                Object capacity = rm.get("capacity");
+                if (capacity instanceof Number n) {
+                    cap = n.intValue();
+                } else if (capacity instanceof String s && s.startsWith("param.")) {
+                    String pn = s.substring("param.".length());
+                    cap = defaultParams.getOrDefault(pn, 1.0).intValue();
+                }
+                resourceCapacities.put(rid, cap);
+            }
+        }
+
+        Map<String, ShiftCalendar> calendars = new LinkedHashMap<>();
+        Object calObj = doc.get("calendars");
+        if (calObj instanceof Map<?, ?> cm) {
+            for (var e : cm.entrySet()) {
+                Map<String, Object> c = map(e.getValue());
+                long period = c.get("periodTicks") instanceof Number n ? n.longValue() : 0L;
+                if (c.get("periodMinutes") instanceof Number n) {
+                    period = Math.round(n.doubleValue() * ticksPerMinute);
+                }
+                ShiftCalendar cal = new ShiftCalendar(String.valueOf(e.getKey()), period);
+                Object windows = c.get("windows");
+                if (windows instanceof List<?> wl) {
+                    for (Object w : wl) {
+                        Map<String, Object> wm = map(w);
+                        long start = toTicks(wm.get("start"), ticksPerMinute);
+                        long end = toTicks(wm.get("end"), ticksPerMinute);
+                        cal.addWindow(start, end);
+                    }
+                }
+                calendars.put(String.valueOf(e.getKey()), cal);
+            }
+        }
+
+        Map<String, SimNetwork> networks = new LinkedHashMap<>();
+        Object netObj = doc.get("networks");
+        if (netObj instanceof Map<?, ?> nm) {
+            for (var e : nm.entrySet()) {
+                Map<String, Object> n = map(e.getValue());
+                SimNetwork net = new SimNetwork(String.valueOf(e.getKey()));
+                Object nodes = n.get("nodes");
+                if (nodes instanceof List<?> nl) {
+                    for (Object node : nl) {
+                        Map<String, Object> nd = map(node);
+                        net.addNode(
+                                String.valueOf(nd.get("id")),
+                                nd.get("x") instanceof Number x ? x.doubleValue() : 0,
+                                nd.get("y") instanceof Number y ? y.doubleValue() : 0
+                        );
+                    }
+                }
+                Object segs = n.get("segments");
+                if (segs instanceof List<?> sl) {
+                    for (Object seg : sl) {
+                        Map<String, Object> sg = map(seg);
+                        net.addSegment(
+                                String.valueOf(sg.get("id")),
+                                String.valueOf(sg.get("from")),
+                                String.valueOf(sg.get("to")),
+                                sg.get("lengthM") instanceof Number len ? len.doubleValue() : 100,
+                                sg.get("speedMps") instanceof Number sp ? sp.doubleValue() : 5,
+                                sg.get("capacity") instanceof Number cap ? cap.intValue() : 1
+                        );
+                    }
+                }
+                networks.put(String.valueOf(e.getKey()), net);
+            }
+        }
+
+        // Compile any CEL strings found on blocks (route/delay) once — keep AST warm in ExpressionEngine cache.
+        List<?> flow = (List<?>) doc.get("flow");
+        List<CompiledSimModel.BlockDef> blocks = new ArrayList<>();
+        for (Object item : flow) {
+            Map<String, Object> b = map(item);
+            String bid = String.valueOf(b.get("id"));
+            String type = String.valueOf(b.get("block"));
+            String agent = b.get("agent") != null ? String.valueOf(b.get("agent")) : null;
+            String next = b.get("next") != null ? String.valueOf(b.get("next")) : null;
+            List<String> candidates = null;
+            List<Double> probs = null;
+            if (b.get("nextCandidates") instanceof List<?> nc) {
+                candidates = new ArrayList<>();
+                for (Object c : nc) {
+                    candidates.add(String.valueOf(c));
+                }
+            }
+            if (b.get("probabilities") instanceof List<?> pr) {
+                probs = new ArrayList<>();
+                for (Object p : pr) {
+                    probs.add(((Number) p).doubleValue());
+                }
+            }
+            String seize = null;
+            int seizeUnits = 1;
+            if (b.get("seize") instanceof List<?> sz && !sz.isEmpty()) {
+                seize = String.valueOf(sz.getFirst());
+            } else if (b.get("seize") instanceof String s) {
+                seize = s;
+            }
+            if (b.get("seizeUnits") instanceof Number n) {
+                seizeUnits = n.intValue();
+            }
+            String delayDist = null;
+            double delayConst = 0;
+            Object delay = b.get("delay");
+            if (delay instanceof String ds) {
+                if (ds.startsWith("dist.")) {
+                    delayDist = ds.substring("dist.".length());
+                } else if (ds.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
+                    delayConst = Double.parseDouble(ds);
+                } else {
+                    // CEL expression — compile once for cache warmth; numeric eval at runtime still uses dist/const path in MVP
+                    try {
+                        expressionEngine.compile(ds);
+                    } catch (Exception ignored) {
+                        // keep structural compile successful; runtime uses fallbacks
+                    }
+                }
+            } else if (delay instanceof Number n) {
+                delayConst = n.doubleValue();
+            }
+            // Source interarrival
+            if ("Source".equals(type)) {
+                Object rate = b.get("ratePerMinute");
+                if (rate instanceof Number n) {
+                    delayConst = 1.0 / n.doubleValue();
+                }
+                Object inter = b.get("interarrival");
+                if (inter instanceof String s && s.startsWith("dist.")) {
+                    delayDist = s.substring("dist.".length());
+                } else if (inter instanceof Number n) {
+                    delayConst = n.doubleValue();
+                }
+                Object schedule = b.get("schedule");
+                if (schedule instanceof String s && s.startsWith("dist.")) {
+                    delayDist = s.substring("dist.".length());
+                }
+            }
+            String untilCal = null;
+            Object until = b.get("until");
+            if (until instanceof String u && u.startsWith("calendar.")) {
+                String rest = u.substring("calendar.".length());
+                int dot = rest.indexOf('.');
+                untilCal = dot > 0 ? rest.substring(0, dot) : rest;
+            }
+            if (b.get("calendar") instanceof String c) {
+                untilCal = c;
+            }
+            String storeId = b.get("storage") != null ? String.valueOf(b.get("storage"))
+                    : (b.get("storeId") != null ? String.valueOf(b.get("storeId")) : bid);
+            double storeCap = b.get("capacityTons") instanceof Number n ? n.doubleValue()
+                    : (b.get("capacity") instanceof Number n2 ? n2.doubleValue() : 0);
+            String networkId = b.get("network") != null ? String.valueOf(b.get("network")) : null;
+            String fromNode = b.get("from") != null ? String.valueOf(b.get("from")) : null;
+            String toNode = b.get("to") != null ? String.valueOf(b.get("to")) : null;
+            int transporterCap = b.get("trailerCapacity") instanceof Number n ? n.intValue() : 3;
+            String zone = b.get("zone") != null ? String.valueOf(b.get("zone")) : bid;
+
+            // Warm CEL for route conditions
+            if (b.get("condition") instanceof String cond) {
+                try {
+                    expressionEngine.compile(cond);
+                } catch (Exception ignored) {
+                }
+            }
+
+            blocks.add(new CompiledSimModel.BlockDef(
+                    bid, type, agent, next, candidates, probs, seize, seizeUnits, delayDist, delayConst,
+                    untilCal, storeId, storeCap, networkId, fromNode, toNode, transporterCap, zone, Map.copyOf(b)
+            ));
+        }
+
+        Map<String, Object> outputs = map(doc.get("outputs"));
+        String sha = sha256(id + "|" + version + "|" + blocks.size() + "|" + horizonTicks);
+
+        return new CompiledSimModel(
+                id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
+                distributions, resourceCapacities, calendars, networks, defaultParams, outputs
+        );
+    }
+
+    private static long parseHorizon(Object raw, double ticksPerMinute) {
+        if (raw == null) {
+            return Math.round(15 * 24 * 60 * ticksPerMinute); // 15 days default
+        }
+        if (raw instanceof Number n) {
+            return Math.round(n.doubleValue() * ticksPerMinute);
+        }
+        String s = String.valueOf(raw).trim();
+        if (s.endsWith("d")) {
+            return Math.round(Double.parseDouble(s.substring(0, s.length() - 1)) * 24 * 60 * ticksPerMinute);
+        }
+        if (s.endsWith("h")) {
+            return Math.round(Double.parseDouble(s.substring(0, s.length() - 1)) * 60 * ticksPerMinute);
+        }
+        if (s.endsWith("min") || s.endsWith("m")) {
+            String num = s.endsWith("min") ? s.substring(0, s.length() - 3) : s.substring(0, s.length() - 1);
+            return Math.round(Double.parseDouble(num) * ticksPerMinute);
+        }
+        return Math.round(Double.parseDouble(s) * ticksPerMinute);
+    }
+
+    private static long toTicks(Object raw, double ticksPerMinute) {
+        if (raw instanceof Number n) {
+            return n.longValue();
+        }
+        return parseHorizon(raw, ticksPerMinute);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object o) {
+        if (o instanceof Map<?, ?> m) {
+            return (Map<String, Object>) m;
+        }
+        return Map.of();
+    }
+
+    private static String sha256(String s) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(s.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            return "unknown";
+        }
+    }
+}

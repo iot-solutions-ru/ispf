@@ -122,6 +122,16 @@ public class SystemObjectStructureService {
         ensureOwnerVariable(path);
     }
 
+    @Transactional
+    public void ensureSimModelStructure(String path) {
+        if (objectManager.require(path).getVariable("modelJson").isEmpty()) {
+            applyIntrinsic("sim-model-v1", path);
+        }
+        ensureStringVariable(path, "runProgressPct", "0");
+        ensureStringVariable(path, "runProgressMessage", "");
+        ensureOwnerVariable(path);
+    }
+
     private void ensureWorkflowExcellenceVariables(String path) {
         ensureStringVariable(path, "inputSchemaJson", "{}");
         ensureStringVariable(path, "outputSchemaJson", "{}");
