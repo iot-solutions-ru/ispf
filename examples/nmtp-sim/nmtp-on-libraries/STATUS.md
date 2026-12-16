@@ -39,6 +39,7 @@ The compile test asserts `expanded.size() <= floor(0.6 * 42)` i.e. **≤ 25**, a
 
 ## Claims / non-claims
 
-- **Claim:** composition reuses library fragment macros (`LibNmtpExportSpine`, `LibRoadGate`, `LibBerthShip`), compiles/runs with Sink departures, and expands to **≤ 60%** of full NMTP element count via real macro compaction (not a fake number).
+- **Claim:** composition reuses library fragment macros (`LibNmtpExportSpine`, `LibRoadGate`, `LibBerthShip`), compiles/runs with Sink departures, and expands to **≤ 60%** of full NMTP **flow element count** via real macro compaction (not a fake number).
+- **Comparison scope:** the −40% figure is **authored/expanded block cardinality only**. `compact` drops teaching branches (road express lane, warehouse Delay slack); there is **no KPI / sojourn / historical parity check** against full NMTP.
 - **Not claimed:** KPI parity with full NMTP, synthetic historical ≤10% gate, or replacement of `sim-model.json`.
 - Pedestrian stencil is intentionally omitted (not part of metals-export spine).

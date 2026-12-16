@@ -35,10 +35,7 @@ class SimLibraryMarketplaceLocalInstallTest {
     @Test
     void localCatalogListsAndInstallsSimLibraryPack() throws Exception {
         Path catalog = resolveLocalCatalog();
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.isDirectory(catalog),
-                "examples/sim-libraries/local-catalog not found"
-        );
+        assertTrue(Files.isDirectory(catalog), "examples/sim-libraries/local-catalog must exist in repo: " + catalog);
         assertTrue(
                 Files.isRegularFile(catalog.resolve(SLUG).resolve("listing.manifest.json")),
                 "listing.manifest.json required in local-catalog fixture"

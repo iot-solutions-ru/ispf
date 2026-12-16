@@ -89,15 +89,26 @@ export class SimViewer3D {
     } catch {
       return { ok: false, reason: "loader-unavailable" };
     }
+    if (this.disposed) {
+      return { ok: false, reason: "disposed" };
+    }
     try {
       const loader = new GLTFLoaderCtor();
       const gltf = await loader.loadAsync(url);
+      if (this.disposed || !this.scene) {
+        this.disposeObject3D(gltf.scene);
+        return { ok: false, reason: "disposed" };
+      }
       const id = options?.id ?? url;
       if (options?.clearPrevious !== false) {
-        for (const [, root] of this.gltfRoots) {
-          this.scene.remove(root);
+        this.clearGltfRoots();
+      } else {
+        const previous = this.gltfRoots.get(id);
+        if (previous) {
+          this.scene.remove(previous);
+          this.disposeObject3D(previous);
+          this.gltfRoots.delete(id);
         }
-        this.gltfRoots.clear();
       }
       const root = gltf.scene;
       root.name = id;
@@ -105,6 +116,9 @@ export class SimViewer3D {
       this.gltfRoots.set(id, root);
       return { ok: true, objectName: root.name };
     } catch {
+      if (this.disposed) {
+        return { ok: false, reason: "disposed" };
+      }
       return { ok: false, reason: "load-failed" };
     }
   }
@@ -162,10 +176,7 @@ export class SimViewer3D {
       this.scene?.remove(mesh);
     }
     this.meshes.clear();
-    for (const root of this.gltfRoots.values()) {
-      this.scene?.remove(root);
-    }
-    this.gltfRoots.clear();
+    this.clearGltfRoots();
     this.renderer?.dispose();
     this.renderer = null;
     this.scene = null;
@@ -176,5 +187,31 @@ export class SimViewer3D {
     }
     this.container = null;
     this.entities = [];
+  }
+
+  private clearGltfRoots(): void {
+    for (const root of this.gltfRoots.values()) {
+      this.scene?.remove(root);
+      this.disposeObject3D(root);
+    }
+    this.gltfRoots.clear();
+  }
+
+  private disposeObject3D(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) {
+        return;
+      }
+      mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (Array.isArray(material)) {
+        for (const m of material) {
+          m.dispose();
+        }
+      } else if (material) {
+        material.dispose();
+      }
+    });
   }
 }

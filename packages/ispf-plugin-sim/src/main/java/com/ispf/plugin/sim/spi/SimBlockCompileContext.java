@@ -39,6 +39,23 @@ public final class SimBlockCompileContext {
             ((List<Object>) list).add(new LinkedHashMap<>(parameter));
             return;
         }
+        // Compiler also accepts map form: { name: 4 } or { name: { default: 4, type: "int" } }.
+        // Preserve existing keys — do not replace the map with a one-entry list.
+        if (raw instanceof Map<?, ?> map) {
+            String key = String.valueOf(name);
+            if (!map.containsKey(key)) {
+                Object def = parameter.get("default");
+                Map<String, Object> nested = new LinkedHashMap<>();
+                if (parameter.get("type") != null) {
+                    nested.put("type", parameter.get("type"));
+                }
+                if (def != null) {
+                    nested.put("default", def);
+                }
+                ((Map<String, Object>) map).put(key, nested.isEmpty() ? def : nested);
+            }
+            return;
+        }
         List<Object> created = new ArrayList<>();
         created.add(new LinkedHashMap<>(parameter));
         document.put("parameters", created);

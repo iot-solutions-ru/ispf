@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -91,5 +92,54 @@ class SimBlockProviderTest {
         assertThat(new SimModelValidator().validate(expanded)).isEmpty();
         SimResults results = compiler.compile(doc).run(7L, Map.of(), Map.of(), new AtomicBoolean(false));
         assertThat(results.kpi().getOrDefault("departures", 0.0)).isGreaterThan(0.0);
+    }
+
+    @Test
+    void nmtpSpineHonorsSeedSourceFalseForUpstreamChain() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "spine-chain");
+        doc.put("version", "0.1.0-e4");
+        doc.put("time", Map.of("unit", "min", "horizon", "8h", "tickResolutionMs", 60000));
+        doc.put("flow", List.of(
+                Map.of(
+                        "id", "warmup",
+                        "block", "Source",
+                        "agent", "Wagon",
+                        "interarrival", 30,
+                        "next", "spine"
+                ),
+                Map.of(
+                        "id", "spine",
+                        "block", "LibNmtpExportSpine",
+                        "seedSource", false,
+                        "compact", true
+                )
+        ));
+        doc.put("outputs", Map.of("kpi", List.of("departures")));
+        SimModelCompiler compiler = new SimModelCompiler();
+        Map<String, Object> expanded = compiler.expandProviders(doc);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> flow = (List<Map<String, Object>>) expanded.get("flow");
+        assertThat(flow).anyMatch(b -> "spine".equals(String.valueOf(b.get("id"))));
+        assertThat(flow).noneMatch(b -> "LibNmtpExportSpine".equals(String.valueOf(b.get("block"))));
+        assertThat(new SimModelValidator().validate(expanded)).isEmpty();
+        assertThat(compiler.compile(doc).run(11L, Map.of(), Map.of(), new AtomicBoolean(false))
+                .kpi().getOrDefault("departures", 0.0)).isGreaterThan(0.0);
+    }
+
+    @Test
+    void ensureParameterPreservesMapFormParameters() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("userKnob", 9);
+        doc.put("parameters", params);
+        SimBlockCompileContext ctx = new SimBlockCompileContext(doc);
+        ctx.ensureParameter(Map.of("name", "shunterCount", "default", 2));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> after = (Map<String, Object>) doc.get("parameters");
+        assertThat(after).containsKey("userKnob");
+        assertThat(after.get("userKnob")).isEqualTo(9);
+        assertThat(after).containsKey("shunterCount");
     }
 }

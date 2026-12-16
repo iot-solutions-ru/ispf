@@ -13,7 +13,7 @@
 | **Локальная установка** | Фикстура `examples/sim-libraries/local-catalog/` — `ISPF_MARKETPLACE_LOCAL_DIR`, затем `GET/POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install`. Тест: `SimLibraryMarketplaceLocalInstallTest`. |
 | **Путь в консоли** | **System → Solutions** (каталог решений). Блок Marketplace — удалённый хост; lab — локальная фикстура. |
 | **CI** | Тесты шаблонов, SPI и `nmtp-on-libraries`. |
-| **NMTP-on-libraries** | `LibNmtpExportSpine` + compact road + berth; **измерено после раскрытия = 23** (≤ 0.6 × 42 = 25; доля **0.548**, −45.2%). |
+| **NMTP-on-libraries** | `LibNmtpExportSpine` + compact road + berth; **измерено после раскрытия = 23** (≤ 0.6 × 42 = 25; доля **0.548**, −45.2%). Сравнение **только по числу блоков потока**, не по KPI (`compact` убирает учебные ветки). |
 | **Скелет 3D-пакета** | `examples/sim-libraries/asset-pack-3d/` — `pack.manifest.json` + `models/cube.gltf`; опциональный `SimViewer3D.loadGltf` (`certified: false`). |
 
 ## Не заявлено / не сделано

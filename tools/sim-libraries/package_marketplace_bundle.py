@@ -44,30 +44,32 @@ BUNDLE_VERSION = "0.2.0"
 
 
 def build_listing() -> dict:
+    # Fixture / lab listing only — vendor fields are clearly fake (.example.invalid).
     return {
         "slug": LISTING_SLUG,
         "title": "ISPF Sim library templates (E4)",
         "description": (
-            "Free teaching pack: all six industry sim-model templates "
-            "(rail, road, pto-crane, warehouse-stack, berth-ship, pedestrian) "
-            "inlined as simModels[]. Not certified domain packs."
+            "TEST FIXTURE / lab catalog entry — free teaching pack with all six industry "
+            "sim-model templates (rail, road, pto-crane, warehouse-stack, berth-ship, pedestrian) "
+            "inlined as simModels[]. Not certified domain packs. Not a production vendor listing."
         ),
         "pricing": "free",
         "appId": LISTING_SLUG,
-        "vendorName": "IoT Solutions",
-        "vendorLegalName": "OOO IOT RESHENIYA",
-        "vendorInn": "6950228075",
+        "vendorName": "ISPF Examples (test fixture)",
+        "vendorLegalName": "Example Vendor LLC (test fixture)",
+        "vendorInn": "0000000000",
         "vendorSellerKind": "company",
-        "vendorContactPerson": "Marketplace Team",
-        "vendorContactEmail": "info@vendor.example.invalid",
-        "vendorContactPhone": "+7 980 630-93-33",
+        "vendorContactPerson": "Test Fixture Contact",
+        "vendorContactEmail": "sim-libraries-fixture@vendor.example.invalid",
+        "vendorContactPhone": "+0 000 000-00-00",
         "priceCents": 0,
         "latestVersion": BUNDLE_VERSION,
         "minIspfVersion": "0.9.30",
         "bundleArtifact": "bundle.json",
-        "tags": ["sim", "libraries", "e4", "templates"],
+        "tags": ["sim", "libraries", "e4", "templates", "fixture"],
         "changelog": (
-            f"{BUNDLE_VERSION} — local marketplace listing + six inlined simModels[] templates"
+            f"{BUNDLE_VERSION} — local marketplace listing + six inlined simModels[] templates "
+            "(lab fixture)"
         ),
     }
 

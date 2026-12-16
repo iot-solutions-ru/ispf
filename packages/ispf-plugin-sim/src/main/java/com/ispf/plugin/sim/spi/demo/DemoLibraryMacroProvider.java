@@ -69,7 +69,7 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
             case "LibWarehouseStack" -> expandWarehouse(prefix, exitNext, zone, seedSource, compact, block, context);
             case "LibBerthShip" -> expandBerth(prefix, exitNext, zone, seedSource, block, context);
             case "LibPedestrianChoke" -> expandPedestrian(prefix, exitNext, zone, seedSource, block, context);
-            case "LibNmtpExportSpine" -> expandNmtpSpine(prefix, exitNext, compact, block, context);
+            case "LibNmtpExportSpine" -> expandNmtpSpine(prefix, exitNext, seedSource, compact, block, context);
             default -> throw new IllegalArgumentException("Unsupported macro: " + type);
         };
     }
@@ -89,34 +89,35 @@ public final class DemoLibraryMacroProvider implements SimBlockProvider {
 
     /**
      * Metals-export spine: rail shunt → PTO crane → warehouse stack as one authored macro.
-     * Uses prefixed child ids ({@code {id}__rail}, {@code {id}__pto}, {@code {id}__stack}).
+     * Child fragments use fixed zone labels {@code rail}/{@code pto}/{@code stack} (the authored
+     * {@code zone} on the spine macro is not remapped across the three stages).
+     * Honors {@code seedSource}: when false, the first expanded block id equals the macro
+     * {@code id} so an upstream {@code next} can chain into the spine.
+     * Child ids: {@code {id}__pto}, {@code {id}__stack}; rail uses {@code {id}__rail} when seeding.
      */
     private SimBlockExpansion expandNmtpSpine(
-            String p, String exitNext, boolean compact, Map<String, Object> block, SimBlockCompileContext ctx
+            String p,
+            String exitNext,
+            boolean seedSource,
+            boolean compact,
+            Map<String, Object> block,
+            SimBlockCompileContext ctx
     ) {
-        String railId = p + "__rail";
+        // When seedSource is false, rail prefix == macro id so entryId() exposes id for chaining.
+        String railId = seedSource ? p + "__rail" : p;
         String ptoId = p + "__pto";
         String stackId = p + "__stack";
-        Map<String, Object> rail = new LinkedHashMap<>(block);
+        Map<String, Object> rail = new LinkedHashMap<>();
         rail.put("id", railId);
+        rail.put("agent", str(block, "agent", "Wagon"));
         rail.put("next", ptoId);
-        rail.put("zone", "rail");
-        rail.remove("seedSource");
         Map<String, Object> pto = new LinkedHashMap<>();
         pto.put("id", ptoId);
-        pto.put("seedSource", false);
-        pto.put("next", stackId);
-        pto.put("zone", "pto");
         Map<String, Object> stack = new LinkedHashMap<>();
         stack.put("id", stackId);
-        stack.put("seedSource", false);
-        stack.put("zone", "stack");
         stack.put("compact", compact);
-        if (exitNext != null) {
-            stack.put("next", exitNext);
-        }
         List<Map<String, Object>> blocks = new ArrayList<>();
-        blocks.addAll(expandRail(railId, ptoId, "rail", true, rail, ctx).blocks());
+        blocks.addAll(expandRail(railId, ptoId, "rail", seedSource, rail, ctx).blocks());
         blocks.addAll(expandPto(ptoId, stackId, "pto", false, pto, ctx).blocks());
         blocks.addAll(expandWarehouse(stackId, exitNext, "stack", false, compact, stack, ctx).blocks());
         return SimBlockExpansion.of(blocks);

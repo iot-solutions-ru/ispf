@@ -13,7 +13,7 @@ E4 ships **industry template libraries**, a **`SimBlockProvider` SPI**, a **mark
 | **Local one-click install** | Fixture `examples/sim-libraries/local-catalog/` — set `ISPF_MARKETPLACE_LOCAL_DIR` then `GET/POST /api/v1/marketplace/bundles/ispf-sim-library-templates/install`. Harness: `SimLibraryMarketplaceLocalInstallTest`. |
 | **Console path** | **System → Solutions** (Solution catalog). Marketplace block uses the configured remote host; lab install uses the local fixture above. |
 | **CI compile gate** | `SimLibraryTemplatesCompileTest`, `SimBlockProviderTest`, `NmtpOnLibrariesCompileTest`. |
-| **NMTP-on-libraries** | `examples/nmtp-sim/nmtp-on-libraries/` — `LibNmtpExportSpine` + compact road + berth; **measured expanded = 23** (≤ 0.6 × 42 = 25; ratio **0.548**, −45.2%). |
+| **NMTP-on-libraries** | `examples/nmtp-sim/nmtp-on-libraries/` — `LibNmtpExportSpine` + compact road + berth; **measured expanded = 23** (≤ 0.6 × 42 = 25; ratio **0.548**, −45.2%). Comparison is **flow element count only** — not KPI parity (`compact` drops teaching branches). |
 | **3D asset pack skeleton** | `examples/sim-libraries/asset-pack-3d/` — `pack.manifest.json` + `models/cube.gltf`; `SimViewer3D.loadGltf` optional GLTFLoader path (`certified: false`). |
 
 ## Not claimed / not done
