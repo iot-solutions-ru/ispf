@@ -6,8 +6,9 @@ on:
 
 concurrency:
   # One active pr-fast run per PR so cancel-in-progress works across pushes.
-  # Long jobs also set timeout-minutes so a stuck runner cannot pin the group.
-  group: ci-pr-${{ github.event.pull_request.number || github.ref }}
+  # Prefixed name (ispf-ci-pr-*) escapes any hung legacy ci-pr-N run that ignored
+  # cancel; long jobs also set timeout-minutes so a stuck runner cannot pin the group.
+  group: ispf-ci-pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
