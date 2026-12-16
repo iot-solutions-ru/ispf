@@ -7,6 +7,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -19,7 +21,8 @@ public final class BacnetIpClient implements AutoCloseable {
     private final int timeoutMs;
     private final AtomicInteger invokeIds = new AtomicInteger(1);
     private InetSocketAddress remote;
-    private int remoteDeviceId;
+    private Integer remoteDeviceId;
+    private InetSocketAddress lastSender;
 
     public BacnetIpClient(String bindAddress, int bindPort, String host, int port, int timeoutMs)
             throws IOException {
@@ -46,6 +49,37 @@ public final class BacnetIpClient implements AutoCloseable {
             }
         }
         throw new BacnetException("Who-Is did not discover BACnet device " + remoteDeviceId);
+    }
+
+    /**
+     * Who-Is to the configured host and port. One I-Am supplies the device instance.
+     * Several distinct instances fail the connect and name every instance that answered.
+     */
+    public int discoverAnyRemoteDevice() throws BacnetException {
+        send(BacnetPacketCodec.encodeWhoIs(), configuredRemote);
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        Map<Integer, InetSocketAddress> found = new LinkedHashMap<>();
+        while (System.currentTimeMillis() < deadline) {
+            long slice = found.isEmpty() ? deadline : Math.min(deadline, System.currentTimeMillis() + 400);
+            BacnetPacketCodec.Message message = receiveOrTimeout(slice);
+            if (message == null) {
+                break;
+            }
+            if (message instanceof BacnetPacketCodec.IAmMessage iAm) {
+                InetSocketAddress from = lastSender != null ? lastSender : configuredRemote;
+                found.putIfAbsent(iAm.deviceId(), from);
+            }
+        }
+        if (found.isEmpty()) {
+            throw new BacnetException("Who-Is did not discover a BACnet device at " + configuredRemote);
+        }
+        if (found.size() > 1) {
+            throw new BacnetException("Who-Is discovered multiple BACnet devices " + found.keySet());
+        }
+        Map.Entry<Integer, InetSocketAddress> only = found.entrySet().iterator().next();
+        this.remoteDeviceId = only.getKey();
+        this.remote = only.getValue();
+        return only.getKey();
     }
 
     public boolean isConnected() {
@@ -98,16 +132,31 @@ public final class BacnetIpClient implements AutoCloseable {
             socket.setSoTimeout(remainingMs);
             socket.receive(packet);
             BacnetPacketCodec.Message message = BacnetPacketCodec.decode(packet.getData(), packet.getLength());
+            if (packet.getSocketAddress() instanceof InetSocketAddress address) {
+                lastSender = address;
+            }
             if (message instanceof BacnetPacketCodec.IAmMessage iAm
+                    && remoteDeviceId != null
                     && remoteDeviceId == iAm.deviceId()
-                    && packet.getSocketAddress() instanceof InetSocketAddress address) {
-                remote = address;
+                    && lastSender != null) {
+                remote = lastSender;
             }
             return message;
         } catch (SocketTimeoutException e) {
             throw new BacnetException("BACnet UDP receive timed out", e);
         } catch (IOException e) {
             throw new BacnetException("BACnet UDP receive failed", e);
+        }
+    }
+
+    private BacnetPacketCodec.Message receiveOrTimeout(long deadline) throws BacnetException {
+        try {
+            return receive(deadline);
+        } catch (BacnetException e) {
+            if (e.getCause() instanceof SocketTimeoutException) {
+                return null;
+            }
+            throw e;
         }
     }
 

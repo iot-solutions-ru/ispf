@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * BACnet/IP driver backed by the ISPF clean-room UDP codec.
  * <p>
  * Point mapping: {@code objectType:instance:property} e.g. {@code analog-input:1:present-value}.
+ * A configured {@code remoteDeviceId} is checked. When it is omitted, Who-Is on host:port learns the one answering device instance.
  * Static connect reads {@code device:<remoteDeviceId>:object-name} and stays disconnected when the device does not answer.
  * {@code characterSet5} is {@code iso-8859-1} or {@code windows-1251}. Encoding 5 on the wire is ISO 8859-1; Desigo often puts Windows-1251 octets there.
  */
@@ -45,7 +46,7 @@ public class BacnetDeviceDriver implements DeviceDriver {
                     "host", "127.0.0.1",
                     "port", "47808",
                     "localDeviceId", "1234",
-                    "remoteDeviceId", "1001",
+                    "remoteDeviceId", "",
                     "discoveryMode", "static",
                     "timeoutMs", "5000",
                     "pollIntervalMs", "5000",
@@ -66,7 +67,7 @@ public class BacnetDeviceDriver implements DeviceDriver {
     private String bindAddress = "0.0.0.0";
     private int port = 47808;
     private int localDeviceId = 1234;
-    private int remoteDeviceId = 1001;
+    private Integer remoteDeviceId;
     private String discoveryMode = "static";
     private int timeoutMs = 5000;
     private int bindPort = -1;
@@ -109,7 +110,9 @@ public class BacnetDeviceDriver implements DeviceDriver {
     public void connect() throws DriverException {
         try {
             client = new BacnetIpClient(bindAddress, bindPort, host, port, timeoutMs);
-            if (isWhoIsDiscovery()) {
+            if (remoteDeviceId == null) {
+                remoteDeviceId = client.discoverAnyRemoteDevice();
+            } else if (isWhoIsDiscovery()) {
                 client.discoverRemoteDevice(remoteDeviceId);
             } else {
                 client.connectStatic(remoteDeviceId);
@@ -124,7 +127,11 @@ public class BacnetDeviceDriver implements DeviceDriver {
         } catch (Exception e) {
             connected = false;
             closeClient();
-            throw new DriverTransientException("BACnet connect failed for local device " + localDeviceId, e);
+            String detail = e.getMessage() == null ? e.toString() : e.getMessage();
+            throw new DriverTransientException(
+                    "BACnet connect failed for local device " + localDeviceId + ": " + detail,
+                    e
+            );
         }
     }
 
