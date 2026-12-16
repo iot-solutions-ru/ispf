@@ -11,10 +11,13 @@ import java.util.Objects;
  * Stock-flow diagram: named stocks, flows, optional algebraic aux, and model time (minutes).
  * Wired into {@link com.ispf.plugin.sim.engine.Replication} when the sim-model declares
  * {@code systemDynamics}; each replication builds a fresh instance via
- * {@link CompiledSystemDynamics#newModel()}.
+ * {@link CompiledSystemDynamics#newModel(Map)}.
  *
  * <p>Stock levels are not clamped to {@code >= 0}; see {@link Stock}. Prefer smaller
  * integrator steps when physical non-negativity matters.
+ *
+ * <p>Per-run scenario parameters ({@link #params()}) are available to CEL rate/aux formulas
+ * so replications and optimizers can vary SD without recompiling the blueprint.
  */
 public final class SdModel {
 
@@ -22,13 +25,18 @@ public final class SdModel {
     private final List<Flow> flows = new ArrayList<>();
     private final Map<String, Aux> aux = new LinkedHashMap<>();
     private final List<Aux> auxOrder = new ArrayList<>();
+    private final Map<String, Double> params;
     private double timeMinutes;
 
     public SdModel(List<Stock> stocks, List<Flow> flows) {
-        this(stocks, flows, List.of());
+        this(stocks, flows, List.of(), Map.of());
     }
 
     public SdModel(List<Stock> stocks, List<Flow> flows, List<Aux> auxiliaries) {
+        this(stocks, flows, auxiliaries, Map.of());
+    }
+
+    public SdModel(List<Stock> stocks, List<Flow> flows, List<Aux> auxiliaries, Map<String, Double> params) {
         Objects.requireNonNull(stocks, "stocks");
         Objects.requireNonNull(flows, "flows");
         Objects.requireNonNull(auxiliaries, "auxiliaries");
@@ -50,6 +58,7 @@ public final class SdModel {
             validateEndpoints(f);
             this.flows.add(f);
         }
+        this.params = params == null || params.isEmpty() ? Map.of() : Map.copyOf(params);
     }
 
     private void validateEndpoints(Flow f) {
@@ -90,6 +99,11 @@ public final class SdModel {
 
     public boolean hasAux(String auxId) {
         return aux.containsKey(auxId);
+    }
+
+    /** Immutable per-run parameter map (scenario / optimizer overrides). */
+    public Map<String, Double> params() {
+        return params;
     }
 
     /**

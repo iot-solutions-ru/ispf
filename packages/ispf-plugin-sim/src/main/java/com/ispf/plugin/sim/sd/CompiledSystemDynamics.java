@@ -10,7 +10,8 @@ import java.util.function.ToDoubleFunction;
 
 /**
  * Immutable SD blueprint compiled from {@code systemDynamics} in sim-model-v1.
- * Each replication calls {@link #newModel()} / {@link #newIntegrator()} for fresh state.
+ * Each replication calls {@link #newModel(Map)} / {@link #newIntegrator()} for fresh state
+ * with that run's effective parameters.
  */
 public final class CompiledSystemDynamics {
 
@@ -64,8 +65,18 @@ public final class CompiledSystemDynamics {
         return !onSinkDeltas.isEmpty();
     }
 
-    /** Fresh mutable stock-flow model for one replication. */
+    /** Fresh mutable stock-flow model for one replication (no scenario params). */
     public SdModel newModel() {
+        return newModel(Map.of());
+    }
+
+    /**
+     * Fresh mutable stock-flow model for one replication.
+     *
+     * @param params effective run parameters ({@code defaultParams} overridden by scenario /
+     *               {@code run(..., params, ...)}); CEL formulas read these via {@link SdModel#params()}
+     */
+    public SdModel newModel(Map<String, Double> params) {
         List<Stock> stockList = new ArrayList<>(stocks.size());
         for (StockSeed s : stocks) {
             stockList.add(new Stock(s.id(), s.initial()));
@@ -78,7 +89,7 @@ public final class CompiledSystemDynamics {
         for (FlowSeed f : flows) {
             flowList.add(new Flow(f.id(), f.sourceId(), f.targetId(), f.rate()));
         }
-        return new SdModel(stockList, flowList, auxList);
+        return new SdModel(stockList, flowList, auxList, params);
     }
 
     public SdIntegrator newIntegrator() {

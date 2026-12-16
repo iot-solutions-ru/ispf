@@ -7,21 +7,21 @@
 | Область | Что есть |
 |---------|----------|
 | **Схема** | Опциональный корень `systemDynamics` в `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, `desCoupling.onSink`). Чистый SD может без `flow[]`. |
-| **Компилятор** | `SimModelCompiler` → `CompiledSystemDynamics` на `CompiledSimModel`; `newSdModel()` — свежий `SdModel` на репликацию. |
+| **Компилятор** | `SimModelCompiler` → `CompiledSystemDynamics` на `CompiledSimModel`; `newSdModel(params)` / `newModel(params)` — свежий `SdModel` с параметрами прогона. |
 | **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rate, сумма уровней, упорядоченный `stocksSnapshot()`. Нечисловые уровни/скорости отклоняются; **без** clamp ≥0. |
-| **Aux** | Алгебраический `Aux` (порядок объявления); формулы: число / `const` / `proportional` / `linear` / CEL по stocks+params. |
+| **Aux** | Алгебраический `Aux` (порядок объявления; валидатор ловит forward-ссылки / циклы); формулы: число / `const` / `proportional` / `linear` / CEL по stocks + **параметрам прогона**. |
 | **Интеграторы** | `SdIntegrator`: `EulerIntegrator` и `Rk4Integrator` (фиксированный шаг, усечённый последний). |
-| **Replication** | Перед DES-событием: `integrateTo(now/ticksPerMinute)`. На Sink: опциональные дельты `onSink` через `HybridSdBridge.RecordingStub`. После цикла: до горизонта (чистый SD). KPI `sd.<stockId>`, `entityStats.sd.stocks`. |
+| **Replication** | Перед DES-событием: `integrateTo(now/ticksPerMinute)`. На Sink: опциональные дельты `onSink` через `HybridSdBridge.RecordingStub`. После цикла (если не отменено): до горизонта (чистый SD). KPI `sd.<stockId>`, `entityStats.sd.stocks`. |
 | **Пример** | `examples/sim-sd/` — гибрид + чистый SD; `SimSdCompileTest`. |
 | **Тесты** | Conservация, рост/спад, RK4 vs Эйлер, hybrid stub, compile/run, валидация. |
 
 ## Контракт гибрида (Replication)
 
 1. Компиляция `systemDynamics` → `CompiledSystemDynamics`.
-2. На репликацию: `newModel()` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
+2. На репликацию: `newModel(effectiveParams)` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
 3. На DES-событие в тике `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **до** обработки события.
 4. На Sink: если задан `desCoupling.onSink` — `bridge.onDesEvent(simTime, "sink", deltas)` (шаг 3 выравнивает время).
-5. После опустошения календаря: `integrateTo(horizonMinutes)` — модели без DES тоже идут вперёд.
+5. После опустошения календаря (пропуск при отмене): `integrateTo(horizonMinutes)` — модели без DES тоже идут вперёд.
 
 ## Не заявлено / не сделано
 

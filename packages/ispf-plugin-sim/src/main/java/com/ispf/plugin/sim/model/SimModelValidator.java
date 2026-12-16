@@ -1,7 +1,10 @@
 package com.ispf.plugin.sim.model;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -146,6 +149,65 @@ public final class SimModelValidator {
             }
             si++;
         }
+
+        // First pass: collect aux ids in declaration order (needed for formula refs + cycles).
+        List<String> auxOrder = new ArrayList<>();
+        Map<String, Integer> auxIndex = new LinkedHashMap<>();
+        Map<String, Object> auxValues = new HashMap<>();
+        Object auxObj = sd.get("aux");
+        if (auxObj instanceof List<?> auxList) {
+            int ai = 0;
+            for (Object item : auxList) {
+                String path = "$.systemDynamics.aux[" + ai + "]";
+                if (!(item instanceof Map<?, ?> raw)) {
+                    errors.add(err("SD_BAD_AUX", path, "Aux must be an object", "docs/en/sim/e6-status.md"));
+                    ai++;
+                    continue;
+                }
+                Object idObj = raw.get("id");
+                String id = idObj == null ? "" : String.valueOf(idObj);
+                if (id.isBlank()) {
+                    errors.add(err("SD_MISSING_AUX_ID", path + ".id", "Aux id required", "docs/en/sim/e6-status.md"));
+                } else if (stockIds.contains(id) || auxIndex.containsKey(id)) {
+                    errors.add(err("SD_DUPLICATE_AUX", path + ".id", "Duplicate or colliding aux id '" + id + "'", "docs/en/sim/e6-status.md"));
+                } else {
+                    auxIndex.put(id, auxOrder.size());
+                    auxOrder.add(id);
+                    auxValues.put(id, raw.get("value"));
+                }
+                if (!raw.containsKey("value")) {
+                    errors.add(err("SD_MISSING_AUX_VALUE", path + ".value", "Aux value required", "docs/en/sim/e6-status.md"));
+                }
+                ai++;
+            }
+        }
+        Set<String> auxIds = auxIndex.keySet();
+
+        // Aux formula refs + declaration order / cycles (later aux may read earlier aux only).
+        Map<String, Set<String>> auxDeps = new LinkedHashMap<>();
+        for (String auxId : auxOrder) {
+            String path = "$.systemDynamics.aux[" + auxIndex.get(auxId) + "].value";
+            Set<String> deps = new LinkedHashSet<>();
+            validateSdFormula(auxValues.get(auxId), path, stockIds, auxIds, deps, errors);
+            for (String dep : deps) {
+                Integer depIdx = auxIndex.get(dep);
+                Integer selfIdx = auxIndex.get(auxId);
+                if (depIdx == null || selfIdx == null) {
+                    continue;
+                }
+                if (depIdx >= selfIdx) {
+                    errors.add(err(
+                            "SD_AUX_ORDER",
+                            path,
+                            "Aux '" + auxId + "' must only reference earlier aux (saw '" + dep + "')",
+                            "docs/en/sim/e6-status.md"
+                    ));
+                }
+            }
+            auxDeps.put(auxId, deps);
+        }
+        detectAuxCycles(auxDeps, errors);
+
         Object flowsObj = sd.get("flows");
         if (flowsObj instanceof List<?> flows) {
             int fi = 0;
@@ -163,6 +225,8 @@ public final class SimModelValidator {
                 }
                 if (!raw.containsKey("rate")) {
                     errors.add(err("SD_MISSING_RATE", path + ".rate", "Flow rate required", "docs/en/sim/e6-status.md"));
+                } else {
+                    validateSdFormula(raw.get("rate"), path + ".rate", stockIds, auxIds, null, errors);
                 }
                 Object src = raw.get("source");
                 Object tgt = raw.get("target");
@@ -178,34 +242,210 @@ public final class SimModelValidator {
                 fi++;
             }
         }
-        Object auxObj = sd.get("aux");
-        if (auxObj instanceof List<?> auxList) {
-            Set<String> auxIds = new HashSet<>();
-            int ai = 0;
-            for (Object item : auxList) {
-                String path = "$.systemDynamics.aux[" + ai + "]";
-                if (!(item instanceof Map<?, ?> raw)) {
-                    errors.add(err("SD_BAD_AUX", path, "Aux must be an object", "docs/en/sim/e6-status.md"));
-                    ai++;
-                    continue;
+
+        Object coupling = sd.get("desCoupling");
+        if (coupling instanceof Map<?, ?>) {
+            Object onSink = map(coupling).get("onSink");
+            if (onSink instanceof Map<?, ?> deltas) {
+                for (Map.Entry<?, ?> e : deltas.entrySet()) {
+                    String key = String.valueOf(e.getKey());
+                    String path = "$.systemDynamics.desCoupling.onSink." + key;
+                    if (!stockIds.contains(key)) {
+                        errors.add(err(
+                                "SD_UNKNOWN_ONSINK",
+                                path,
+                                "Unknown onSink stock '" + key + "'",
+                                "docs/en/sim/e6-status.md"
+                        ));
+                    }
+                    if (!(e.getValue() instanceof Number)) {
+                        errors.add(err(
+                                "SD_BAD_ONSINK",
+                                path,
+                                "onSink values must be numbers",
+                                "docs/en/sim/e6-status.md"
+                        ));
+                    }
                 }
-                Object idObj = raw.get("id");
-                String id = idObj == null ? "" : String.valueOf(idObj);
-                if (id.isBlank()) {
-                    errors.add(err("SD_MISSING_AUX_ID", path + ".id", "Aux id required", "docs/en/sim/e6-status.md"));
-                } else if (stockIds.contains(id) || !auxIds.add(id)) {
-                    errors.add(err("SD_DUPLICATE_AUX", path + ".id", "Duplicate or colliding aux id '" + id + "'", "docs/en/sim/e6-status.md"));
-                }
-                if (!raw.containsKey("value")) {
-                    errors.add(err("SD_MISSING_AUX_VALUE", path + ".value", "Aux value required", "docs/en/sim/e6-status.md"));
-                }
-                ai++;
+            } else if (onSink != null) {
+                errors.add(err(
+                        "SD_BAD_ONSINK",
+                        "$.systemDynamics.desCoupling.onSink",
+                        "onSink must be an object of stockId → number",
+                        "docs/en/sim/e6-status.md"
+                ));
             }
         }
+
         Object step = sd.get("stepMinutes");
         if (step instanceof Number n && (!(n.doubleValue() > 0.0) || !Double.isFinite(n.doubleValue()))) {
             errors.add(err("SD_BAD_STEP", "$.systemDynamics.stepMinutes", "stepMinutes must be positive and finite", "docs/en/sim/e6-status.md"));
         }
+    }
+
+    /**
+     * Validate formula shape for proportional/linear/const. CEL strings are compile-checked later.
+     * When {@code auxDepsOut} is non-null, records aux→aux edges for cycle/order checks.
+     */
+    private void validateSdFormula(
+            Object spec,
+            String path,
+            Set<String> stockIds,
+            Set<String> auxIds,
+            Set<String> auxDepsOut,
+            List<SimValidationError> errors
+    ) {
+        if (spec == null) {
+            errors.add(err("SD_BAD_FORMULA", path, "Formula is required", "docs/en/sim/e6-status.md"));
+            return;
+        }
+        if (spec instanceof Number || spec instanceof String) {
+            return;
+        }
+        if (!(spec instanceof Map<?, ?>)) {
+            errors.add(err("SD_BAD_FORMULA", path, "Unsupported formula shape", "docs/en/sim/e6-status.md"));
+            return;
+        }
+        Map<String, Object> m = map(spec);
+        if (m.containsKey("const")) {
+            if (!(m.get("const") instanceof Number)) {
+                errors.add(err("SD_BAD_CONST", path + ".const", "const must be numeric", "docs/en/sim/e6-status.md"));
+            }
+            return;
+        }
+        if (m.containsKey("proportional")) {
+            Object propObj = m.get("proportional");
+            if (!(propObj instanceof Map<?, ?>)) {
+                errors.add(err("SD_BAD_FORMULA", path + ".proportional", "proportional must be an object", "docs/en/sim/e6-status.md"));
+                return;
+            }
+            Map<String, Object> p = map(propObj);
+            boolean hasStock = p.get("stock") != null;
+            boolean hasAux = p.get("aux") != null;
+            if (hasStock == hasAux) {
+                errors.add(err("SD_BAD_FORMULA", path + ".proportional", "proportional requires exactly one of stock or aux", "docs/en/sim/e6-status.md"));
+                return;
+            }
+            if (hasStock) {
+                String stockId = String.valueOf(p.get("stock"));
+                if (!stockIds.contains(stockId)) {
+                    errors.add(err("SD_UNKNOWN_STOCK_REF", path + ".proportional.stock", "Unknown stock '" + stockId + "'", "docs/en/sim/e6-status.md"));
+                }
+            } else {
+                String auxId = String.valueOf(p.get("aux"));
+                if (!auxIds.contains(auxId)) {
+                    errors.add(err("SD_UNKNOWN_AUX_REF", path + ".proportional.aux", "Unknown aux '" + auxId + "'", "docs/en/sim/e6-status.md"));
+                } else if (auxDepsOut != null) {
+                    auxDepsOut.add(auxId);
+                }
+            }
+            if (p.containsKey("k") && !(p.get("k") instanceof Number)) {
+                errors.add(err("SD_BAD_CONST", path + ".proportional.k", "k must be numeric", "docs/en/sim/e6-status.md"));
+            }
+            return;
+        }
+        if (m.containsKey("linear")) {
+            Object linObj = m.get("linear");
+            if (!(linObj instanceof Map<?, ?>)) {
+                errors.add(err("SD_BAD_FORMULA", path + ".linear", "linear must be an object", "docs/en/sim/e6-status.md"));
+                return;
+            }
+            Map<String, Object> lin = map(linObj);
+            if (lin.containsKey("const") && !(lin.get("const") instanceof Number)) {
+                errors.add(err("SD_BAD_CONST", path + ".linear.const", "const must be numeric", "docs/en/sim/e6-status.md"));
+            }
+            Object termsObj = lin.get("terms");
+            if (termsObj == null) {
+                return;
+            }
+            if (!(termsObj instanceof List<?> terms)) {
+                errors.add(err("SD_BAD_FORMULA", path + ".linear.terms", "terms must be an array", "docs/en/sim/e6-status.md"));
+                return;
+            }
+            int ti = 0;
+            for (Object t : terms) {
+                String tPath = path + ".linear.terms[" + ti + "]";
+                if (!(t instanceof Map<?, ?>)) {
+                    errors.add(err("SD_BAD_FORMULA", tPath, "term must be an object", "docs/en/sim/e6-status.md"));
+                    ti++;
+                    continue;
+                }
+                Map<String, Object> tm = map(t);
+                boolean hasStock = tm.get("stock") != null;
+                boolean hasAux = tm.get("aux") != null;
+                if (hasStock == hasAux) {
+                    errors.add(err("SD_BAD_FORMULA", tPath, "term requires exactly one of stock or aux", "docs/en/sim/e6-status.md"));
+                } else if (hasStock) {
+                    String stockId = String.valueOf(tm.get("stock"));
+                    if (!stockIds.contains(stockId)) {
+                        errors.add(err("SD_UNKNOWN_STOCK_REF", tPath + ".stock", "Unknown stock '" + stockId + "'", "docs/en/sim/e6-status.md"));
+                    }
+                } else {
+                    String auxId = String.valueOf(tm.get("aux"));
+                    if (!auxIds.contains(auxId)) {
+                        errors.add(err("SD_UNKNOWN_AUX_REF", tPath + ".aux", "Unknown aux '" + auxId + "'", "docs/en/sim/e6-status.md"));
+                    } else if (auxDepsOut != null) {
+                        auxDepsOut.add(auxId);
+                    }
+                }
+                if (tm.containsKey("k") && !(tm.get("k") instanceof Number)) {
+                    errors.add(err("SD_BAD_CONST", tPath + ".k", "k must be numeric", "docs/en/sim/e6-status.md"));
+                }
+                ti++;
+            }
+            return;
+        }
+        if (m.containsKey("cel") || m.containsKey("expr")) {
+            return;
+        }
+        errors.add(err("SD_BAD_FORMULA", path, "Unsupported formula shape", "docs/en/sim/e6-status.md"));
+    }
+
+    private void detectAuxCycles(Map<String, Set<String>> deps, List<SimValidationError> errors) {
+        Set<String> visiting = new HashSet<>();
+        Set<String> visited = new HashSet<>();
+        for (String start : deps.keySet()) {
+            if (visited.contains(start)) {
+                continue;
+            }
+            List<String> stack = new ArrayList<>();
+            if (dfsAuxCycle(start, deps, visiting, visited, stack)) {
+                errors.add(err(
+                        "SD_AUX_CYCLE",
+                        "$.systemDynamics.aux",
+                        "Aux dependency cycle involving '" + String.join("' → '", stack) + "'",
+                        "docs/en/sim/e6-status.md"
+                ));
+                return;
+            }
+        }
+    }
+
+    private boolean dfsAuxCycle(
+            String node,
+            Map<String, Set<String>> deps,
+            Set<String> visiting,
+            Set<String> visited,
+            List<String> stack
+    ) {
+        if (visiting.contains(node)) {
+            stack.add(node);
+            return true;
+        }
+        if (visited.contains(node)) {
+            return false;
+        }
+        visiting.add(node);
+        stack.add(node);
+        for (String next : deps.getOrDefault(node, Set.of())) {
+            if (dfsAuxCycle(next, deps, visiting, visited, stack)) {
+                return true;
+            }
+        }
+        stack.remove(stack.size() - 1);
+        visiting.remove(node);
+        visited.add(node);
+        return false;
     }
 
     @SuppressWarnings("unchecked")

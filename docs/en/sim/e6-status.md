@@ -7,21 +7,21 @@ E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plu
 | Area | What ships |
 |------|------------|
 | **Schema** | Optional root `systemDynamics` in `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, `desCoupling.onSink`). Pure SD may omit `flow[]`. |
-| **Compiler** | `SimModelCompiler` → `CompiledSystemDynamics` on `CompiledSimModel`; `newSdModel()` builds a fresh mutable `SdModel` per replication. |
+| **Compiler** | `SimModelCompiler` → `CompiledSystemDynamics` on `CompiledSimModel`; `newSdModel(params)` / `newModel(params)` builds a fresh mutable `SdModel` with that run's effective parameters. |
 | **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum, ordered `stocksSnapshot()`. Non-finite levels/rates rejected; **no non-negative clamp**. |
-| **Aux** | Algebraic `Aux` (declaration order); formulas: number / `const` / `proportional` / `linear` / CEL over stocks+params. |
+| **Aux** | Algebraic `Aux` (declaration order; validator rejects forward refs / cycles); formulas: number / `const` / `proportional` / `linear` / CEL over stocks + **per-run** params. |
 | **Integrators** | `SdIntegrator`: `EulerIntegrator` and `Rk4Integrator` (fixed step, truncated last step). |
-| **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas through `HybridSdBridge.RecordingStub`. After the loop: integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
+| **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas through `HybridSdBridge.RecordingStub`. After the loop (unless cancelled): integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
 | **Example** | `examples/sim-sd/` — hybrid + pure SD; `SimSdCompileTest`. |
 | **Tests** | Conservation, growth/decay, RK4 vs Euler, hybrid stub, schema compile/run, validation. |
 
 ## Hybrid contract (Replication)
 
 1. Compile `systemDynamics` → `CompiledSystemDynamics`.
-2. Each replication: `newModel()` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
+2. Each replication: `newModel(effectiveParams)` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
 3. On DES event at tick `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **before** handling the event.
 4. On Sink dispose: if `desCoupling.onSink` is set, `bridge.onDesEvent(simTime, "sink", deltas)` (requires step 3 so times match).
-5. After the calendar drains: `integrateTo(horizonMinutes)` so models with no DES events still advance.
+5. After the calendar drains (skipped when cancelled): `integrateTo(horizonMinutes)` so models with no DES events still advance.
 
 ## Not claimed / not done
 

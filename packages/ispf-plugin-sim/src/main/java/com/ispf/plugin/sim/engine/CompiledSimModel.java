@@ -248,11 +248,26 @@ public final class CompiledSimModel {
     }
 
     /**
-     * Fresh mutable {@link SdModel} for one replication, or {@code null} when no
-     * {@code systemDynamics} was compiled.
+     * Fresh mutable {@link SdModel} for one replication using compiled default params,
+     * or {@code null} when no {@code systemDynamics} was compiled.
      */
     public SdModel newSdModel() {
-        return systemDynamics != null ? systemDynamics.newModel() : null;
+        return newSdModel(Map.of());
+    }
+
+    /**
+     * Fresh mutable {@link SdModel} with effective params ({@link #defaultParams()} overridden
+     * by {@code params}), or {@code null} when no {@code systemDynamics} was compiled.
+     */
+    public SdModel newSdModel(Map<String, Double> params) {
+        if (systemDynamics == null) {
+            return null;
+        }
+        Map<String, Double> effective = new LinkedHashMap<>(defaultParams);
+        if (params != null && !params.isEmpty()) {
+            effective.putAll(params);
+        }
+        return systemDynamics.newModel(effective);
     }
 
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {

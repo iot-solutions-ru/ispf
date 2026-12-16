@@ -11,8 +11,8 @@ import java.util.Objects;
  * <h2>Contract with {@link com.ispf.plugin.sim.engine.Replication}</h2>
  * <p>When the compiled model has {@code systemDynamics}, each replication:
  * <ol>
- *   <li>Builds a fresh {@link SdModel} and {@link SdIntegrator} from
- *       {@link CompiledSystemDynamics}.</li>
+ *   <li>Builds a fresh {@link SdModel} via {@link CompiledSystemDynamics#newModel(Map)}
+ *       (per-run params) and a {@link SdIntegrator}.</li>
  *   <li>Before handling a DES calendar event at tick {@code now}, converts
  *       {@code simTime = now / ticksPerMinute} and calls
  *       {@code integrator.integrateTo(sdModel, simTime)} so continuous state is current.</li>

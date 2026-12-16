@@ -172,7 +172,7 @@ public final class Replication {
         SdIntegrator sdIntegrator = null;
         HybridSdBridge.RecordingStub sdBridge = null;
         if (sdSpec != null) {
-            sdModel = sdSpec.newModel();
+            sdModel = sdSpec.newModel(effective);
             sdIntegrator = sdSpec.newIntegrator();
             sdBridge = new HybridSdBridge.RecordingStub(sdModel);
         }
@@ -235,10 +235,11 @@ public final class Replication {
         }
 
         // Pure SD (no DES events) and hybrid: advance continuous state to the horizon.
-        if (sdIntegrator != null && sdModel != null) {
-            double horizonMinutes = horizon / model.ticksPerMinute();
-            if (horizonMinutes >= sdModel.timeMinutes()) {
-                sdIntegrator.integrateTo(sdModel, horizonMinutes);
+        // Skip when cancelled so we do not burn CPU on a discarded run.
+        if (sdIntegrator != null && sdModel != null && !cancelled.get()) {
+            double sdHorizonMinutes = horizon / model.ticksPerMinute();
+            if (sdHorizonMinutes >= sdModel.timeMinutes()) {
+                sdIntegrator.integrateTo(sdModel, sdHorizonMinutes);
             }
         }
 

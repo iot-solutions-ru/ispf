@@ -479,7 +479,7 @@ public final class SimModelCompiler {
 
         CompiledSystemDynamics systemDynamics = null;
         if (doc.get("systemDynamics") instanceof Map<?, ?>) {
-            systemDynamics = compileSystemDynamics(map(doc.get("systemDynamics")), defaultParams);
+            systemDynamics = compileSystemDynamics(map(doc.get("systemDynamics")));
         }
 
         // Document hash over canonical JSON of the validated document (not just id/version/size).
@@ -493,10 +493,7 @@ public final class SimModelCompiler {
         );
     }
 
-    private CompiledSystemDynamics compileSystemDynamics(
-            Map<String, Object> sd,
-            Map<String, Double> defaultParams
-    ) {
+    private CompiledSystemDynamics compileSystemDynamics(Map<String, Object> sd) {
         double step = sd.get("stepMinutes") instanceof Number n ? n.doubleValue() : 0.05;
         CompiledSystemDynamics.IntegratorKind kind = CompiledSystemDynamics.parseIntegrator(sd.get("integrator"));
 
@@ -517,7 +514,7 @@ public final class SimModelCompiler {
             for (Object item : list) {
                 Map<String, Object> am = map(item);
                 String aid = String.valueOf(am.get("id"));
-                aux.add(new CompiledSystemDynamics.AuxSeed(aid, compileSdFormula(am.get("value"), defaultParams)));
+                aux.add(new CompiledSystemDynamics.AuxSeed(aid, compileSdFormula(am.get("value"))));
             }
         }
 
@@ -530,7 +527,7 @@ public final class SimModelCompiler {
                 String source = nullableId(fm.get("source"));
                 String target = nullableId(fm.get("target"));
                 flows.add(new CompiledSystemDynamics.FlowSeed(
-                        fid, source, target, compileSdFormula(fm.get("rate"), defaultParams)));
+                        fid, source, target, compileSdFormula(fm.get("rate"))));
             }
         }
 
@@ -556,10 +553,12 @@ public final class SimModelCompiler {
 
     /**
      * Rate / aux formula: number, {@code {const}}, {@code {proportional:{stock|aux,k}}},
-     * {@code {linear:{terms:[{stock|aux,k}], const}}}, or a CEL payload string over flat
-     * stock/aux/param bindings (ids must be valid CEL identifiers).
+     * {@code {linear:{terms:[{stock|aux,k}], const}}}, or a CEL string such as
+     * {@code payload.drainRate} where stocks and <em>per-run</em> params are fields of
+     * {@code payload}. Aux is not placed on {@code payload} (avoids recursion when an aux
+     * formula is itself CEL) — use proportional/linear to reference other aux.
      */
-    private ToDoubleFunction<SdModel> compileSdFormula(Object spec, Map<String, Double> defaultParams) {
+    private ToDoubleFunction<SdModel> compileSdFormula(Object spec) {
         if (spec == null) {
             throw new IllegalArgumentException("systemDynamics formula is required");
         }
@@ -574,14 +573,17 @@ public final class SimModelCompiler {
                 return model -> v;
             } catch (NumberFormatException ignored) {
                 expressionEngine.validatePayloadCelCompile(trimmed);
-                Map<String, Double> params = Map.copyOf(defaultParams);
-                return model -> evalSdCel(trimmed, model, params);
+                return model -> evalSdCel(trimmed, model);
             }
         }
         if (spec instanceof Map<?, ?>) {
             Map<String, Object> m = map(spec);
             if (m.containsKey("const")) {
-                double v = ((Number) m.get("const")).doubleValue();
+                Object raw = m.get("const");
+                if (!(raw instanceof Number n)) {
+                    throw new IllegalArgumentException("systemDynamics const must be numeric");
+                }
+                double v = n.doubleValue();
                 return model -> v;
             }
             if (m.containsKey("proportional")) {
@@ -599,7 +601,11 @@ public final class SimModelCompiler {
             }
             if (m.containsKey("linear")) {
                 Map<String, Object> lin = map(m.get("linear"));
-                double c = lin.get("const") instanceof Number n ? n.doubleValue() : 0.0;
+                Object constRaw = lin.get("const");
+                if (constRaw != null && !(constRaw instanceof Number)) {
+                    throw new IllegalArgumentException("systemDynamics linear.const must be numeric");
+                }
+                double c = constRaw instanceof Number n ? n.doubleValue() : 0.0;
                 List<ToDoubleFunction<SdModel>> terms = new ArrayList<>();
                 if (lin.get("terms") instanceof List<?> termList) {
                     for (Object t : termList) {
@@ -628,18 +634,17 @@ public final class SimModelCompiler {
                 Object exprObj = m.containsKey("cel") ? m.get("cel") : m.get("expr");
                 String expr = String.valueOf(exprObj);
                 expressionEngine.validatePayloadCelCompile(expr);
-                Map<String, Double> params = Map.copyOf(defaultParams);
-                return model -> evalSdCel(expr, model, params);
+                return model -> evalSdCel(expr, model);
             }
         }
         throw new IllegalArgumentException("unsupported systemDynamics formula: " + spec);
     }
 
-    private double evalSdCel(String expr, SdModel model, Map<String, Double> params) {
-        // Stocks + params only — avoids recursion when an aux formula itself is CEL.
+    private double evalSdCel(String expr, SdModel model) {
+        // Stocks + per-run params only — avoids recursion when an aux formula itself is CEL.
         // Flow/aux formulas that need other aux should use proportional/linear terms.
         Map<String, Object> payload = new LinkedHashMap<>(model.stocksSnapshot());
-        for (var e : params.entrySet()) {
+        for (var e : model.params().entrySet()) {
             payload.putIfAbsent(e.getKey(), e.getValue());
         }
         Object out = expressionEngine.evaluateWithPayload(expr, payload);

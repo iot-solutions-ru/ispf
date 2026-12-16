@@ -9,6 +9,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,7 +68,7 @@ class SimSdCompileTest {
 
     @Test
     void auxAndProportionalRateCompile() {
-        Map<String, Object> flow = new java.util.LinkedHashMap<>();
+        Map<String, Object> flow = new LinkedHashMap<>();
         flow.put("id", "out");
         flow.put("source", "I");
         flow.put("target", null);
@@ -90,6 +92,127 @@ class SimSdCompileTest {
         SimResults results = model.run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
         // dI/dt = -0.5 → I(5) = 10 - 2.5 = 7.5 under Euler with constant rate from aux
         assertThat(results.kpi().get("sd.I")).isCloseTo(7.5, within(1e-6));
+    }
+
+    @Test
+    void sinkCouplingChangesStockByDisposedCountTimesDelta() {
+        Map<String, Object> src = new LinkedHashMap<>();
+        src.put("id", "orders");
+        src.put("block", "Source");
+        src.put("agent", "Order");
+        src.put("interarrival", "dist.ia");
+        src.put("next", "done");
+        Map<String, Object> doc = Map.of(
+                "format", "sim-model-v1",
+                "id", "sd-sink-coupling",
+                "time", Map.of("unit", "min", "horizon", 50, "tickResolutionMs", 60_000),
+                "distributions", List.of(Map.of("id", "ia", "type", "constant", "value", 10)),
+                "systemDynamics", Map.of(
+                        "stepMinutes", 1.0,
+                        "integrator", "euler",
+                        "stocks", List.of(Map.of("id", "inventory", "initial", 100)),
+                        "flows", List.of(),
+                        "desCoupling", Map.of("onSink", Map.of("inventory", -2.0))
+                ),
+                "flow", List.of(src, Map.of("id", "done", "block", "Sink"))
+        );
+        assertThat(VALIDATOR.validate(doc)).isEmpty();
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        SimResults results = model.run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Integer> disposed = (Map<String, Integer>) results.entityStats().get("disposedByType");
+        int sunk = disposed.values().stream().mapToInt(Integer::intValue).sum();
+        assertThat(sunk).isGreaterThan(0);
+        assertThat(results.kpi().get("sd.inventory"))
+                .as("inventory drops by 2 per Sink disposal; continuous flows are empty")
+                .isCloseTo(100.0 - 2.0 * sunk, within(1e-9));
+    }
+
+    @Test
+    void runParamAffectsCelFormula() {
+        Map<String, Object> rateFlow = new LinkedHashMap<>();
+        rateFlow.put("id", "out");
+        rateFlow.put("source", "I");
+        rateFlow.put("target", null);
+        rateFlow.put("rate", Map.of("cel", "payload.drainRate"));
+        Map<String, Object> doc = Map.of(
+                "format", "sim-model-v1",
+                "id", "sd-run-param",
+                "time", Map.of("unit", "min", "horizon", 10, "tickResolutionMs", 60_000),
+                "parameters", List.of(Map.of("name", "drainRate", "type", "double", "default", 1.0)),
+                "systemDynamics", Map.of(
+                        "stepMinutes", 0.5,
+                        "integrator", "euler",
+                        "stocks", List.of(Map.of("id", "I", "initial", 100)),
+                        "flows", List.of(rateFlow)
+                )
+        );
+        assertThat(VALIDATOR.validate(doc)).isEmpty();
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+
+        SimResults defaults = model.run(1L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(defaults.kpi().get("sd.I")).isCloseTo(90.0, within(1e-6));
+
+        SimResults faster = model.run(1L, Map.of("drainRate", 2.0), Map.of(), new AtomicBoolean(false));
+        assertThat(faster.kpi().get("sd.I")).isCloseTo(80.0, within(1e-6));
+
+        SdModel withOverride = model.newSdModel(Map.of("drainRate", 3.0));
+        assertThat(withOverride.params().get("drainRate")).isEqualTo(3.0);
+    }
+
+    @Test
+    void validateRejectsUnknownFormulaRefsBadConstOnSinkAndAuxCycle() {
+        List<SimValidationError> unknownStock = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "flows", List.of(Map.of(
+                        "id", "out",
+                        "source", "I",
+                        "rate", Map.of("proportional", Map.of("stock", "ghost", "k", 1))))
+        )));
+        assertThat(unknownStock).extracting(SimValidationError::code).contains("SD_UNKNOWN_STOCK_REF");
+
+        List<SimValidationError> unknownAux = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "aux", List.of(Map.of("id", "a", "value", Map.of("proportional", Map.of("aux", "missing", "k", 1)))),
+                "flows", List.of()
+        )));
+        assertThat(unknownAux).extracting(SimValidationError::code).contains("SD_UNKNOWN_AUX_REF");
+
+        List<SimValidationError> badConst = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "flows", List.of(Map.of(
+                        "id", "out",
+                        "source", "I",
+                        "rate", Map.of("const", "abc")))
+        )));
+        assertThat(badConst).extracting(SimValidationError::code).contains("SD_BAD_CONST");
+
+        List<SimValidationError> badOnSink = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "flows", List.of(),
+                "desCoupling", Map.of("onSink", Map.of("ghost", 1, "I", "nope"))
+        )));
+        assertThat(badOnSink).extracting(SimValidationError::code).contains("SD_UNKNOWN_ONSINK", "SD_BAD_ONSINK");
+
+        List<Map<String, Object>> cyclicAux = new ArrayList<>();
+        cyclicAux.add(Map.of("id", "a", "value", Map.of("proportional", Map.of("aux", "b", "k", 1))));
+        cyclicAux.add(Map.of("id", "b", "value", Map.of("proportional", Map.of("aux", "a", "k", 1))));
+        List<SimValidationError> auxCycle = VALIDATOR.validate(sdDoc(Map.of(
+                "stocks", List.of(Map.of("id", "I", "initial", 1)),
+                "aux", cyclicAux,
+                "flows", List.of()
+        )));
+        assertThat(auxCycle).extracting(SimValidationError::code).contains("SD_AUX_ORDER", "SD_AUX_CYCLE");
+    }
+
+    private static Map<String, Object> sdDoc(Map<String, Object> systemDynamics) {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "sd-validate-neg");
+        doc.put("time", Map.of("unit", "min", "horizon", 1, "tickResolutionMs", 60_000));
+        doc.put("systemDynamics", systemDynamics);
+        return doc;
     }
 
     @SuppressWarnings("unchecked")
