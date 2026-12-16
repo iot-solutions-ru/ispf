@@ -33,7 +33,8 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 | Object Query / population | `ObjectQueryService` + опциональный `templateId` | `population[].from` |
 | Jobs | `PlatformJobExecutor` | `SimRunJobExecutor`, `SimExperimentDesignJobExecutor` |
 | Tenant в фоне | `ObjectTreeTenantContext.callForOwnerPath` | каждый `sim_run` / design-эксперимент |
-| Member ACL (интерактив) | `VariableAclRequestContext.callAsMember` | REST `SimController`, agent twin tools |
+| Member ACL (интерактив) | `SimMemberAclFilter` + `callAsMember` | весь HTTP `/api/v1/sim/**`; agent twin tools |
+| System ACL (задачи) | `VariableAclRequestContext.callAsSystem` | `SimRunJobExecutor`, design-эксперименты |
 | События | `EventService.fireAutomation` | `runCompleted` / `runFailed` / `forecastDeviation` |
 | UI | вкладка **Симуляция** + специализированный редактор `SIM_MODEL` | локали en/ru/de/zh |
 | AI | инструменты в стиле ObjectTreePort + `sim_bind_preview` | agent pack |
@@ -41,7 +42,9 @@ platform_jobs (sim_run) ──► PlatformJobExecutor ──► callForOwnerPath
 
 `SimObjectAccessService` может вызывать `ObjectManager` **внутри реализации SPI** (как `WorkflowObjectAccessService`). Sim-сервисы и обработчик функции `sim_run` **не** импортируют `ObjectManager`.
 
-**MEMBER vs SYSTEM (ACL):** интерактивные HTTP/agent-пути оборачиваются в `callAsMember`, поэтому `requireAuthorized*` / чтение истории проверяют ACL переменных вызывающего и **не** опираются на пустой `SecurityContextHolder`. Фоновые задания остаются в режиме **SYSTEM** (прецедент WorkflowObjectAccess): member ACL из `SecurityContextHolder` **не** перепроверяется; изоляция арендатора — `callForOwnerPath(modelPath)`. Записи на пути задания, которые должны быть видны на хабе (зеркало результатов, progress), идут через system-write; opt-in write-back на CUSTOM-двойник всё равно через `SimObjectAccess` под tenant владельца.
+**MEMBER vs SYSTEM (ACL):** интерактивные запросы `/api/v1/sim/**` входят в **MEMBER** через `SimMemberAclFilter` (twin/agent tools также вызывают `callAsMember`), поэтому `requireAuthorized*` / чтение истории проверяют ACL переменных вызывающего. Фоновые задания входят в **SYSTEM** явно через `callAsSystem` внутри `callForOwnerPath(modelPath)` (прецедент WorkflowObjectAccess): member ACL из `SecurityContextHolder` **не** перепроверяется. Один только заполненный `SecurityContextHolder` **не** включает member ACL — забытый `callAsMember` / фильтр оставил бы SYSTEM открытым; поэтому фильтр оборачивает каждый sim HTTP-путь. Зеркала хаба на пути задания — system-write; opt-in write-back на CUSTOM — через `SimObjectAccess` под tenant владельца.
+
+**Остаточный риск (отдельная задача):** автор с правом записи на модель, но без чтения части переменных своего тенанта, может привязать эти пути и увидеть значения в результатах прогона. Закрывается проверкой read ACL на каждый путь привязки в `saveModelDocument` (уже под MEMBER).
 
 ## Live-state (только дерево)
 

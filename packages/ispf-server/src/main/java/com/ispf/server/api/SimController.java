@@ -416,7 +416,11 @@ public class SimController {
         requireScope(String.valueOf(pathObj), authentication);
         objectAccessService.requireWrite(String.valueOf(pathObj), authentication);
         try {
-            return twinService.runRollingHorizon(canonical);
+            // MEMBER also enforced by SimMemberAclFilter; keep local wrap as belt-and-suspenders.
+            return VariableAclRequestContext.callAsMember(
+                    authentication,
+                    () -> twinService.runRollingHorizon(canonical)
+            );
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }
@@ -433,7 +437,10 @@ public class SimController {
     ) {
         requireReadStub(body, authentication);
         try {
-            return twinService.comparePlanFact(canonicalizeModelPath(body, authentication));
+            return VariableAclRequestContext.callAsMember(
+                    authentication,
+                    () -> twinService.comparePlanFact(canonicalizeModelPath(body, authentication))
+            );
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         }

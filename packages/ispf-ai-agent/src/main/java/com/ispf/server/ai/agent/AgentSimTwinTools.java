@@ -128,7 +128,10 @@ final class AgentSimTwinTools {
                 try {
                     enforceOptionalModelPath(
                             arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, true);
-                    Map<String, Object> result = twinService.runRollingHorizon(arguments);
+                    Map<String, Object> result = VariableAclRequestContext.callAsMember(
+                            context.authentication(),
+                            () -> twinService.runRollingHorizon(arguments)
+                    );
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
                     out.putAll(result);
@@ -164,7 +167,10 @@ final class AgentSimTwinTools {
                 try {
                     enforceOptionalModelPath(
                             arguments, context, objectAccessService, tenantScopeService, tenantVirtualRootService, false);
-                    Map<String, Object> result = twinService.comparePlanFact(arguments);
+                    Map<String, Object> result = VariableAclRequestContext.callAsMember(
+                            context.authentication(),
+                            () -> twinService.comparePlanFact(arguments)
+                    );
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
                     out.put("compare", result);
@@ -206,13 +212,18 @@ final class AgentSimTwinTools {
                     if (modelPath.isBlank()) {
                         throw new IllegalArgumentException("modelPath is required");
                     }
-                    Map<String, Object> document;
-                    if (arguments != null && arguments.get("document") instanceof Map<?, ?> rawDoc) {
-                        document = new LinkedHashMap<>((Map<String, Object>) rawDoc);
-                    } else {
-                        document = modelService.getModelDocument(modelPath);
-                    }
-                    Map<String, Object> result = bindingService.preview(document, modelPath);
+                    Map<String, Object> result = VariableAclRequestContext.callAsMember(
+                            context.authentication(),
+                            () -> {
+                                Map<String, Object> document;
+                                if (arguments != null && arguments.get("document") instanceof Map<?, ?> rawDoc) {
+                                    document = new LinkedHashMap<>((Map<String, Object>) rawDoc);
+                                } else {
+                                    document = modelService.getModelDocument(modelPath);
+                                }
+                                return bindingService.preview(document, modelPath);
+                            }
+                    );
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("status", "OK");
                     out.putAll(result);

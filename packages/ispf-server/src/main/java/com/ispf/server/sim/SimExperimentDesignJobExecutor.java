@@ -2,6 +2,7 @@ package com.ispf.server.sim;
 
 import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.server.platform.PlatformJobService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.spi.PlatformJobExecutor;
 import org.springframework.stereotype.Component;
 
@@ -36,7 +37,10 @@ public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
         if (modelPath == null || modelPath.isBlank() || "null".equals(modelPath)) {
             throw new IllegalArgumentException("Job payload missing modelPath");
         }
-        return ObjectTreeTenantContext.callForOwnerPath(modelPath, () -> executeOwned(job, modelPath));
+        return ObjectTreeTenantContext.callForOwnerPath(
+                modelPath,
+                () -> VariableAclRequestContext.callAsSystem(() -> executeOwned(job, modelPath))
+        );
     }
 
     public Map<String, Object> execute(PlatformJobService.ClaimedJob job) {

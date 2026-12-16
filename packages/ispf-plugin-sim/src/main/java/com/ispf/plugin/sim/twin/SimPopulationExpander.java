@@ -12,21 +12,37 @@ import java.util.Set;
  * Expands a sim-model-v1 document using matched population units (object paths + attrs).
  * Sets resource pool capacities from unit counts; records {@code outputs.treeUnits}.
  * <p>
- * Multiple {@code population} specs for the same {@code resourceId} are <strong>summed</strong>.
+ * Multiple {@code population} specs for the same {@code resourceId} are <strong>summed</strong>
+ * for unique object paths only (the same path matched by two specs counts once toward capacity).
  * A spec that matches zero units does <strong>not</strong> overwrite the resource's existing
  * capacity (warning recorded under {@code outputs.populationWarnings}).
+ * <p>
+ * Units must be tagged with the originating {@code specIndex} from the per-spec Object Query
+ * (see {@link #MatchedUnit}); soft re-filters against a concatenated unit list are not used,
+ * so relative {@code sourcePathPattern} / OQ {@code filter} / {@code objectTypes} stay intact.
  */
 public final class SimPopulationExpander {
 
     private SimPopulationExpander() {
     }
 
-    public record MatchedUnit(String objectPath, String objectType, String templateId, Map<String, Object> attrs) {
+    public record MatchedUnit(
+            String objectPath,
+            String objectType,
+            String templateId,
+            Map<String, Object> attrs,
+            int specIndex
+    ) {
         public MatchedUnit {
             Objects.requireNonNull(objectPath, "objectPath");
             objectType = objectType == null ? "" : objectType;
             templateId = templateId == null ? "" : templateId;
             attrs = attrs == null ? Map.of() : Map.copyOf(attrs);
+        }
+
+        /** Convenience for tests that exercise a single-spec expand. */
+        public MatchedUnit(String objectPath, String objectType, String templateId, Map<String, Object> attrs) {
+            this(objectPath, objectType, templateId, attrs, 0);
         }
     }
 
@@ -50,9 +66,14 @@ public final class SimPopulationExpander {
                 }
                 Map<String, Object> res = deepCopyMap((Map<String, Object>) item);
                 String resourceId = String.valueOf(res.getOrDefault("id", ""));
-                List<SimPopulation.Spec> specsForResource = population.specs().stream()
-                        .filter(s -> resourceId.equals(s.resourceId()))
-                        .toList();
+                List<IndexedSpec> specsForResource = new ArrayList<>();
+                List<SimPopulation.Spec> allSpecs = population.specs();
+                for (int i = 0; i < allSpecs.size(); i++) {
+                    SimPopulation.Spec s = allSpecs.get(i);
+                    if (resourceId.equals(s.resourceId())) {
+                        specsForResource.add(new IndexedSpec(i, s));
+                    }
+                }
                 if (!specsForResource.isEmpty()) {
                     int capacity = 0;
                     int unitCount = 0;
@@ -60,32 +81,30 @@ public final class SimPopulationExpander {
                     Set<String> seenPaths = new LinkedHashSet<>();
                     String capacityParam = null;
                     boolean anyMatch = false;
-                    for (SimPopulation.Spec spec : specsForResource) {
-                        List<MatchedUnit> matched = filterForSpec(units, spec);
+                    for (IndexedSpec indexed : specsForResource) {
+                        List<MatchedUnit> matched = filterForSpec(units, indexed.index());
                         if (matched.isEmpty()) {
                             warnings.add(
                                     "population matched 0 units for resourceId=" + resourceId
                                             + " (templateId="
-                                            + String.valueOf(spec.from().getOrDefault("templateId", ""))
+                                            + String.valueOf(indexed.spec().from().getOrDefault("templateId", ""))
                                             + "); keeping existing capacity"
                             );
                             continue;
                         }
                         anyMatch = true;
-                        capacity += matched.size() * spec.capacityPerObject();
                         for (MatchedUnit u : matched) {
                             if (seenPaths.add(u.objectPath())) {
+                                capacity += indexed.spec().capacityPerObject();
                                 unitCount++;
                                 combined.add(u);
-                            } else {
-                                // Same object matched by two specs: still count capacity contribution above;
-                                // treeUnits lists unique paths once.
                             }
+                            // Same path already counted for this resource: skip capacity + treeUnits row.
                         }
                         if (capacityParam == null
-                                && spec.capacityParam() != null
-                                && !spec.capacityParam().isBlank()) {
-                            capacityParam = spec.capacityParam();
+                                && indexed.spec().capacityParam() != null
+                                && !indexed.spec().capacityParam().isBlank()) {
+                            capacityParam = indexed.spec().capacityParam();
                         }
                     }
                     if (anyMatch) {
@@ -96,21 +115,21 @@ public final class SimPopulationExpander {
                             res.put("capacity", capacity);
                         }
                         res.put("treeUnitCount", unitCount);
-                        // Prefer first spec for attr shaping of rows
-                        treeUnitsMeta.put(resourceId, unitRows(combined, specsForResource.getFirst()));
+                        treeUnitsMeta.put(resourceId, unitRows(combined, specsForResource.getFirst().spec()));
                     }
-                    // else: leave capacity untouched
                 }
                 next.add(res);
             }
             out.put("resources", next);
         }
         Map<String, Object> agentPop = new LinkedHashMap<>();
-        for (SimPopulation.Spec spec : population.specs()) {
+        List<SimPopulation.Spec> allSpecs = population.specs();
+        for (int i = 0; i < allSpecs.size(); i++) {
+            SimPopulation.Spec spec = allSpecs.get(i);
             if (spec.agentType() == null || spec.agentType().isBlank()) {
                 continue;
             }
-            List<MatchedUnit> matched = filterForSpec(units, spec);
+            List<MatchedUnit> matched = filterForSpec(units, i);
             if (matched.isEmpty()) {
                 warnings.add(
                         "population matched 0 units for agentType=" + spec.agentType()
@@ -137,41 +156,19 @@ public final class SimPopulationExpander {
     }
 
     /**
-     * Units already come from per-spec Object Query on the server. Soft-filter by templateId when set.
-     * Empty match stays empty (no fallback to the full unit list).
+     * Units are already produced by a per-spec Object Query on the server and tagged with
+     * {@link MatchedUnit#specIndex()}. Do not soft-refilter by template/pattern here — that
+     * drops relative patterns and ignores OQ filters / objectTypes.
      */
-    private static List<MatchedUnit> filterForSpec(List<MatchedUnit> units, SimPopulation.Spec spec) {
-        String templateId = spec.from().get("templateId") != null
-                ? String.valueOf(spec.from().get("templateId"))
-                : null;
-        String pattern = spec.from().get("sourcePathPattern") != null
-                ? String.valueOf(spec.from().get("sourcePathPattern"))
-                : null;
+    private static List<MatchedUnit> filterForSpec(List<MatchedUnit> units, int specIndex) {
         List<MatchedUnit> out = new ArrayList<>();
         for (MatchedUnit u : units) {
-            if (templateId != null && !templateId.isBlank() && !templateId.equals(u.templateId())) {
-                continue;
+            if (u.specIndex() == specIndex) {
+                out.add(u);
             }
-            if (pattern != null && !pattern.isBlank() && !pathMatchesPattern(u.objectPath(), pattern)) {
-                continue;
-            }
-            out.add(u);
         }
         out.sort((a, b) -> a.objectPath().compareTo(b.objectPath()));
         return out;
-    }
-
-    /** Minimal glob: trailing {@code .*} means prefix; otherwise exact / startsWith prefix without star. */
-    private static boolean pathMatchesPattern(String path, String pattern) {
-        if (pattern.endsWith(".*")) {
-            String prefix = pattern.substring(0, pattern.length() - 2);
-            return path.equals(prefix) || path.startsWith(prefix + ".");
-        }
-        if (pattern.endsWith("*") && pattern.length() > 1) {
-            String prefix = pattern.substring(0, pattern.length() - 1);
-            return path.startsWith(prefix);
-        }
-        return path.equals(pattern) || path.startsWith(pattern + ".");
     }
 
     private static List<Map<String, Object>> unitRows(List<MatchedUnit> matched, SimPopulation.Spec spec) {
@@ -260,5 +257,8 @@ public final class SimPopulationExpander {
             }
         }
         return out;
+    }
+
+    private record IndexedSpec(int index, SimPopulation.Spec spec) {
     }
 }

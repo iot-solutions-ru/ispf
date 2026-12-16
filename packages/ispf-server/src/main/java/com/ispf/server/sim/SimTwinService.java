@@ -260,7 +260,15 @@ public class SimTwinService {
             throw new IllegalArgumentException(
                     "snapshot target has no schema: " + path + "." + variableName);
         }
-        FieldType type = schema.fields().getFirst().type();
+        if (schema.fields().size() != 1) {
+            throw new IllegalArgumentException(
+                    "snapshot import supports single-field variables only: "
+                            + path + "." + variableName
+                            + " has " + schema.fields().size() + " fields");
+        }
+        var field = schema.fields().getFirst();
+        FieldType type = field.type();
+        String fieldName = field.name();
         try {
             Object coerced = switch (type) {
                 case DOUBLE -> value instanceof Number n
@@ -272,13 +280,11 @@ public class SimTwinService {
                 case INTEGER -> value instanceof Number n
                         ? n.intValue()
                         : Integer.parseInt(String.valueOf(value));
-                case BOOLEAN -> value instanceof Boolean b
-                        ? b
-                        : Boolean.parseBoolean(String.valueOf(value));
+                case BOOLEAN -> coerceBoolean(value);
                 case STRING -> value != null ? String.valueOf(value) : "";
                 default -> throw new IllegalArgumentException("unsupported field type " + type);
             };
-            return DataRecord.single(schema, Map.of("value", coerced));
+            return DataRecord.single(schema, Map.of(fieldName, coerced));
         } catch (RuntimeException ex) {
             throw new IllegalArgumentException(
                     "snapshot value does not fit variable schema "
@@ -286,6 +292,29 @@ public class SimTwinService {
                     ex
             );
         }
+    }
+
+    private static boolean coerceBoolean(Object value) {
+        if (value instanceof Boolean b) {
+            return b;
+        }
+        if (value instanceof Number n) {
+            if (n.intValue() == 1 && n.doubleValue() == 1.0) {
+                return true;
+            }
+            if (n.intValue() == 0 && n.doubleValue() == 0.0) {
+                return false;
+            }
+            throw new IllegalArgumentException("not a boolean: " + value);
+        }
+        String s = String.valueOf(value).trim();
+        if ("true".equalsIgnoreCase(s) || "1".equals(s)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(s) || "0".equals(s)) {
+            return false;
+        }
+        throw new IllegalArgumentException("not a boolean: " + value);
     }
 
     private static Authentication currentAuthentication() {

@@ -6,6 +6,7 @@ import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.plugin.sim.twin.SimPopulationExpander;
 import com.ispf.server.platform.PlatformJobService;
+import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.server.spi.PlatformJobExecutor;
 import org.springframework.stereotype.Component;
 
@@ -58,7 +59,10 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         if (modelPath == null || modelPath.isBlank() || "null".equals(modelPath)) {
             throw new IllegalArgumentException("Job payload missing modelPath");
         }
-        return ObjectTreeTenantContext.callForOwnerPath(modelPath, () -> executeOwned(job, modelPath));
+        return ObjectTreeTenantContext.callForOwnerPath(
+                modelPath,
+                () -> VariableAclRequestContext.callAsSystem(() -> executeOwned(job, modelPath))
+        );
     }
 
     /** Retained for unit tests that pass {@link PlatformJobService.ClaimedJob}. */

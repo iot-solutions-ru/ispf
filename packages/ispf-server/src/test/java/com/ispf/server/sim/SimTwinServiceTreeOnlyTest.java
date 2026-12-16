@@ -171,4 +171,56 @@ class SimTwinServiceTreeOnlyTest {
         ))).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("parallel channel");
     }
+
+    @Test
+    void importRefusesForeignTenantTargets() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
+        body.put("snapshot", Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of(Map.of(
+                        "objectPath", "root.other.tenant.twin",
+                        "variableName", "speed",
+                        "value", 1.0
+                ))
+        ));
+        when(accessGuard.canonicalPath(eq("root.other.tenant.twin"), any()))
+                .thenReturn("root.other.tenant.twin");
+        org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "path out of tenant scope"))
+                .when(accessGuard).requireScope(eq("root.other.tenant.twin"), any());
+
+        assertThatThrownBy(() -> service.mapLiveState(body))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("tenant");
+        verify(simObjectAccess, never()).setAuthorizedVariableValue(any(), any(), any());
+    }
+
+    @Test
+    void importRejectsAmbiguousBooleanCoercion() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("modelPath", "root.platform.sim-models.demo");
+        body.put("import", true);
+        body.put("snapshot", Map.of(
+                "format", LiveStateSnapshot.FORMAT_OBJECT_TREE,
+                "variables", List.of(Map.of(
+                        "objectPath", "root.apps.twin",
+                        "variableName", "enabled",
+                        "value", "abc"
+                ))
+        ));
+        when(accessGuard.canonicalPath(eq("root.apps.twin"), any())).thenReturn("root.apps.twin");
+        PlatformObject twin = new PlatformObject(
+                "twin-1", "root.apps.twin", ObjectType.CUSTOM, "twin", null, null, 0);
+        DataSchema schema = DataSchema.builder("boolValue").field("enabled", FieldType.BOOLEAN).build();
+        twin.addVariable(new Variable(
+                "enabled", schema, true, true, DataRecord.single(schema, Map.of("enabled", false))));
+        when(simObjectAccess.findByPath("root.apps.twin")).thenReturn(Optional.of(twin));
+
+        assertThatThrownBy(() -> service.mapLiveState(body))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("boolean");
+        verify(simObjectAccess, never()).setAuthorizedVariableValue(any(), any(), any());
+    }
 }

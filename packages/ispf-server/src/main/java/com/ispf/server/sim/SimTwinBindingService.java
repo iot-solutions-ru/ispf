@@ -98,14 +98,19 @@ public class SimTwinBindingService {
     ) {
         SimPopulation population = SimPopulation.fromDocument(document);
         List<SimPopulationExpander.MatchedUnit> all = new ArrayList<>();
-        for (SimPopulation.Spec spec : population.specs()) {
-            all.addAll(queryUnits(spec, modelPath));
+        List<SimPopulation.Spec> specs = population.specs();
+        for (int i = 0; i < specs.size(); i++) {
+            all.addAll(queryUnits(specs.get(i), modelPath, i));
         }
         return all;
     }
 
     @SuppressWarnings("unchecked")
-    private List<SimPopulationExpander.MatchedUnit> queryUnits(SimPopulation.Spec spec, String modelPath) {
+    private List<SimPopulationExpander.MatchedUnit> queryUnits(
+            SimPopulation.Spec spec,
+            String modelPath,
+            int specIndex
+    ) {
         Map<String, Object> oq = new LinkedHashMap<>();
         oq.put("from", spec.from());
         oq.put("fields", List.of(
@@ -142,7 +147,8 @@ public class SimTwinBindingService {
                     path,
                     node.type().name(),
                     node.templateId().orElse(""),
-                    attrs
+                    attrs,
+                    specIndex
             ));
         }
         return units;
