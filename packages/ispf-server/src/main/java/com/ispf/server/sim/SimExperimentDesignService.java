@@ -1,5 +1,6 @@
 package com.ispf.server.sim;
 
+import com.ispf.plugin.sim.experiment.CrnPairResult;
 import com.ispf.plugin.sim.experiment.ExperimentFactor;
 import com.ispf.plugin.sim.experiment.ExperimentSpec;
 import com.ispf.plugin.sim.experiment.ExperimentRunner;
@@ -65,32 +66,16 @@ public class SimExperimentDesignService {
         UUID experimentId = UUID.randomUUID();
         Instant now = Instant.now();
         Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_MONTE_CARLO, spec, request.params());
-        jdbcTemplate.update(
-                """
-                        INSERT INTO sim_experiments
-                            (experiment_id, model_path, name, status, plan_json, created_at, created_by, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                experimentId,
+        String name = request.name() != null ? request.name() : "monte-carlo-" + experimentId;
+        return enqueueExperiment(
                 modelPath,
-                request.name() != null ? request.name() : "monte-carlo-" + experimentId,
-                "QUEUED",
-                writeJson(plan),
-                Timestamp.from(now),
+                name,
+                experimentId,
+                plan,
+                ParallelExperimentFanOut.DESIGN_MONTE_CARLO,
+                request.params(),
                 createdBy,
-                Timestamp.from(now)
-        );
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("modelPath", modelPath);
-        payload.put("experimentId", experimentId.toString());
-        payload.put("design", ParallelExperimentFanOut.DESIGN_MONTE_CARLO);
-        payload.put("params", request.params() != null ? request.params() : Map.of());
-        UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_EXPERIMENT, payload, createdBy);
-        return Map.of(
-                "experimentId", experimentId.toString(),
-                "jobId", jobId.toString(),
-                "status", "QUEUED",
-                "design", ParallelExperimentFanOut.DESIGN_MONTE_CARLO
+                now
         );
     }
 
@@ -113,10 +98,81 @@ public class SimExperimentDesignService {
                 .maxReplications(request.replicationsPerLevel())
                 .kpiNames(request.kpiNames())
                 .factors(request.factors().stream().map(SimExperimentDesignService::toFactor).toList())
+                .useParallel(Boolean.TRUE.equals(request.useParallel()))
                 .build();
         validateSensitivitySpec(spec);
         UUID experimentId = UUID.randomUUID();
         Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_SENSITIVITY, spec, Map.of());
+        String name = request.name() != null ? request.name() : "sensitivity-" + experimentId;
+        return enqueueExperiment(
+                modelPath,
+                name,
+                experimentId,
+                plan,
+                ParallelExperimentFanOut.DESIGN_SENSITIVITY,
+                Map.of(),
+                createdBy,
+                now
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> queueCrnCompare(
+            String modelPath,
+            CrnCompareDesignRequest request,
+            String createdBy
+    ) {
+        modelService.ensureSimModelStructure(modelPath);
+        if (request.paramsA() == null || request.paramsB() == null) {
+            throw new IllegalArgumentException("paramsA and paramsB are required for CRN compare");
+        }
+        if (request.primaryKpi() == null || request.primaryKpi().isBlank()) {
+            throw new IllegalArgumentException("primaryKpi is required for CRN compare");
+        }
+        Instant now = Instant.now();
+        int reps = request.replications() != null ? request.replications() : 10;
+        if (reps < 1 || reps > MAX_REPLICATIONS) {
+            throw new IllegalArgumentException("replications must be between 1 and " + MAX_REPLICATIONS);
+        }
+        ExperimentSpec spec = ExperimentSpec.builder()
+                .baseParams(request.baseParams() != null ? request.baseParams() : Map.of())
+                .baseSeed(request.baseSeed() != null ? request.baseSeed() : now.toEpochMilli())
+                .seedPolicy(SeedPolicy.CRN)
+                .stopRule(StopRule.FIXED)
+                .minReplications(reps)
+                .maxReplications(reps)
+                .primaryKpi(request.primaryKpi())
+                .kpiNames(request.kpiNames())
+                .useParallel(Boolean.TRUE.equals(request.useParallel()))
+                .build();
+        UUID experimentId = UUID.randomUUID();
+        Map<String, Object> plan = basePlan(ParallelExperimentFanOut.DESIGN_CRN_COMPARE, spec, Map.of());
+        plan.put("paramsA", request.paramsA());
+        plan.put("paramsB", request.paramsB());
+        plan.put("primaryKpi", request.primaryKpi());
+        String name = request.name() != null ? request.name() : "crn-compare-" + experimentId;
+        return enqueueExperiment(
+                modelPath,
+                name,
+                experimentId,
+                plan,
+                ParallelExperimentFanOut.DESIGN_CRN_COMPARE,
+                Map.of(),
+                createdBy,
+                now
+        );
+    }
+
+    private Map<String, Object> enqueueExperiment(
+            String modelPath,
+            String name,
+            UUID experimentId,
+            Map<String, Object> plan,
+            String design,
+            Map<String, Double> params,
+            String createdBy,
+            Instant now
+    ) {
         jdbcTemplate.update(
                 """
                         INSERT INTO sim_experiments
@@ -125,7 +181,7 @@ public class SimExperimentDesignService {
                         """,
                 experimentId,
                 modelPath,
-                request.name() != null ? request.name() : "sensitivity-" + experimentId,
+                name,
                 "QUEUED",
                 writeJson(plan),
                 Timestamp.from(now),
@@ -135,13 +191,14 @@ public class SimExperimentDesignService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("modelPath", modelPath);
         payload.put("experimentId", experimentId.toString());
-        payload.put("design", ParallelExperimentFanOut.DESIGN_SENSITIVITY);
+        payload.put("design", design);
+        payload.put("params", params != null ? params : Map.of());
         UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_EXPERIMENT, payload, createdBy);
         return Map.of(
                 "experimentId", experimentId.toString(),
                 "jobId", jobId.toString(),
                 "status", "QUEUED",
-                "design", ParallelExperimentFanOut.DESIGN_SENSITIVITY
+                "design", design
         );
     }
 
@@ -216,6 +273,16 @@ public class SimExperimentDesignService {
             if (ParallelExperimentFanOut.DESIGN_SENSITIVITY.equals(design)) {
                 List<VariationRow> table = runner.runOneFactorAtATime(spec, effectiveCancel);
                 resultsPayload.put("variationTable", variationToMaps(table));
+            } else if (ParallelExperimentFanOut.DESIGN_CRN_COMPARE.equals(design)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Double> paramsA = toDoubleParamMap(plan.get("paramsA"));
+                @SuppressWarnings("unchecked")
+                Map<String, Double> paramsB = toDoubleParamMap(plan.get("paramsB"));
+                String primaryKpi = plan.get("primaryKpi") != null
+                        ? String.valueOf(plan.get("primaryKpi"))
+                        : spec.primaryKpi();
+                CrnPairResult pair = runner.comparePairedCrn(spec, paramsA, paramsB, primaryKpi, effectiveCancel);
+                resultsPayload.put("crnCompare", crnPairToMap(pair));
             } else {
                 MonteCarloResult mc = runner.runMonteCarlo(spec, params, effectiveCancel);
                 resultsPayload.put("monteCarlo", monteCarloToMap(mc));
@@ -308,6 +375,7 @@ public class SimExperimentDesignService {
                 .minReplications(minRep)
                 .maxReplications(maxRep)
                 .kpiNames(request.kpiNames())
+                .useParallel(Boolean.TRUE.equals(request.useParallel()))
                 .build();
     }
 
@@ -370,6 +438,11 @@ public class SimExperimentDesignService {
             }
             b.factors(parsed);
         }
+        if (specMap.get("useParallel") instanceof Boolean up) {
+            b.useParallel(up);
+        } else if (specMap.get("useParallel") != null) {
+            b.useParallel(Boolean.parseBoolean(String.valueOf(specMap.get("useParallel"))));
+        }
         return b.build();
     }
 
@@ -388,6 +461,7 @@ public class SimExperimentDesignService {
                 "parameterName", f.parameterName(),
                 "levels", f.levels()
         )).toList());
+        m.put("useParallel", spec.useParallel());
         return m;
     }
 
@@ -422,6 +496,39 @@ public class SimExperimentDesignService {
                     "n", e.n()
             )).toList());
             out.add(r);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> crnPairToMap(CrnPairResult pair) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("replications", pair.replications());
+        m.put("primaryKpi", pair.primaryKpi());
+        m.put("scenarioA", kpiEstimateToMap(pair.scenarioA()));
+        m.put("scenarioB", kpiEstimateToMap(pair.scenarioB()));
+        m.put("pairedDifference", kpiEstimateToMap(pair.pairedDifference()));
+        m.put("perReplicationDifference", pair.perReplicationDifference());
+        return m;
+    }
+
+    private static Map<String, Object> kpiEstimateToMap(com.ispf.plugin.sim.experiment.KpiEstimate e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", e.name());
+        m.put("mean", e.mean());
+        m.put("sampleStdDev", e.sampleStdDev());
+        m.put("halfWidth95", e.halfWidth95());
+        m.put("n", e.n());
+        return m;
+    }
+
+    private static Map<String, Double> toDoubleParamMap(Object raw) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        if (raw instanceof Map<?, ?> m) {
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                if (e.getValue() instanceof Number n) {
+                    out.put(String.valueOf(e.getKey()), n.doubleValue());
+                }
+            }
         }
         return out;
     }
@@ -476,8 +583,28 @@ public class SimExperimentDesignService {
             Double ciHalfWidthTarget,
             Integer minReplications,
             Integer maxReplications,
-            List<String> kpiNames
+            List<String> kpiNames,
+            Boolean useParallel
     ) {
+        /** Back-compat for callers omitting useParallel. */
+        public MonteCarloDesignRequest(
+                String name,
+                Map<String, Double> baseParams,
+                Map<String, Double> params,
+                Long baseSeed,
+                String seedPolicy,
+                String stopRule,
+                String primaryKpi,
+                Double ciHalfWidthTarget,
+                Integer minReplications,
+                Integer maxReplications,
+                List<String> kpiNames
+        ) {
+            this(
+                    name, baseParams, params, baseSeed, seedPolicy, stopRule, primaryKpi,
+                    ciHalfWidthTarget, minReplications, maxReplications, kpiNames, false
+            );
+        }
     }
 
     public record FactorLevels(String parameterName, List<Double> levels) {
@@ -490,7 +617,32 @@ public class SimExperimentDesignService {
             String seedPolicy,
             int replicationsPerLevel,
             List<String> kpiNames,
-            List<FactorLevels> factors
+            List<FactorLevels> factors,
+            Boolean useParallel
+    ) {
+        public SensitivityDesignRequest(
+                String name,
+                Map<String, Double> baseParams,
+                Long baseSeed,
+                String seedPolicy,
+                int replicationsPerLevel,
+                List<String> kpiNames,
+                List<FactorLevels> factors
+        ) {
+            this(name, baseParams, baseSeed, seedPolicy, replicationsPerLevel, kpiNames, factors, false);
+        }
+    }
+
+    public record CrnCompareDesignRequest(
+            String name,
+            Map<String, Double> baseParams,
+            Map<String, Double> paramsA,
+            Map<String, Double> paramsB,
+            Long baseSeed,
+            String primaryKpi,
+            Integer replications,
+            List<String> kpiNames,
+            Boolean useParallel
     ) {
     }
 }

@@ -2,25 +2,27 @@
 
 E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives in `ispf-plugin-sim`; server wiring stays under `packages/ispf-server/.../sim/`.
 
-## Implemented in this foundation
+## Implemented
 
 | Area | What ships |
 |------|------------|
-| **Experiment library** | `com.ispf.plugin.sim.experiment.*`: `ExperimentSpec` (factors, `SeedPolicy` INDEPENDENT\|CRN, `StopRule` FIXED\|CI_HALFWIDTH), `ExperimentRunner` (Monte Carlo, OFAT sensitivity, CRN paired compare), KPI mean + 95% half-width, stubs `OptimizerApi` / `CalibrationApi`. |
-| **Tests** | Unit tests: CRN seed alignment, CI stop vs fixed cap, OFAT table rows, paired CRN diff. |
-| **REST (async)** | `POST /api/v1/sim/experiments/monte-carlo`, `POST /api/v1/sim/experiments/sensitivity`, `GET /api/v1/sim/experiments/{id}` — ACL via `ObjectAccessService`; jobs type `sim_experiment` on `platform_jobs`. |
-| **Enqueue caps** | Monte Carlo: `maxReplications` ≤ 10 000. Sensitivity: ≤ 1 000 reps/level, ≤ 32 factors, ≤ 50 levels/factor, and Σ(levels)×reps ≤ 50 000. `minReplications` > `maxReplications` → 400. |
+| **Experiment library** | `com.ispf.plugin.sim.experiment.*`: `ExperimentSpec` (factors, `SeedPolicy` INDEPENDENT\|CRN, `StopRule` FIXED\|CI_HALFWIDTH, `useParallel`), `ExperimentRunner` (Monte Carlo, OFAT sensitivity, CRN paired compare), KPI mean + 95% half-width. |
+| **In-JVM parallel** | `useParallel=true` fans replications out on `ForkJoinPool.commonPool()` with cooperative cancel (FIXED all-at-once; CI_HALFWIDTH in batches). Single-host only. |
+| **Optimizer** | Real `OptimizerApi`: `GRID` (Cartesian factor levels), `GA` (real-coded genetic algorithm — shipped continuous metaheuristic), basic diagonal `CMA_ES` (lab-quality; **not** a claim of Hansen full CMA-ES). Objective = KPI mean sense or CEL over `context.kpi` / `context.params`. Caps: ≤ 2 000 grid cells, ≤ 500 evaluations. |
+| **Calibration** | Real `CalibrationApi`: MLE (+ optional LSQ sd refine) for `normal` (mean/sd) and `exponential` (mean) against synthetic or supplied samples — no customer data path. |
+| **Tests** | CRN seed alignment, CI stop vs fixed cap, OFAT, paired CRN, parallel fixed/cancel, grid/GA/CMA_ES smoke, normal/exp calibration. |
+| **REST (async designs)** | `POST .../monte-carlo`, `POST .../sensitivity`, `POST .../crn-compare`, `GET .../experiments/{id}` — ACL via `ObjectAccessService`; jobs type `sim_experiment`. |
+| **REST (sync library)** | `POST .../optimizer/plan` (requires `modelPath`, write ACL, compiles + runs), `POST .../calibration` (write ACL when `modelPath` set; auth required otherwise). **Not STUB.** |
+| **Enqueue caps** | Monte Carlo / CRN: `maxReplications` ≤ 10 000. Sensitivity: ≤ 1 000 reps/level, ≤ 32 factors, ≤ 50 levels/factor, and Σ(levels)×reps ≤ 50 000. |
 | **E1 single run** | `POST /api/v1/sim/experiments` (one `sim_run`) unchanged — async-only on REST. |
-| **Stubs** | `POST .../experiments/optimizer/plan`, `POST .../experiments/calibration` return `STUB` JSON (no search); require authentication (write ACL when `modelPath` is present). |
 
 ## Not claimed / not done
 
 | Criterion | Honesty |
 |-----------|---------|
-| **32-core SSP ≤ 1h** | **Not claimed.** MVP runs replications **sequentially** in one JVM per `sim_experiment` job. |
-| **Optimizer / calibration** | **Stub APIs only** — no numerical optimization or MLE. |
-| **Parallel replication fan-out** | Design sketched in `ParallelExperimentFanOut`; optional multi-replica `platform_jobs` split is **not** production-hardened (no child-job merge idempotency in this slice). |
-| **ForkJoin inside runner** | **Not implemented** (`useForkJoin` is planned only). Library path is single-threaded per design job. |
+| **32-core SSP ≤ 1h / lab efficiency** | **Not claimed.** `useParallel` uses the JVM common pool on one host; no efficiency or wall-clock guarantee for a 32-core lab SSP. |
+| **Full CMA-ES** | Basic diagonal update only — document GA as the primary continuous metaheuristic; CMA_ES is an optional lab method. |
+| **Cross-node fan-out** | Multi-replica child-job split / merge idempotency is **not** production-hardened. |
 | **Console UI** | No experiment wizard; API/library first. |
 | **Cross-node CRN guarantees** | CRN is deterministic per replication index in-process; cluster-wide stream alignment is unproven. |
 
@@ -42,6 +44,17 @@ ExperimentSpec spec = ExperimentSpec.builder()
     .maxReplications(200)
     .primaryKpi("sojourn.mean")
     .ciHalfWidthTarget(0.1)
+    .useParallel(true)
     .build();
 MonteCarloResult result = runner.runMonteCarlo(spec, Map.of(), new AtomicBoolean(false));
+
+OptimizerApi.OptimizationResult opt = OptimizerApi.optimize(model,
+    OptimizerApi.OptimizationRequest.fromMap(Map.of(
+        "method", "GRID",
+        "sense", "MINIMIZE",
+        "primaryKpi", "sojourn.mean",
+        "replicationsPerCandidate", 5,
+        "factors", List.of(Map.of("parameterName", "serversCount", "levels", List.of(1.0, 2.0, 3.0)))
+    )),
+    new AtomicBoolean(false));
 ```

@@ -162,7 +162,8 @@ public class SimController {
                             request.ciHalfWidthTarget(),
                             request.minReplications(),
                             request.maxReplications(),
-                            request.kpiNames()
+                            request.kpiNames(),
+                            request.useParallel()
                     ),
                     user
             );
@@ -193,7 +194,39 @@ public class SimController {
                             request.kpiNames(),
                             request.factors() == null ? List.of() : request.factors().stream()
                                     .map(f -> new SimExperimentDesignService.FactorLevels(f.parameterName(), f.levels()))
-                                    .toList()
+                                    .toList(),
+                            request.useParallel()
+                    ),
+                    user
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    @PostMapping("/experiments/crn-compare")
+    public Map<String, Object> startCrnCompare(
+            @RequestBody CrnCompareExperimentRequest request,
+            Authentication authentication
+    ) {
+        String modelPath = requireModelPath(request.modelPath());
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        String user = authentication != null ? authentication.getName() : "anonymous";
+        try {
+            return experimentDesignService.queueCrnCompare(
+                    canonical,
+                    new SimExperimentDesignService.CrnCompareDesignRequest(
+                            request.name(),
+                            request.baseParams(),
+                            request.paramsA(),
+                            request.paramsB(),
+                            request.baseSeed(),
+                            request.primaryKpi(),
+                            request.replications(),
+                            request.kpiNames(),
+                            request.useParallel()
                     ),
                     user
             );
@@ -221,21 +254,45 @@ public class SimController {
     }
 
     @PostMapping("/experiments/optimizer/plan")
-    public Map<String, Object> optimizerPlanStub(
+    public Map<String, Object> optimizerPlan(
             @RequestBody Map<String, Object> body,
             Authentication authentication
     ) {
-        requireWriteStub(body, authentication);
-        return OptimizerApi.submitPlan(body);
+        String modelPath = requireModelPath(body != null ? stringOrNull(body.get("modelPath")) : null);
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        try {
+            CompiledSimModel compiled = modelService.compilePath(canonical);
+            Map<String, Object> request = body != null ? new LinkedHashMap<>(body) : new LinkedHashMap<>();
+            request.put("_compiledModel", compiled);
+            return OptimizerApi.submitPlan(request);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
     }
 
     @PostMapping("/experiments/calibration")
-    public Map<String, Object> calibrationStub(
+    public Map<String, Object> calibration(
             @RequestBody Map<String, Object> body,
             Authentication authentication
     ) {
-        requireWriteStub(body, authentication);
-        return CalibrationApi.submitCalibration(body);
+        // Monte-carlo ACL when modelPath is present; synthetic-only calibration still requires a real principal.
+        Object rawPath = body != null ? body.get("modelPath") : null;
+        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
+            String canonical = canonicalPath(modelPath, authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireWrite(canonical, authentication);
+        } else if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+        try {
+            return CalibrationApi.submitCalibration(body);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
     }
 
     @PostMapping("/experiments")
@@ -370,21 +427,6 @@ public class SimController {
         objectAccessService.requireWrite(canonical, authentication);
     }
 
-    /** Stub write endpoints: always require auth; when {@code modelPath} is present, same write ACL. */
-    private void requireWriteStub(Map<String, Object> body, Authentication authentication) {
-        if (authentication == null
-                || !authentication.isAuthenticated()
-                || authentication instanceof AnonymousAuthenticationToken) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
-        }
-        Object rawPath = body != null ? body.get("modelPath") : null;
-        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
-            String canonical = canonicalPath(modelPath, authentication);
-            requireScope(canonical, authentication);
-            objectAccessService.requireWrite(canonical, authentication);
-        }
-    }
-
     private String canonicalPath(String path, Authentication authentication) {
         if (path == null || tenantVirtualRootService == null) {
             return path;
@@ -435,7 +477,8 @@ public class SimController {
             Double ciHalfWidthTarget,
             Integer minReplications,
             Integer maxReplications,
-            List<String> kpiNames
+            List<String> kpiNames,
+            Boolean useParallel
     ) {
     }
 
@@ -447,7 +490,22 @@ public class SimController {
             String seedPolicy,
             int replicationsPerLevel,
             List<String> kpiNames,
-            List<FactorLevelsRequest> factors
+            List<FactorLevelsRequest> factors,
+            Boolean useParallel
+    ) {
+    }
+
+    public record CrnCompareExperimentRequest(
+            String modelPath,
+            String name,
+            Map<String, Double> baseParams,
+            Map<String, Double> paramsA,
+            Map<String, Double> paramsB,
+            Long baseSeed,
+            String primaryKpi,
+            Integer replications,
+            List<String> kpiNames,
+            Boolean useParallel
     ) {
     }
 
@@ -459,5 +517,9 @@ public class SimController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
         }
         return modelPath;
+    }
+
+    private static String stringOrNull(Object o) {
+        return o == null ? null : String.valueOf(o);
     }
 }

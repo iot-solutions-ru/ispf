@@ -10,12 +10,20 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
  * Runs experiment designs against a compiled model using {@link Replication}.
  * Pure Java — callable without Spring.
+ *
+ * <p>When {@link ExperimentSpec#useParallel()} is true, replications fan out on
+ * {@link ForkJoinPool#commonPool()} (in-JVM only; not a cluster scheduler). Cancel is cooperative:
+ * pending tasks check the flag before starting; in-flight replications see the same
+ * {@link AtomicBoolean}.</p>
  */
 public final class ExperimentRunner {
 
@@ -32,6 +40,17 @@ public final class ExperimentRunner {
     }
 
     public MonteCarloResult runMonteCarlo(ExperimentSpec spec, Map<String, Double> params, AtomicBoolean cancel) {
+        if (spec.useParallel()) {
+            return runMonteCarloParallel(spec, params, cancel);
+        }
+        return runMonteCarloSequential(spec, params, cancel);
+    }
+
+    private MonteCarloResult runMonteCarloSequential(
+            ExperimentSpec spec,
+            Map<String, Double> params,
+            AtomicBoolean cancel
+    ) {
         Map<String, Double> effective = mergeParams(spec.baseParams(), params);
         long salt = ReplicationSeeds.scenarioSalt(effective);
         Map<String, List<Double>> accum = new LinkedHashMap<>();
@@ -78,6 +97,195 @@ public final class ExperimentRunner {
             }
         }
 
+        return toMonteCarloResult(spec, kpiKeys, accum, seedsUsed, n, stoppedEarly || cancelled);
+    }
+
+    /**
+     * Parallel FIXED: submit all replications to the common pool.
+     * Parallel CI_HALFWIDTH: run in batches of common-pool parallelism, stop when half-width met.
+     */
+    private MonteCarloResult runMonteCarloParallel(
+            ExperimentSpec spec,
+            Map<String, Double> params,
+            AtomicBoolean cancel
+    ) {
+        Map<String, Double> effective = mergeParams(spec.baseParams(), params);
+        long salt = ReplicationSeeds.scenarioSalt(effective);
+        AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
+
+        if (spec.stopRule() == StopRule.FIXED) {
+            return runFixedParallel(spec, effective, salt, effectiveCancel);
+        }
+        return runCiBatchParallel(spec, effective, salt, effectiveCancel);
+    }
+
+    private MonteCarloResult runFixedParallel(
+            ExperimentSpec spec,
+            Map<String, Double> effective,
+            long salt,
+            AtomicBoolean cancel
+    ) {
+        int total = spec.maxReplications();
+        List<Future<ReplicationOutcome>> futures = new ArrayList<>(total);
+        ForkJoinPool pool = ForkJoinPool.commonPool();
+        for (int i = 0; i < total; i++) {
+            final int index = i;
+            futures.add(pool.submit(() -> {
+                if (cancel.get()) {
+                    return null;
+                }
+                long seed = ReplicationSeeds.seedForReplication(spec, index, salt);
+                SimResults result = runOneReplication(seed, effective, cancel);
+                if (cancel.get()) {
+                    return null;
+                }
+                return new ReplicationOutcome(index, seed, result);
+            }));
+        }
+
+        Map<String, List<Double>> accum = new LinkedHashMap<>();
+        Set<String> kpiKeys = null;
+        List<Long> seedsUsed = new ArrayList<>();
+        int n = 0;
+        boolean cancelled = false;
+        List<ReplicationOutcome> ordered = new ArrayList<>(total);
+        for (int i = 0; i < total; i++) {
+            ordered.add(null);
+        }
+        for (Future<ReplicationOutcome> future : futures) {
+            try {
+                ReplicationOutcome outcome = future.get();
+                if (outcome == null) {
+                    cancelled = true;
+                    continue;
+                }
+                ordered.set(outcome.index(), outcome);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                cancel.set(true);
+                cancelled = true;
+                break;
+            } catch (ExecutionException ee) {
+                cancel.set(true);
+                throw unwrapExecution(ee);
+            }
+        }
+        for (ReplicationOutcome outcome : ordered) {
+            if (outcome == null) {
+                continue;
+            }
+            if (kpiKeys == null) {
+                kpiKeys = resolveKpiKeysFromSpecOrResult(spec, outcome.result());
+                for (String k : kpiKeys) {
+                    accum.put(k, new ArrayList<>());
+                }
+            }
+            seedsUsed.add(outcome.seed());
+            n++;
+            recordKpiSamples(accum, kpiKeys, outcome.result());
+        }
+        return toMonteCarloResult(spec, kpiKeys, accum, seedsUsed, n, cancelled || n < total);
+    }
+
+    private MonteCarloResult runCiBatchParallel(
+            ExperimentSpec spec,
+            Map<String, Double> effective,
+            long salt,
+            AtomicBoolean cancel
+    ) {
+        Map<String, List<Double>> accum = new LinkedHashMap<>();
+        Set<String> kpiKeys = null;
+        List<Long> seedsUsed = new ArrayList<>();
+        int n = 0;
+        boolean stoppedEarly = false;
+        boolean cancelled = false;
+        int nextIndex = 0;
+        int batchSize = Math.max(1, ForkJoinPool.getCommonPoolParallelism());
+        ForkJoinPool pool = ForkJoinPool.commonPool();
+
+        while (nextIndex < spec.maxReplications()) {
+            if (cancel.get()) {
+                cancelled = true;
+                stoppedEarly = true;
+                break;
+            }
+            int remaining = spec.maxReplications() - nextIndex;
+            int thisBatch = Math.min(batchSize, remaining);
+            List<Future<ReplicationOutcome>> futures = new ArrayList<>(thisBatch);
+            for (int b = 0; b < thisBatch; b++) {
+                final int index = nextIndex + b;
+                futures.add(pool.submit(() -> {
+                    if (cancel.get()) {
+                        return null;
+                    }
+                    long seed = ReplicationSeeds.seedForReplication(spec, index, salt);
+                    SimResults result = runOneReplication(seed, effective, cancel);
+                    if (cancel.get()) {
+                        return null;
+                    }
+                    return new ReplicationOutcome(index, seed, result);
+                }));
+            }
+            nextIndex += thisBatch;
+
+            List<ReplicationOutcome> batch = new ArrayList<>();
+            for (Future<ReplicationOutcome> future : futures) {
+                try {
+                    ReplicationOutcome outcome = future.get();
+                    if (outcome == null) {
+                        cancelled = true;
+                        continue;
+                    }
+                    batch.add(outcome);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    cancel.set(true);
+                    cancelled = true;
+                    break;
+                } catch (ExecutionException ee) {
+                    cancel.set(true);
+                    throw unwrapExecution(ee);
+                }
+            }
+            batch.sort((a, b) -> Integer.compare(a.index(), b.index()));
+            for (ReplicationOutcome outcome : batch) {
+                if (kpiKeys == null) {
+                    kpiKeys = resolveKpiKeysFromSpecOrResult(spec, outcome.result());
+                    for (String k : kpiKeys) {
+                        accum.put(k, new ArrayList<>());
+                    }
+                }
+                seedsUsed.add(outcome.seed());
+                n++;
+                recordKpiSamples(accum, kpiKeys, outcome.result());
+            }
+            if (cancelled || cancel.get()) {
+                cancelled = true;
+                stoppedEarly = true;
+                break;
+            }
+            if (n >= spec.minReplications()) {
+                List<Double> primarySamples = accum.get(spec.primaryKpi());
+                if (primarySamples != null && !primarySamples.isEmpty()) {
+                    KpiEstimate primary = SampleStats.estimate(spec.primaryKpi(), primarySamples);
+                    if (primary.halfWidth95() <= spec.ciHalfWidthTarget()) {
+                        stoppedEarly = n < spec.maxReplications();
+                        break;
+                    }
+                }
+            }
+        }
+        return toMonteCarloResult(spec, kpiKeys, accum, seedsUsed, n, stoppedEarly || cancelled);
+    }
+
+    private static MonteCarloResult toMonteCarloResult(
+            ExperimentSpec spec,
+            Set<String> kpiKeys,
+            Map<String, List<Double>> accum,
+            List<Long> seedsUsed,
+            int n,
+            boolean stoppedEarly
+    ) {
         if (kpiKeys == null) {
             kpiKeys = Set.of();
         }
@@ -89,7 +297,7 @@ public final class ExperimentRunner {
                 n,
                 spec.stopRule(),
                 spec.seedPolicy(),
-                stoppedEarly || cancelled,
+                stoppedEarly,
                 estimates,
                 List.copyOf(seedsUsed)
         );
@@ -111,6 +319,7 @@ public final class ExperimentRunner {
                 .minReplications(reps)
                 .maxReplications(reps)
                 .kpiNames(spec.kpiNames())
+                .useParallel(spec.useParallel())
                 .build();
 
         for (ExperimentFactor factor : factors) {
@@ -138,31 +347,111 @@ public final class ExperimentRunner {
         if (spec.seedPolicy() != SeedPolicy.CRN) {
             throw new IllegalArgumentException("comparePairedCrn requires SeedPolicy.CRN");
         }
+        if (primaryKpi == null || primaryKpi.isBlank()) {
+            throw new IllegalArgumentException("primaryKpi is required for CRN compare");
+        }
         Map<String, Double> a = mergeParams(spec.baseParams(), paramsA);
         Map<String, Double> b = mergeParams(spec.baseParams(), paramsB);
         int reps = spec.maxReplications();
+        AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
+        long salt = 0L; // CRN ignores scenario salt for replication index alignment
+
+        if (spec.useParallel()) {
+            return comparePairedCrnParallel(spec, a, b, primaryKpi, reps, salt, effectiveCancel);
+        }
+
         List<Double> samplesA = new ArrayList<>();
         List<Double> samplesB = new ArrayList<>();
         List<Double> diffs = new ArrayList<>();
-        long salt = 0L; // CRN ignores scenario salt for replication index alignment
 
         for (int i = 0; i < reps; i++) {
-            if (cancel != null && cancel.get()) {
+            if (effectiveCancel.get()) {
                 break;
             }
             long seed = ReplicationSeeds.seedForReplication(spec, i, salt);
-            double kpiA = runOneReplication(seed, a, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
-            if (cancel != null && cancel.get()) {
+            double kpiA = runOneReplication(seed, a, effectiveCancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+            if (effectiveCancel.get()) {
                 break;
             }
-            double kpiB = runOneReplication(seed, b, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
-            if (cancel != null && cancel.get()) {
+            double kpiB = runOneReplication(seed, b, effectiveCancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+            if (effectiveCancel.get()) {
                 break;
             }
             samplesA.add(kpiA);
             samplesB.add(kpiB);
             if (!Double.isNaN(kpiA) && !Double.isNaN(kpiB)) {
                 diffs.add(kpiA - kpiB);
+            }
+        }
+        return new CrnPairResult(
+                diffs.size(),
+                primaryKpi,
+                SampleStats.estimate(primaryKpi, samplesA),
+                SampleStats.estimate(primaryKpi, samplesB),
+                SampleStats.estimate(primaryKpi + ".diff(A-B)", diffs),
+                List.copyOf(diffs)
+        );
+    }
+
+    private CrnPairResult comparePairedCrnParallel(
+            ExperimentSpec spec,
+            Map<String, Double> a,
+            Map<String, Double> b,
+            String primaryKpi,
+            int reps,
+            long salt,
+            AtomicBoolean cancel
+    ) {
+        ForkJoinPool pool = ForkJoinPool.commonPool();
+        List<Future<CrnPairOutcome>> futures = new ArrayList<>(reps);
+        for (int i = 0; i < reps; i++) {
+            final int index = i;
+            futures.add(pool.submit(() -> {
+                if (cancel.get()) {
+                    return null;
+                }
+                long seed = ReplicationSeeds.seedForReplication(spec, index, salt);
+                double kpiA = runOneReplication(seed, a, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+                if (cancel.get()) {
+                    return null;
+                }
+                double kpiB = runOneReplication(seed, b, cancel).kpi().getOrDefault(primaryKpi, Double.NaN);
+                if (cancel.get()) {
+                    return null;
+                }
+                return new CrnPairOutcome(index, kpiA, kpiB);
+            }));
+        }
+        List<CrnPairOutcome> ordered = new ArrayList<>(reps);
+        for (int i = 0; i < reps; i++) {
+            ordered.add(null);
+        }
+        for (Future<CrnPairOutcome> future : futures) {
+            try {
+                CrnPairOutcome outcome = future.get();
+                if (outcome != null) {
+                    ordered.set(outcome.index(), outcome);
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                cancel.set(true);
+                break;
+            } catch (ExecutionException ee) {
+                cancel.set(true);
+                throw unwrapExecution(ee);
+            }
+        }
+        List<Double> samplesA = new ArrayList<>();
+        List<Double> samplesB = new ArrayList<>();
+        List<Double> diffs = new ArrayList<>();
+        for (CrnPairOutcome outcome : ordered) {
+            if (outcome == null) {
+                continue;
+            }
+            samplesA.add(outcome.kpiA());
+            samplesB.add(outcome.kpiB());
+            if (!Double.isNaN(outcome.kpiA()) && !Double.isNaN(outcome.kpiB())) {
+                diffs.add(outcome.kpiA() - outcome.kpiB());
             }
         }
         return new CrnPairResult(
@@ -216,5 +505,22 @@ public final class ExperimentRunner {
             out.putAll(overlay);
         }
         return out;
+    }
+
+    private static RuntimeException unwrapExecution(ExecutionException ee) {
+        Throwable cause = ee.getCause();
+        if (cause instanceof RuntimeException re) {
+            return re;
+        }
+        if (cause instanceof Error err) {
+            throw err;
+        }
+        return new IllegalStateException(cause != null ? cause : ee);
+    }
+
+    private record ReplicationOutcome(int index, long seed, SimResults result) {
+    }
+
+    private record CrnPairOutcome(int index, double kpiA, double kpiB) {
     }
 }

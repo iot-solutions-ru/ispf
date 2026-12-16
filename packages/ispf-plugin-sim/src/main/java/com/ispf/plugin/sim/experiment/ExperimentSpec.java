@@ -17,6 +17,8 @@ public final class ExperimentSpec {
     private final int maxReplications;
     private final List<String> kpiNames;
     private final List<ExperimentFactor> factors;
+    /** When true, Monte Carlo / CRN paired replications fan out on {@link java.util.concurrent.ForkJoinPool#commonPool()}. */
+    private final boolean useParallel;
 
     private ExperimentSpec(Builder b) {
         this.baseParams = Map.copyOf(b.baseParams);
@@ -29,6 +31,7 @@ public final class ExperimentSpec {
         this.maxReplications = b.maxReplications;
         this.kpiNames = b.kpiNames == null ? List.of() : List.copyOf(b.kpiNames);
         this.factors = b.factors == null ? List.of() : List.copyOf(b.factors);
+        this.useParallel = b.useParallel;
         if (minReplications < 1) {
             throw new IllegalArgumentException("minReplications must be >= 1");
         }
@@ -83,6 +86,10 @@ public final class ExperimentSpec {
         return factors;
     }
 
+    public boolean useParallel() {
+        return useParallel;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -108,6 +115,7 @@ public final class ExperimentSpec {
         private int maxReplications = 10;
         private List<String> kpiNames;
         private List<ExperimentFactor> factors;
+        private boolean useParallel;
 
         public Builder baseParams(Map<String, Double> baseParams) {
             this.baseParams = baseParams != null ? new LinkedHashMap<>(baseParams) : Map.of();
@@ -163,6 +171,11 @@ public final class ExperimentSpec {
 
         public Builder factors(List<ExperimentFactor> factors) {
             this.factors = factors;
+            return this;
+        }
+
+        public Builder useParallel(boolean useParallel) {
+            this.useParallel = useParallel;
             return this;
         }
 

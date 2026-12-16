@@ -215,7 +215,7 @@ class SimControllerAclTest {
         denyWrite(CLOSED);
         assertForbidden(() -> controller.startMonteCarlo(
                 new SimController.MonteCarloExperimentRequest(
-                        CLOSED, null, null, null, null, null, null, null, null, null, null, null),
+                        CLOSED, null, null, null, null, null, null, null, null, null, null, null, null),
                 operator));
         verify(experimentDesignService, never()).queueMonteCarlo(any(), any(), any());
     }
@@ -225,9 +225,19 @@ class SimControllerAclTest {
         denyWrite(CLOSED);
         assertForbidden(() -> controller.startSensitivity(
                 new SimController.SensitivityExperimentRequest(
-                        CLOSED, null, null, null, null, 3, null, List.of()),
+                        CLOSED, null, null, null, null, 3, null, List.of(), null),
                 operator));
         verify(experimentDesignService, never()).queueSensitivity(any(), any(), any());
+    }
+
+    @Test
+    void startCrnCompareRequiresWrite() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.startCrnCompare(
+                new SimController.CrnCompareExperimentRequest(
+                        CLOSED, null, null, Map.of(), Map.of(), null, "sojourn.mean", 5, null, null),
+                operator));
+        verify(experimentDesignService, never()).queueCrnCompare(any(), any(), any());
     }
 
     @Test
@@ -240,17 +250,24 @@ class SimControllerAclTest {
     }
 
     @Test
-    void optimizerStubRequiresAuthentication() {
-        assertThatThrownBy(() -> controller.optimizerPlanStub(Map.of(), null))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
-                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    void optimizerRequiresModelPathAndWrite() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.optimizerPlan(Map.of("modelPath", CLOSED, "method", "GRID"), operator));
+        verify(modelService, never()).compilePath(any());
     }
 
     @Test
-    void calibrationStubRequiresWriteWhenModelPathPresent() {
+    void optimizerRejectsMissingModelPath() {
+        assertThatThrownBy(() -> controller.optimizerPlan(Map.of("method", "GRID"), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void calibrationRequiresWriteWhenModelPathPresent() {
         denyWrite(CLOSED);
-        assertForbidden(() -> controller.calibrationStub(Map.of("modelPath", CLOSED), operator));
+        assertForbidden(() -> controller.calibration(Map.of("modelPath", CLOSED), operator));
     }
 
     @Test

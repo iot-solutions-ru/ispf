@@ -125,6 +125,47 @@ class ExperimentRunnerTest {
     }
 
     @Test
+    void parallelFixedMatchesReplicationCount() {
+        CompiledSimModel model = compileMm(1, 0.5, 1.0, 4_000);
+        ExperimentRunner runner = new ExperimentRunner(model);
+        ExperimentSpec spec = ExperimentSpec.builder()
+                .baseSeed(21L)
+                .stopRule(StopRule.FIXED)
+                .minReplications(8)
+                .maxReplications(8)
+                .kpiNames(List.of("sojourn.mean"))
+                .useParallel(true)
+                .build();
+        MonteCarloResult result = runner.runMonteCarlo(spec, Map.of(), new AtomicBoolean(false));
+        assertThat(result.replicationsRun()).isEqualTo(8);
+        assertThat(result.replicationSeeds()).hasSize(8);
+        assertThat(result.kpiEstimates()).isNotEmpty();
+    }
+
+    @Test
+    void parallelCancelStopsEarly() {
+        CompiledSimModel model = compileMm(1, 0.5, 1.0, 8_000);
+        ExperimentSpec spec = ExperimentSpec.builder()
+                .baseSeed(1L)
+                .minReplications(40)
+                .maxReplications(40)
+                .kpiNames(List.of("sojourn.mean"))
+                .useParallel(true)
+                .build();
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicInteger started = new AtomicInteger();
+        ExperimentRunner runner = new ExperimentRunner(model, compiled -> {
+            if (started.incrementAndGet() >= 4) {
+                cancel.set(true);
+            }
+            return new com.ispf.plugin.sim.engine.Replication(compiled);
+        });
+        MonteCarloResult cancelled = runner.runMonteCarlo(spec, Map.of(), cancel);
+        assertThat(cancelled.replicationsRun()).isLessThan(40);
+        assertThat(cancelled.stoppedEarly()).isTrue();
+    }
+
+    @Test
     void cancelMidRunDiscardsPartialReplication() {
         CompiledSimModel model = compileMm(1, 0.5, 1.0, 8_000);
         ExperimentSpec spec = ExperimentSpec.builder()

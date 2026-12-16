@@ -1,41 +1,40 @@
 package com.ispf.plugin.sim.experiment;
 
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
 
 /**
- * Design notes for scaling experiments beyond one JVM thread (not fully implemented).
+ * Scaling notes for experiment replications.
  *
- * <p><b>Current MVP:</b> {@link ExperimentRunner#runMonteCarlo} runs replications <em>sequentially</em> in one
- * JVM per {@code sim_experiment} job. There is no in-runner ForkJoin switch today.</p>
+ * <p><b>In-JVM (shipped):</b> set {@link ExperimentSpec#useParallel()} {@code true}.
+ * {@link ExperimentRunner} fans out replications on {@link ForkJoinPool#commonPool()} with
+ * cooperative cancel. This is single-host parallelism only — <b>not</b> a claim of 32-core lab
+ * SSP efficiency.</p>
  *
- * <p><b>Planned (not implemented):</b> an optional {@code useForkJoin=true} path that would fan out across the
- * JVM {@link java.util.concurrent.ForkJoinPool#commonPool()} for coarse single-host parallelism (still not a
- * cluster scheduler).</p>
- *
- * <p><b>Intended platform path (E3+):</b> {@code platform_jobs} job type {@code sim_experiment} with payload
- * {@code { modelPath, experimentId, design: "monte_carlo"|"sensitivity", specJson }}. A coordinator splits
- * replication ranges into child {@code sim_run} jobs (or batched payloads), aggregates KPI samples in
- * {@code sim_experiments.plan_json}, and respects cancel via {@code platform_jobs.cancel_requested}. Worker
- * count is bounded by {@code ispf.cluster.job-max-concurrent} per replica; cross-node fan-out uses multiple
- * ISPF replicas consuming the same queue — not claimed as production-grade until back-pressure and result
- * merge idempotency are hardened.</p>
+ * <p><b>Platform path (not production-hardened):</b> {@code platform_jobs} job type
+ * {@code sim_experiment} with payload
+ * {@code { modelPath, experimentId, design: "monte_carlo"|"sensitivity"|"crn_compare", ... }}.
+ * Optional multi-replica child-job split / merge idempotency remains out of scope for this slice.</p>
  */
 public final class ParallelExperimentFanOut {
 
     public static final String JOB_TYPE_SIM_EXPERIMENT = "sim_experiment";
     public static final String DESIGN_MONTE_CARLO = "monte_carlo";
     public static final String DESIGN_SENSITIVITY = "sensitivity";
+    public static final String DESIGN_CRN_COMPARE = "crn_compare";
 
     private ParallelExperimentFanOut() {
     }
 
     public static Map<String, Object> designSketch(int replications, int workers) {
-        int perWorker = (replications + workers - 1) / workers;
+        int pool = ForkJoinPool.getCommonPoolParallelism();
+        int perWorker = (replications + Math.max(1, workers) - 1) / Math.max(1, workers);
         return Map.of(
                 "replications", replications,
                 "workers", workers,
+                "commonPoolParallelism", pool,
                 "replicationsPerWorkerCeiling", perWorker,
-                "note", "Sketch only — server queues a single sim_experiment job in E3 MVP"
+                "note", "In-JVM useParallel uses commonPool; cross-node fan-out is not claimed"
         );
     }
 }
