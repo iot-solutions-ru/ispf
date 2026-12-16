@@ -15,14 +15,23 @@ const FALLBACK_SCENARIOS: Scenario[] = [
   { id: "base", name: "base", params: {}, seed: 1 },
 ];
 
+function documentHasCraneCount(parameters: unknown): boolean {
+  if (Array.isArray(parameters)) {
+    return parameters.some(
+      (p) => p && typeof p === "object" && String((p as { name?: unknown }).name) === "craneCount",
+    );
+  }
+  if (parameters && typeof parameters === "object") {
+    // Compiler also accepts map form: { craneCount: 4 } or { craneCount: { default: 4 } }.
+    return Object.prototype.hasOwnProperty.call(parameters, "craneCount");
+  }
+  return false;
+}
+
 function fallbackScenariosForDocument(raw: string): Scenario[] {
   try {
     const doc = JSON.parse(raw) as { parameters?: unknown };
-    const hasCrane = Array.isArray(doc.parameters)
-      && doc.parameters.some(
-        (p) => p && typeof p === "object" && String((p as { name?: unknown }).name) === "craneCount",
-      );
-    if (hasCrane) {
+    if (documentHasCraneCount(doc.parameters)) {
       return [
         { id: "base", name: "base", params: {}, seed: 1 },
         { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
@@ -337,16 +346,18 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             try {
               const parsed = JSON.parse(v) as unknown;
               if (Array.isArray(parsed)) {
-                const next = parseScenariosFromDocument(JSON.stringify({ scenarios: parsed }));
-                setScenarios(next);
-                // Mirror into the model document when it is valid JSON.
+                // Keep full model context (parameters) so empty/unnamed edits still fall back
+                // to moreCranes when craneCount exists — never synthesize from scenarios alone.
+                let next: Scenario[];
                 try {
                   const doc = JSON.parse(text) as Record<string, unknown>;
+                  next = parseScenariosFromDocument(JSON.stringify({ ...doc, scenarios: parsed }));
                   doc.scenarios = next;
                   setText(JSON.stringify(doc, null, 2));
                 } catch {
-                  // document textarea may be mid-edit; keep scenarios local only
+                  next = parseScenariosFromDocument(JSON.stringify({ scenarios: parsed }));
                 }
+                setScenarios(next);
               }
             } catch {
               // allow invalid JSON while typing
