@@ -357,6 +357,30 @@ class SimControllerAclTest {
     }
 
     @Test
+    void twinPullRequiresReadWhenModelPathPresent() {
+        denyRead(CLOSED);
+        assertForbidden(() -> controller.twinPullObjectTree(
+                Map.of("modelPath", CLOSED, "selectors", List.of()), operator));
+        verify(twinService, never()).pullObjectTree(any(), any());
+    }
+
+    @Test
+    void twinBindRequiresWriteWhenModelPathPresent() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.twinBindTree(
+                Map.of("modelPath", CLOSED, "run", false), operator));
+        verify(twinService, never()).bindAndRun(any(), any());
+    }
+
+    @Test
+    void twinWriteBackRequiresWriteWhenModelPathPresent() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.twinWriteBack(
+                Map.of("modelPath", CLOSED, "writeBack", Map.of("enabled", true)), operator));
+        verify(twinService, never()).writeBack(any(), any());
+    }
+
+    @Test
     void allowedGetModelReadsDocument() {
         when(modelService.getModelDocument(MODEL)).thenReturn(Map.of("format", "sim-model-v1"));
         Map<String, Object> out = controller.getModel(MODEL, operator);

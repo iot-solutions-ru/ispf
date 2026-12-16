@@ -497,6 +497,24 @@ rest:
   - key: GET /api/v1/sim/experiments/{experimentId}
     kind: unseeded
     reason: Sim experiment ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/twin/map
+    kind: filtered
+    reason: Twin map is request-body snapshot/mapping; optional modelPath is ACL-gated to the caller's tree.
+  - key: POST /api/v1/sim/twin/rolling-horizon
+    kind: filtered
+    reason: Rolling-horizon body carries document/plan; optional modelPath is ACL-gated to the caller's tree.
+  - key: POST /api/v1/sim/twin/plan-fact
+    kind: global
+    reason: Stateless KPI compare stub; no tree path is read or written.
+  - key: POST /api/v1/sim/twin/pull
+    kind: filtered
+    reason: Object-tree live pull respects ObjectAccessService / VariableMemberAccessService; unreadable paths are skipped.
+  - key: POST /api/v1/sim/twin/bind
+    kind: filtered
+    reason: treeBindings expand from the caller's visible tree; write-back (if opted in) requires variable write ACL.
+  - key: POST /api/v1/sim/twin/write-back
+    kind: filtered
+    reason: Opt-in KPI write-back; VariableMemberAccessService.requireWrite refuses foreign/unwritable variables.
 
   # --- no tenant-B fixture for the identifier -------------------------------------------------------
   - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}

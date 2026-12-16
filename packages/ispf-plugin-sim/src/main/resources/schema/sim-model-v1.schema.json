@@ -254,6 +254,103 @@
         "type": "object",
         "additionalProperties": true
       }
+    },
+    "treeBindings": {
+      "type": "object",
+      "description": "Bind resource pools / agent populations to ISPF object-tree digital twins (ADR-0084). Stable unit id = object path. Server expands via ObjectTreeLiveStateAdapter; writeBack is opt-in.",
+      "additionalProperties": false,
+      "properties": {
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["resourceId", "selector"],
+            "additionalProperties": true,
+            "properties": {
+              "resourceId": { "type": "string", "minLength": 1 },
+              "id": { "type": "string", "minLength": 1 },
+              "mode": { "type": "string", "const": "unitsFromTree" },
+              "selector": {
+                "type": "object",
+                "required": ["parentPath"],
+                "additionalProperties": true,
+                "properties": {
+                  "parentPath": { "type": "string", "minLength": 1 },
+                  "objectType": { "type": "string" },
+                  "includeDescendants": { "type": "boolean", "default": true }
+                }
+              },
+              "unitIdFrom": { "type": "string", "enum": ["objectPath", "lastSegment"] },
+              "capacityPerObject": { "type": "integer", "minimum": 1 },
+              "capacityParam": { "type": "string" },
+              "variableNames": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["agentType", "selector"],
+            "additionalProperties": true,
+            "properties": {
+              "agentType": { "type": "string", "minLength": 1 },
+              "selector": {
+                "type": "object",
+                "required": ["parentPath"],
+                "additionalProperties": true,
+                "properties": {
+                  "parentPath": { "type": "string", "minLength": 1 },
+                  "objectType": { "type": "string" },
+                  "includeDescendants": { "type": "boolean", "default": true }
+                }
+              },
+              "idFrom": { "type": "string", "enum": ["objectPath", "lastSegment"] },
+              "attrsFromVariables": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
+            }
+          }
+        },
+        "writeBack": {
+          "type": "object",
+          "description": "Optional KPI / per-unit write-back onto object variables. Off unless enabled=true.",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "variables": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["kpi", "objectPath", "variableName"],
+                "properties": {
+                  "kpi": { "type": "string" },
+                  "objectPath": { "type": "string" },
+                  "variableName": { "type": "string" }
+                },
+                "additionalProperties": true
+              }
+            },
+            "perUnit": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["resourceId", "variableName"],
+                "properties": {
+                  "resourceId": { "type": "string" },
+                  "variableName": { "type": "string" },
+                  "kpiPrefix": { "type": "string", "default": "util." }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

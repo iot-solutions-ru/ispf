@@ -15,7 +15,8 @@ public final class SimModelValidator {
     private static final Set<String> ROOT_FIELDS = Set.of(
             "format", "id", "version", "time", "parameters", "inputs", "distributions",
             "resources", "agents", "networks", "calendars", "flow", "systemDynamics",
-            "init", "outputs", "weather", "scenarios", "diagramJson", "statecharts"
+            "init", "outputs", "weather", "scenarios", "diagramJson", "statecharts",
+            "treeBindings"
     );
 
     private static final Set<String> KNOWN_BLOCKS = Set.of(
@@ -63,6 +64,9 @@ public final class SimModelValidator {
         }
         if (hasSd) {
             validateSystemDynamics(map(doc.get("systemDynamics")), errors);
+        }
+        if (doc.get("treeBindings") instanceof Map<?, ?>) {
+            validateTreeBindings(map(doc.get("treeBindings")), errors);
         }
         Set<String> calendarIds = new HashSet<>();
         Object calObj = doc.get("calendars");
@@ -501,6 +505,93 @@ public final class SimModelValidator {
                         "docs/en/sim/e6-status.md"
                 ));
             }
+        }
+    }
+
+    /**
+     * {@code treeBindings} — generate pool capacity / agent populations from object-tree twins
+     * (ADR-0084). Structural only; live ACL is enforced by the server adapter.
+     */
+    @SuppressWarnings("unchecked")
+    private void validateTreeBindings(Map<String, Object> tb, List<SimValidationError> errors) {
+        String docRef = "docs/en/decisions/0084-object-tree-sim-twin-binding.md";
+        if (tb.get("resources") instanceof List<?> resources) {
+            int i = 0;
+            for (Object item : resources) {
+                String path = "$.treeBindings.resources[" + i + "]";
+                if (!(item instanceof Map<?, ?> raw)) {
+                    errors.add(err("TREE_BIND_BAD_RESOURCE", path, "resource binding must be an object", docRef));
+                    i++;
+                    continue;
+                }
+                Map<String, Object> row = (Map<String, Object>) raw;
+                Object id = row.containsKey("resourceId") ? row.get("resourceId") : row.get("id");
+                if (id == null || String.valueOf(id).isBlank()) {
+                    errors.add(err("TREE_BIND_MISSING_RESOURCE", path + ".resourceId", "resourceId required", docRef));
+                }
+                validateTreeSelector(row.get("selector"), path + ".selector", errors, docRef);
+                i++;
+            }
+        } else if (tb.containsKey("resources")) {
+            errors.add(err("TREE_BIND_BAD_RESOURCES", "$.treeBindings.resources", "resources must be an array", docRef));
+        }
+        if (tb.get("agents") instanceof List<?> agents) {
+            int i = 0;
+            for (Object item : agents) {
+                String path = "$.treeBindings.agents[" + i + "]";
+                if (!(item instanceof Map<?, ?> raw)) {
+                    errors.add(err("TREE_BIND_BAD_AGENT", path, "agent binding must be an object", docRef));
+                    i++;
+                    continue;
+                }
+                Map<String, Object> row = (Map<String, Object>) raw;
+                Object type = row.containsKey("agentType") ? row.get("agentType") : row.get("id");
+                if (type == null || String.valueOf(type).isBlank()) {
+                    errors.add(err("TREE_BIND_MISSING_AGENT", path + ".agentType", "agentType required", docRef));
+                }
+                validateTreeSelector(row.get("selector"), path + ".selector", errors, docRef);
+                i++;
+            }
+        } else if (tb.containsKey("agents")) {
+            errors.add(err("TREE_BIND_BAD_AGENTS", "$.treeBindings.agents", "agents must be an array", docRef));
+        }
+        if (tb.get("writeBack") instanceof Map<?, ?> wbRaw) {
+            Map<String, Object> wb = (Map<String, Object>) wbRaw;
+            if (wb.containsKey("enabled") && !(wb.get("enabled") instanceof Boolean)) {
+                errors.add(err(
+                        "TREE_BIND_BAD_WRITEBACK",
+                        "$.treeBindings.writeBack.enabled",
+                        "enabled must be boolean (default false)",
+                        docRef
+                ));
+            }
+            if (Boolean.TRUE.equals(wb.get("enabled"))) {
+                boolean hasVars = wb.get("variables") instanceof List<?> vl && !vl.isEmpty();
+                boolean hasPerUnit = wb.get("perUnit") instanceof List<?> pl && !pl.isEmpty();
+                if (!hasVars && !hasPerUnit) {
+                    errors.add(err(
+                            "TREE_BIND_EMPTY_WRITEBACK",
+                            "$.treeBindings.writeBack",
+                            "enabled writeBack requires variables[] and/or perUnit[]",
+                            docRef
+                    ));
+                }
+            }
+        } else if (tb.containsKey("writeBack")) {
+            errors.add(err("TREE_BIND_BAD_WRITEBACK", "$.treeBindings.writeBack", "writeBack must be an object", docRef));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void validateTreeSelector(Object raw, String path, List<SimValidationError> errors, String docRef) {
+        if (!(raw instanceof Map<?, ?>)) {
+            errors.add(err("TREE_BIND_MISSING_SELECTOR", path, "selector object with parentPath required", docRef));
+            return;
+        }
+        Map<String, Object> sel = (Map<String, Object>) raw;
+        Object parent = sel.get("parentPath");
+        if (parent == null || String.valueOf(parent).isBlank()) {
+            errors.add(err("TREE_BIND_MISSING_PARENT", path + ".parentPath", "parentPath required", docRef));
         }
     }
 

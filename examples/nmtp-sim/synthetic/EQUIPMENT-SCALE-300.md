@@ -45,7 +45,14 @@ Three interpretations; only one matches the engine without a major design change
 | **B. ~300 named units** | `crane-001`… as capacity-1 pools or agents | Needs engine + flow + viz work; seizes are pool-id based |
 | **C. ~300 flow / topology elements** | Expand network or duplicate unload lines | Different question; not “equipment fleet” |
 
-**Recommendation: A.** Use ~300 as a **fleet-capacity stress / sizing profile** on the existing 5 pools. Keep individual-unit identity for a later twin/ABM slice if customer data requires per-asset downtime.
+**Shipped paths:**
+
+| Path | Where | Notes |
+|------|-------|-------|
+| **A. Pool-slot budget ≈ 300** | `fleet-scale-300.overlay.json` + generator | Stress / sizing on 5 pools |
+| **B. ~300 named tree twins** | `../object-tree-fleet/` (ADR-0084) | `CUSTOM` objects; `treeBindings` set pool capacity from unit count; DES seize still pool-shaped |
+
+**Recommendation for capacity stress: A.** Use **B** when you need stable per-unit object paths, live pull, and opt-in KPI write-back.
 
 Suggested SYNTHETIC allocation (sum = 300), proportional to today’s 4:6:4:8:2 mix (± rounding):
 

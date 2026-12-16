@@ -1,0 +1,3561 @@
+{
+  "version": "1.0.0-e5-tree",
+  "displayName": "NMTP object-tree equipment twins (SYNTHETIC)",
+  "tablePrefix": "",
+  "schemaName": null,
+  "metadata": {
+    "provenance": "SYNTHETIC",
+    "unitCount": 300,
+    "adr": "0084"
+  },
+  "migrations": [],
+  "blueprints": [],
+  "objects": [
+    {
+      "parentPath": "root.platform",
+      "name": "nmtp-fleet",
+      "type": "CUSTOM",
+      "displayName": "NMTP equipment twins (SYNTHETIC)",
+      "description": "Parent folder for ~300 SYNTHETIC equipment digital twins"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "cranes",
+      "type": "CUSTOM",
+      "displayName": "NMTP cranes",
+      "description": "SYNTHETIC cranes units \u2014 not a customer fleet register"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "tractors",
+      "type": "CUSTOM",
+      "displayName": "NMTP tractors",
+      "description": "SYNTHETIC tractors units \u2014 not a customer fleet register"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "loaders",
+      "type": "CUSTOM",
+      "displayName": "NMTP loaders",
+      "description": "SYNTHETIC loaders units \u2014 not a customer fleet register"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "crews",
+      "type": "CUSTOM",
+      "displayName": "NMTP crews",
+      "description": "SYNTHETIC crews units \u2014 not a customer fleet register"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "berths",
+      "type": "CUSTOM",
+      "displayName": "NMTP berths",
+      "description": "SYNTHETIC berths units \u2014 not a customer fleet register"
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-001",
+      "type": "CUSTOM",
+      "displayName": "crane-001",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-002",
+      "type": "CUSTOM",
+      "displayName": "crane-002",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-003",
+      "type": "CUSTOM",
+      "displayName": "crane-003",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-004",
+      "type": "CUSTOM",
+      "displayName": "crane-004",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-005",
+      "type": "CUSTOM",
+      "displayName": "crane-005",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-006",
+      "type": "CUSTOM",
+      "displayName": "crane-006",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-007",
+      "type": "CUSTOM",
+      "displayName": "crane-007",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-008",
+      "type": "CUSTOM",
+      "displayName": "crane-008",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-009",
+      "type": "CUSTOM",
+      "displayName": "crane-009",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-010",
+      "type": "CUSTOM",
+      "displayName": "crane-010",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-011",
+      "type": "CUSTOM",
+      "displayName": "crane-011",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-012",
+      "type": "CUSTOM",
+      "displayName": "crane-012",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-013",
+      "type": "CUSTOM",
+      "displayName": "crane-013",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-014",
+      "type": "CUSTOM",
+      "displayName": "crane-014",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-015",
+      "type": "CUSTOM",
+      "displayName": "crane-015",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-016",
+      "type": "CUSTOM",
+      "displayName": "crane-016",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-017",
+      "type": "CUSTOM",
+      "displayName": "crane-017",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-018",
+      "type": "CUSTOM",
+      "displayName": "crane-018",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-019",
+      "type": "CUSTOM",
+      "displayName": "crane-019",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-020",
+      "type": "CUSTOM",
+      "displayName": "crane-020",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-021",
+      "type": "CUSTOM",
+      "displayName": "crane-021",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-022",
+      "type": "CUSTOM",
+      "displayName": "crane-022",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-023",
+      "type": "CUSTOM",
+      "displayName": "crane-023",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-024",
+      "type": "CUSTOM",
+      "displayName": "crane-024",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-025",
+      "type": "CUSTOM",
+      "displayName": "crane-025",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-026",
+      "type": "CUSTOM",
+      "displayName": "crane-026",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-027",
+      "type": "CUSTOM",
+      "displayName": "crane-027",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-028",
+      "type": "CUSTOM",
+      "displayName": "crane-028",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-029",
+      "type": "CUSTOM",
+      "displayName": "crane-029",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-030",
+      "type": "CUSTOM",
+      "displayName": "crane-030",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-031",
+      "type": "CUSTOM",
+      "displayName": "crane-031",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-032",
+      "type": "CUSTOM",
+      "displayName": "crane-032",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-033",
+      "type": "CUSTOM",
+      "displayName": "crane-033",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-034",
+      "type": "CUSTOM",
+      "displayName": "crane-034",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-035",
+      "type": "CUSTOM",
+      "displayName": "crane-035",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-036",
+      "type": "CUSTOM",
+      "displayName": "crane-036",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-037",
+      "type": "CUSTOM",
+      "displayName": "crane-037",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-038",
+      "type": "CUSTOM",
+      "displayName": "crane-038",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-039",
+      "type": "CUSTOM",
+      "displayName": "crane-039",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-040",
+      "type": "CUSTOM",
+      "displayName": "crane-040",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-041",
+      "type": "CUSTOM",
+      "displayName": "crane-041",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-042",
+      "type": "CUSTOM",
+      "displayName": "crane-042",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-043",
+      "type": "CUSTOM",
+      "displayName": "crane-043",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-044",
+      "type": "CUSTOM",
+      "displayName": "crane-044",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-045",
+      "type": "CUSTOM",
+      "displayName": "crane-045",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-046",
+      "type": "CUSTOM",
+      "displayName": "crane-046",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-047",
+      "type": "CUSTOM",
+      "displayName": "crane-047",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-048",
+      "type": "CUSTOM",
+      "displayName": "crane-048",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-049",
+      "type": "CUSTOM",
+      "displayName": "crane-049",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.cranes",
+      "name": "crane-050",
+      "type": "CUSTOM",
+      "displayName": "crane-050",
+      "description": "SYNTHETIC cranes unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "cranes"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-001",
+      "type": "CUSTOM",
+      "displayName": "tractor-001",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-002",
+      "type": "CUSTOM",
+      "displayName": "tractor-002",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-003",
+      "type": "CUSTOM",
+      "displayName": "tractor-003",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-004",
+      "type": "CUSTOM",
+      "displayName": "tractor-004",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-005",
+      "type": "CUSTOM",
+      "displayName": "tractor-005",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-006",
+      "type": "CUSTOM",
+      "displayName": "tractor-006",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-007",
+      "type": "CUSTOM",
+      "displayName": "tractor-007",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-008",
+      "type": "CUSTOM",
+      "displayName": "tractor-008",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-009",
+      "type": "CUSTOM",
+      "displayName": "tractor-009",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-010",
+      "type": "CUSTOM",
+      "displayName": "tractor-010",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-011",
+      "type": "CUSTOM",
+      "displayName": "tractor-011",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-012",
+      "type": "CUSTOM",
+      "displayName": "tractor-012",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-013",
+      "type": "CUSTOM",
+      "displayName": "tractor-013",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-014",
+      "type": "CUSTOM",
+      "displayName": "tractor-014",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-015",
+      "type": "CUSTOM",
+      "displayName": "tractor-015",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-016",
+      "type": "CUSTOM",
+      "displayName": "tractor-016",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-017",
+      "type": "CUSTOM",
+      "displayName": "tractor-017",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-018",
+      "type": "CUSTOM",
+      "displayName": "tractor-018",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-019",
+      "type": "CUSTOM",
+      "displayName": "tractor-019",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-020",
+      "type": "CUSTOM",
+      "displayName": "tractor-020",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-021",
+      "type": "CUSTOM",
+      "displayName": "tractor-021",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-022",
+      "type": "CUSTOM",
+      "displayName": "tractor-022",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-023",
+      "type": "CUSTOM",
+      "displayName": "tractor-023",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-024",
+      "type": "CUSTOM",
+      "displayName": "tractor-024",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-025",
+      "type": "CUSTOM",
+      "displayName": "tractor-025",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-026",
+      "type": "CUSTOM",
+      "displayName": "tractor-026",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-027",
+      "type": "CUSTOM",
+      "displayName": "tractor-027",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-028",
+      "type": "CUSTOM",
+      "displayName": "tractor-028",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-029",
+      "type": "CUSTOM",
+      "displayName": "tractor-029",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-030",
+      "type": "CUSTOM",
+      "displayName": "tractor-030",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-031",
+      "type": "CUSTOM",
+      "displayName": "tractor-031",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-032",
+      "type": "CUSTOM",
+      "displayName": "tractor-032",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-033",
+      "type": "CUSTOM",
+      "displayName": "tractor-033",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-034",
+      "type": "CUSTOM",
+      "displayName": "tractor-034",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-035",
+      "type": "CUSTOM",
+      "displayName": "tractor-035",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-036",
+      "type": "CUSTOM",
+      "displayName": "tractor-036",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-037",
+      "type": "CUSTOM",
+      "displayName": "tractor-037",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-038",
+      "type": "CUSTOM",
+      "displayName": "tractor-038",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-039",
+      "type": "CUSTOM",
+      "displayName": "tractor-039",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-040",
+      "type": "CUSTOM",
+      "displayName": "tractor-040",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-041",
+      "type": "CUSTOM",
+      "displayName": "tractor-041",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-042",
+      "type": "CUSTOM",
+      "displayName": "tractor-042",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-043",
+      "type": "CUSTOM",
+      "displayName": "tractor-043",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-044",
+      "type": "CUSTOM",
+      "displayName": "tractor-044",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-045",
+      "type": "CUSTOM",
+      "displayName": "tractor-045",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-046",
+      "type": "CUSTOM",
+      "displayName": "tractor-046",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-047",
+      "type": "CUSTOM",
+      "displayName": "tractor-047",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-048",
+      "type": "CUSTOM",
+      "displayName": "tractor-048",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-049",
+      "type": "CUSTOM",
+      "displayName": "tractor-049",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-050",
+      "type": "CUSTOM",
+      "displayName": "tractor-050",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-051",
+      "type": "CUSTOM",
+      "displayName": "tractor-051",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-052",
+      "type": "CUSTOM",
+      "displayName": "tractor-052",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-053",
+      "type": "CUSTOM",
+      "displayName": "tractor-053",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-054",
+      "type": "CUSTOM",
+      "displayName": "tractor-054",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-055",
+      "type": "CUSTOM",
+      "displayName": "tractor-055",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-056",
+      "type": "CUSTOM",
+      "displayName": "tractor-056",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-057",
+      "type": "CUSTOM",
+      "displayName": "tractor-057",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-058",
+      "type": "CUSTOM",
+      "displayName": "tractor-058",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-059",
+      "type": "CUSTOM",
+      "displayName": "tractor-059",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-060",
+      "type": "CUSTOM",
+      "displayName": "tractor-060",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-061",
+      "type": "CUSTOM",
+      "displayName": "tractor-061",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-062",
+      "type": "CUSTOM",
+      "displayName": "tractor-062",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-063",
+      "type": "CUSTOM",
+      "displayName": "tractor-063",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-064",
+      "type": "CUSTOM",
+      "displayName": "tractor-064",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-065",
+      "type": "CUSTOM",
+      "displayName": "tractor-065",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-066",
+      "type": "CUSTOM",
+      "displayName": "tractor-066",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-067",
+      "type": "CUSTOM",
+      "displayName": "tractor-067",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-068",
+      "type": "CUSTOM",
+      "displayName": "tractor-068",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-069",
+      "type": "CUSTOM",
+      "displayName": "tractor-069",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-070",
+      "type": "CUSTOM",
+      "displayName": "tractor-070",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-071",
+      "type": "CUSTOM",
+      "displayName": "tractor-071",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-072",
+      "type": "CUSTOM",
+      "displayName": "tractor-072",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-073",
+      "type": "CUSTOM",
+      "displayName": "tractor-073",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-074",
+      "type": "CUSTOM",
+      "displayName": "tractor-074",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.tractors",
+      "name": "tractor-075",
+      "type": "CUSTOM",
+      "displayName": "tractor-075",
+      "description": "SYNTHETIC tractors unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "tractors"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-001",
+      "type": "CUSTOM",
+      "displayName": "loader-001",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-002",
+      "type": "CUSTOM",
+      "displayName": "loader-002",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-003",
+      "type": "CUSTOM",
+      "displayName": "loader-003",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-004",
+      "type": "CUSTOM",
+      "displayName": "loader-004",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-005",
+      "type": "CUSTOM",
+      "displayName": "loader-005",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-006",
+      "type": "CUSTOM",
+      "displayName": "loader-006",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-007",
+      "type": "CUSTOM",
+      "displayName": "loader-007",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-008",
+      "type": "CUSTOM",
+      "displayName": "loader-008",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-009",
+      "type": "CUSTOM",
+      "displayName": "loader-009",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-010",
+      "type": "CUSTOM",
+      "displayName": "loader-010",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-011",
+      "type": "CUSTOM",
+      "displayName": "loader-011",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-012",
+      "type": "CUSTOM",
+      "displayName": "loader-012",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-013",
+      "type": "CUSTOM",
+      "displayName": "loader-013",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-014",
+      "type": "CUSTOM",
+      "displayName": "loader-014",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-015",
+      "type": "CUSTOM",
+      "displayName": "loader-015",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-016",
+      "type": "CUSTOM",
+      "displayName": "loader-016",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-017",
+      "type": "CUSTOM",
+      "displayName": "loader-017",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-018",
+      "type": "CUSTOM",
+      "displayName": "loader-018",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-019",
+      "type": "CUSTOM",
+      "displayName": "loader-019",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-020",
+      "type": "CUSTOM",
+      "displayName": "loader-020",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-021",
+      "type": "CUSTOM",
+      "displayName": "loader-021",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-022",
+      "type": "CUSTOM",
+      "displayName": "loader-022",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-023",
+      "type": "CUSTOM",
+      "displayName": "loader-023",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-024",
+      "type": "CUSTOM",
+      "displayName": "loader-024",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-025",
+      "type": "CUSTOM",
+      "displayName": "loader-025",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-026",
+      "type": "CUSTOM",
+      "displayName": "loader-026",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-027",
+      "type": "CUSTOM",
+      "displayName": "loader-027",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-028",
+      "type": "CUSTOM",
+      "displayName": "loader-028",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-029",
+      "type": "CUSTOM",
+      "displayName": "loader-029",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-030",
+      "type": "CUSTOM",
+      "displayName": "loader-030",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-031",
+      "type": "CUSTOM",
+      "displayName": "loader-031",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-032",
+      "type": "CUSTOM",
+      "displayName": "loader-032",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-033",
+      "type": "CUSTOM",
+      "displayName": "loader-033",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-034",
+      "type": "CUSTOM",
+      "displayName": "loader-034",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-035",
+      "type": "CUSTOM",
+      "displayName": "loader-035",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-036",
+      "type": "CUSTOM",
+      "displayName": "loader-036",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-037",
+      "type": "CUSTOM",
+      "displayName": "loader-037",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-038",
+      "type": "CUSTOM",
+      "displayName": "loader-038",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-039",
+      "type": "CUSTOM",
+      "displayName": "loader-039",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-040",
+      "type": "CUSTOM",
+      "displayName": "loader-040",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-041",
+      "type": "CUSTOM",
+      "displayName": "loader-041",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-042",
+      "type": "CUSTOM",
+      "displayName": "loader-042",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-043",
+      "type": "CUSTOM",
+      "displayName": "loader-043",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-044",
+      "type": "CUSTOM",
+      "displayName": "loader-044",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-045",
+      "type": "CUSTOM",
+      "displayName": "loader-045",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-046",
+      "type": "CUSTOM",
+      "displayName": "loader-046",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-047",
+      "type": "CUSTOM",
+      "displayName": "loader-047",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-048",
+      "type": "CUSTOM",
+      "displayName": "loader-048",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-049",
+      "type": "CUSTOM",
+      "displayName": "loader-049",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.loaders",
+      "name": "loader-050",
+      "type": "CUSTOM",
+      "displayName": "loader-050",
+      "description": "SYNTHETIC loaders unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "loaders"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-001",
+      "type": "CUSTOM",
+      "displayName": "crew-001",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-002",
+      "type": "CUSTOM",
+      "displayName": "crew-002",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-003",
+      "type": "CUSTOM",
+      "displayName": "crew-003",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-004",
+      "type": "CUSTOM",
+      "displayName": "crew-004",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-005",
+      "type": "CUSTOM",
+      "displayName": "crew-005",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-006",
+      "type": "CUSTOM",
+      "displayName": "crew-006",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-007",
+      "type": "CUSTOM",
+      "displayName": "crew-007",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-008",
+      "type": "CUSTOM",
+      "displayName": "crew-008",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-009",
+      "type": "CUSTOM",
+      "displayName": "crew-009",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-010",
+      "type": "CUSTOM",
+      "displayName": "crew-010",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-011",
+      "type": "CUSTOM",
+      "displayName": "crew-011",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-012",
+      "type": "CUSTOM",
+      "displayName": "crew-012",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-013",
+      "type": "CUSTOM",
+      "displayName": "crew-013",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-014",
+      "type": "CUSTOM",
+      "displayName": "crew-014",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-015",
+      "type": "CUSTOM",
+      "displayName": "crew-015",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-016",
+      "type": "CUSTOM",
+      "displayName": "crew-016",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-017",
+      "type": "CUSTOM",
+      "displayName": "crew-017",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-018",
+      "type": "CUSTOM",
+      "displayName": "crew-018",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-019",
+      "type": "CUSTOM",
+      "displayName": "crew-019",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-020",
+      "type": "CUSTOM",
+      "displayName": "crew-020",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-021",
+      "type": "CUSTOM",
+      "displayName": "crew-021",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-022",
+      "type": "CUSTOM",
+      "displayName": "crew-022",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-023",
+      "type": "CUSTOM",
+      "displayName": "crew-023",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-024",
+      "type": "CUSTOM",
+      "displayName": "crew-024",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-025",
+      "type": "CUSTOM",
+      "displayName": "crew-025",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-026",
+      "type": "CUSTOM",
+      "displayName": "crew-026",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-027",
+      "type": "CUSTOM",
+      "displayName": "crew-027",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-028",
+      "type": "CUSTOM",
+      "displayName": "crew-028",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-029",
+      "type": "CUSTOM",
+      "displayName": "crew-029",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-030",
+      "type": "CUSTOM",
+      "displayName": "crew-030",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-031",
+      "type": "CUSTOM",
+      "displayName": "crew-031",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-032",
+      "type": "CUSTOM",
+      "displayName": "crew-032",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-033",
+      "type": "CUSTOM",
+      "displayName": "crew-033",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-034",
+      "type": "CUSTOM",
+      "displayName": "crew-034",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-035",
+      "type": "CUSTOM",
+      "displayName": "crew-035",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-036",
+      "type": "CUSTOM",
+      "displayName": "crew-036",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-037",
+      "type": "CUSTOM",
+      "displayName": "crew-037",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-038",
+      "type": "CUSTOM",
+      "displayName": "crew-038",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-039",
+      "type": "CUSTOM",
+      "displayName": "crew-039",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-040",
+      "type": "CUSTOM",
+      "displayName": "crew-040",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-041",
+      "type": "CUSTOM",
+      "displayName": "crew-041",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-042",
+      "type": "CUSTOM",
+      "displayName": "crew-042",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-043",
+      "type": "CUSTOM",
+      "displayName": "crew-043",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-044",
+      "type": "CUSTOM",
+      "displayName": "crew-044",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-045",
+      "type": "CUSTOM",
+      "displayName": "crew-045",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-046",
+      "type": "CUSTOM",
+      "displayName": "crew-046",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-047",
+      "type": "CUSTOM",
+      "displayName": "crew-047",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-048",
+      "type": "CUSTOM",
+      "displayName": "crew-048",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-049",
+      "type": "CUSTOM",
+      "displayName": "crew-049",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-050",
+      "type": "CUSTOM",
+      "displayName": "crew-050",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-051",
+      "type": "CUSTOM",
+      "displayName": "crew-051",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-052",
+      "type": "CUSTOM",
+      "displayName": "crew-052",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-053",
+      "type": "CUSTOM",
+      "displayName": "crew-053",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-054",
+      "type": "CUSTOM",
+      "displayName": "crew-054",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-055",
+      "type": "CUSTOM",
+      "displayName": "crew-055",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-056",
+      "type": "CUSTOM",
+      "displayName": "crew-056",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-057",
+      "type": "CUSTOM",
+      "displayName": "crew-057",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-058",
+      "type": "CUSTOM",
+      "displayName": "crew-058",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-059",
+      "type": "CUSTOM",
+      "displayName": "crew-059",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-060",
+      "type": "CUSTOM",
+      "displayName": "crew-060",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-061",
+      "type": "CUSTOM",
+      "displayName": "crew-061",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-062",
+      "type": "CUSTOM",
+      "displayName": "crew-062",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-063",
+      "type": "CUSTOM",
+      "displayName": "crew-063",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-064",
+      "type": "CUSTOM",
+      "displayName": "crew-064",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-065",
+      "type": "CUSTOM",
+      "displayName": "crew-065",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-066",
+      "type": "CUSTOM",
+      "displayName": "crew-066",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-067",
+      "type": "CUSTOM",
+      "displayName": "crew-067",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-068",
+      "type": "CUSTOM",
+      "displayName": "crew-068",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-069",
+      "type": "CUSTOM",
+      "displayName": "crew-069",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-070",
+      "type": "CUSTOM",
+      "displayName": "crew-070",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-071",
+      "type": "CUSTOM",
+      "displayName": "crew-071",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-072",
+      "type": "CUSTOM",
+      "displayName": "crew-072",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-073",
+      "type": "CUSTOM",
+      "displayName": "crew-073",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-074",
+      "type": "CUSTOM",
+      "displayName": "crew-074",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-075",
+      "type": "CUSTOM",
+      "displayName": "crew-075",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-076",
+      "type": "CUSTOM",
+      "displayName": "crew-076",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-077",
+      "type": "CUSTOM",
+      "displayName": "crew-077",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-078",
+      "type": "CUSTOM",
+      "displayName": "crew-078",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-079",
+      "type": "CUSTOM",
+      "displayName": "crew-079",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-080",
+      "type": "CUSTOM",
+      "displayName": "crew-080",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-081",
+      "type": "CUSTOM",
+      "displayName": "crew-081",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-082",
+      "type": "CUSTOM",
+      "displayName": "crew-082",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-083",
+      "type": "CUSTOM",
+      "displayName": "crew-083",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-084",
+      "type": "CUSTOM",
+      "displayName": "crew-084",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-085",
+      "type": "CUSTOM",
+      "displayName": "crew-085",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-086",
+      "type": "CUSTOM",
+      "displayName": "crew-086",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-087",
+      "type": "CUSTOM",
+      "displayName": "crew-087",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-088",
+      "type": "CUSTOM",
+      "displayName": "crew-088",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-089",
+      "type": "CUSTOM",
+      "displayName": "crew-089",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-090",
+      "type": "CUSTOM",
+      "displayName": "crew-090",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-091",
+      "type": "CUSTOM",
+      "displayName": "crew-091",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-092",
+      "type": "CUSTOM",
+      "displayName": "crew-092",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-093",
+      "type": "CUSTOM",
+      "displayName": "crew-093",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-094",
+      "type": "CUSTOM",
+      "displayName": "crew-094",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-095",
+      "type": "CUSTOM",
+      "displayName": "crew-095",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-096",
+      "type": "CUSTOM",
+      "displayName": "crew-096",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-097",
+      "type": "CUSTOM",
+      "displayName": "crew-097",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-098",
+      "type": "CUSTOM",
+      "displayName": "crew-098",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-099",
+      "type": "CUSTOM",
+      "displayName": "crew-099",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.crews",
+      "name": "crew-100",
+      "type": "CUSTOM",
+      "displayName": "crew-100",
+      "description": "SYNTHETIC crews unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "crews"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-001",
+      "type": "CUSTOM",
+      "displayName": "berth-001",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-002",
+      "type": "CUSTOM",
+      "displayName": "berth-002",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-003",
+      "type": "CUSTOM",
+      "displayName": "berth-003",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-004",
+      "type": "CUSTOM",
+      "displayName": "berth-004",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-005",
+      "type": "CUSTOM",
+      "displayName": "berth-005",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-006",
+      "type": "CUSTOM",
+      "displayName": "berth-006",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-007",
+      "type": "CUSTOM",
+      "displayName": "berth-007",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-008",
+      "type": "CUSTOM",
+      "displayName": "berth-008",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-009",
+      "type": "CUSTOM",
+      "displayName": "berth-009",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-010",
+      "type": "CUSTOM",
+      "displayName": "berth-010",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-011",
+      "type": "CUSTOM",
+      "displayName": "berth-011",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-012",
+      "type": "CUSTOM",
+      "displayName": "berth-012",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-013",
+      "type": "CUSTOM",
+      "displayName": "berth-013",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-014",
+      "type": "CUSTOM",
+      "displayName": "berth-014",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-015",
+      "type": "CUSTOM",
+      "displayName": "berth-015",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-016",
+      "type": "CUSTOM",
+      "displayName": "berth-016",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-017",
+      "type": "CUSTOM",
+      "displayName": "berth-017",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-018",
+      "type": "CUSTOM",
+      "displayName": "berth-018",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-019",
+      "type": "CUSTOM",
+      "displayName": "berth-019",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-020",
+      "type": "CUSTOM",
+      "displayName": "berth-020",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-021",
+      "type": "CUSTOM",
+      "displayName": "berth-021",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-022",
+      "type": "CUSTOM",
+      "displayName": "berth-022",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-023",
+      "type": "CUSTOM",
+      "displayName": "berth-023",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-024",
+      "type": "CUSTOM",
+      "displayName": "berth-024",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet.berths",
+      "name": "berth-025",
+      "type": "CUSTOM",
+      "displayName": "berth-025",
+      "description": "SYNTHETIC berths unit twin",
+      "parameters": {
+        "source": "SYNTHETIC",
+        "pool": "berths"
+      }
+    },
+    {
+      "parentPath": "root.platform.nmtp-fleet",
+      "name": "results",
+      "type": "CUSTOM",
+      "displayName": "NMTP sim results",
+      "description": "Opt-in aggregate KPI write-back target (SYNTHETIC)"
+    }
+  ],
+  "simModels": [
+    {
+      "name": "nmtp-metals-export-tree",
+      "displayName": "NMTP metals export (tree-bound)",
+      "parentPath": "root.platform.sim-models",
+      "document": {
+        "format": "sim-model-v1",
+        "id": "nmtp-metals-export-tree",
+        "version": "1.0.0-e5-tree",
+        "time": {
+          "unit": "min",
+          "start": "2026-03-01T08:00:00+03:00",
+          "horizon": "2h",
+          "warmup": "0",
+          "tickResolutionMs": 60000
+        },
+        "parameters": [
+          {
+            "name": "arrivalMeanMin",
+            "type": "double",
+            "default": 45,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Demo IA"
+          }
+        ],
+        "distributions": {
+          "svc": {
+            "type": "constant",
+            "value": 35
+          }
+        },
+        "resources": [
+          {
+            "id": "cranes",
+            "kind": "pool",
+            "capacity": 0
+          },
+          {
+            "id": "tractors",
+            "kind": "pool",
+            "capacity": 0
+          },
+          {
+            "id": "loaders",
+            "kind": "pool",
+            "capacity": 0
+          },
+          {
+            "id": "crews",
+            "kind": "pool",
+            "capacity": 0
+          },
+          {
+            "id": "berths",
+            "kind": "pool",
+            "capacity": 0
+          }
+        ],
+        "treeBindings": {
+          "resources": [
+            {
+              "resourceId": "cranes",
+              "mode": "unitsFromTree",
+              "selector": {
+                "parentPath": "root.platform.nmtp-fleet.cranes",
+                "objectType": "CUSTOM",
+                "includeDescendants": true
+              },
+              "unitIdFrom": "objectPath",
+              "capacityPerObject": 1,
+              "variableNames": [
+                "source",
+                "ratedTons",
+                "simUtil",
+                "forecastUtil"
+              ]
+            },
+            {
+              "resourceId": "tractors",
+              "mode": "unitsFromTree",
+              "selector": {
+                "parentPath": "root.platform.nmtp-fleet.tractors",
+                "objectType": "CUSTOM",
+                "includeDescendants": true
+              },
+              "unitIdFrom": "objectPath",
+              "capacityPerObject": 1,
+              "variableNames": [
+                "source",
+                "ratedTons",
+                "simUtil",
+                "forecastUtil"
+              ]
+            },
+            {
+              "resourceId": "loaders",
+              "mode": "unitsFromTree",
+              "selector": {
+                "parentPath": "root.platform.nmtp-fleet.loaders",
+                "objectType": "CUSTOM",
+                "includeDescendants": true
+              },
+              "unitIdFrom": "objectPath",
+              "capacityPerObject": 1,
+              "variableNames": [
+                "source",
+                "ratedTons",
+                "simUtil",
+                "forecastUtil"
+              ]
+            },
+            {
+              "resourceId": "crews",
+              "mode": "unitsFromTree",
+              "selector": {
+                "parentPath": "root.platform.nmtp-fleet.crews",
+                "objectType": "CUSTOM",
+                "includeDescendants": true
+              },
+              "unitIdFrom": "objectPath",
+              "capacityPerObject": 1,
+              "variableNames": [
+                "source",
+                "ratedTons",
+                "simUtil",
+                "forecastUtil"
+              ]
+            },
+            {
+              "resourceId": "berths",
+              "mode": "unitsFromTree",
+              "selector": {
+                "parentPath": "root.platform.nmtp-fleet.berths",
+                "objectType": "CUSTOM",
+                "includeDescendants": true
+              },
+              "unitIdFrom": "objectPath",
+              "capacityPerObject": 1,
+              "variableNames": [
+                "source",
+                "ratedTons",
+                "simUtil",
+                "forecastUtil"
+              ]
+            }
+          ],
+          "writeBack": {
+            "enabled": false,
+            "variables": [
+              {
+                "kpi": "util.cranes",
+                "objectPath": "root.platform.nmtp-fleet.results",
+                "variableName": "forecastUtilCranes"
+              }
+            ],
+            "perUnit": [
+              {
+                "resourceId": "cranes",
+                "variableName": "forecastUtil",
+                "kpiPrefix": "util."
+              }
+            ]
+          }
+        },
+        "flow": [
+          {
+            "id": "src",
+            "block": "Source",
+            "interarrival": 45,
+            "entity": "wagon",
+            "next": "svc"
+          },
+          {
+            "id": "svc",
+            "block": "Service",
+            "seize": "cranes",
+            "delay": "dist.svc",
+            "next": "sink"
+          },
+          {
+            "id": "sink",
+            "block": "Sink"
+          }
+        ],
+        "outputs": {
+          "kpi": [
+            "departures",
+            "util.cranes",
+            "util.tractors",
+            "util.loaders",
+            "util.crews",
+            "util.berths"
+          ]
+        }
+      }
+    }
+  ]
+}

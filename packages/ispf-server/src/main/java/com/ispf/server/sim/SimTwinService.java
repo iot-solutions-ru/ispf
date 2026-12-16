@@ -1,16 +1,24 @@
 package com.ispf.server.sim;
 
 import com.ispf.plugin.sim.engine.CompiledSimModel;
+import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.plugin.sim.twin.LiveStateConnector;
 import com.ispf.plugin.sim.twin.LiveStateMapper;
 import com.ispf.plugin.sim.twin.LiveStateSnapshot;
 import com.ispf.plugin.sim.twin.RollingHorizonPlan;
 import com.ispf.plugin.sim.twin.RollingHorizonRunner;
+import com.ispf.plugin.sim.twin.TreeBindingExpander;
+import com.ispf.plugin.sim.twin.TreeBindings;
 import com.ispf.plugin.sim.twin.WarmStartCollisionMode;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareResult;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareSpec;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiRow;
+import com.ispf.server.object.ObjectManager;
+import com.ispf.server.security.acl.ObjectAccessService;
+import com.ispf.server.security.acl.VariableMemberAccessService;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -20,16 +28,29 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Thin server façade over E5 twin library hooks (no ERP adapters).
+ * Server façade over E5 twin library hooks plus object-tree live pull / treeBindings / optional write-back.
  */
 @Service
 public class SimTwinService {
 
     private final SimModelService modelService;
+    private final ObjectManager objectManager;
+    private final ObjectAccessService objectAccess;
+    private final VariableMemberAccessService variableAccess;
+    private final ObjectTreeSimWriteBack writeBack;
     private final PlanFactKpiComparator planFactComparator = new PlanFactKpiComparator.DefaultStub();
 
-    public SimTwinService(SimModelService modelService) {
+    public SimTwinService(
+            SimModelService modelService,
+            ObjectManager objectManager,
+            ObjectAccessService objectAccess,
+            VariableMemberAccessService variableAccess
+    ) {
         this.modelService = modelService;
+        this.objectManager = objectManager;
+        this.objectAccess = objectAccess;
+        this.variableAccess = variableAccess;
+        this.writeBack = new ObjectTreeSimWriteBack(objectManager, variableAccess);
     }
 
     @SuppressWarnings("unchecked")
@@ -49,19 +70,158 @@ public class SimTwinService {
     }
 
     /**
-     * Sync rolling-horizon run. Plan caps ({@link RollingHorizonPlan#MAX_WINDOWS} etc.) reject oversized
-     * schedules with {@link IllegalArgumentException} (REST → 400). Cancel is a no-op local flag here;
-     * callers that need cooperative cancel (job executor / agent) must use
-     * {@link #runRollingHorizon(Map, AtomicBoolean)}.
+     * Pull a live object-tree snapshot via {@link ObjectTreeLiveStateAdapter}.
+     * Body: {@code explicit}/{@code mappings}, {@code selectors}; optional {@code mapping} to also map inputs.
      */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> pullObjectTree(Map<String, Object> body, Authentication authentication) {
+        ObjectTreeLiveStateAdapter.Config config = ObjectTreeLiveStateAdapter.Config.fromDocument(
+                body != null ? body : Map.of()
+        );
+        ObjectTreeLiveStateAdapter adapter = new ObjectTreeLiveStateAdapter(
+                objectManager,
+                objectAccess,
+                variableAccess,
+                () -> authentication != null ? authentication : SecurityContextHolder.getContext().getAuthentication(),
+                config
+        );
+        LiveStateSnapshot snapshot = adapter.pull();
+        List<ObjectTreeLiveStateAdapter.MatchedUnit> units = adapter.matchUnits();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("adapterId", adapter.id());
+        out.put("snapshot", snapshotToDoc(snapshot));
+        out.put("matchedUnits", units.stream().map(u -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("objectPath", u.objectPath());
+            row.put("objectType", u.objectType());
+            row.put("attrs", u.attrs());
+            return row;
+        }).toList());
+        if (body != null && body.get("mapping") instanceof Map<?, ?>) {
+            LiveStateConnector connector = LiveStateConnector.fromMappingDocument((Map<String, Object>) body.get("mapping"));
+            LiveStateMapper.LiveStateRunInputs inputs = connector.mapper().map(snapshot);
+            out.put("params", inputs.params());
+            out.put("initState", inputs.initState());
+            out.put("initMap", connector.mapper().initMapRows(snapshot));
+            out.put("completeness", connector.mapper().completeness(snapshot).toMap());
+        }
+        return out;
+    }
+
+    /**
+     * Expand a model document's {@code treeBindings} using a live object-tree pull (or supplied units),
+     * optionally compile+run a short replication and write back KPIs when enabled.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> bindAndRun(Map<String, Object> body, Authentication authentication) {
+        Map<String, Object> document = resolveDocument(body);
+        List<TreeBindingExpander.MatchedTwinUnit> units;
+        LiveStateSnapshot snapshot = null;
+        if (body.get("matchedUnits") instanceof List<?> supplied) {
+            units = parseMatchedUnits(supplied);
+        } else {
+            ObjectTreeLiveStateAdapter.Config config = adapterConfigFromBindings(document, body);
+            ObjectTreeLiveStateAdapter adapter = new ObjectTreeLiveStateAdapter(
+                    objectManager,
+                    objectAccess,
+                    variableAccess,
+                    () -> authentication,
+                    config
+            );
+            snapshot = adapter.pull();
+            units = adapter.matchUnits().stream()
+                    .map(u -> new TreeBindingExpander.MatchedTwinUnit(u.objectPath(), u.objectType(), u.attrs()))
+                    .toList();
+        }
+        Map<String, Object> expanded = TreeBindingExpander.expand(document, units);
+        CompiledSimModel compiled = modelService.compileDocument(expanded);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("modelId", compiled.id());
+        out.put("modelSha256", compiled.modelSha256());
+        out.put("matchedUnitCount", units.size());
+        out.put("treeUnits", expanded.get("outputs") instanceof Map<?, ?> outputs
+                ? ((Map<String, Object>) outputs).get("treeUnits")
+                : Map.of());
+        out.put("expandedResources", expanded.get("resources"));
+
+        boolean run = body.get("run") instanceof Boolean b && b;
+        if (run) {
+            long seed = body.get("seed") instanceof Number n ? n.longValue() : 42L;
+            Map<String, Double> params = body.get("params") instanceof Map<?, ?> p
+                    ? castDoubleMap((Map<String, Object>) p)
+                    : Map.of();
+            Map<String, Object> initState = Map.of();
+            if (body.get("mapping") instanceof Map<?, ?> && snapshot != null) {
+                LiveStateConnector connector = LiveStateConnector.fromMappingDocument((Map<String, Object>) body.get("mapping"));
+                LiveStateMapper.LiveStateRunInputs inputs = connector.mapper().map(snapshot);
+                params = inputs.params();
+                initState = inputs.initState();
+            }
+            SimResults results = compiled.run(seed, params, initState, new AtomicBoolean(false));
+            out.put("seed", results.masterSeed());
+            out.put("horizonTicks", results.horizonTicks());
+            out.put("events", results.eventsProcessed());
+            out.put("kpi", results.kpi());
+            Object treeUnitsOut = results.entityStats().get("treeUnits");
+            if (treeUnitsOut == null) {
+                // compiler leaves treeUnits in outputs; mirror into entityStats for write-back convenience
+                treeUnitsOut = out.get("treeUnits");
+            }
+            Map<String, Object> entityStats = new LinkedHashMap<>(results.entityStats());
+            if (treeUnitsOut != null) {
+                entityStats.put("treeUnits", treeUnitsOut);
+            }
+            out.put("entityStats", entityStats);
+
+            boolean writeBackRequested = body.get("writeBack") instanceof Boolean wb && wb;
+            TreeBindings bindings = TreeBindings.fromDocument(expanded);
+            ObjectTreeSimWriteBack.Result wb = writeBack.write(
+                    bindings.writeBack(),
+                    results.kpi(),
+                    entityStats,
+                    authentication,
+                    writeBackRequested
+            );
+            out.put("writeBack", wb.toMap());
+        }
+        if (snapshot != null) {
+            out.put("snapshot", snapshotToDoc(snapshot));
+        }
+        return out;
+    }
+
+    public Map<String, Object> writeBack(Map<String, Object> body, Authentication authentication) {
+        TreeBindings.WriteBackSpec spec;
+        if (body.get("writeBack") instanceof Map<?, ?> wb) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> raw = (Map<String, Object>) wb;
+            Map<String, Object> wrapper = new LinkedHashMap<>();
+            wrapper.put("writeBack", raw);
+            spec = TreeBindings.fromDocument(wrapper).writeBack();
+        } else if (body.get("document") instanceof Map<?, ?> || body.get("modelPath") instanceof String) {
+            spec = TreeBindings.fromDocument(resolveDocument(body)).writeBack();
+        } else {
+            throw new IllegalArgumentException("writeBack spec or document/modelPath required");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Double> kpis = body.get("kpi") instanceof Map<?, ?> k
+                ? castDoubleMap((Map<String, Object>) k)
+                : Map.of();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> entityStats = body.get("entityStats") instanceof Map<?, ?> e
+                ? (Map<String, Object>) e
+                : Map.of();
+        boolean force = !(body.get("writeBack") instanceof Map<?, ?>) || Boolean.TRUE.equals(
+                ((Map<?, ?>) body.get("writeBack")).get("enabled")
+        ) || (body.get("enabled") instanceof Boolean en && en);
+        ObjectTreeSimWriteBack.Result result = writeBack.write(spec, kpis, entityStats, authentication, force);
+        return result.toMap();
+    }
+
     public Map<String, Object> runRollingHorizon(Map<String, Object> body) {
         return runRollingHorizon(body, new AtomicBoolean(false));
     }
 
-    /**
-     * Same as {@link #runRollingHorizon(Map)} with a shared cancel flag (settable by the caller).
-     * Checked between windows and inside each DES replication.
-     */
     @SuppressWarnings("unchecked")
     public Map<String, Object> runRollingHorizon(Map<String, Object> body, AtomicBoolean cancel) {
         CompiledSimModel model = resolveModel(body);
@@ -98,10 +258,6 @@ public class SimTwinService {
         return out;
     }
 
-    /**
-     * {@code warmStartCollision} (CARRY_WINS|LIVE_WINS) wins when set; else {@code preferLive}
-     * boolean; default {@link WarmStartCollisionMode#CARRY_WINS}.
-     */
     public static WarmStartCollisionMode resolveCollisionMode(Map<String, Object> body) {
         if (body == null) {
             return WarmStartCollisionMode.CARRY_WINS;
@@ -152,6 +308,18 @@ public class SimTwinService {
     }
 
     @SuppressWarnings("unchecked")
+    private Map<String, Object> resolveDocument(Map<String, Object> body) {
+        if (body.get("document") instanceof Map<?, ?> doc) {
+            return (Map<String, Object>) doc;
+        }
+        Object path = body.get("modelPath");
+        if (path instanceof String modelPath && !modelPath.isBlank()) {
+            return modelService.getModelDocument(modelPath);
+        }
+        throw new IllegalArgumentException("modelPath or document is required");
+    }
+
+    @SuppressWarnings("unchecked")
     private CompiledSimModel resolveModel(Map<String, Object> body) {
         if (body.get("document") instanceof Map<?, ?> doc) {
             return modelService.compileDocument((Map<String, Object>) doc);
@@ -161,6 +329,89 @@ public class SimTwinService {
             return modelService.compilePath(modelPath);
         }
         throw new IllegalArgumentException("modelPath or document is required");
+    }
+
+    private ObjectTreeLiveStateAdapter.Config adapterConfigFromBindings(
+            Map<String, Object> document,
+            Map<String, Object> body
+    ) {
+        if (body.get("selectors") instanceof List<?> || body.get("explicit") instanceof List<?>
+                || body.get("mappings") instanceof List<?>) {
+            return ObjectTreeLiveStateAdapter.Config.fromDocument(body);
+        }
+        TreeBindings bindings = TreeBindings.fromDocument(document);
+        List<ObjectTreeLiveStateAdapter.Selector> selectors = new ArrayList<>();
+        for (TreeBindings.ResourceBinding resource : bindings.resources()) {
+            selectors.add(new ObjectTreeLiveStateAdapter.Selector(
+                    resource.selector().parentPath(),
+                    resource.selector().objectType(),
+                    resource.variableNames(),
+                    resource.selector().includeDescendants()
+            ));
+        }
+        for (TreeBindings.AgentBinding agent : bindings.agents()) {
+            List<String> varNames = new ArrayList<>(agent.attrsFromVariables().values());
+            if (varNames.isEmpty()) {
+                varNames = List.of("source");
+            }
+            selectors.add(new ObjectTreeLiveStateAdapter.Selector(
+                    agent.selector().parentPath(),
+                    agent.selector().objectType(),
+                    varNames,
+                    agent.selector().includeDescendants()
+            ));
+        }
+        if (selectors.isEmpty()) {
+            throw new IllegalArgumentException("treeBindings or selectors required for object-tree bind");
+        }
+        return new ObjectTreeLiveStateAdapter.Config(List.of(), selectors);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<TreeBindingExpander.MatchedTwinUnit> parseMatchedUnits(List<?> supplied) {
+        List<TreeBindingExpander.MatchedTwinUnit> units = new ArrayList<>();
+        for (Object item : supplied) {
+            if (!(item instanceof Map<?, ?> m)) {
+                continue;
+            }
+            Map<String, Object> row = (Map<String, Object>) m;
+            Object path = row.get("objectPath");
+            if (path == null || String.valueOf(path).isBlank()) {
+                continue;
+            }
+            String type = row.get("objectType") != null ? String.valueOf(row.get("objectType")) : "";
+            Map<String, Object> attrs = row.get("attrs") instanceof Map<?, ?> a
+                    ? (Map<String, Object>) a
+                    : Map.of();
+            units.add(new TreeBindingExpander.MatchedTwinUnit(String.valueOf(path), type, attrs));
+        }
+        return units;
+    }
+
+    private static Map<String, Object> snapshotToDoc(LiveStateSnapshot snapshot) {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", snapshot.format());
+        doc.put("capturedAt", snapshot.capturedAt());
+        List<Map<String, Object>> variables = new ArrayList<>();
+        for (LiveStateSnapshot.ObjectTreeVariable v : snapshot.objectTreeVariables()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("objectPath", v.objectPath());
+            row.put("variableName", v.variableName());
+            row.put("value", v.value());
+            variables.add(row);
+        }
+        doc.put("variables", variables);
+        return doc;
+    }
+
+    private static Map<String, Double> castDoubleMap(Map<String, Object> raw) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : raw.entrySet()) {
+            if (e.getValue() instanceof Number n) {
+                out.put(e.getKey(), n.doubleValue());
+            }
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")
