@@ -63,21 +63,48 @@ public final class WarmStartState {
     }
 
     /**
-     * Merges optional live-state inputs under this warm-start.
+     * Merges optional live-state inputs under this warm-start with {@link WarmStartCollisionMode#CARRY_WINS}.
      * Live values fill missing keys; warm-start wins on collisions so store/resource
      * carry is not stomped when the same snapshot is reapplied each window.
      */
     public WarmStartState mergeOverlay(Map<String, Double> liveParams, Map<String, Object> liveInit) {
+        return mergeOverlay(liveParams, liveInit, WarmStartCollisionMode.CARRY_WINS);
+    }
+
+    /**
+     * Merges optional live-state inputs with this warm-start under {@code mode}.
+     * <ul>
+     *   <li>{@link WarmStartCollisionMode#CARRY_WINS} — live first, carry overwrites collisions</li>
+     *   <li>{@link WarmStartCollisionMode#LIVE_WINS} — carry first, live overwrites collisions</li>
+     * </ul>
+     */
+    public WarmStartState mergeOverlay(
+            Map<String, Double> liveParams,
+            Map<String, Object> liveInit,
+            WarmStartCollisionMode mode
+    ) {
+        WarmStartCollisionMode effective = mode != null ? mode : WarmStartCollisionMode.CARRY_WINS;
         Map<String, Double> mergedParams = new LinkedHashMap<>();
-        if (liveParams != null) {
-            mergedParams.putAll(liveParams);
-        }
-        mergedParams.putAll(params);
         Map<String, Object> mergedInit = new LinkedHashMap<>();
-        if (liveInit != null) {
-            mergedInit.putAll(liveInit);
+        if (effective == WarmStartCollisionMode.LIVE_WINS) {
+            mergedParams.putAll(params);
+            if (liveParams != null) {
+                mergedParams.putAll(liveParams);
+            }
+            mergedInit.putAll(initState);
+            if (liveInit != null) {
+                mergedInit.putAll(liveInit);
+            }
+        } else {
+            if (liveParams != null) {
+                mergedParams.putAll(liveParams);
+            }
+            mergedParams.putAll(params);
+            if (liveInit != null) {
+                mergedInit.putAll(liveInit);
+            }
+            mergedInit.putAll(initState);
         }
-        mergedInit.putAll(initState);
         return new WarmStartState(mergedInit, mergedParams);
     }
 }

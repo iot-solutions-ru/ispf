@@ -1101,7 +1101,9 @@ public final class AgentToolInputSchemas {
                         "document", objectProp("Inline sim-model-v1 document"),
                         "mapping", objectProp("Optional live-state mapping"),
                         "snapshot", objectProp("Optional live-state snapshot"),
-                        "warmStart", booleanProp("Carry store/resource state between windows (default true)")
+                        "warmStart", booleanProp("Carry store/resource state between windows (default true)"),
+                        "preferLive", booleanProp("When true, live snapshot wins warm-start collisions (LIVE_WINS)"),
+                        "warmStartCollision", stringProp("CARRY_WINS (default) or LIVE_WINS; overrides preferLive when set")
                 ),
                 req("plan"),
                 true

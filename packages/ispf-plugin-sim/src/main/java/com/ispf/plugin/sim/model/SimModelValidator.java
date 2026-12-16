@@ -251,36 +251,16 @@ public final class SimModelValidator {
 
         Object coupling = sd.get("desCoupling");
         if (coupling instanceof Map<?, ?>) {
-            Object onSink = map(coupling).get("onSink");
-            if (onSink instanceof Map<?, ?> deltas) {
-                for (Map.Entry<?, ?> e : deltas.entrySet()) {
-                    String key = String.valueOf(e.getKey());
-                    String path = "$.systemDynamics.desCoupling.onSink." + key;
-                    if (!stockIds.contains(key)) {
-                        errors.add(err(
-                                "SD_UNKNOWN_ONSINK",
-                                path,
-                                "Unknown onSink stock '" + key + "'",
-                                "docs/en/sim/e6-status.md"
-                        ));
-                    }
-                    if (!(e.getValue() instanceof Number)) {
-                        errors.add(err(
-                                "SD_BAD_ONSINK",
-                                path,
-                                "onSink values must be numbers",
-                                "docs/en/sim/e6-status.md"
-                        ));
-                    }
-                }
-            } else if (onSink != null) {
-                errors.add(err(
-                        "SD_BAD_ONSINK",
-                        "$.systemDynamics.desCoupling.onSink",
-                        "onSink must be an object of stockId → number",
-                        "docs/en/sim/e6-status.md"
-                ));
-            }
+            Map<String, Object> c = map(coupling);
+            validateSdDeltas(c.get("onSink"), "onSink", "SD_UNKNOWN_ONSINK", "SD_BAD_ONSINK", stockIds, errors);
+            validateSdDeltas(
+                    c.get("onStateTransition"),
+                    "onStateTransition",
+                    "SD_UNKNOWN_ONSTATETRANSITION",
+                    "SD_BAD_ONSTATETRANSITION",
+                    stockIds,
+                    errors
+            );
         }
 
         Object step = sd.get("stepMinutes");
@@ -452,6 +432,48 @@ public final class SimModelValidator {
         visiting.remove(node);
         visited.add(node);
         return false;
+    }
+
+    private void validateSdDeltas(
+            Object deltasRaw,
+            String field,
+            String unknownCode,
+            String badCode,
+            Set<String> stockIds,
+            List<SimValidationError> errors
+    ) {
+        if (deltasRaw == null) {
+            return;
+        }
+        if (!(deltasRaw instanceof Map<?, ?> deltas)) {
+            errors.add(err(
+                    badCode,
+                    "$.systemDynamics.desCoupling." + field,
+                    field + " must be an object of stockId → number",
+                    "docs/en/sim/e6-status.md"
+            ));
+            return;
+        }
+        for (Map.Entry<?, ?> e : deltas.entrySet()) {
+            String key = String.valueOf(e.getKey());
+            String path = "$.systemDynamics.desCoupling." + field + "." + key;
+            if (!stockIds.contains(key)) {
+                errors.add(err(
+                        unknownCode,
+                        path,
+                        "Unknown " + field + " stock '" + key + "'",
+                        "docs/en/sim/e6-status.md"
+                ));
+            }
+            if (!(e.getValue() instanceof Number)) {
+                errors.add(err(
+                        badCode,
+                        path,
+                        field + " values must be numbers",
+                        "docs/en/sim/e6-status.md"
+                ));
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")

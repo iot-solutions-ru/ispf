@@ -17,7 +17,8 @@ public final class CompiledSystemDynamics {
 
     public enum IntegratorKind {
         EULER,
-        RK4
+        RK4,
+        ADAPTIVE_RK4
     }
 
     private final List<StockSeed> stocks;
@@ -27,8 +28,16 @@ public final class CompiledSystemDynamics {
     private final IntegratorKind integratorKind;
     /** Stock id → level delta applied via {@link HybridSdBridge} when an entity reaches Sink. */
     private final Map<String, Double> onSinkDeltas;
+    /**
+     * Stock id → level delta applied via {@link HybridSdBridge} on each ABM/statechart
+     * transition ({@code eventKind = "stateTransition"}).
+     */
+    private final Map<String, Double> onStateTransitionDeltas;
     /** Document default parameters merged by {@link #newModel()} / {@link #newModel(Map)}. */
     private final Map<String, Double> defaultParams;
+    private final double adaptiveRelTol;
+    private final double adaptiveAbsTol;
+    private final double adaptiveMinStepMinutes;
 
     public CompiledSystemDynamics(
             List<StockSeed> stocks,
@@ -38,7 +47,7 @@ public final class CompiledSystemDynamics {
             IntegratorKind integratorKind,
             Map<String, Double> onSinkDeltas
     ) {
-        this(stocks, flows, aux, stepMinutes, integratorKind, onSinkDeltas, Map.of());
+        this(stocks, flows, aux, stepMinutes, integratorKind, onSinkDeltas, Map.of(), Map.of());
     }
 
     public CompiledSystemDynamics(
@@ -49,6 +58,47 @@ public final class CompiledSystemDynamics {
             IntegratorKind integratorKind,
             Map<String, Double> onSinkDeltas,
             Map<String, Double> defaultParams
+    ) {
+        this(stocks, flows, aux, stepMinutes, integratorKind, onSinkDeltas, Map.of(), defaultParams);
+    }
+
+    public CompiledSystemDynamics(
+            List<StockSeed> stocks,
+            List<FlowSeed> flows,
+            List<AuxSeed> aux,
+            double stepMinutes,
+            IntegratorKind integratorKind,
+            Map<String, Double> onSinkDeltas,
+            Map<String, Double> onStateTransitionDeltas,
+            Map<String, Double> defaultParams
+    ) {
+        this(
+                stocks,
+                flows,
+                aux,
+                stepMinutes,
+                integratorKind,
+                onSinkDeltas,
+                onStateTransitionDeltas,
+                defaultParams,
+                1e-6,
+                1e-9,
+                Double.NaN
+        );
+    }
+
+    public CompiledSystemDynamics(
+            List<StockSeed> stocks,
+            List<FlowSeed> flows,
+            List<AuxSeed> aux,
+            double stepMinutes,
+            IntegratorKind integratorKind,
+            Map<String, Double> onSinkDeltas,
+            Map<String, Double> onStateTransitionDeltas,
+            Map<String, Double> defaultParams,
+            double adaptiveRelTol,
+            double adaptiveAbsTol,
+            double adaptiveMinStepMinutes
     ) {
         this.stocks = List.copyOf(Objects.requireNonNull(stocks, "stocks"));
         this.flows = List.copyOf(Objects.requireNonNull(flows, "flows"));
@@ -61,9 +111,17 @@ public final class CompiledSystemDynamics {
         this.onSinkDeltas = onSinkDeltas == null || onSinkDeltas.isEmpty()
                 ? Map.of()
                 : Map.copyOf(onSinkDeltas);
+        this.onStateTransitionDeltas = onStateTransitionDeltas == null || onStateTransitionDeltas.isEmpty()
+                ? Map.of()
+                : Map.copyOf(onStateTransitionDeltas);
         this.defaultParams = defaultParams == null || defaultParams.isEmpty()
                 ? Map.of()
                 : Map.copyOf(defaultParams);
+        this.adaptiveRelTol = Double.isFinite(adaptiveRelTol) && adaptiveRelTol > 0.0 ? adaptiveRelTol : 1e-6;
+        this.adaptiveAbsTol = Double.isFinite(adaptiveAbsTol) && adaptiveAbsTol >= 0.0 ? adaptiveAbsTol : 1e-9;
+        this.adaptiveMinStepMinutes = Double.isFinite(adaptiveMinStepMinutes) && adaptiveMinStepMinutes > 0.0
+                ? adaptiveMinStepMinutes
+                : stepMinutes / 1024.0;
     }
 
     public double stepMinutes() {
@@ -78,8 +136,16 @@ public final class CompiledSystemDynamics {
         return onSinkDeltas;
     }
 
+    public Map<String, Double> onStateTransitionDeltas() {
+        return onStateTransitionDeltas;
+    }
+
     public boolean hasOnSinkCoupling() {
         return !onSinkDeltas.isEmpty();
+    }
+
+    public boolean hasOnStateTransitionCoupling() {
+        return !onStateTransitionDeltas.isEmpty();
     }
 
     /** Fresh mutable stock-flow model for one replication using compiled default params. */
@@ -121,6 +187,8 @@ public final class CompiledSystemDynamics {
         return switch (integratorKind) {
             case EULER -> new EulerIntegrator(stepMinutes);
             case RK4 -> new Rk4Integrator(stepMinutes);
+            case ADAPTIVE_RK4 -> new AdaptiveRk4Integrator(
+                    stepMinutes, adaptiveMinStepMinutes, adaptiveRelTol, adaptiveAbsTol);
         };
     }
 
@@ -132,8 +200,10 @@ public final class CompiledSystemDynamics {
         return switch (s) {
             case "euler" -> IntegratorKind.EULER;
             case "rk4", "runge-kutta", "runge_kutta" -> IntegratorKind.RK4;
+            case "adaptive-rk4", "adaptive_rk4", "adaptive", "rk4-adaptive", "rk4_adaptive" ->
+                    IntegratorKind.ADAPTIVE_RK4;
             default -> throw new IllegalArgumentException(
-                    "unknown systemDynamics.integrator '" + raw + "' (use euler|rk4)");
+                    "unknown systemDynamics.integrator '" + raw + "' (use euler|rk4|adaptive-rk4)");
         };
     }
 
@@ -148,16 +218,19 @@ public final class CompiledSystemDynamics {
 
     public record AuxSeed(String id, ToDoubleFunction<SdModel> formula) {}
 
-    /** Build onSink deltas map from a JSON object (stockId → number). */
+    /** Build stock-delta map from a JSON object (stockId → number). */
     public static Map<String, Double> parseDeltas(Object raw) {
+        return parseDeltas(raw, "systemDynamics.desCoupling deltas");
+    }
+
+    public static Map<String, Double> parseDeltas(Object raw, String label) {
         if (!(raw instanceof Map<?, ?> m) || m.isEmpty()) {
             return Map.of();
         }
         Map<String, Double> out = new LinkedHashMap<>();
         for (var e : m.entrySet()) {
             if (!(e.getValue() instanceof Number n)) {
-                throw new IllegalArgumentException(
-                        "systemDynamics.desCoupling.onSink values must be numbers");
+                throw new IllegalArgumentException(label + " values must be numbers");
             }
             out.put(String.valueOf(e.getKey()), n.doubleValue());
         }

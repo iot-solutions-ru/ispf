@@ -1640,6 +1640,7 @@ public final class Replication {
         ctx.statecharts.put(entity.id(), rt);
         if (rt.stepSpontaneous()) {
             ctx.stats.increment("statechart.transitions");
+            applyStateTransitionSdCoupling(ctx, now);
         }
         entity.set("statechart", chartId);
         entity.set("statechart.state", rt.currentState());
@@ -1661,12 +1662,32 @@ public final class Replication {
             if (!type.isBlank() && !"null".equals(type)) {
                 if (rt.onMessage(SimMessage.of(type))) {
                     ctx.stats.increment("statechart.transitions");
+                    applyStateTransitionSdCoupling(ctx, now);
                 }
             }
         } else if (rt.stepSpontaneous()) {
             ctx.stats.increment("statechart.transitions");
+            applyStateTransitionSdCoupling(ctx, now);
         }
         entity.set("statechart.state", rt.currentState());
+    }
+
+    /**
+     * When {@code desCoupling.onStateTransition} is set, apply stock deltas through the hybrid
+     * bridge after a successful ABM/statechart transition. SD time must already match {@code now}
+     * (Replication integrates before handling DES events that deliver messages).
+     */
+    private void applyStateTransitionSdCoupling(Ctx ctx, long now) {
+        if (ctx.sdBridge == null || ctx.sdSpec == null || !ctx.sdSpec.hasOnStateTransitionCoupling()) {
+            return;
+        }
+        double simTime = now / model.ticksPerMinute();
+        // Ensure continuous state is current if attach/spontaneous fires before the DES integrate gate.
+        if (ctx.sdIntegrator != null && ctx.sdModel != null
+                && Double.compare(ctx.sdModel.timeMinutes(), simTime) != 0) {
+            ctx.sdIntegrator.integrateTo(ctx.sdModel, simTime);
+        }
+        ctx.sdBridge.onDesEvent(simTime, "stateTransition", ctx.sdSpec.onStateTransitionDeltas());
     }
 
     private boolean evaluateStatechartGuard(String guard, Entity entity, Ctx ctx) {

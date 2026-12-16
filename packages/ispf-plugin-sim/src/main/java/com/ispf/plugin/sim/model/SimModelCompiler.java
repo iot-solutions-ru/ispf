@@ -535,12 +535,24 @@ public final class SimModelCompiler {
         }
 
         Map<String, Double> onSink = Map.of();
+        Map<String, Double> onStateTransition = Map.of();
         Object coupling = sd.get("desCoupling");
         if (coupling instanceof Map<?, ?>) {
-            onSink = CompiledSystemDynamics.parseDeltas(map(coupling).get("onSink"));
+            Map<String, Object> c = map(coupling);
+            onSink = CompiledSystemDynamics.parseDeltas(c.get("onSink"), "desCoupling.onSink");
+            onStateTransition = CompiledSystemDynamics.parseDeltas(
+                    c.get("onStateTransition"), "desCoupling.onStateTransition");
         }
 
-        return new CompiledSystemDynamics(stocks, flows, aux, step, kind, onSink, defaultParams);
+        double relTol = sd.get("adaptiveRelTol") instanceof Number n ? n.doubleValue() : 1e-6;
+        double absTol = sd.get("adaptiveAbsTol") instanceof Number n ? n.doubleValue() : 1e-9;
+        double minStep = sd.get("adaptiveMinStepMinutes") instanceof Number n
+                ? n.doubleValue()
+                : Double.NaN;
+
+        return new CompiledSystemDynamics(
+                stocks, flows, aux, step, kind, onSink, onStateTransition, defaultParams,
+                relTol, absTol, minStep);
     }
 
     private static String nullableId(Object raw) {

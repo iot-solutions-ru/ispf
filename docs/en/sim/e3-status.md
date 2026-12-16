@@ -26,6 +26,10 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | **Console UI** | No experiment wizard; API/library first. |
 | **Cross-node CRN guarantees** | CRN is deterministic per replication index in-process; cluster-wide stream alignment is unproven. |
 
+## Harness (opt-in, no SLA)
+
+`tools/sim/e3-scaling-harness.sh` runs FIXED MC with private thread pools (1/2/4/…) and prints wall-time speedup vs sequential. **Not** a 32-core SSP efficiency claim; not part of `pr-fast`.
+
 ## Related docs
 
 - E1: `docs/en/sim/e1-acceptance-status.md`

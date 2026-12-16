@@ -4,6 +4,7 @@ import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.plugin.sim.experiment.CalibrationApi;
+import com.ispf.plugin.sim.sd.SdCalibration;
 import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
@@ -302,6 +303,33 @@ public class SimController {
     }
 
     /**
+     * Optional thin façade for E6 SD trajectory LSQ calibration ({@code SdCalibration}).
+     * Distinct from distribution MLE {@link #calibration}. Auth required; write ACL when {@code modelPath} set.
+     * Body: {@code series[{t,y}]}, optional {@code params}, {@code initialLevel}, {@code stepMinutes}.
+     */
+    @PostMapping("/experiments/sd-calibration")
+    public Map<String, Object> sdCalibration(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        Object rawPath = body != null ? body.get("modelPath") : null;
+        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
+            String canonical = canonicalPath(modelPath, authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireWrite(canonical, authentication);
+        } else if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+        try {
+            return SdCalibration.submit(body != null ? body : Map.of());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
+    /**
      * Map a live-state snapshot through a twin mapping document.
      * Body: {@code mapping}, {@code snapshot}; optional {@code modelPath} for ACL.
      */
@@ -320,7 +348,8 @@ public class SimController {
 
     /**
      * Run a rolling-horizon schedule (per-window duration + optional warm-start).
-     * Body: {@code plan}; {@code modelPath} OR {@code document}; optional mapping/snapshot, {@code warmStart}.
+     * Body: {@code plan}; {@code modelPath} OR {@code document}; optional mapping/snapshot,
+     * {@code warmStart}, {@code preferLive} / {@code warmStartCollision} (CARRY_WINS|LIVE_WINS).
      */
     @PostMapping("/twin/rolling-horizon")
     public Map<String, Object> twinRollingHorizon(

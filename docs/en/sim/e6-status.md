@@ -1,38 +1,39 @@
 # ISPF Sim E6 — system dynamics status (honest)
 
-E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, algebraic aux, fixed-step Euler **and RK4**, sim-model `systemDynamics` compilation onto `CompiledSimModel`, and **Replication** hybrid integration via `HybridSdBridge`. **Not production-calibrated.**
+E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plugin.sim.sd.*`): stocks, flows, algebraic aux, fixed-step Euler / RK4, **adaptive RK4** (step-doubling), sim-model `systemDynamics` compilation onto `CompiledSimModel`, and **Replication** hybrid integration via `HybridSdBridge` (Sink + ABM statechart). **Not production-calibrated.**
 
 ## Implemented
 
 | Area | What ships |
 |------|------------|
-| **Schema** | Optional root `systemDynamics` in `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, `desCoupling.onSink`). Pure SD may omit `flow[]`. |
+| **Schema** | Optional root `systemDynamics` in `sim-model-v1` (`stocks`, `flows`, `aux`, `stepMinutes`, `integrator`, optional adaptive tols, `desCoupling.onSink` / `onStateTransition`). Pure SD may omit `flow[]`. |
 | **Compiler** | `SimModelCompiler` → `CompiledSystemDynamics` on `CompiledSimModel`; `newSdModel(params)` / `newModel(params)` builds a fresh mutable `SdModel` with that run's effective parameters. |
 | **Stocks & flows** | `Stock`, `Flow`, `SdModel` — net rates, mass sum, ordered `stocksSnapshot()`. Non-finite levels/rates rejected; **no non-negative clamp**. |
 | **Aux** | Algebraic `Aux` (declaration order; validator rejects forward refs / cycles); formulas: number / `const` / `proportional` / `linear` / CEL over stocks + **per-run** params. |
-| **Integrators** | `SdIntegrator`: `EulerIntegrator` and `Rk4Integrator` (fixed step, truncated last step). |
-| **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas through `HybridSdBridge.RecordingStub`. After the loop (unless cancelled): integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
-| **Example** | `examples/sim-sd/` — hybrid + pure SD; `SimSdCompileTest`. |
-| **Tests** | Conservation, growth/decay, RK4 vs Euler, hybrid stub, schema compile/run, validation. |
+| **Integrators** | `SdIntegrator`: `EulerIntegrator`, `Rk4Integrator` (fixed step), `AdaptiveRk4Integrator` (step-doubling; `stepMinutes` = max step). |
+| **Replication** | Before each DES event: `integrateTo(now/ticksPerMinute)`. On Sink: optional `onSink` deltas. On statechart transition: optional `onStateTransition` deltas via `HybridSdBridge`. After the loop (unless cancelled): integrate to horizon (pure SD). KPIs `sd.<stockId>`, `entityStats.sd.stocks`. |
+| **ABM auto-coupling** | `desCoupling.onStateTransition` → `HybridSdBridge.onDesEvent(..., "stateTransition", …)` from `Replication` attach/deliver paths. |
+| **SD calibration** | `SdCalibration` — trajectory LSQ / coordinate golden-section fit of SD params to a reference stock series. **Distinct** from E3 `CalibrationApi` (distribution MLE). Optional REST: `POST /api/v1/sim/experiments/sd-calibration`. |
+| **Example** | `examples/sim-sd/` — hybrid + pure SD; `SimSdCompileTest`, `SimSdAbmCouplingTest`. |
+| **Tests** | Conservation, growth/decay, RK4 vs Euler, adaptive vs fixed RK4 on smooth ODE, hybrid Sink + statechart coupling, schema compile/run, `SdCalibrationTest`. |
 
 ## Hybrid contract (Replication)
 
 1. Compile `systemDynamics` → `CompiledSystemDynamics`.
 2. Each replication: `newModel(effectiveParams)` + `newIntegrator()` + `HybridSdBridge.RecordingStub`.
 3. On DES event at tick `now`: `integrator.integrateTo(sd, now / ticksPerMinute)` **before** handling the event.
-4. On Sink dispose: if `desCoupling.onSink` is set, `bridge.onDesEvent(simTime, "sink", deltas)` (requires step 3 so times match).
-5. After the calendar drains (skipped when cancelled): `integrateTo(horizonMinutes)` so models with no DES events still advance.
+4. On Sink dispose: if `desCoupling.onSink` is set, `bridge.onDesEvent(simTime, "sink", deltas)`.
+5. On ABM/statechart transition: if `desCoupling.onStateTransition` is set, `bridge.onDesEvent(simTime, "stateTransition", deltas)`.
+6. After the calendar drains (skipped when cancelled): `integrateTo(horizonMinutes)` so models with no DES events still advance.
 
 ## Not claimed / not done
 
 | Topic | Honesty |
 |-------|---------|
 | **Product requirement** | E6 is **optional**; teams may skip SD entirely. |
-| **Calibration** | No reference models, parameter fitting, or industry validation — library math + DES wiring only. |
-| **ABM coupling** | Statechart/agent runtimes do not invoke the bridge unless an integrator wires them. |
-| **Stiffness / adaptive step** | No adaptive step, implicit solvers, or DAE support. |
+| **Industry calibration** | `SdCalibration` is lab LSQ on synthetic/reference series — not certified plant models. |
+| **Stiffness / DAE** | Adaptive RK4 is explicit step-doubling only; no implicit / DAE solvers. |
 | **Non-negative stocks** | Levels may go negative under large steps or oversized outflows; callers clamp if needed. |
-| **REST / AI tools** | No new API routes or agent tools for SD. |
 | **JaamSim** | Not used. |
 
 ## Related
@@ -48,10 +49,12 @@ E6 adds an **optional** system-dynamics path in `ispf-plugin-sim` (`com.ispf.plu
 SdModel model = new SdModel(
     List.of(new Stock("P", 100.0)),
     List.of(new Flow("growth", null, "P", m -> 0.1 * m.level("P"))));
-SdIntegrator integrator = new Rk4Integrator(0.05);
+SdIntegrator integrator = new AdaptiveRk4Integrator(0.5);
 integrator.integrateTo(model, 20.0);
 
 HybridSdBridge bridge = new HybridSdBridge.RecordingStub(model);
 integrator.integrateTo(model, 10.0);
-bridge.onDesEvent(10.0, "shipment", Map.of("P", -3.0));
+bridge.onDesEvent(10.0, "stateTransition", Map.of("P", -1.0));
+
+SdCalibration.CalibrationResult fit = SdCalibration.fit(request); // trajectory LSQ
 ```

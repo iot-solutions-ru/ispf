@@ -258,4 +258,81 @@ class RollingHorizonPlanTest {
         WarmStartState merged = carry.mergeOverlay(Map.of(), Map.of("yard", 999.0));
         assertThat(merged.initState()).containsEntry("yard", 100.0);
     }
+
+    @Test
+    void carryWinsIsDefaultCollisionMode() throws Exception {
+        CompiledSimModel model = compileWarmYardModel();
+        RollingHorizonPlan plan = twoWindowsPlan();
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, true, WarmStartCollisionMode.CARRY_WINS);
+        List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
+                plan,
+                idx -> new LiveStateMapper.LiveStateRunInputs(
+                        Map.of(),
+                        Map.of("yard", idx == 0 ? 100.0 : 999.0)
+                ),
+                new AtomicBoolean(false)
+        );
+        Number w1Tons = (Number) runs.get(1).results().entityStats().get("store.yard.tons");
+        assertThat(w1Tons.doubleValue()).isEqualTo(100.0);
+        assertThat(runner.collisionMode()).isEqualTo(WarmStartCollisionMode.CARRY_WINS);
+    }
+
+    @Test
+    void liveWinsCollisionModeLetsSnapshotOverrideCarry() throws Exception {
+        CompiledSimModel model = compileWarmYardModel();
+        RollingHorizonPlan plan = twoWindowsPlan();
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, true, WarmStartCollisionMode.LIVE_WINS);
+        List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
+                plan,
+                idx -> new LiveStateMapper.LiveStateRunInputs(
+                        Map.of(),
+                        Map.of("yard", idx == 0 ? 100.0 : 777.0)
+                ),
+                new AtomicBoolean(false)
+        );
+        Number w1Tons = (Number) runs.get(1).results().entityStats().get("store.yard.tons");
+        assertThat(w1Tons.doubleValue()).isEqualTo(777.0);
+        assertThat(runner.collisionMode()).isEqualTo(WarmStartCollisionMode.LIVE_WINS);
+
+        WarmStartState carry = new WarmStartState(Map.of("yard", 100.0), Map.of());
+        WarmStartState liveWins = carry.mergeOverlay(Map.of(), Map.of("yard", 777.0), WarmStartCollisionMode.LIVE_WINS);
+        WarmStartState carryWins = carry.mergeOverlay(Map.of(), Map.of("yard", 777.0), WarmStartCollisionMode.CARRY_WINS);
+        assertThat(liveWins.initState()).containsEntry("yard", 777.0);
+        assertThat(carryWins.initState()).containsEntry("yard", 100.0);
+        assertThat(WarmStartCollisionMode.fromPreferLive(true)).isEqualTo(WarmStartCollisionMode.LIVE_WINS);
+        assertThat(WarmStartCollisionMode.parse("LIVE_WINS")).isEqualTo(WarmStartCollisionMode.LIVE_WINS);
+    }
+
+    private static CompiledSimModel compileWarmYardModel() throws Exception {
+        Map<String, Object> doc = MAPPER.readValue("""
+                {
+                  "format": "sim-model-v1",
+                  "id": "rh-warm-collision",
+                  "version": "0.0.1",
+                  "time": { "unit": "min", "horizon": "60m", "warmup": "0m" },
+                  "resources": [ { "id": "cranes", "capacity": 1 } ],
+                  "distributions": [
+                    { "id": "arr", "type": "exponential", "mean": 100 },
+                    { "id": "svc", "type": "exponential", "mean": 1 }
+                  ],
+                  "init": { "map": [ { "target": "yard.tons", "value": 100 } ] },
+                  "flow": [
+                    { "id": "src", "block": "Source", "agent": "Truck", "interarrival": "dist.arr", "next": "store" },
+                    { "id": "store", "block": "Store", "storeId": "yard", "capacityTons": 5000, "next": "svc" },
+                    { "id": "svc", "block": "Service", "seize": "cranes", "delay": "dist.svc", "next": "sink" },
+                    { "id": "sink", "block": "Sink" }
+                  ],
+                  "outputs": { "kpi": ["departures"] }
+                }
+                """, new tools.jackson.core.type.TypeReference<>() {
+        });
+        return new SimModelCompiler().compile(doc);
+    }
+
+    private static RollingHorizonPlan twoWindowsPlan() {
+        return new RollingHorizonPlan(7L, 1L, List.of(
+                new RollingHorizonWindow(0, 5),
+                new RollingHorizonWindow(5, 5)
+        ));
+    }
 }

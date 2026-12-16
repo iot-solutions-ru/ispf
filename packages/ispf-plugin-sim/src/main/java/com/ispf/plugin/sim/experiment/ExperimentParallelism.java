@@ -55,4 +55,25 @@ public final class ExperimentParallelism {
     public static int parallelism() {
         return PARALLELISM;
     }
+
+    /**
+     * Creates a <em>private</em> fixed pool for harness / lab timing (caller must shut down).
+     * Does not replace the process-wide {@link #pool()}. Threads capped at {@link #MAX_PARALLELISM}.
+     */
+    public static ExecutorService newPool(int threads) {
+        int n = Math.max(1, Math.min(MAX_PARALLELISM, threads));
+        return new ThreadPoolExecutor(
+                n,
+                n,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread t = new Thread(runnable, "sim-experiment-harness-" + THREAD_SEQ.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+    }
 }

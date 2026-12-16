@@ -18,10 +18,10 @@ import java.util.Objects;
  *       {@code integrator.integrateTo(sdModel, simTime)} so continuous state is current.</li>
  *   <li>On Sink disposal, if {@code desCoupling.onSink} is configured, calls
  *       {@link #onDesEvent} with kind {@code "sink"} (requires time match from step 2).</li>
+ *   <li>On ABM/statechart transition, if {@code desCoupling.onStateTransition} is configured,
+ *       calls {@link #onDesEvent} with kind {@code "stateTransition"}.</li>
  *   <li>After the DES loop, integrates to the horizon so pure-SD (no events) still advances.</li>
  * </ol>
- *
- * <p>ABM/statecharts do not call the bridge unless an integrator wires them explicitly.
  *
  * <p>{@link RecordingStub} requires {@code simTimeMinutes == model.timeMinutes()} and
  * validates every delta key before mutating any stock.

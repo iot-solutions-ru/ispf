@@ -6,6 +6,7 @@ import com.ispf.plugin.sim.twin.LiveStateMapper;
 import com.ispf.plugin.sim.twin.LiveStateSnapshot;
 import com.ispf.plugin.sim.twin.RollingHorizonPlan;
 import com.ispf.plugin.sim.twin.RollingHorizonRunner;
+import com.ispf.plugin.sim.twin.WarmStartCollisionMode;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareResult;
 import com.ispf.plugin.sim.twin.mes.PlanFactCompareSpec;
 import com.ispf.plugin.sim.twin.mes.PlanFactKpiComparator;
@@ -67,13 +68,14 @@ public class SimTwinService {
         Map<String, Object> planDoc = requireMap(body, "plan");
         RollingHorizonPlan plan = RollingHorizonPlan.fromDocument(planDoc);
         boolean warmStart = body.get("warmStart") instanceof Boolean b ? b : true;
+        WarmStartCollisionMode collisionMode = resolveCollisionMode(body);
         LiveStateMapper.LiveStateRunInputs sharedInputs = null;
         if (body.get("mapping") instanceof Map<?, ?> && body.get("snapshot") instanceof Map<?, ?>) {
             LiveStateConnector connector = LiveStateConnector.fromMappingDocument((Map<String, Object>) body.get("mapping"));
             sharedInputs = connector.connect((Map<String, Object>) body.get("snapshot"));
         }
         LiveStateMapper.LiveStateRunInputs fixed = sharedInputs;
-        RollingHorizonRunner runner = new RollingHorizonRunner(model, warmStart);
+        RollingHorizonRunner runner = new RollingHorizonRunner(model, warmStart, collisionMode);
         AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
         List<RollingHorizonRunner.WindowRunResult> runs = runner.run(
                 plan,
@@ -88,10 +90,32 @@ public class SimTwinService {
         out.put("modelId", model.id());
         out.put("modelSha256", model.modelSha256());
         out.put("warmStart", warmStart);
+        out.put("preferLive", collisionMode == WarmStartCollisionMode.LIVE_WINS);
+        out.put("warmStartCollision", collisionMode.name());
         out.put("windowCount", windows.size());
         out.put("windows", windows);
         out.put("cancelled", effectiveCancel.get());
         return out;
+    }
+
+    /**
+     * {@code warmStartCollision} (CARRY_WINS|LIVE_WINS) wins when set; else {@code preferLive}
+     * boolean; default {@link WarmStartCollisionMode#CARRY_WINS}.
+     */
+    static WarmStartCollisionMode resolveCollisionMode(Map<String, Object> body) {
+        if (body == null) {
+            return WarmStartCollisionMode.CARRY_WINS;
+        }
+        if (body.containsKey("warmStartCollision") && body.get("warmStartCollision") != null) {
+            return WarmStartCollisionMode.parse(body.get("warmStartCollision"));
+        }
+        if (body.get("preferLive") instanceof Boolean preferLive) {
+            return WarmStartCollisionMode.fromPreferLive(preferLive);
+        }
+        if (body.get("preferLive") != null) {
+            return WarmStartCollisionMode.parse(body.get("preferLive"));
+        }
+        return WarmStartCollisionMode.CARRY_WINS;
     }
 
     @SuppressWarnings("unchecked")

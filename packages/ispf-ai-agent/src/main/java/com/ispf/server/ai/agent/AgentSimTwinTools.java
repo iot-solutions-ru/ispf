@@ -82,7 +82,8 @@ final class AgentSimTwinTools {
             @Override
             public String description() {
                 return "Run a rolling-horizon schedule (per-window duration + warm-start). "
-                        + "Args: plan (object); modelPath OR document; optional mapping+snapshot, warmStart. "
+                        + "Args: plan (object); modelPath OR document; optional mapping+snapshot, warmStart, "
+                        + "preferLive (bool) or warmStartCollision (CARRY_WINS|LIVE_WINS; default CARRY_WINS). "
                         + "Write ACL when modelPath is set. Plan caps: max 48 windows / 10080 total minutes.";
             }
 

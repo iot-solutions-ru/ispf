@@ -18,21 +18,35 @@ import java.util.function.IntFunction;
  * seed the next window's {@code initState}/{@code params}.
  * <p>
  * Model time still restarts at 0 each window (no calendar wall-clock sync). When both
- * warm-start carry and live-state inputs are present, live fills missing keys and
- * warm-start wins on collisions (so a repeated snapshot cannot wipe carried stores).
+ * warm-start carry and live-state inputs are present, collision resolution follows
+ * {@link WarmStartCollisionMode} (default {@link WarmStartCollisionMode#CARRY_WINS}).
  */
 public final class RollingHorizonRunner {
 
     private final CompiledSimModel model;
     private final boolean warmStart;
+    private final WarmStartCollisionMode collisionMode;
 
     public RollingHorizonRunner(CompiledSimModel model) {
         this(model, true);
     }
 
     public RollingHorizonRunner(CompiledSimModel model, boolean warmStart) {
+        this(model, warmStart, WarmStartCollisionMode.CARRY_WINS);
+    }
+
+    public RollingHorizonRunner(
+            CompiledSimModel model,
+            boolean warmStart,
+            WarmStartCollisionMode collisionMode
+    ) {
         this.model = model;
         this.warmStart = warmStart;
+        this.collisionMode = collisionMode != null ? collisionMode : WarmStartCollisionMode.CARRY_WINS;
+    }
+
+    public WarmStartCollisionMode collisionMode() {
+        return collisionMode;
     }
 
     /**
@@ -62,8 +76,7 @@ public final class RollingHorizonRunner {
             Map<String, Double> params;
             Map<String, Object> init;
             if (usedCarry) {
-                // Carry wins on collisions so a repeated live snapshot cannot wipe stores.
-                WarmStartState merged = carry.mergeOverlay(liveParams, liveInit);
+                WarmStartState merged = carry.mergeOverlay(liveParams, liveInit, collisionMode);
                 params = merged.params();
                 init = merged.initState();
             } else {

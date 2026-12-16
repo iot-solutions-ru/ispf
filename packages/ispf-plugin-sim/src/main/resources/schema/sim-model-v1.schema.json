@@ -120,7 +120,30 @@
         "stepMinutes": { "type": "number", "exclusiveMinimum": 0 },
         "integrator": {
           "type": "string",
-          "enum": ["euler", "rk4", "runge-kutta", "runge_kutta"]
+          "enum": [
+            "euler",
+            "rk4",
+            "runge-kutta",
+            "runge_kutta",
+            "adaptive-rk4",
+            "adaptive_rk4",
+            "adaptive"
+          ]
+        },
+        "adaptiveRelTol": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Relative tolerance for adaptive-rk4 (default 1e-6)."
+        },
+        "adaptiveAbsTol": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Absolute tolerance for adaptive-rk4 (default 1e-9)."
+        },
+        "adaptiveMinStepMinutes": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Minimum step for adaptive-rk4 (default stepMinutes/1024)."
         },
         "stocks": {
           "type": "array",
@@ -169,6 +192,11 @@
             "onSink": {
               "type": "object",
               "description": "Stock id → level delta applied via HybridSdBridge when an entity reaches Sink.",
+              "additionalProperties": { "type": "number" }
+            },
+            "onStateTransition": {
+              "type": "object",
+              "description": "Stock id → level delta applied via HybridSdBridge on each ABM/statechart transition.",
               "additionalProperties": { "type": "number" }
             }
           }
