@@ -42,6 +42,18 @@ class TierRoutingVariableHistoryQueryStoreTest {
     }
 
     @Test
+    void combinesBoundaryBeforeLimitingBuckets() {
+        Instant ts = Instant.now().minus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        Duration width = Duration.ofHours(1);
+        when(hotStore.aggregateBuckets(any(), any(), any(), any(), any(), eq(width), eq(1)))
+                .thenReturn(List.of(new VariableHistoryService.VariableHistoryBucket(ts, 10d, 10d, 10d, 1)));
+        when(warmStore.aggregateBuckets(any(), any(), any(), any(), any(), eq(width), eq(1)))
+                .thenReturn(List.of(new VariableHistoryService.VariableHistoryBucket(ts, 20d, 19d, 21d, 3)));
+        assertThat(router.aggregateBuckets("p", "v", "value", ts.minusSeconds(3600), ts.plusSeconds(7200), width, 1))
+                .containsExactly(new VariableHistoryService.VariableHistoryBucket(ts, 17.5, 10d, 21d, 4));
+    }
+
+    @Test
     void routesRecentRangeToHotStoreOnly() {
         Instant now = Instant.now();
         Instant from = now.minus(2, ChronoUnit.DAYS);
@@ -89,18 +101,6 @@ class TierRoutingVariableHistoryQueryStoreTest {
         assertThat(result).hasSize(2);
         assertThat(result.getFirst().value()).isEqualTo(1.0);
         assertThat(result.get(1).value()).isEqualTo(2.0);
-    }
-
-    @Test
-    void combinesBoundaryBeforeLimitingBuckets() {
-        Instant ts = Instant.now().minus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
-        Duration width = Duration.ofHours(1);
-        when(hotStore.aggregateBuckets(any(), any(), any(), any(), any(), eq(width), eq(1)))
-                .thenReturn(List.of(new VariableHistoryService.VariableHistoryBucket(ts, 10d, 10d, 10d, 1)));
-        when(warmStore.aggregateBuckets(any(), any(), any(), any(), any(), eq(width), eq(1)))
-                .thenReturn(List.of(new VariableHistoryService.VariableHistoryBucket(ts, 20d, 19d, 21d, 3)));
-        assertThat(router.aggregateBuckets("p", "v", "value", ts.minusSeconds(3600), ts.plusSeconds(7200), width, 1))
-                .containsExactly(new VariableHistoryService.VariableHistoryBucket(ts, 17.5, 10d, 21d, 4));
     }
 
     @Test
