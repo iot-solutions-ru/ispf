@@ -25,9 +25,10 @@ class HistoricalSourceTest {
                 "defaults", Map.of("tons", 70.0, "kind", "gondola")
         )));
         List<Map<String, Object>> arrivals = new ArrayList<>();
+        // Deliberately unsorted: attrs must follow original row index after time-sort.
+        arrivals.add(Map.of("t", 90, "kind", "gondola"));
         arrivals.add(Map.of("t", 10, "tons", 65, "kind", "hopper"));
         arrivals.add(Map.of("t", 40, "tons", 80));
-        arrivals.add(Map.of("t", 90, "kind", "gondola"));
         List<Map<String, Object>> flow = new ArrayList<>();
         Map<String, Object> src = new LinkedHashMap<>();
         src.put("id", "src");

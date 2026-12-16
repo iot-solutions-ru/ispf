@@ -100,12 +100,13 @@ public final class Replication {
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
             if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
-                List<Long> table = arrivalTableTicks(b);
+                List<HistArrival> table = arrivalTable(b);
                 if (table != null && !table.isEmpty()) {
                     scheduleHistoricalArrivals(ctx, b, table);
-                } else {
+                } else if (table == null) {
                     scheduleNextArrival(ctx, b, now);
                 }
+                // empty historical table ⇒ no arrivals (intentional)
             }
         }
 
@@ -176,7 +177,7 @@ public final class Replication {
     }
 
     private void scheduleNextArrival(Ctx ctx, CompiledSimModel.BlockDef source, long now) {
-        if (arrivalTableTicks(source) != null) {
+        if (arrivalTable(source) != null) {
             return; // historical table is scheduled once up front
         }
         RandomGenerator r = ctx.rng.stream(source.id());
@@ -190,14 +191,15 @@ public final class Replication {
                 : (source.raw().get("interarrival") instanceof Number n
                         ? n.doubleValue()
                         : ctx.params.getOrDefault("arrivalMeanMin", 1.0));
-        // Schedule/Enter may gate arrivals on a calendar (shift / laycan window).
+        // Schedule/Enter/Source may gate arrivals on a calendar (shift / laycan window).
         if (("Schedule".equals(source.type()) || "Enter".equals(source.type()) || "Source".equals(source.type()))
                 && source.untilCalendar() != null) {
             ShiftCalendar cal = model.calendars().get(source.untilCalendar());
             if (cal != null && !cal.isOpen(now)) {
                 long retry = now + Math.max(1L, (long) model.ticksPerMinute());
                 if (retry <= model.horizonTicks()) {
-                    ctx.calendar.schedule(retry, EventKinds.ARRIVAL, model.indexOf(source.id()));
+                    // arg1=-1 marks a calendar wake (must not create an entity).
+                    ctx.calendar.schedule(retry, EventKinds.ARRIVAL, model.indexOf(source.id()), -1, 0L);
                 }
                 return;
             }
@@ -212,9 +214,11 @@ public final class Replication {
         }
     }
 
-    /** Historical / table Source: absolute arrival minutes (or ticks) listed on the block. */
-    @SuppressWarnings("unchecked")
-    private List<Long> arrivalTableTicks(CompiledSimModel.BlockDef source) {
+    /**
+     * Historical / table Source: absolute arrival minutes listed on the block.
+     * Preserves original row indices so attrs stay aligned after sorting by time.
+     */
+    private List<HistArrival> arrivalTable(CompiledSimModel.BlockDef source) {
         Object mode = source.raw().get("mode");
         Object table = source.raw().get("arrivals");
         if (table == null) {
@@ -226,8 +230,9 @@ public final class Replication {
         if (!(table instanceof List<?> rows) || rows.isEmpty()) {
             return List.of();
         }
-        List<Long> ticks = new ArrayList<>(rows.size());
-        for (Object row : rows) {
+        List<HistArrival> out = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            Object row = rows.get(i);
             double minutes;
             if (row instanceof Number n) {
                 minutes = n.doubleValue();
@@ -246,30 +251,50 @@ public final class Replication {
             } else {
                 continue;
             }
-            ticks.add(Math.max(0L, Math.round(minutes * model.ticksPerMinute())));
+            out.add(new HistArrival(Math.max(0L, Math.round(minutes * model.ticksPerMinute())), i));
         }
-        ticks.sort(Long::compareTo);
-        return ticks;
+        out.sort(java.util.Comparator.comparingLong(HistArrival::tick));
+        return out;
     }
 
-    private void scheduleHistoricalArrivals(Ctx ctx, CompiledSimModel.BlockDef source, List<Long> ticks) {
+    private void scheduleHistoricalArrivals(Ctx ctx, CompiledSimModel.BlockDef source, List<HistArrival> rows) {
         Integer idx = model.indexOf(source.id());
         if (idx == null) {
             return;
         }
-        for (int i = 0; i < ticks.size(); i++) {
-            long tick = ticks.get(i);
-            if (tick > model.horizonTicks()) {
-                break;
+        int scheduled = 0;
+        for (HistArrival ha : rows) {
+            if (ha.tick() > model.horizonTicks()) {
+                continue;
             }
-            // arg2 carries the table index for deterministic attrs if provided later.
-            ctx.calendar.schedule(tick, EventKinds.ARRIVAL, idx, i, tick);
+            // arg1 = original table row index (attrs); arg2 = tick echo.
+            ctx.calendar.schedule(ha.tick(), EventKinds.ARRIVAL, idx, ha.rowIndex(), ha.tick());
+            scheduled++;
         }
-        ctx.stats.add("historical.arrivals." + source.id(), ticks.size());
+        ctx.stats.add("historical.arrivals." + source.id(), scheduled);
     }
 
     private void onArrival(EventCalendar.Event ev, Ctx ctx, long now) {
         CompiledSimModel.BlockDef source = model.blocks().get(ev.arg0);
+        // Calendar wake probes (arg1 == -1) must not create entities while the window is closed.
+        if (ev.arg1 < 0
+                || (("Schedule".equals(source.type()) || "Enter".equals(source.type()) || "Source".equals(source.type()))
+                && source.untilCalendar() != null
+                && arrivalTable(source) == null)) {
+            ShiftCalendar cal = source.untilCalendar() != null ? model.calendars().get(source.untilCalendar()) : null;
+            if (cal != null && !cal.isOpen(now)) {
+                long retry = now + Math.max(1L, (long) model.ticksPerMinute());
+                if (retry <= model.horizonTicks()) {
+                    ctx.calendar.schedule(retry, EventKinds.ARRIVAL, model.indexOf(source.id()), -1, 0L);
+                }
+                return;
+            }
+            if (ev.arg1 < 0) {
+                // Window just opened — schedule a real stochastic arrival from here.
+                scheduleNextArrival(ctx, source, now);
+                return;
+            }
+        }
         String agent = source.agentType() != null ? source.agentType() : "Entity";
         Entity entity = ctx.entities.create(agent, now);
         Map<String, Object> defaults = model.agentDefaults().get(agent);
@@ -283,7 +308,7 @@ public final class Replication {
         if (entity.get("tons") == null) {
             entity.set("tons", ctx.params.getOrDefault("defaultTons", 70.0));
         }
-        // Apply optional per-row attrs from historical arrival table.
+        // Apply optional per-row attrs from historical arrival table (original row index in arg1).
         Object table = source.raw().get("arrivals");
         if (table == null) {
             table = source.raw().get("arrivalTable");
@@ -301,10 +326,13 @@ public final class Replication {
         ctx.stats.increment("arrivals." + agent);
         ctx.stats.increment("arrivals");
         recordZone(ctx.zoneTrace, now, entity, zoneOf(source), "create");
-        if (arrivalTableTicks(source) == null) {
+        if (arrivalTable(source) == null) {
             scheduleNextArrival(ctx, source, now);
         }
         enter(source.next() != null ? source.next() : nextLinear(source.id()), entity, ctx, now);
+    }
+
+    private record HistArrival(long tick, int rowIndex) {
     }
 
     private void enter(String blockId, Entity entity, Ctx ctx, long now) {
@@ -560,12 +588,8 @@ public final class Replication {
                     enter(next, entity, ctx, now);
                     return;
                 }
-                if (out instanceof Boolean b && !b) {
-                    // Explicit false: hold entity at Custom (no advance) — used as soft gate.
-                    entity.set("waitingBlock", block.id());
-                    entity.set("waitingKind", "custom");
-                    return;
-                }
+                // Boolean false (or non-block results) fall through to normal next routing —
+                // soft-hold without a wake path would stall the entity for the whole horizon.
             } catch (Exception ignored) {
                 // fall through to normal routing
             }
@@ -784,7 +808,7 @@ public final class Replication {
                 if (granted != null) {
                     resumeReleasedWaiters(granted.release(units, now), grantedResource, ctx, now);
                 }
-                pool.enqueue(units, waiter.id());
+                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx));
                 waiter.set("waitingBlock", wb.id());
                 waiter.set("waitingKind", kind);
                 return;

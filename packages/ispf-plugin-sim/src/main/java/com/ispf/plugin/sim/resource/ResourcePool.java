@@ -117,15 +117,23 @@ public final class ResourcePool {
         available = Math.min(capacity, available + units);
         seizedNow = Math.max(0, seizedNow - units);
         List<Started> started = new ArrayList<>();
+        // Drain + requeue so a large head-of-line request cannot starve smaller waiters forever.
+        if (waiters.isEmpty()) {
+            return started;
+        }
+        List<Waiter> pending = new ArrayList<>(waiters.size());
         while (!waiters.isEmpty()) {
-            Waiter w = waiters.peek();
-            if (available < w.units) {
-                break;
+            pending.add(waiters.poll());
+        }
+        pending.sort(Comparator.comparingInt((Waiter w) -> -w.priority).thenComparingLong(w -> w.seq));
+        for (Waiter w : pending) {
+            if (available >= w.units) {
+                available -= w.units;
+                seizedNow += w.units;
+                started.add(new Started(w.entityId, w.units));
+            } else {
+                waiters.add(w);
             }
-            waiters.poll();
-            available -= w.units;
-            seizedNow += w.units;
-            started.add(new Started(w.entityId, w.units));
         }
         return started;
     }
