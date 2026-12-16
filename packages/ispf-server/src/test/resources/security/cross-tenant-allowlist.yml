@@ -494,6 +494,9 @@ rest:
   - key: PUT /api/v1/sim/runs/{runId}/inspect
     kind: unseeded
     reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/experiments/{experimentId}
+    kind: unseeded
+    reason: Sim experiment ids are server-generated UUIDs; probed with a random id.
 
   # --- no tenant-B fixture for the identifier -------------------------------------------------------
   - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}
