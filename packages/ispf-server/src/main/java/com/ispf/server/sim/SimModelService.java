@@ -107,10 +107,16 @@ public class SimModelService {
 
     @Transactional
     public String createModel(String name, String displayName, Map<String, Object> document) {
+        return createModel(SIM_MODELS_ROOT, name, displayName, document);
+    }
+
+    @Transactional
+    public String createModel(String parentPath, String name, String displayName, Map<String, Object> document) {
         validateModelName(name);
-        String path = SIM_MODELS_ROOT + "." + name;
+        String parent = parentPath != null && !parentPath.isBlank() ? parentPath : SIM_MODELS_ROOT;
+        String path = objectManager.tree().resolveChildPath(parent, name);
         if (objectManager.tree().findByPath(path).isEmpty()) {
-            objectManager.create(SIM_MODELS_ROOT, name, ObjectType.SIM_MODEL,
+            objectManager.create(parent, name, ObjectType.SIM_MODEL,
                     displayName != null ? displayName : name, "", "sim-model-v1");
         }
         ensureSimModelStructure(path);

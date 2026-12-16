@@ -29,6 +29,13 @@ public final class SimStatistics {
 
     public long eventsProcessed() { return eventsProcessed; }
 
+    /** Drop KPI samples (used when crossing warmup). Event count is preserved. */
+    public void clearSamples() {
+        observations.clear();
+        timeWeighted.clear();
+        counters.clear();
+    }
+
     public Map<String, Object> snapshot(long now) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eventsProcessed", eventsProcessed);

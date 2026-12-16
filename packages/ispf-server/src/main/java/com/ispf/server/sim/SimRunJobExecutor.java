@@ -26,6 +26,19 @@ public class SimRunJobExecutor {
         long seed = ((Number) job.payload().getOrDefault("seed", 1L)).longValue();
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
         AtomicBoolean cancel = new AtomicBoolean(false);
+
+        // Honour cancel requested before the engine starts (QUEUED → cancel without running).
+        if (jobService.isCancelRequested(job.jobId())) {
+            jobService.cancelJob(job.jobId(), "cancelled by request");
+            experimentService.completeRun(runId, job.jobId(), null, "cancelled");
+            experimentService.publishHubProgress(modelPath, 0, "cancelled");
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("status", "CANCELLED");
+            out.put("runId", runId.toString());
+            return out;
+        }
+
+        experimentService.markRunRunning(runId, job.jobId());
         experimentService.publishHubProgress(modelPath, 1, "running");
         jobService.updateProgress(job.jobId(), 1, "running");
         jobService.heartbeat(job.jobId());
@@ -38,11 +51,15 @@ public class SimRunJobExecutor {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (jobService.isCancelRequested(job.jobId())) {
-                    cancel.set(true);
-                    return;
+                try {
+                    if (jobService.isCancelRequested(job.jobId())) {
+                        cancel.set(true);
+                        return;
+                    }
+                    jobService.heartbeat(job.jobId());
+                } catch (Exception ignored) {
+                    // Do not kill the replication if heartbeat/cancel check fails transiently.
                 }
-                jobService.heartbeat(job.jobId());
             }
         }, "sim-job-watchdog-" + job.jobId());
         watchdog.setDaemon(true);

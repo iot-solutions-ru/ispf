@@ -118,7 +118,35 @@ public class SimExperimentService {
 
     public SimResults runInline(String modelPath, Map<String, Double> params, long seed, AtomicBoolean cancel) {
         CompiledSimModel compiled = modelService.compilePath(modelPath);
+        // init.map is compiled into the model; callers may still pass run-time overrides via a future API.
         return compiled.run(seed, params, Map.of(), cancel);
+    }
+
+    @Transactional
+    public void markRunRunning(UUID runId, UUID jobId) {
+        Instant now = Instant.now();
+        jdbcTemplate.update(
+                """
+                        UPDATE sim_runs
+                        SET status = ?, started_at = COALESCE(started_at, ?), job_id = COALESCE(?, job_id)
+                        WHERE run_id = ? AND status IN (?, ?)
+                        """,
+                "RUNNING",
+                Timestamp.from(now),
+                jobId,
+                runId,
+                "QUEUED",
+                "RUNNING"
+        );
+        jdbcTemplate.update(
+                """
+                        UPDATE sim_experiments SET status = ?, updated_at = ?
+                        WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
+                        """,
+                "RUNNING",
+                Timestamp.from(now),
+                runId
+        );
     }
 
     @Transactional

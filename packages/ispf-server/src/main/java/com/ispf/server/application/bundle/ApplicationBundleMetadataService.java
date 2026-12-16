@@ -138,7 +138,12 @@ public class ApplicationBundleMetadataService {
         if (model.document() == null || model.document().isEmpty()) {
             throw new IllegalArgumentException("simModels[].document is required for " + model.name());
         }
-        String path = service.createModel(model.name(), model.displayName(), model.document());
+        String path = service.createModel(
+                model.parentPath(),
+                model.name(),
+                model.displayName(),
+                model.document()
+        );
         return objectManager.tree().findByPath(path).isPresent() ? DeployOutcome.APPLIED : DeployOutcome.UPDATED;
     }
 

@@ -16,7 +16,9 @@ public final class SimNetwork {
         this.id = id;
     }
 
-    public String id() { return id; }
+    public String id() {
+        return id;
+    }
 
     public void addNode(String nodeId, double x, double y) {
         nodes.put(nodeId, new Node(nodeId, x, y));
@@ -26,28 +28,53 @@ public final class SimNetwork {
         segments.put(segId, new Segment(segId, from, to, lengthM, speedMps, capacity));
     }
 
-    public Segment segment(String id) { return segments.get(id); }
-    public Node node(String id) { return nodes.get(id); }
+    public Segment segment(String id) {
+        return segments.get(id);
+    }
+
+    public Node node(String id) {
+        return nodes.get(id);
+    }
+
+    /** Fresh copy with zero occupancy for a new replication. */
+    public SimNetwork copyFresh() {
+        SimNetwork copy = new SimNetwork(id);
+        for (Node n : nodes.values()) {
+            copy.addNode(n.id, n.x, n.y);
+        }
+        for (Segment s : segments.values()) {
+            copy.addSegment(s.id, s.from, s.to, s.lengthM, s.speedMps, s.capacity);
+        }
+        return copy;
+    }
 
     public List<String> shortestPath(String from, String to) {
-        // Dijkstra on nodes via segments
+        record Entry(String node, double dist) {
+        }
         Map<String, Double> dist = new HashMap<>();
         Map<String, String> prevSeg = new HashMap<>();
         Map<String, String> prevNode = new HashMap<>();
-        PriorityQueue<String> pq = new PriorityQueue<>((a, b) -> Double.compare(dist.getOrDefault(a, 1e300), dist.getOrDefault(b, 1e300)));
+        PriorityQueue<Entry> pq = new PriorityQueue<>((a, b) -> Double.compare(a.dist, b.dist));
         dist.put(from, 0.0);
-        pq.add(from);
+        pq.add(new Entry(from, 0.0));
         while (!pq.isEmpty()) {
-            String u = pq.poll();
-            if (u.equals(to)) break;
+            Entry cur = pq.poll();
+            if (cur.dist > dist.getOrDefault(cur.node, 1e300)) {
+                continue; // stale
+            }
+            if (cur.node.equals(to)) {
+                break;
+            }
             for (Segment s : segments.values()) {
-                if (!s.from.equals(u)) continue;
-                double nd = dist.get(u) + s.lengthM;
+                if (!s.from.equals(cur.node)) {
+                    continue;
+                }
+                double nd = cur.dist + s.lengthM;
                 if (nd < dist.getOrDefault(s.to, 1e300)) {
                     dist.put(s.to, nd);
                     prevSeg.put(s.to, s.id);
-                    prevNode.put(s.to, u);
-                    pq.add(s.to);
+                    prevNode.put(s.to, cur.node);
+                    pq.add(new Entry(s.to, nd));
                 }
             }
         }
@@ -58,7 +85,9 @@ public final class SimNetwork {
         String cur = to;
         while (!cur.equals(from)) {
             String seg = prevSeg.get(cur);
-            if (seg == null) return List.of();
+            if (seg == null) {
+                return List.of();
+            }
             pathSegs.add(0, seg);
             cur = prevNode.get(cur);
         }
@@ -67,7 +96,9 @@ public final class SimNetwork {
 
     public long travelTicks(String segId, double tickPerSecond) {
         Segment s = segments.get(segId);
-        if (s == null || s.speedMps <= 0) return 1;
+        if (s == null || s.speedMps <= 0) {
+            return 1;
+        }
         double seconds = s.lengthM / s.speedMps;
         return Math.max(1L, Math.round(seconds * tickPerSecond));
     }
@@ -75,7 +106,12 @@ public final class SimNetwork {
     public static final class Node {
         public final String id;
         public final double x, y;
-        public Node(String id, double x, double y) { this.id = id; this.x = x; this.y = y; }
+
+        public Node(String id, double x, double y) {
+            this.id = id;
+            this.x = x;
+            this.y = y;
+        }
     }
 
     public static final class Segment {
@@ -83,15 +119,26 @@ public final class SimNetwork {
         public final double lengthM, speedMps;
         public final int capacity;
         public int occupancy;
+
         public Segment(String id, String from, String to, double lengthM, double speedMps, int capacity) {
-            this.id = id; this.from = from; this.to = to;
-            this.lengthM = lengthM; this.speedMps = speedMps; this.capacity = Math.max(1, capacity);
+            this.id = id;
+            this.from = from;
+            this.to = to;
+            this.lengthM = lengthM;
+            this.speedMps = speedMps;
+            this.capacity = Math.max(1, capacity);
         }
+
         public boolean tryEnter() {
-            if (occupancy >= capacity) return false;
+            if (occupancy >= capacity) {
+                return false;
+            }
             occupancy++;
             return true;
         }
-        public void leave() { occupancy = Math.max(0, occupancy - 1); }
+
+        public void leave() {
+            occupancy = Math.max(0, occupancy - 1);
+        }
     }
 }

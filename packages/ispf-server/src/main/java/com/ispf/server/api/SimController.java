@@ -46,8 +46,11 @@ public class SimController {
             @RequestBody CreateModelRequest request,
             Authentication authentication
     ) {
-        objectAccessService.requireWrite(SimModelService.SIM_MODELS_ROOT, authentication);
-        String path = modelService.createModel(request.name(), request.displayName(), request.document());
+        String parent = request.parentPath() != null && !request.parentPath().isBlank()
+                ? request.parentPath()
+                : SimModelService.SIM_MODELS_ROOT;
+        objectAccessService.requireWrite(parent, authentication);
+        String path = modelService.createModel(parent, request.name(), request.displayName(), request.document());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", path);
         return out;
@@ -152,7 +155,12 @@ public class SimController {
         objectAccessService.requireRead(modelPath, authentication);
     }
 
-    public record CreateModelRequest(String name, String displayName, Map<String, Object> document) {
+    public record CreateModelRequest(
+            String name,
+            String displayName,
+            String parentPath,
+            Map<String, Object> document
+    ) {
     }
 
     public record CompileRequest(String path, Map<String, Object> document) {

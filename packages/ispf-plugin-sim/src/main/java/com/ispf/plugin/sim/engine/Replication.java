@@ -46,10 +46,13 @@ public final class Replication {
         Map<String, ResourcePool> pools = new HashMap<>();
         for (var e : model.resourceCapacities().entrySet()) {
             int cap = e.getValue();
-            if (effective.containsKey(e.getKey() + "Count")) {
+            String paramName = model.resourceCapacityParams().get(e.getKey());
+            if (paramName != null && effective.containsKey(paramName)) {
+                cap = effective.get(paramName).intValue();
+            } else if (effective.containsKey(e.getKey() + "Count")) {
                 cap = effective.get(e.getKey() + "Count").intValue();
             }
-            pools.put(e.getKey(), new ResourcePool(e.getKey(), cap));
+            pools.put(e.getKey(), new ResourcePool(e.getKey(), Math.max(0, cap)));
         }
 
         Map<String, Double> storeTons = new HashMap<>();
@@ -63,6 +66,12 @@ public final class Replication {
             }
             blockQueues.put(b.id(), new ArrayDeque<>());
         }
+        // Compiled init.map first, then caller override (run-time initState wins).
+        for (var e : model.initStoreTons().entrySet()) {
+            if (storeTons.containsKey(e.getKey())) {
+                storeTons.put(e.getKey(), e.getValue());
+            }
+        }
         if (initState != null) {
             for (var e : initState.entrySet()) {
                 if (e.getValue() instanceof Number n && storeTons.containsKey(e.getKey())) {
@@ -71,8 +80,12 @@ public final class Replication {
             }
         }
 
-        Map<String, SimNetwork> networks = new HashMap<>(model.networks());
+        Map<String, SimNetwork> networks = new HashMap<>();
+        for (var e : model.networks().entrySet()) {
+            networks.put(e.getKey(), e.getValue().copyFresh());
+        }
         long now = 0L;
+        boolean warmupCleared = model.warmupTicks() <= 0;
         EventCalendar.Event ev = new EventCalendar.Event();
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
@@ -89,6 +102,10 @@ public final class Replication {
                 break;
             }
             now = ev.tick;
+            if (!warmupCleared && now >= model.warmupTicks()) {
+                stats.clearSamples();
+                warmupCleared = true;
+            }
             stats.event();
             for (ResourcePool p : pools.values()) {
                 p.advanceTime(now);
@@ -175,7 +192,11 @@ public final class Replication {
             Map<String, Double> storeCap, Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
             List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
     ) {
-        if (blockId == null || entity == null || entity.isDisposed()) {
+        if (entity == null || entity.isDisposed()) {
+            return;
+        }
+        if (blockId == null) {
+            entities.dispose(entity);
             return;
         }
         Integer idx = model.indexOf(blockId);
@@ -216,8 +237,15 @@ public final class Replication {
                             entity.id(), idx, 0L);
                     return;
                 }
-                calendar.schedule(now + Math.max(1L, delayTicks(block, rng, params)), EventKinds.END_DELAY,
-                        entity.id(), idx, 0L);
+                // Open gate with no configured delay: pass through (do not invent exponential delay).
+                boolean hasDelay = block.delayDist() != null || block.delayConstantMinutes() > 0;
+                if (!hasDelay) {
+                    enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
+                            storeCap, blockQueues, networks, zoneTrace, params, now);
+                } else {
+                    calendar.schedule(now + Math.max(1L, delayTicks(block, rng, params)), EventKinds.END_DELAY,
+                            entity.id(), idx, 0L);
+                }
             }
             case "Service" -> beginService(block, entity, idx, pools, calendar, rng, params, now);
             case "Seize" -> {
@@ -265,7 +293,7 @@ public final class Replication {
                 enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
                         storeCap, blockQueues, networks, zoneTrace, params, now);
             }
-            case "MoveTo", "Transporter" -> startMove(block, entity, idx, calendar, networks, now);
+            case "MoveTo", "Transporter" -> startMove(block, entity, idx, calendar, networks, pools, now);
             case "TimeMeasureStart" -> {
                 entity.setMeasureStartTick(now);
                 entity.setMeasureName(block.id());
@@ -343,6 +371,8 @@ public final class Replication {
             waiter.set("waitingKind", null);
             if ("service".equals(kind) || "Service".equals(wb.type())) {
                 calendar.schedule(now + delayTicks(wb, rng, params), EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            } else if ("move".equals(kind) || "MoveTo".equals(wb.type()) || "Transporter".equals(wb.type())) {
+                startMove(wb, waiter, wIdx, calendar, networks, pools, now);
             } else {
                 enter(resolveNext(wb, waiter, rng), waiter, calendar, entities, rng, stats, pools, storeTons, storeCap,
                         blockQueues, networks, zoneTrace, params, now);
@@ -352,8 +382,23 @@ public final class Replication {
 
     private void startMove(
             CompiledSimModel.BlockDef block, Entity entity, int idx, EventCalendar calendar,
-            Map<String, SimNetwork> networks, long now
+            Map<String, SimNetwork> networks, Map<String, ResourcePool> pools, long now
     ) {
+        // Transporter / MoveTo may seize a resource (tractor, loco) for the whole move.
+        if (block.seizeResource() != null && entity.get("seizedResource") == null) {
+            ResourcePool pool = pools.get(block.seizeResource());
+            int units = Math.max(1, block.seizeUnits());
+            if (pool != null && !pool.trySeizeOrEnqueue(units, entity.id())) {
+                entity.set("waitingBlock", block.id());
+                entity.set("waitingKind", "move");
+                entity.set("waitingBlockIdx", idx);
+                return;
+            }
+            if (pool != null) {
+                entity.set("seizedResource", block.seizeResource());
+                entity.set("seizedUnits", units);
+            }
+        }
         SimNetwork net = networks.get(block.networkId());
         if (net == null) {
             calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.MOVE_ARRIVE, entity.id(),
@@ -421,6 +466,14 @@ public final class Replication {
             advanceSegment(block, entity, ev.arg1, calendar, net, now);
             return;
         }
+        entity.set("movePath", null);
+        entity.set("movePathIdx", 0);
+        entity.set("currentSegment", null);
+        // Release transporter resource seized for this move.
+        if ("Transporter".equals(block.type()) || "MoveTo".equals(block.type())) {
+            releaseEntityResource(entity, pools, now, calendar, entities, rng, stats, storeTons, storeCap, blockQueues,
+                    networks, zoneTrace, params);
+        }
         enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons, storeCap,
                 blockQueues, networks, zoneTrace, params, now);
     }
@@ -456,6 +509,15 @@ public final class Replication {
             return;
         }
         CompiledSimModel.BlockDef block = model.blocks().get(ev.arg1);
+        // Resume in-progress MoveTo/Transporter without recomputing the path (occupancy wait).
+        if (entity.get("movePath") != null
+                && ("MoveTo".equals(block.type()) || "Transporter".equals(block.type()))) {
+            SimNetwork net = networks.get(block.networkId());
+            if (net != null) {
+                advanceSegment(block, entity, ev.arg1, calendar, net, now);
+                return;
+            }
+        }
         enter(block.id(), entity, calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
                 zoneTrace, params, now);
     }

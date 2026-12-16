@@ -95,6 +95,7 @@ public final class SimModelCompiler {
         }
 
         Map<String, Integer> resourceCapacities = new LinkedHashMap<>();
+        Map<String, String> resourceCapacityParams = new LinkedHashMap<>();
         Object resourcesObj = doc.get("resources");
         if (resourcesObj instanceof List<?> list) {
             for (Object r : list) {
@@ -106,6 +107,7 @@ public final class SimModelCompiler {
                     cap = n.intValue();
                 } else if (capacity instanceof String s && s.startsWith("param.")) {
                     String pn = s.substring("param.".length());
+                    resourceCapacityParams.put(rid, pn);
                     cap = defaultParams.getOrDefault(pn, 1.0).intValue();
                 }
                 resourceCapacities.put(rid, cap);
@@ -282,11 +284,30 @@ public final class SimModelCompiler {
         }
 
         Map<String, Object> outputs = map(doc.get("outputs"));
-        String sha = sha256(id + "|" + version + "|" + blocks.size() + "|" + horizonTicks);
+
+        Map<String, Double> initStoreTons = new LinkedHashMap<>();
+        Map<String, Object> init = map(doc.get("init"));
+        Object initMap = init.get("map");
+        if (initMap instanceof List<?> rows) {
+            for (Object row : rows) {
+                Map<String, Object> m = map(row);
+                String target = m.get("target") != null ? String.valueOf(m.get("target")) : "";
+                if (target.endsWith(".tons") && m.get("value") instanceof Number n) {
+                    String storeId = target.substring(0, target.length() - ".tons".length());
+                    initStoreTons.put(storeId, n.doubleValue());
+                } else if (!target.isBlank() && m.get("value") instanceof Number n) {
+                    initStoreTons.put(target, n.doubleValue());
+                }
+            }
+        }
+
+        // Document hash over canonical JSON of the validated document (not just id/version/size).
+        String sha = sha256(canonicalJson(doc));
 
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
-                distributions, resourceCapacities, calendars, networks, defaultParams, outputs
+                distributions, resourceCapacities, resourceCapacityParams, calendars, networks,
+                defaultParams, initStoreTons, outputs
         );
     }
 
@@ -333,5 +354,57 @@ public final class SimModelCompiler {
         } catch (Exception ex) {
             return "unknown";
         }
+    }
+
+    /** Deterministic JSON for model fingerprinting (sorted object keys). */
+    @SuppressWarnings("unchecked")
+    static String canonicalJson(Object value) {
+        StringBuilder sb = new StringBuilder();
+        appendCanonical(sb, value);
+        return sb.toString();
+    }
+
+    private static void appendCanonical(StringBuilder sb, Object value) {
+        if (value == null) {
+            sb.append("null");
+        } else if (value instanceof Boolean || value instanceof Number) {
+            sb.append(value);
+        } else if (value instanceof String s) {
+            sb.append('"').append(escapeJson(s)).append('"');
+        } else if (value instanceof Map<?, ?> m) {
+            sb.append('{');
+            boolean first = true;
+            List<String> keys = new ArrayList<>();
+            for (Object k : m.keySet()) {
+                keys.add(String.valueOf(k));
+            }
+            keys.sort(String::compareTo);
+            for (String k : keys) {
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                sb.append('"').append(escapeJson(k)).append('"').append(':');
+                appendCanonical(sb, m.get(k));
+            }
+            sb.append('}');
+        } else if (value instanceof List<?> list) {
+            sb.append('[');
+            boolean first = true;
+            for (Object item : list) {
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                appendCanonical(sb, item);
+            }
+            sb.append(']');
+        } else {
+            sb.append('"').append(escapeJson(String.valueOf(value))).append('"');
+        }
+    }
+
+    private static String escapeJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

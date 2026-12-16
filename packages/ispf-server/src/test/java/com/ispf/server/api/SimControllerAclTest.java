@@ -62,7 +62,7 @@ class SimControllerAclTest {
     void createModelRequiresWriteOnSimModelsRoot() {
         denyWrite(SimModelService.SIM_MODELS_ROOT);
         assertForbidden(() -> controller.createModel(
-                new SimController.CreateModelRequest("x", "X", Map.of()), operator));
+                new SimController.CreateModelRequest("x", "X", null, Map.of()), operator));
         verify(modelService, never()).createModel(any(), any(), any());
     }
 

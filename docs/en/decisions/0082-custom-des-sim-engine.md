@@ -19,8 +19,10 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 5. **AuthZ:** reuse `ObjectAccessService` + function `invokeRoles`; **no** new `sim-*` platform roles in Э1.
 6. **Storage:** platform tables `sim_*` in PostgreSQL (H2 inherits the PG Flyway pack). ClickHouse is **not** required for Э1.
 7. **Package naming:** distribution code lives in `com.ispf.plugin.sim.distribution` (not `…sim.dist`) because repository `.gitignore` excludes `dist/` directories.
-8. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly).
-9. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
+8. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly). Streams are **cached** for the life of a replication so successive samples advance one sequence (not re-seeded per call).
+9. **Network state:** each replication clones networks via `SimNetwork.copyFresh()` so segment occupancy never leaks across replications. Dijkstra uses a distance-keyed priority queue (stale entries skipped).
+10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication).
+11. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
 
 ## Consequences
 

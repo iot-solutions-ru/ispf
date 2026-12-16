@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Function;
 
 /**
  * Compiled, immutable simulation model ready for {@link Replication#run}.
@@ -25,11 +24,14 @@ public final class CompiledSimModel {
     private final Map<String, Integer> blockIndex;
     private final Map<String, Distribution> distributions;
     private final Map<String, Integer> resourceCapacities;
+    /** resourceId -> parameter name that overrides capacity at run time (from capacity: "param.X"). */
+    private final Map<String, String> resourceCapacityParams;
     private final Map<String, ShiftCalendar> calendars;
     private final Map<String, SimNetwork> networks;
     private final Map<String, Double> defaultParams;
+    /** Initial store levels compiled from init.map (storeId -> tons). */
+    private final Map<String, Double> initStoreTons;
     private final Map<String, Object> outputs;
-    private final Function<Map<String, Object>, Boolean> delayPredicate;
 
     public CompiledSimModel(
             String id,
@@ -41,9 +43,11 @@ public final class CompiledSimModel {
             List<BlockDef> blocks,
             Map<String, Distribution> distributions,
             Map<String, Integer> resourceCapacities,
+            Map<String, String> resourceCapacityParams,
             Map<String, ShiftCalendar> calendars,
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
+            Map<String, Double> initStoreTons,
             Map<String, Object> outputs
     ) {
         this.id = id;
@@ -60,11 +64,12 @@ public final class CompiledSimModel {
         this.blockIndex = Map.copyOf(idx);
         this.distributions = Map.copyOf(distributions);
         this.resourceCapacities = Map.copyOf(resourceCapacities);
+        this.resourceCapacityParams = resourceCapacityParams == null ? Map.of() : Map.copyOf(resourceCapacityParams);
         this.calendars = Map.copyOf(calendars);
         this.networks = Map.copyOf(networks);
         this.defaultParams = Map.copyOf(defaultParams);
+        this.initStoreTons = initStoreTons == null ? Map.of() : Map.copyOf(initStoreTons);
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
-        this.delayPredicate = null;
     }
 
     public String id() {
@@ -107,6 +112,10 @@ public final class CompiledSimModel {
         return resourceCapacities;
     }
 
+    public Map<String, String> resourceCapacityParams() {
+        return resourceCapacityParams;
+    }
+
     public Map<String, ShiftCalendar> calendars() {
         return calendars;
     }
@@ -117,6 +126,10 @@ public final class CompiledSimModel {
 
     public Map<String, Double> defaultParams() {
         return defaultParams;
+    }
+
+    public Map<String, Double> initStoreTons() {
+        return initStoreTons;
     }
 
     public Map<String, Object> outputs() {
