@@ -114,6 +114,43 @@ class TransporterTrailerCapTest {
     }
 
     @Test
+    void transporterBatchReleasesFollowerSeizeBeforeDispose() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("format", "sim-model-v1");
+        doc.put("id", "trailer-release");
+        doc.put("version", "1.0.0");
+        doc.put("time", Map.of("unit", "min", "horizon", "200m", "tickResolutionMs", 1_000));
+        doc.put("resources", List.of(Map.of("id", "slots", "capacity", 3)));
+        doc.put("networks", Map.of("road", Map.of(
+                "nodes", List.of(Map.of("id", "A", "x", 0, "y", 0), Map.of("id", "B", "x", 40, "y", 0)),
+                "segments", List.of(
+                        Map.of("id", "ab", "from", "A", "to", "B", "lengthM", 40, "speedMps", 20, "capacity", 4)
+                )
+        )));
+        doc.put("distributions", List.of(Map.of("id", "arr", "type", "constant", "value", 1.0)));
+        List<Map<String, Object>> flow = new ArrayList<>();
+        flow.add(Map.of("id", "src", "block", "Source", "agent", "Truck", "interarrival", "dist.arr", "next", "seize"));
+        flow.add(Map.of("id", "seize", "block", "Seize", "seize", List.of("slots"), "next", "haul"));
+        flow.add(Map.of(
+                "id", "haul",
+                "block", "Transporter",
+                "network", "road",
+                "from", "A",
+                "to", "B",
+                "trailerCapacity", 3,
+                "next", "sink"
+        ));
+        flow.add(Map.of("id", "sink", "block", "Sink"));
+        doc.put("flow", flow);
+
+        SimResults r = new SimModelCompiler().compile(doc).run(4L, Map.of(), Map.of(), new AtomicBoolean(false));
+        // If followers leaked slots, util would stick near 1 and departures stall; require progress.
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isGreaterThan(0);
+        double util = r.kpi().getOrDefault("util.slots", 1.0);
+        assertThat(util).as("slots must be released when followers are absorbed").isLessThan(1.0);
+    }
+
+    @Test
     void trailerAttrAboveCapacityIsClamped() {
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("format", "sim-model-v1");

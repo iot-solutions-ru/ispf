@@ -590,6 +590,8 @@ public final class Replication {
         for (Entity e : batch) {
             tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
             if (e != lead) {
+                releaseEntityResource(e, ctx, now);
+                releaseMoveHeld(e, ctx, now);
                 ctx.entities.dispose(e);
             }
         }
@@ -1058,6 +1060,9 @@ public final class Replication {
             for (Entity e : batch) {
                 tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
                 if (e != lead) {
+                    // Followers may still hold Seize / moveHeld units — release before dispose.
+                    releaseEntityResource(e, ctx, now);
+                    releaseMoveHeld(e, ctx, now);
                     ctx.entities.dispose(e);
                 }
             }
