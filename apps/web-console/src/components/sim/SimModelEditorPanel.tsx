@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
 import { SimExperimentWizard } from "./SimExperimentWizard";
 import { SimFlowEditor } from "./SimFlowEditor";
+import { EMPTY_POSE, appendPoseFrame, type PosePlayback } from "./posePlayback";
 
 const TAB_ACCENT = "#2563eb";
 
@@ -108,14 +109,11 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const [inspectEntityId, setInspectEntityId] = useState("");
   const [activeRunId, setActiveRunId] = useState<string>("");
   const [controlStatus, setControlStatus] = useState<Record<string, unknown> | null>(null);
-  const [poseFrames, setPoseFrames] = useState<
-    Array<{ t: number; entities: Array<{ id: number | string; x: number; y: number; type?: string }> }>
-  >([]);
-  const [poseFrameIndex, setPoseFrameIndex] = useState(0);
+  const [posePlayback, setPosePlayback] = useState<PosePlayback>(EMPTY_POSE);
   const [wagonsOnly, setWagonsOnly] = useState(false);
-  /** Hand-off from pose buffer update → index adjust (avoids nested setState / StrictMode double-shift). */
-  const poseIndexAdjustRef = useRef<{ prevLen: number; dropped: number; nextLen: number } | null>(null);
   const pollAbort = useRef<AbortController | null>(null);
+  const poseFrames = posePlayback.frames;
+  const poseFrameIndex = posePlayback.index;
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const viewer3dRef = useRef<HTMLDivElement | null>(null);
   const simCanvasRef = useRef<SimCanvas2D | null>(null);
@@ -309,25 +307,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
               ),
             };
             if (frame.entities.length > 0) {
-              setPoseFrames((prev) => {
-                const appended = prev.length > 0 ? [...prev, frame] : [frame];
-                const dropped = Math.max(0, appended.length - 200);
-                const next = dropped > 0 ? appended.slice(dropped) : appended;
-                poseIndexAdjustRef.current = { prevLen: prev.length, dropped, nextLen: next.length };
-                return next;
-              });
-              setPoseFrameIndex((idx) => {
-                const adj = poseIndexAdjustRef.current;
-                poseIndexAdjustRef.current = null;
-                if (!adj) {
-                  return idx;
-                }
-                // Follow live when on newest; otherwise shift by dropped prefix so scrub stays put.
-                if (idx >= adj.prevLen - 1) {
-                  return adj.nextLen - 1;
-                }
-                return Math.max(0, Math.min(idx - adj.dropped, adj.nextLen - 1));
-              });
+              setPosePlayback((prev) => appendPoseFrame(prev, frame));
             }
           }
         }
@@ -404,8 +384,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     setZonePreview("");
     setZoneRows([]);
     setZoneIndex(0);
-    setPoseFrames([]);
-    setPoseFrameIndex(0);
+    setPosePlayback(EMPTY_POSE);
     setControlStatus(null);
     try {
       const document = JSON.parse(text) as Record<string, unknown>;
@@ -436,8 +415,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         setZoneRows(rows);
         setZoneIndex(0);
         const frames = framesFromEntityStats(parseEntityStats(finalRow));
-        setPoseFrames(frames);
-        setPoseFrameIndex(0);
+        setPosePlayback({ frames, index: 0 });
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
@@ -653,14 +631,21 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
               <button
                 type="button"
                 disabled={poseFrameIndex <= 0}
-                onClick={() => setPoseFrameIndex((i) => Math.max(0, i - 1))}
+                onClick={() =>
+                  setPosePlayback((p) => ({ ...p, index: Math.max(0, p.index - 1) }))
+                }
               >
                 {t("sim.editor.zonePrev")}
               </button>
               <button
                 type="button"
                 disabled={poseFrameIndex >= poseFrames.length - 1}
-                onClick={() => setPoseFrameIndex((i) => Math.min(poseFrames.length - 1, i + 1))}
+                onClick={() =>
+                  setPosePlayback((p) => ({
+                    ...p,
+                    index: Math.min(p.frames.length - 1, p.index + 1),
+                  }))
+                }
               >
                 {t("sim.editor.zoneNext")}
               </button>
