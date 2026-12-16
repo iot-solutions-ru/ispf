@@ -207,11 +207,24 @@ export class SimViewer3D {
       const material = mesh.material;
       if (Array.isArray(material)) {
         for (const m of material) {
+          this.disposeMaterialTextures(m);
           m.dispose();
         }
       } else if (material) {
+        this.disposeMaterialTextures(material);
         material.dispose();
       }
     });
+  }
+
+  /** Release texture maps before material.dispose (glTF often attaches map/normalMap/etc.). */
+  private disposeMaterialTextures(material: THREE.Material): void {
+    const anyMat = material as THREE.Material & Record<string, unknown>;
+    for (const key of Object.keys(anyMat)) {
+      const value = anyMat[key];
+      if (value && typeof value === "object" && "isTexture" in value && (value as { isTexture?: boolean }).isTexture) {
+        (value as THREE.Texture).dispose();
+      }
+    }
   }
 }
