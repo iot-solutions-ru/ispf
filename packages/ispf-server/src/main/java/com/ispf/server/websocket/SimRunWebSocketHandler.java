@@ -2,14 +2,10 @@ package com.ispf.server.websocket;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.ispf.server.security.acl.ObjectAccessService;
-import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
-import com.ispf.server.tenant.TenantScopeService;
-import com.ispf.server.tenant.TenantVirtualRootService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,7 +18,6 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Minimal single-node sim run WebSocket channel ({@code /ws/sim}).
@@ -30,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Primary live control/poses path remains REST {@code GET /api/v1/sim/runs/{id}/control}.
  * This stub authenticates like {@code /ws/objects}, accepts {@code subscribe}/{@code ping},
  * and returns a one-shot in-memory {@link SimRunSessionRegistry} snapshot when a run is active
- * on <em>this</em> node — only after the same model read ACL / tenant scope as REST control.
+ * on <em>this</em> node — only after {@link SimRunAccessGuard#requireReadRun} (same bar as REST).
  * Multi-node affinity is harness/doc only — no cross-replica fan-out.
  */
 @Component
@@ -40,36 +35,20 @@ public class SimRunWebSocketHandler extends TextWebSocketHandler {
 
     private final ObjectMapper objectMapper;
     private final SimRunSessionRegistry sessionRegistry;
-    private final SimExperimentService experimentService;
-    private final ObjectAccessService objectAccessService;
-    private final ConcurrentHashMap<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
-    private TenantScopeService tenantScopeService;
-    private TenantVirtualRootService tenantVirtualRootService;
+    private final SimRunAccessGuard runAccessGuard;
 
     public SimRunWebSocketHandler(
             ObjectMapper objectMapper,
             SimRunSessionRegistry sessionRegistry,
-            SimExperimentService experimentService,
-            ObjectAccessService objectAccessService
+            SimRunAccessGuard runAccessGuard
     ) {
         this.objectMapper = objectMapper;
         this.sessionRegistry = sessionRegistry;
-        this.experimentService = experimentService;
-        this.objectAccessService = objectAccessService;
-    }
-
-    @Autowired(required = false)
-    void setTenantServices(
-            TenantScopeService tenantScopeService,
-            TenantVirtualRootService tenantVirtualRootService
-    ) {
-        this.tenantScopeService = tenantScopeService;
-        this.tenantVirtualRootService = tenantVirtualRootService;
+        this.runAccessGuard = runAccessGuard;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
-        sessions.put(session.getId(), session);
         Map<String, Object> hello = new LinkedHashMap<>();
         hello.put("type", "hello");
         hello.put("channel", "sim");
@@ -133,7 +112,7 @@ public class SimRunWebSocketHandler extends TextWebSocketHandler {
         }
         Authentication authentication = sessionAuthentication(session);
         try {
-            requireReadRun(runId, authentication);
+            runAccessGuard.requireReadRun(runId, authentication);
         } catch (ResponseStatusException ex) {
             sendJson(session, Map.of(
                     "type", "subscribe_ack",
@@ -165,27 +144,6 @@ public class SimRunWebSocketHandler extends TextWebSocketHandler {
         sendJson(session, ack);
     }
 
-    /** Same bar as {@code SimController.getControl}: tenant scope + model READ ACL. */
-    private void requireReadRun(UUID runId, Authentication authentication) {
-        String modelPath = experimentService.modelPathOfRun(runId);
-        String canonical = canonicalPath(modelPath, authentication);
-        requireScope(canonical, authentication);
-        objectAccessService.requireRead(canonical, authentication);
-    }
-
-    private String canonicalPath(String path, Authentication authentication) {
-        if (path == null || tenantVirtualRootService == null) {
-            return path;
-        }
-        return tenantVirtualRootService.toCanonical(path, authentication);
-    }
-
-    private void requireScope(String path, Authentication authentication) {
-        if (tenantScopeService != null && path != null && !path.isBlank()) {
-            tenantScopeService.requirePathInScope(path, authentication);
-        }
-    }
-
     private static Authentication sessionAuthentication(WebSocketSession session) {
         Object raw = session.getAttributes().get(WebSocketAuthHandshakeInterceptor.AUTHENTICATION_ATTRIBUTE);
         return raw instanceof Authentication authentication ? authentication : null;
@@ -193,7 +151,7 @@ public class SimRunWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        sessions.remove(session.getId());
+        // no session registry — one-shot subscribe only
     }
 
     private void sendJson(WebSocketSession session, Map<String, ?> payload) throws IOException {

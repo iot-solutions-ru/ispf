@@ -2,8 +2,7 @@ package com.ispf.server.websocket;
 
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.plugin.sim.engine.RunControl;
-import com.ispf.server.security.acl.ObjectAccessService;
-import com.ispf.server.sim.SimExperimentService;
+import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -29,22 +29,15 @@ import static org.mockito.Mockito.when;
 class SimRunWebSocketHandlerTest {
 
     private SimRunSessionRegistry registry;
-    private SimExperimentService experimentService;
-    private ObjectAccessService objectAccessService;
+    private SimRunAccessGuard runAccessGuard;
     private SimRunWebSocketHandler handler;
     private final List<String> sent = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() {
         registry = new SimRunSessionRegistry();
-        experimentService = mock(SimExperimentService.class);
-        objectAccessService = mock(ObjectAccessService.class);
-        handler = new SimRunWebSocketHandler(
-                new ObjectMapper(),
-                registry,
-                experimentService,
-                objectAccessService
-        );
+        runAccessGuard = mock(SimRunAccessGuard.class);
+        handler = new SimRunWebSocketHandler(new ObjectMapper(), registry, runAccessGuard);
         sent.clear();
     }
 
@@ -79,13 +72,13 @@ class SimRunWebSocketHandlerTest {
     void subscribeReturnsSnapshotAfterReadAcl() throws Exception {
         WebSocketSession session = openSession();
         UUID runId = UUID.randomUUID();
-        when(experimentService.modelPathOfRun(runId)).thenReturn("root.platform.sim.models.demo");
+        doNothing().when(runAccessGuard).requireReadRun(eq(runId), any());
         registry.register(runId, new RunControl());
         sent.clear();
         handler.handleTextMessage(session, new TextMessage(
                 "{\"type\":\"subscribe\",\"runId\":\"" + runId + "\"}"
         ));
-        verify(objectAccessService).requireRead(eq("root.platform.sim.models.demo"), any());
+        verify(runAccessGuard).requireReadRun(eq(runId), any());
         assertThat(sent).hasSize(1);
         assertThat(sent.getFirst()).contains("subscribe_ack");
         assertThat(sent.getFirst()).contains(runId.toString());
@@ -97,9 +90,8 @@ class SimRunWebSocketHandlerTest {
     void subscribeDeniesWithoutReadAcl() throws Exception {
         WebSocketSession session = openSession();
         UUID runId = UUID.randomUUID();
-        when(experimentService.modelPathOfRun(runId)).thenReturn("root.platform.sim.models.secret");
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "denied"))
-                .when(objectAccessService).requireRead(eq("root.platform.sim.models.secret"), any());
+                .when(runAccessGuard).requireReadRun(eq(runId), any());
         registry.register(runId, new RunControl());
         sent.clear();
         handler.handleTextMessage(session, new TextMessage(

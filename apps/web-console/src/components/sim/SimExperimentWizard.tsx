@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../api/httpClient";
-
-type DesignKind = "monte-carlo" | "sensitivity" | "crn-compare" | "optimizer";
+import {
+  buildExperimentEnqueue,
+  parseLevels,
+  parseNumberMap,
+  type DesignKind,
+} from "./experimentRequestBodies";
 
 type Props = {
   modelPath: string;
@@ -15,43 +19,6 @@ type Props = {
 
 const ACCENT = "#2563eb";
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "TRUNCATED"]);
-
-function coerceFiniteNumber(v: unknown, key: string): number {
-  if (typeof v === "number" && Number.isFinite(v)) {
-    return v;
-  }
-  if (typeof v === "string" && v.trim() !== "") {
-    const n = Number(v);
-    if (Number.isFinite(n)) {
-      return n;
-    }
-  }
-  throw new Error(`param "${key}" must be a finite number`);
-}
-
-function parseNumberMap(raw: string): Record<string, number> {
-  const parsed = JSON.parse(raw || "{}") as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("expected JSON object of number params");
-  }
-  const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-    if (v === null || v === undefined) {
-      throw new Error(`param "${k}" must be a finite number (got null)`);
-    }
-    out[k] = coerceFiniteNumber(v, k);
-  }
-  return out;
-}
-
-function parseLevels(raw: string): number[] {
-  return raw
-    .split(/[,;\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter((n) => Number.isFinite(n));
-}
 
 /**
  * E3 experiment wizard: enqueue Monte Carlo / sensitivity / CRN / optimizer via SimController
@@ -145,80 +112,29 @@ export function SimExperimentWizard({ modelPath, documentText, busy, setBusy, on
       if (gen !== pollGeneration.current) {
         return;
       }
-      const baseParams = parseNumberMap(baseParamsJson);
-      let body: Record<string, unknown>;
-      let path: string;
-      if (kind === "monte-carlo") {
-        path = "/api/v1/sim/experiments/monte-carlo";
-        body = {
-          modelPath,
-          baseParams,
-          baseSeed,
-          seedPolicy,
-          stopRule,
-          primaryKpi,
-          ciHalfWidthTarget: ciHalfWidth,
-          minReplications,
-          maxReplications,
-          useParallel,
-        };
-      } else if (kind === "sensitivity") {
-        path = "/api/v1/sim/experiments/sensitivity";
-        const levels = parseLevels(factorLevels);
-        if (!factorName.trim() || levels.length === 0) {
-          throw new Error("factor name and levels required");
-        }
-        body = {
-          modelPath,
-          baseParams,
-          baseSeed,
-          seedPolicy,
-          replicationsPerLevel: repsPerLevel,
-          factors: [{ parameterName: factorName.trim(), levels }],
-          useParallel,
-        };
-      } else if (kind === "crn-compare") {
-        path = "/api/v1/sim/experiments/crn-compare";
-        body = {
-          modelPath,
-          baseParams,
-          paramsA: parseNumberMap(paramsAJson),
-          paramsB: parseNumberMap(paramsBJson),
-          baseSeed,
-          primaryKpi,
-          replications: maxReplications,
-          useParallel,
-        };
-      } else {
-        path = "/api/v1/sim/experiments/optimizer/plan";
-        const levels = parseLevels(factorLevels);
-        body = {
-          modelPath,
-          method: optMethod,
-          sense: optSense,
-          primaryKpi,
-          baseSeed,
-          replicationsPerCandidate: repsPerLevel,
-          useParallel,
-          factors:
-            optMethod === "GRID"
-              ? [{ parameterName: factorName.trim() || "craneCount", levels }]
-              : undefined,
-          continuousBounds:
-            optMethod !== "GRID"
-              ? [
-                  {
-                    parameterName: factorName.trim() || "craneCount",
-                    min: levels[0] ?? 1,
-                    max: levels[levels.length - 1] ?? 10,
-                  },
-                ]
-              : undefined,
-        };
-      }
-      const res = await request<Record<string, unknown>>(path, {
+      const plan = buildExperimentEnqueue({
+        kind,
+        modelPath,
+        baseParams: parseNumberMap(baseParamsJson),
+        baseSeed,
+        primaryKpi,
+        seedPolicy,
+        stopRule,
+        ciHalfWidth,
+        minReplications,
+        maxReplications,
+        useParallel,
+        factorName,
+        factorLevels: parseLevels(factorLevels),
+        repsPerLevel,
+        paramsA: parseNumberMap(paramsAJson),
+        paramsB: parseNumberMap(paramsBJson),
+        optMethod,
+        optSense,
+      });
+      const res = await request<Record<string, unknown>>(plan.path, {
         method: "POST",
-        body: JSON.stringify(body),
+        body: JSON.stringify(plan.body),
       });
       const expId = String(res.experimentId ?? "");
       const jid = String(res.jobId ?? "");

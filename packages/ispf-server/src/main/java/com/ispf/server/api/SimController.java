@@ -7,11 +7,9 @@ import com.ispf.plugin.sim.experiment.CalibrationApi;
 import com.ispf.server.sim.SimExperimentDesignService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
+import com.ispf.server.sim.SimRunAccessGuard;
 import com.ispf.server.sim.SimRunSessionRegistry;
 import com.ispf.server.sim.SimTwinService;
-import com.ispf.server.tenant.TenantScopeService;
-import com.ispf.server.tenant.TenantVirtualRootService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -43,8 +41,7 @@ public class SimController {
     private final SimTwinService twinService;
     private final ObjectAccessService objectAccessService;
     private final SimRunSessionRegistry sessionRegistry;
-    private TenantScopeService tenantScopeService;
-    private TenantVirtualRootService tenantVirtualRootService;
+    private final SimRunAccessGuard runAccessGuard;
 
     public SimController(
             SimModelService modelService,
@@ -52,7 +49,8 @@ public class SimController {
             SimExperimentDesignService experimentDesignService,
             SimTwinService twinService,
             ObjectAccessService objectAccessService,
-            SimRunSessionRegistry sessionRegistry
+            SimRunSessionRegistry sessionRegistry,
+            SimRunAccessGuard runAccessGuard
     ) {
         this.modelService = modelService;
         this.experimentService = experimentService;
@@ -60,15 +58,7 @@ public class SimController {
         this.twinService = twinService;
         this.objectAccessService = objectAccessService;
         this.sessionRegistry = sessionRegistry;
-    }
-
-    @Autowired(required = false)
-    void setTenantServices(
-            TenantScopeService tenantScopeService,
-            TenantVirtualRootService tenantVirtualRootService
-    ) {
-        this.tenantScopeService = tenantScopeService;
-        this.tenantVirtualRootService = tenantVirtualRootService;
+        this.runAccessGuard = runAccessGuard;
     }
 
     @PostMapping("/models")
@@ -94,11 +84,7 @@ public class SimController {
         requireScope(canonical, authentication);
         objectAccessService.requireRead(canonical, authentication);
         Map<String, Object> out = new LinkedHashMap<>();
-        String visible = canonical;
-        if (tenantVirtualRootService != null) {
-            visible = tenantVirtualRootService.toVirtual(canonical, authentication);
-        }
-        out.put("path", visible);
+        out.put("path", runAccessGuard.toVirtualPath(canonical, authentication));
         out.put("document", modelService.getModelDocument(canonical));
         return out;
     }
@@ -471,17 +457,11 @@ public class SimController {
     }
 
     private void requireReadRun(UUID runId, Authentication authentication) {
-        String modelPath = experimentService.modelPathOfRun(runId);
-        String canonical = canonicalPath(modelPath, authentication);
-        requireScope(canonical, authentication);
-        objectAccessService.requireRead(canonical, authentication);
+        runAccessGuard.requireReadRun(runId, authentication);
     }
 
     private void requireWriteRun(UUID runId, Authentication authentication) {
-        String modelPath = experimentService.modelPathOfRun(runId);
-        String canonical = canonicalPath(modelPath, authentication);
-        requireScope(canonical, authentication);
-        objectAccessService.requireWrite(canonical, authentication);
+        runAccessGuard.requireWriteRun(runId, authentication);
     }
 
     /** Stub write endpoints: always require auth; when {@code modelPath} is present, same write ACL. */
@@ -533,16 +513,11 @@ public class SimController {
     }
 
     private String canonicalPath(String path, Authentication authentication) {
-        if (path == null || tenantVirtualRootService == null) {
-            return path;
-        }
-        return tenantVirtualRootService.toCanonical(path, authentication);
+        return runAccessGuard.canonicalPath(path, authentication);
     }
 
     private void requireScope(String path, Authentication authentication) {
-        if (tenantScopeService != null && path != null && !path.isBlank()) {
-            tenantScopeService.requirePathInScope(path, authentication);
-        }
+        runAccessGuard.requireScope(path, authentication);
     }
 
     public record CreateModelRequest(

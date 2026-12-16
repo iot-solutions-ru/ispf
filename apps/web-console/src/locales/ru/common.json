@@ -63,7 +63,7 @@
   "sim.editor.applyInspect": "Inspect",
   "sim.editor.posePlayback": "Воспроизведение поз",
   "sim.editor.controlUpdated": "Управление прогоном обновлено (active={{active}})",
-  "sim.editor.expHint": "Постановка Monte Carlo / OFAT / CRN / оптимизатора через REST SimController; опрос статуса эксперимента до терминального.",
+  "sim.editor.expHint": "Постановка Monte Carlo / OFAT / CRN / оптимизатора через REST SimController; опрос статуса до терминального. Перед постановкой текущий JSON редактора сохраняется по modelPath (как Run / сравнение).",
   "sim.editor.expStepDesign": "Дизайн",
   "sim.editor.expStepMc": "Монте-Карло",
   "sim.editor.expStepSensitivity": "Чувствительность",
