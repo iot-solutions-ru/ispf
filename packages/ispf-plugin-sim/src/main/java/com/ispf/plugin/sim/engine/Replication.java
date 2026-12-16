@@ -714,6 +714,7 @@ public final class Replication {
                 }
                 long seq = pool.enqueue(units, entity.id(), priority);
                 entity.set("waitingSeq", seq);
+                entity.set("waitingPool", res);
                 return false;
             }
             got.add(res);
@@ -746,6 +747,7 @@ public final class Replication {
                 }
                 long seq = pool.enqueue(units, entity.id(), priority);
                 entity.set("waitingSeq", seq);
+                entity.set("waitingPool", res);
                 return false;
             }
             got.add(res);
@@ -877,8 +879,14 @@ public final class Replication {
                 if (granted != null) {
                     resumeReleasedWaiters(granted.release(units, now), grantedResource, ctx, now);
                 }
-                long keepSeq = waiter.get("waitingSeq") instanceof Number n ? n.longValue() : -1L;
-                pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), keepSeq);
+                // seq is per-pool; only reuse when requeueing into the same pool that issued it.
+                String prevPool = waiter.get("waitingPool") != null
+                        ? String.valueOf(waiter.get("waitingPool")) : null;
+                long keepSeq = res.equals(prevPool) && waiter.get("waitingSeq") instanceof Number n
+                        ? n.longValue() : -1L;
+                long seq = pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), keepSeq);
+                waiter.set("waitingSeq", seq);
+                waiter.set("waitingPool", res);
                 waiter.set("waitingBlock", wb.id());
                 waiter.set("waitingKind", kind);
                 return;

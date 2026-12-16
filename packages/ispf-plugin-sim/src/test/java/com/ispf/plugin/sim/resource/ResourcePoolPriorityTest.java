@@ -80,4 +80,26 @@ class ResourcePoolPriorityTest {
         List<ResourcePool.Started> started = pool.release(1, 2L);
         assertThat(started.getFirst().entityId()).isEqualTo(10);
     }
+
+    @Test
+    void foreignPoolSeqMustNotJumpAheadOfLocalWaiters() {
+        ResourcePool a = new ResourcePool("a", 1);
+        ResourcePool b = new ResourcePool("b", 1);
+        assertThat(a.trySeizeImmediate(1)).isTrue();
+        assertThat(b.trySeizeImmediate(1)).isTrue();
+        long seqFromA = a.enqueue(1, 1, 0); // high seq if A has been busy
+        // Force A's counter ahead so a naive cross-pool reuse would jump the queue on B.
+        for (int i = 0; i < 5; i++) {
+            a.enqueue(1, 100 + i, 0);
+        }
+        long foreign = a.enqueue(1, 99, 0);
+        assertThat(foreign).isGreaterThan(seqFromA);
+        b.enqueue(1, 2, 0); // already waiting on B
+        // Correct behavior: do not pass A's seq into B (simulates resumeAfterGranted same-pool check).
+        long onB = b.enqueue(1, 1, 0, -1L);
+        List<ResourcePool.Started> started = b.release(1, 1L);
+        assertThat(started.getFirst().entityId()).isEqualTo(2);
+        assertThat(onB).isGreaterThan(0);
+        assertThat(b.waitingEntityIds()).containsExactly(1);
+    }
 }
