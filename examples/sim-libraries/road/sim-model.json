@@ -1,0 +1,160 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-road-gate-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "6h",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "gateLanes",
+      "type": "int",
+      "default": 2
+    }
+  ],
+  "resources": [
+    {
+      "id": "gates",
+      "kind": "pool",
+      "capacity": "param.gateLanes"
+    }
+  ],
+  "networks": {
+    "siteRoad": {
+      "nodes": [
+        {
+          "id": "gate",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "weigh",
+          "x": 120,
+          "y": 0
+        },
+        {
+          "id": "plant",
+          "x": 280,
+          "y": 0
+        }
+      ],
+      "segments": [
+        {
+          "id": "g2w",
+          "from": "gate",
+          "to": "weigh",
+          "lengthM": 150,
+          "speedMps": 8,
+          "capacity": 3
+        },
+        {
+          "id": "w2p",
+          "from": "weigh",
+          "to": "plant",
+          "lengthM": 200,
+          "speedMps": 10,
+          "capacity": 3
+        }
+      ]
+    }
+  },
+  "distributions": [
+    {
+      "id": "truckIa",
+      "type": "exponential",
+      "mean": 12
+    },
+    {
+      "id": "gateCheck",
+      "type": "triangular",
+      "min": 2,
+      "mode": 4,
+      "max": 8
+    },
+    {
+      "id": "weigh",
+      "type": "uniform",
+      "min": 3,
+      "max": 7
+    }
+  ],
+  "flow": [
+    {
+      "id": "truckSrc",
+      "block": "Source",
+      "agent": "Truck",
+      "interarrival": "dist.truckIa",
+      "zone": "road",
+      "next": "gateSvc"
+    },
+    {
+      "id": "gateSvc",
+      "block": "Service",
+      "seize": [
+        "gates"
+      ],
+      "delay": "dist.gateCheck",
+      "zone": "road",
+      "next": "routePick"
+    },
+    {
+      "id": "routePick",
+      "block": "SelectOutput",
+      "nextCandidates": [
+        "toWeigh",
+        "expressBypass"
+      ],
+      "probabilities": [
+        0.85,
+        0.15
+      ],
+      "zone": "road",
+      "comment": "Template: probabilistic weigh vs express lane"
+    },
+    {
+      "id": "toWeigh",
+      "block": "MoveTo",
+      "network": "siteRoad",
+      "from": "gate",
+      "to": "weigh",
+      "zone": "road",
+      "next": "weighSvc"
+    },
+    {
+      "id": "weighSvc",
+      "block": "Service",
+      "delay": "dist.weigh",
+      "zone": "road",
+      "next": "toPlant"
+    },
+    {
+      "id": "expressBypass",
+      "block": "Delay",
+      "delay": 1,
+      "zone": "road",
+      "next": "toPlant"
+    },
+    {
+      "id": "toPlant",
+      "block": "MoveTo",
+      "network": "siteRoad",
+      "from": "weigh",
+      "to": "plant",
+      "zone": "road",
+      "next": "truckSink"
+    },
+    {
+      "id": "truckSink",
+      "block": "Sink",
+      "zone": "road"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures"
+    ]
+  }
+}
