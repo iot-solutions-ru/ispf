@@ -32,13 +32,16 @@ Twin = **CUSTOM** stamped from **INSTANCE**; solution hub = **SINGLETON**. See [
 | History aggregates | `VariableHistoryService` via SPI | `historyAggregate` binding sources |
 | Object Query / population | `ObjectQueryService` + optional `templateId` | `population[].from` |
 | Jobs | `PlatformJobExecutor` | `SimRunJobExecutor`, `SimExperimentDesignJobExecutor` |
-| Tenant on background work | `ObjectTreeTenantContext.callForOwnerPath` | Every `sim_run` |
+| Tenant on background work | `ObjectTreeTenantContext.callForOwnerPath` | Every `sim_run` / experiment design job |
+| Member ACL (interactive) | `VariableAclRequestContext.callAsMember` | REST `SimController`, agent twin tools |
 | Events | `EventService.fireAutomation` | `runCompleted` / `runFailed` / `forecastDeviation` |
 | UI | Object editor **Simulation** tab + `SIM_MODEL` specialized editor | Console locales en/ru/de/zh |
 | AI | ObjectTreePort-style tools + `sim_bind_preview` | Agent pack |
 | Bundles | `simModels[]` in standard `bundle.json` | Bundle applier |
 
 `SimObjectAccessService` may call `ObjectManager` **inside the SPI implementation** (same pattern as `WorkflowObjectAccessService`). Sim services and the `sim_run` function handler must **not** import `ObjectManager`.
+
+**MEMBER vs SYSTEM (ACL):** Interactive HTTP/agent paths wrap with `callAsMember`, so `requireAuthorized*` / history reads enforce the caller’s variable ACL and never fall back on an empty `SecurityContextHolder`. Platform jobs stay in **SYSTEM** mode (WorkflowObjectAccess precedent): they do **not** re-check member ACL from `SecurityContextHolder`; tenant isolation is `callForOwnerPath(modelPath)`. Job-path writes that must stay visible on the hub (result mirror, progress) use the system write seam; opt-in twin write-back still goes through `SimObjectAccess` under the owner tenant.
 
 ## Live state (tree only)
 
