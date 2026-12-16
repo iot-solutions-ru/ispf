@@ -35,6 +35,13 @@ class SimMemberAclFilterTest {
     }
 
     @Test
+    void doesNotMatchSimulatorPrefixCollision() throws Exception {
+        AtomicBoolean memberInside = new AtomicBoolean(true);
+        filter("/api/v1/simulator", null, memberInside);
+        assertThat(memberInside).isFalse();
+    }
+
+    @Test
     void stripsServletContextPathBeforePrefixMatch() throws Exception {
         AtomicBoolean memberInside = new AtomicBoolean(false);
         filter("/ispf/api/v1/sim/models", "/ispf", memberInside);

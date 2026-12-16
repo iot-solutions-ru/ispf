@@ -29,7 +29,8 @@ public class SimMemberAclFilter extends OncePerRequestFilter {
         if (context != null && !context.isEmpty() && path.startsWith(context)) {
             path = path.substring(context.length());
         }
-        return !path.startsWith(SIM_API_PREFIX);
+        // Exact /api/v1/sim or /api/v1/sim/... — not /api/v1/simulator.
+        return !(path.equals(SIM_API_PREFIX) || path.startsWith(SIM_API_PREFIX + "/"));
     }
 
     @Override
