@@ -66,6 +66,26 @@ class RunControlTest {
   }
 
   @Test
+  void interruptWhilePausedKeepsWaitingUntilResume() throws Exception {
+    RunControl control = new RunControl();
+    AtomicBoolean cancelled = new AtomicBoolean(false);
+    control.setPaused(true);
+    Thread waiter =
+        new Thread(
+            () -> control.awaitBetweenEvents(cancelled),
+            "run-control-interrupt-while-paused");
+    waiter.start();
+    assertThat(awaitAlive(waiter, 5, TimeUnit.SECONDS)).isTrue();
+    waiter.interrupt();
+    Thread.sleep(50);
+    assertThat(waiter.isAlive()).isTrue();
+    assertThat(waiter.isInterrupted()).isFalse();
+    control.setPaused(false);
+    waiter.join(TimeUnit.SECONDS.toMillis(5));
+    assertThat(waiter.isAlive()).isFalse();
+  }
+
+  @Test
   void speedOneWithoutPauseMatchesBaseline() {
     Map<String, Object> doc = delayChainDoc();
     CompiledSimModel model = new SimModelCompiler().compile(doc);

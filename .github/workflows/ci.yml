@@ -251,7 +251,7 @@ jobs:
           npm test
           npm run build
 
-      - name: @ispf/sim-viz unit tests
+      - name: "@ispf/sim-viz unit tests"
         if: needs.changes.outputs.web_console == 'true'
         working-directory: packages/ispf-sim-viz
         run: |

@@ -7,7 +7,7 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 | Area | What ships |
 |------|------------|
 | **Schema** | `sim-model-v1` optional `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + validator allow-list). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` with unit tests (message transition, guard defer, unmatched drop, spontaneous non-consume). |
+| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` with unit tests (message transition, guard defer, unmatched drop, spontaneous non-consume). Deferred mailbox head (type matched, guard failed) blocks later messages until the guard passes — intentional E2 semantics. |
 | **Run controls (engine)** | `RunControl` pause **between** events; cancel exits a paused await; tests assert `resultsHash` unchanged with speed=1 and pause/resume at boundaries. |
 | **@ispf/sim-viz** | Flow round-trip (`fromSimModel` / `toSimModel`, preserves non-string `next` on layout drag), `SimCanvas2D`, `SimViewer3D` stub, vitest. |
 | **Web console** | `SimModelEditorPanel` tabs: JSON / Flow (`SimFlowEditor` + cytoscape) / Run (local pause/speed/inspect stubs; button labels are actions). |

@@ -46,4 +46,17 @@ describe("sim-model flow diagram round-trip", () => {
     const diff = flowStructuralDiff(extractFlowStructure(doc), extractFlowStructure(back));
     expect(isEmptyStructuralDiff(diff)).toBe(true);
   });
+
+  it("skips dangling next and dedupes duplicate edge ids", () => {
+    const doc = {
+      format: "sim-model-v1",
+      id: "edge-safety",
+      flow: [
+        { id: "src", block: "Source", next: ["a", "missing", "a"] },
+        { id: "a", block: "Sink" },
+      ],
+    };
+    const diagram = fromSimModel(doc);
+    expect(diagram.edges).toEqual([{ id: "src->a", source: "src", target: "a" }]);
+  });
 });

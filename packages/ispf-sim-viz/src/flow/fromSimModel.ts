@@ -29,10 +29,20 @@ export function fromSimModel(doc: SimModelFlowSlice): FlowDiagram {
       raw: { ...b },
     };
   });
+  const nodeIds = new Set(nodes.map((n) => n.id));
   const edges: FlowDiagramEdge[] = [];
+  const seenEdgeIds = new Set<string>();
   for (const b of flow) {
     for (const next of nextTargets(b.next)) {
-      edges.push({ id: `${b.id}->${next}`, source: b.id, target: next });
+      if (!nodeIds.has(next)) {
+        continue; // dangling next — skip so cytoscape cy.add cannot throw
+      }
+      const id = `${b.id}->${next}`;
+      if (seenEdgeIds.has(id)) {
+        continue; // duplicate next targets share one edge id
+      }
+      seenEdgeIds.add(id);
+      edges.push({ id, source: b.id, target: next });
     }
   }
   return { nodes, edges, viewport: doc.diagramJson?.viewport };

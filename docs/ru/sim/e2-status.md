@@ -7,7 +7,7 @@
 | Область | Что вошло |
 |---------|-----------|
 | **Схема** | В `sim-model-v1` опциональны `diagramJson`, `statecharts`, `scenarios[]` (JSON Schema + allow-list валидатора). |
-| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` и unit-тесты (переход по сообщению, defer при guard, drop неподходящего, spontaneous без consume). |
+| **ABM v1 (Java)** | `Statechart`, `AgentMailbox`, `SimMessage`, `StatechartRuntime` и unit-тесты (переход по сообщению, defer при guard, drop неподходящего, spontaneous без consume). Отложенное сообщение в голове ящика (тип подошёл, guard не прошёл) блокирует сообщения за ним, пока guard не станет истинным — осознанная семантика Э2. |
 | **Управление прогоном** | `RunControl` — пауза **между** событиями; cancel выходит из паузы; тесты на неизменность `resultsHash` при speed=1 и pause/resume на границах. |
 | **@ispf/sim-viz** | Round-trip flow (нестроковый `next` сохраняется при перетаскивании), `SimCanvas2D`, заглушка `SimViewer3D`, vitest. |
 | **Web console** | Вкладки JSON / Flow / Run в `SimModelEditorPanel` (Run — локальные заглушки; подписи кнопок — действия). |

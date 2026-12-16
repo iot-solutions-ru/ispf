@@ -143,4 +143,32 @@ class StatechartRuntimeTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("to");
   }
+
+  @Test
+  void fromMapRejectsUnknownFromToWhenStatesExplicit() {
+    assertThatThrownBy(
+            () ->
+                Statechart.fromMap(
+                    Map.of(
+                        "initial",
+                        "a",
+                        "states",
+                        Map.of("a", Map.of(), "b", Map.of()),
+                        "transitions",
+                        List.of(Map.of("from", "typo", "to", "b", "message", "go")))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("from");
+    assertThatThrownBy(
+            () ->
+                Statechart.fromMap(
+                    Map.of(
+                        "initial",
+                        "a",
+                        "states",
+                        Map.of("a", Map.of(), "b", Map.of()),
+                        "transitions",
+                        List.of(Map.of("from", "a", "to", "typo", "message", "go")))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("to");
+  }
 }

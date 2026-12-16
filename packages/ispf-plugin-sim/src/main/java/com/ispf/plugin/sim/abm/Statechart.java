@@ -44,12 +44,18 @@ public final class Statechart {
         String initial = requireNonBlank(doc.get("initial"), "initial");
         Set<String> stateNames = new java.util.HashSet<>();
         Object statesObj = doc.get("states");
-        if (statesObj instanceof Map<?, ?> sm) {
+        boolean explicitStates = false;
+        if (statesObj instanceof Map<?, ?> sm && !sm.isEmpty()) {
+            explicitStates = true;
             for (Object k : sm.keySet()) {
                 stateNames.add(String.valueOf(k));
             }
+            if (!stateNames.contains(initial)) {
+                throw new IllegalArgumentException("initial state '" + initial + "' not in states");
+            }
+        } else {
+            stateNames.add(initial);
         }
-        stateNames.add(initial);
 
         List<StatechartTransition> transitions = new java.util.ArrayList<>();
         Object trObj = doc.get("transitions");
@@ -61,8 +67,19 @@ public final class Statechart {
                 Map<String, Object> t = (Map<String, Object>) raw;
                 String from = requireNonBlank(t.get("from"), "from");
                 String to = requireNonBlank(t.get("to"), "to");
-                stateNames.add(from);
-                stateNames.add(to);
+                if (explicitStates) {
+                    if (!stateNames.contains(from)) {
+                        throw new IllegalArgumentException(
+                                "transition 'from' state '" + from + "' not in states");
+                    }
+                    if (!stateNames.contains(to)) {
+                        throw new IllegalArgumentException(
+                                "transition 'to' state '" + to + "' not in states");
+                    }
+                } else {
+                    stateNames.add(from);
+                    stateNames.add(to);
+                }
                 String msg = firstNonBlank(t, "message", "on");
                 String guard = t.get("guard") != null ? String.valueOf(t.get("guard")) : null;
                 Double delay = null;

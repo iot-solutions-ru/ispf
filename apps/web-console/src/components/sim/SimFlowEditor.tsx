@@ -78,6 +78,18 @@ export function SimFlowEditor({ document, onDocumentChange, height = 420 }: Prop
     if (!cy) return;
     syncingRef.current = true;
     const diagram = fromSimModel(document);
+    const nodeIds = new Set(diagram.nodes.map((n) => n.id));
+    const seenEdgeIds = new Set<string>();
+    const safeEdges = diagram.edges.filter((e) => {
+      if (!nodeIds.has(e.target) || !nodeIds.has(e.source)) {
+        return false;
+      }
+      if (seenEdgeIds.has(e.id)) {
+        return false;
+      }
+      seenEdgeIds.add(e.id);
+      return true;
+    });
     cy.elements().remove();
     cy.add(
       diagram.nodes.map((n) => ({
@@ -87,7 +99,7 @@ export function SimFlowEditor({ document, onDocumentChange, height = 420 }: Prop
       })),
     );
     cy.add(
-      diagram.edges.map((e) => ({
+      safeEdges.map((e) => ({
         group: "edges",
         data: { id: e.id, source: e.source, target: e.target },
       })),

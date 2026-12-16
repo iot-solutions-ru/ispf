@@ -62,6 +62,8 @@ public final class RunControl {
     /**
      * Called by {@link Replication} at the start of each event-loop iteration.
      * Blocks while paused; returns immediately when not paused or when {@code cancelled} is set.
+     * An interrupt while still paused and not cancelled is cleared and waiting continues —
+     * otherwise Replication would resume and a sticky interrupt would break later awaits.
      */
     public void awaitBetweenEvents(AtomicBoolean cancelled) {
         if (!paused.get()) {
@@ -70,10 +72,16 @@ public final class RunControl {
         lock.lock();
         try {
             while (paused.get() && (cancelled == null || !cancelled.get())) {
-                unpaused.awaitNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                try {
+                    unpaused.awaitNanos(TimeUnit.MILLISECONDS.toNanos(5));
+                } catch (InterruptedException ex) {
+                    if (!paused.get() || (cancelled != null && cancelled.get())) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    // Still paused and not cancelled: drop sticky interrupt and keep waiting.
+                }
             }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
         } finally {
             lock.unlock();
         }
