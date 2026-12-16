@@ -6,7 +6,7 @@
 
 Every entity in ISPF — field devices, logic hubs, operator dashboards, SCADA mimics, alert rules, BPMN workflows, SQL reports, and user accounts — is a node in a **single hierarchical object tree**. Every node is addressed by a dot-separated path and accessed through the same REST and WebSocket APIs.
 
-**Related guides:** [How ISPF works](learn.md) · [Architecture](architecture.md) · [Blueprints](blueprints.md) · [Binding rules](bindings.md).
+**Related guides:** [How ISPF works](learn.md) · [Architecture](architecture.md) · [Blueprints](blueprints.md) · [Binding rules](bindings.md) · [Adding a catalog ObjectType](adding-catalog-object-type.md) (MIMIC / WORKFLOW → SIM_MODEL).
 
 **Demo:** built-in `demo-sensor-01` (ships with the server); smallest bundle tree: [`examples/platform-primitive`](../../examples/platform-primitive/).
 
