@@ -9,8 +9,9 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | **Experiment library** | `com.ispf.plugin.sim.experiment.*`: `ExperimentSpec` (factors, `SeedPolicy` INDEPENDENT\|CRN, `StopRule` FIXED\|CI_HALFWIDTH), `ExperimentRunner` (Monte Carlo, OFAT sensitivity, CRN paired compare), KPI mean + 95% half-width, stubs `OptimizerApi` / `CalibrationApi`. |
 | **Tests** | Unit tests: CRN seed alignment, CI stop vs fixed cap, OFAT table rows, paired CRN diff. |
 | **REST (async)** | `POST /api/v1/sim/experiments/monte-carlo`, `POST /api/v1/sim/experiments/sensitivity`, `GET /api/v1/sim/experiments/{id}` — ACL via `ObjectAccessService`; jobs type `sim_experiment` on `platform_jobs`. |
+| **Enqueue caps** | Monte Carlo: `maxReplications` ≤ 10 000. Sensitivity: ≤ 1 000 reps/level, ≤ 32 factors, ≤ 50 levels/factor, and Σ(levels)×reps ≤ 50 000. `minReplications` > `maxReplications` → 400. |
 | **E1 single run** | `POST /api/v1/sim/experiments` (one `sim_run`) unchanged — async-only on REST. |
-| **Stubs** | `POST .../experiments/optimizer/plan`, `POST .../experiments/calibration` return `STUB` JSON (no search). |
+| **Stubs** | `POST .../experiments/optimizer/plan`, `POST .../experiments/calibration` return `STUB` JSON (no search); require authentication (write ACL when `modelPath` is present). |
 
 ## Not claimed / not done
 
@@ -19,7 +20,7 @@ E3 builds on the **own DES kernel** (E1/E2). No JaamSim. Experiment logic lives 
 | **32-core SSP ≤ 1h** | **Not claimed.** MVP runs replications **sequentially** in one JVM per `sim_experiment` job. |
 | **Optimizer / calibration** | **Stub APIs only** — no numerical optimization or MLE. |
 | **Parallel replication fan-out** | Design sketched in `ParallelExperimentFanOut`; optional multi-replica `platform_jobs` split is **not** production-hardened (no child-job merge idempotency in this slice). |
-| **ForkJoin inside runner** | Not enabled by default; library path is single-threaded per design job. |
+| **ForkJoin inside runner** | **Not implemented** (`useForkJoin` is planned only). Library path is single-threaded per design job. |
 | **Console UI** | No experiment wizard; API/library first. |
 | **Cross-node CRN guarantees** | CRN is deterministic per replication index in-process; cluster-wide stream alignment is unproven. |
 

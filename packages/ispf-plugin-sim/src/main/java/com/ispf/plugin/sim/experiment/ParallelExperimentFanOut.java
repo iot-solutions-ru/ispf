@@ -5,9 +5,12 @@ import java.util.Map;
 /**
  * Design notes for scaling experiments beyond one JVM thread (not fully implemented).
  *
- * <p><b>Current MVP:</b> {@link ExperimentRunner#runMonteCarlo} runs replications sequentially by default.
- * Optional {@code useForkJoin=true} fans out across the JVM {@link java.util.concurrent.ForkJoinPool#commonPool()},
- * which is suitable for coarse parallelism on one host but not a cluster scheduler.</p>
+ * <p><b>Current MVP:</b> {@link ExperimentRunner#runMonteCarlo} runs replications <em>sequentially</em> in one
+ * JVM per {@code sim_experiment} job. There is no in-runner ForkJoin switch today.</p>
+ *
+ * <p><b>Planned (not implemented):</b> an optional {@code useForkJoin=true} path that would fan out across the
+ * JVM {@link java.util.concurrent.ForkJoinPool#commonPool()} for coarse single-host parallelism (still not a
+ * cluster scheduler).</p>
  *
  * <p><b>Intended platform path (E3+):</b> {@code platform_jobs} job type {@code sim_experiment} with payload
  * {@code { modelPath, experimentId, design: "monte_carlo"|"sensitivity", specJson }}. A coordinator splits

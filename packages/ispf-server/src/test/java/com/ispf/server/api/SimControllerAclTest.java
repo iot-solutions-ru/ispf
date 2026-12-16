@@ -55,7 +55,7 @@ class SimControllerAclTest {
                 experimentDesignService,
                 objectAccessService,
                 sessionRegistry);
-        operator = new UsernamePasswordAuthenticationToken("operator", "n/a");
+        operator = new UsernamePasswordAuthenticationToken("operator", "n/a", List.of());
     }
 
     @Test
@@ -237,6 +237,20 @@ class SimControllerAclTest {
                 .thenReturn(Map.of("model_path", CLOSED));
         denyRead(CLOSED);
         assertForbidden(() -> controller.getExperiment(id, operator));
+    }
+
+    @Test
+    void optimizerStubRequiresAuthentication() {
+        assertThatThrownBy(() -> controller.optimizerPlanStub(Map.of(), null))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void calibrationStubRequiresWriteWhenModelPathPresent() {
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.calibrationStub(Map.of("modelPath", CLOSED), operator));
     }
 
     @Test

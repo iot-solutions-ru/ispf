@@ -33,6 +33,8 @@ public class SimExperimentDesignService {
     public static final int MAX_REPLICATIONS_PER_LEVEL = 1_000;
     public static final int MAX_FACTOR_LEVELS = 50;
     public static final int MAX_FACTORS = 32;
+    /** Cap on OFAT work: Σ(levels) × replicationsPerLevel. */
+    public static final int MAX_SENSITIVITY_TOTAL_REPLICATIONS = 50_000;
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -179,35 +181,24 @@ public class SimExperimentDesignService {
             PlatformJobService jobService,
             AtomicBoolean cancel
     ) {
-        Map<String, Object> row = getExperiment(experimentId);
-        Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
-        ExperimentSpec spec = specFromPlan(plan);
         AtomicBoolean effectiveCancel = cancel != null ? cancel : new AtomicBoolean(false);
-
-        CompiledSimModel compiled;
         try {
-            compiled = modelService.compilePath(modelPath);
-        } catch (Exception ex) {
+            Map<String, Object> row = getExperiment(experimentId);
+            Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
+            ExperimentSpec spec = specFromPlan(plan);
+
+            CompiledSimModel compiled = modelService.compilePath(modelPath);
+            ExperimentRunner runner = new ExperimentRunner(compiled);
+
             jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
-                    "FAILED",
+                    "RUNNING",
                     Timestamp.from(Instant.now()),
                     experimentId
             );
-            throw ex;
-        }
-        ExperimentRunner runner = new ExperimentRunner(compiled);
 
-        jdbcTemplate.update(
-                "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
-                "RUNNING",
-                Timestamp.from(Instant.now()),
-                experimentId
-        );
-
-        Map<String, Object> resultsPayload = new LinkedHashMap<>();
-        resultsPayload.put("design", design);
-        try {
+            Map<String, Object> resultsPayload = new LinkedHashMap<>();
+            resultsPayload.put("design", design);
             if (effectiveCancel.get()) {
                 markExperimentCancelled(experimentId, jobId);
                 resultsPayload.put("status", "CANCELLED");
@@ -267,11 +258,19 @@ public class SimExperimentDesignService {
         if (spec.factors().size() > MAX_FACTORS) {
             throw new IllegalArgumentException("too many factors (max " + MAX_FACTORS + ")");
         }
+        long levelCount = 0L;
         for (ExperimentFactor factor : spec.factors()) {
             if (factor.levels().size() > MAX_FACTOR_LEVELS) {
                 throw new IllegalArgumentException(
                         "factor " + factor.parameterName() + " has too many levels (max " + MAX_FACTOR_LEVELS + ")");
             }
+            levelCount += factor.levels().size();
+        }
+        long totalReplications = levelCount * (long) spec.maxReplications();
+        if (totalReplications > MAX_SENSITIVITY_TOTAL_REPLICATIONS) {
+            throw new IllegalArgumentException(
+                    "sensitivity design exceeds " + MAX_SENSITIVITY_TOTAL_REPLICATIONS
+                            + " total replications (Σ(levels) × replicationsPerLevel = " + totalReplications + ")");
         }
     }
 
@@ -283,11 +282,12 @@ public class SimExperimentDesignService {
         return plan;
     }
 
-    private static ExperimentSpec toSpec(MonteCarloDesignRequest request) {
+    static ExperimentSpec toSpec(MonteCarloDesignRequest request) {
         int minRep = resolveReplicationCount(request.minReplications(), request.maxReplications());
         int maxRep = resolveReplicationCount(request.maxReplications(), request.minReplications());
         if (minRep > maxRep) {
-            maxRep = minRep;
+            throw new IllegalArgumentException(
+                    "minReplications must not exceed maxReplications (got min=" + minRep + ", max=" + maxRep + ")");
         }
         return ExperimentSpec.builder()
                 .baseParams(request.baseParams() != null ? request.baseParams() : Map.of())

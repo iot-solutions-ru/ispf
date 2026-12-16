@@ -220,12 +220,20 @@ public class SimController {
     }
 
     @PostMapping("/experiments/optimizer/plan")
-    public Map<String, Object> optimizerPlanStub(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> optimizerPlanStub(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        requireWriteStub(body, authentication);
         return OptimizerApi.submitPlan(body);
     }
 
     @PostMapping("/experiments/calibration")
-    public Map<String, Object> calibrationStub(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> calibrationStub(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        requireWriteStub(body, authentication);
         return CalibrationApi.submitCalibration(body);
     }
 
@@ -359,6 +367,19 @@ public class SimController {
         String canonical = canonicalPath(modelPath, authentication);
         requireScope(canonical, authentication);
         objectAccessService.requireWrite(canonical, authentication);
+    }
+
+    /** Stub write endpoints: always require auth; when {@code modelPath} is present, same write ACL. */
+    private void requireWriteStub(Map<String, Object> body, Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+        Object rawPath = body != null ? body.get("modelPath") : null;
+        if (rawPath instanceof String modelPath && !modelPath.isBlank()) {
+            String canonical = canonicalPath(modelPath, authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireWrite(canonical, authentication);
+        }
     }
 
     private String canonicalPath(String path, Authentication authentication) {

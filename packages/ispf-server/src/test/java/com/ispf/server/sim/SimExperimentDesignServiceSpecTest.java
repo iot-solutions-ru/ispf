@@ -52,6 +52,33 @@ class SimExperimentDesignServiceSpecTest {
     }
 
     @Test
+    void toSpecRejectsMinGreaterThanMax() {
+        var request = new SimExperimentDesignService.MonteCarloDesignRequest(
+                null, null, null, null, null, null, null, null, 20, 5, null);
+        assertThatThrownBy(() -> SimExperimentDesignService.toSpec(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("minReplications must not exceed maxReplications");
+    }
+
+    @Test
+    void validateSensitivityRejectsTotalReplicationProduct() {
+        // 10 factors × 50 levels × 200 reps = 100_000 > 50_000
+        List<ExperimentFactor> factors = java.util.stream.IntStream.range(0, 10)
+                .mapToObj(i -> new ExperimentFactor(
+                        "f" + i,
+                        java.util.stream.IntStream.range(0, 50).asDoubleStream().boxed().toList()))
+                .toList();
+        ExperimentSpec huge = ExperimentSpec.builder()
+                .minReplications(200)
+                .maxReplications(200)
+                .factors(factors)
+                .build();
+        assertThatThrownBy(() -> SimExperimentDesignService.validateSensitivitySpec(huge))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("total replications");
+    }
+
+    @Test
     void resolveReplicationCountFillsMissingBoundFromOther() {
         assertThat(SimExperimentDesignService.resolveReplicationCount(25, null)).isEqualTo(25);
         assertThat(SimExperimentDesignService.resolveReplicationCount(null, 30)).isEqualTo(30);
