@@ -3,6 +3,7 @@ package com.ispf.plugin.sim.model;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.Distributions;
+import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
@@ -195,12 +196,14 @@ public final class SimModelCompiler {
                     probs.add(((Number) p).doubleValue());
                 }
             }
-            String seize = null;
+            List<String> seizeResources = new ArrayList<>();
             int seizeUnits = 1;
-            if (b.get("seize") instanceof List<?> sz && !sz.isEmpty()) {
-                seize = String.valueOf(sz.getFirst());
+            if (b.get("seize") instanceof List<?> sz) {
+                for (Object s : sz) {
+                    seizeResources.add(String.valueOf(s));
+                }
             } else if (b.get("seize") instanceof String s) {
-                seize = s;
+                seizeResources.add(s);
             }
             if (b.get("seizeUnits") instanceof Number n) {
                 seizeUnits = n.intValue();
@@ -268,18 +271,37 @@ public final class SimModelCompiler {
             String toNode = b.get("to") != null ? String.valueOf(b.get("to")) : null;
             int transporterCap = b.get("trailerCapacity") instanceof Number n ? n.intValue() : 3;
             String zone = b.get("zone") != null ? String.valueOf(b.get("zone")) : bid;
+            String conditionCel = b.get("condition") instanceof String cond ? cond : null;
+            String weatherGate = b.get("weather") != null ? String.valueOf(b.get("weather"))
+                    : (b.get("weatherGate") != null ? String.valueOf(b.get("weatherGate")) : null);
+            String signalName = b.get("signal") != null ? String.valueOf(b.get("signal"))
+                    : (b.get("name") != null && ("Wait".equals(type) || "Signal".equals(type))
+                    ? String.valueOf(b.get("name")) : null);
+            int splitCount = b.get("copies") instanceof Number n ? n.intValue()
+                    : (b.get("count") instanceof Number n2 ? n2.intValue() : 2);
+            int batchSize = b.get("batchSize") instanceof Number n ? n.intValue()
+                    : (b.get("size") instanceof Number n2 ? n2.intValue() : 2);
 
-            // Warm CEL for route conditions
-            if (b.get("condition") instanceof String cond) {
+            // Warm CEL for route/delay/priority conditions (compiled once, cached in ExpressionEngine).
+            if (conditionCel != null) {
                 try {
-                    expressionEngine.compile(cond);
+                    expressionEngine.compile(conditionCel);
+                } catch (Exception ignored) {
+                }
+            }
+            if (b.get("delay") instanceof String ds && !ds.startsWith("dist.")
+                    && !ds.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
+                try {
+                    expressionEngine.compile(ds);
                 } catch (Exception ignored) {
                 }
             }
 
             blocks.add(new CompiledSimModel.BlockDef(
-                    bid, type, agent, next, candidates, probs, seize, seizeUnits, delayDist, delayConst,
-                    untilCal, storeId, storeCap, networkId, fromNode, toNode, transporterCap, zone, Map.copyOf(b)
+                    bid, type, agent, next, candidates, probs, List.copyOf(seizeResources), seizeUnits,
+                    delayDist, delayConst, untilCal, storeId, storeCap, networkId, fromNode, toNode,
+                    transporterCap, zone, conditionCel, weatherGate, signalName, splitCount, batchSize,
+                    Map.copyOf(b)
             ));
         }
 
@@ -301,13 +323,39 @@ public final class SimModelCompiler {
             }
         }
 
+        java.util.function.Supplier<WeatherMarkov> weatherFactory = null;
+        Map<String, Object> weather = map(doc.get("weather"));
+        if (!weather.isEmpty() && weather.get("states") instanceof List<?> statesRaw) {
+            String[] states = statesRaw.stream().map(String::valueOf).toArray(String[]::new);
+            double[][] transition = new double[states.length][states.length];
+            if (weather.get("transition") instanceof List<?> rows) {
+                for (int i = 0; i < rows.size() && i < states.length; i++) {
+                    if (rows.get(i) instanceof List<?> row) {
+                        for (int j = 0; j < row.size() && j < states.length; j++) {
+                            transition[i][j] = ((Number) row.get(j)).doubleValue();
+                        }
+                    }
+                }
+            }
+            String start = String.valueOf(weather.getOrDefault("start", states[0]));
+            int startIdx = 0;
+            for (int i = 0; i < states.length; i++) {
+                if (states[i].equals(start)) {
+                    startIdx = i;
+                    break;
+                }
+            }
+            final int startIndex = startIdx;
+            weatherFactory = () -> new WeatherMarkov(states, transition, startIndex);
+        }
+
         // Document hash over canonical JSON of the validated document (not just id/version/size).
         String sha = sha256(canonicalJson(doc));
 
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
                 distributions, resourceCapacities, resourceCapacityParams, calendars, networks,
-                defaultParams, initStoreTons, outputs
+                defaultParams, initStoreTons, outputs, weatherFactory, expressionEngine
         );
     }
 

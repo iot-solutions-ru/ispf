@@ -67,8 +67,8 @@ class SimControllerAclTest {
     }
 
     @Test
-    void startExperimentDeniesUnreadModel() {
-        denyRead(CLOSED);
+    void startExperimentRequiresWrite() {
+        denyWrite(CLOSED);
         assertForbidden(() -> controller.startExperiment(
                 new SimController.StartExperimentRequest(CLOSED, Map.of(), 1L, true), operator));
         verify(experimentService, never()).createAndQueueRun(any(), any(), any(), any(), any(Boolean.class));
@@ -85,12 +85,35 @@ class SimControllerAclTest {
     }
 
     @Test
+    void startExperimentMapsBadParamsTo400() {
+        when(experimentService.createAndQueueRun(eq(MODEL), any(), any(), any(), eq(true)))
+                .thenThrow(new IllegalArgumentException("Parameter 'bad' must be numeric, got: x"));
+        assertThatThrownBy(() -> controller.startExperiment(
+                new SimController.StartExperimentRequest(MODEL, Map.of(), 1L, true), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> {
+                    ResponseStatusException rse = (ResponseStatusException) ex;
+                    assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(rse.getReason()).contains("bad");
+                });
+    }
+
+    @Test
     void getRunChecksAclOnModelPathFromRow() {
         UUID runId = UUID.randomUUID();
         when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
         denyRead(CLOSED);
         assertForbidden(() -> controller.getRun(runId, operator));
         verify(experimentService, never()).getRun(any());
+    }
+
+    @Test
+    void cancelRequiresWriteOnModelPath() {
+        UUID runId = UUID.randomUUID();
+        when(experimentService.modelPathOfRun(runId)).thenReturn(CLOSED);
+        denyWrite(CLOSED);
+        assertForbidden(() -> controller.cancel(runId, operator));
+        verify(experimentService, never()).cancelRun(any());
     }
 
     @Test

@@ -34,4 +34,16 @@ class EventCalendarTest {
         assertThat(ev.arg0).isEqualTo(1);
         assertThat(cal.poll(ev)).isFalse();
     }
+
+    @Test
+    void cancelAfterPollDoesNotRetainHandle() {
+        EventCalendar cal = new EventCalendar();
+        long h = cal.schedule(1, EventKinds.ARRIVAL, 0);
+        EventCalendar.Event ev = new EventCalendar.Event();
+        assertThat(cal.poll(ev)).isTrue();
+        cal.cancel(h);
+        assertThat(cal.cancelledHandleCount()).isZero();
+        cal.cancel(999_999L); // never scheduled
+        assertThat(cal.cancelledHandleCount()).isZero();
+    }
 }

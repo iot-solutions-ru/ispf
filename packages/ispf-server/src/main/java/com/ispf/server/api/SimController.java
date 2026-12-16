@@ -4,6 +4,9 @@ import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.sim.SimExperimentService;
 import com.ispf.server.sim.SimModelService;
+import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.tenant.TenantVirtualRootService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,6 +33,8 @@ public class SimController {
     private final SimModelService modelService;
     private final SimExperimentService experimentService;
     private final ObjectAccessService objectAccessService;
+    private TenantScopeService tenantScopeService;
+    private TenantVirtualRootService tenantVirtualRootService;
 
     public SimController(
             SimModelService modelService,
@@ -41,6 +46,15 @@ public class SimController {
         this.objectAccessService = objectAccessService;
     }
 
+    @Autowired(required = false)
+    void setTenantServices(
+            TenantScopeService tenantScopeService,
+            TenantVirtualRootService tenantVirtualRootService
+    ) {
+        this.tenantScopeService = tenantScopeService;
+        this.tenantVirtualRootService = tenantVirtualRootService;
+    }
+
     @PostMapping("/models")
     public Map<String, Object> createModel(
             @RequestBody CreateModelRequest request,
@@ -49,8 +63,10 @@ public class SimController {
         String parent = request.parentPath() != null && !request.parentPath().isBlank()
                 ? request.parentPath()
                 : SimModelService.SIM_MODELS_ROOT;
-        objectAccessService.requireWrite(parent, authentication);
-        String path = modelService.createModel(parent, request.name(), request.displayName(), request.document());
+        String canonicalParent = canonicalPath(parent, authentication);
+        requireScope(canonicalParent, authentication);
+        objectAccessService.requireWrite(canonicalParent, authentication);
+        String path = modelService.createModel(canonicalParent, request.name(), request.displayName(), request.document());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", path);
         return out;
@@ -58,10 +74,12 @@ public class SimController {
 
     @GetMapping("/models/by-path")
     public Map<String, Object> getModel(@RequestParam String path, Authentication authentication) {
-        objectAccessService.requireRead(path, authentication);
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("path", path);
-        out.put("document", modelService.getModelDocument(path));
+        out.put("path", canonical);
+        out.put("document", modelService.getModelDocument(canonical));
         return out;
     }
 
@@ -71,8 +89,10 @@ public class SimController {
             @RequestBody Map<String, Object> document,
             Authentication authentication
     ) {
-        objectAccessService.requireWrite(path, authentication);
-        return modelService.saveModelDocument(path, document);
+        String canonical = canonicalPath(path, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+        return modelService.saveModelDocument(canonical, document);
     }
 
     @PostMapping("/models/validate")
@@ -85,8 +105,10 @@ public class SimController {
     public Map<String, Object> compile(@RequestBody CompileRequest request, Authentication authentication) {
         CompiledSimModel compiled;
         if (request.path() != null && !request.path().isBlank()) {
-            objectAccessService.requireRead(request.path(), authentication);
-            compiled = modelService.compilePath(request.path());
+            String canonical = canonicalPath(request.path(), authentication);
+            requireScope(canonical, authentication);
+            objectAccessService.requireRead(canonical, authentication);
+            compiled = modelService.compilePath(canonical);
         } else {
             compiled = modelService.compileDocument(request.document());
         }
@@ -107,23 +129,28 @@ public class SimController {
         if (request.modelPath() == null || request.modelPath().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelPath is required");
         }
-        objectAccessService.requireRead(request.modelPath(), authentication);
+        String canonical = canonicalPath(request.modelPath(), authentication);
+        requireScope(canonical, authentication);
+        // Start mutates hub progress vars and queues compute — require write, not read-only VIEWER.
+        objectAccessService.requireWrite(canonical, authentication);
         if (Boolean.FALSE.equals(request.async())) {
-            // Sync runs hold an HTTP thread and must not run inside a DB transaction.
-            // Use platform_jobs (async=true, default) for all REST starts in Э1.
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "async=false is not supported on REST; queue a sim_run job (omit async or set async=true)"
             );
         }
         String user = authentication != null ? authentication.getName() : "anonymous";
-        return experimentService.createAndQueueRun(
-                request.modelPath(),
-                request.params(),
-                request.seed(),
-                user,
-                true
-        );
+        try {
+            return experimentService.createAndQueueRun(
+                    canonical,
+                    request.params(),
+                    request.seed(),
+                    user,
+                    true
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
     }
 
     @GetMapping("/runs/{runId}")
@@ -134,7 +161,8 @@ public class SimController {
 
     @PostMapping("/runs/{runId}/cancel")
     public Map<String, Object> cancel(@PathVariable UUID runId, Authentication authentication) {
-        requireReadRun(runId, authentication);
+        // Cancel mutates run/job state — require write on the model path (same bar as start).
+        requireWriteRun(runId, authentication);
         boolean ok = experimentService.cancelRun(runId);
         return Map.of("runId", runId.toString(), "cancelRequested", ok);
     }
@@ -152,7 +180,29 @@ public class SimController {
 
     private void requireReadRun(UUID runId, Authentication authentication) {
         String modelPath = experimentService.modelPathOfRun(runId);
-        objectAccessService.requireRead(modelPath, authentication);
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireRead(canonical, authentication);
+    }
+
+    private void requireWriteRun(UUID runId, Authentication authentication) {
+        String modelPath = experimentService.modelPathOfRun(runId);
+        String canonical = canonicalPath(modelPath, authentication);
+        requireScope(canonical, authentication);
+        objectAccessService.requireWrite(canonical, authentication);
+    }
+
+    private String canonicalPath(String path, Authentication authentication) {
+        if (path == null || tenantVirtualRootService == null) {
+            return path;
+        }
+        return tenantVirtualRootService.toCanonical(path, authentication);
+    }
+
+    private void requireScope(String path, Authentication authentication) {
+        if (tenantScopeService != null && path != null && !path.isBlank()) {
+            tenantScopeService.requirePathInScope(path, authentication);
+        }
     }
 
     public record CreateModelRequest(

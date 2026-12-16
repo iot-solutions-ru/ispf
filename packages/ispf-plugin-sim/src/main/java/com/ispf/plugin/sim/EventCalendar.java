@@ -5,8 +5,8 @@ import java.util.Set;
 
 /**
  * Binary-heap event calendar keyed by (tick, priority, seq). Cancellation is lazy:
- * cancelled handles are skipped when polled. Cancelled-handle set is bounded by
- * outstanding cancels (not total schedule count).
+ * cancelled handles are skipped when polled. Only handles still in the heap are tracked,
+ * so cancel after poll is a no-op and cannot leak into {@code cancelledHandles}.
  */
 public final class EventCalendar {
 
@@ -26,6 +26,8 @@ public final class EventCalendar {
     private long nextSeq = 1L;
     private long nextHandle = 1L;
 
+    /** Handles currently in the heap (scheduled, not yet polled). */
+    private final Set<Long> liveHandles = new HashSet<>();
     /** Handles cancelled but not yet polled out of the heap. */
     private final Set<Long> cancelledHandles = new HashSet<>();
 
@@ -35,6 +37,11 @@ public final class EventCalendar {
 
     public boolean isEmpty() {
         return size == 0;
+    }
+
+    /** For tests: cancelled-handle set size (should not grow for already-polled handles). */
+    int cancelledHandleCount() {
+        return cancelledHandles.size();
     }
 
     public long schedule(long tick, int priority, int kind, int arg0, int arg1, long arg2) {
@@ -50,6 +57,7 @@ public final class EventCalendar {
         a2[i] = arg2;
         handles[i] = handle;
         cancelled[i] = false;
+        liveHandles.add(handle);
         siftUp(i);
         return handle;
     }
@@ -63,7 +71,8 @@ public final class EventCalendar {
     }
 
     public void cancel(long handle) {
-        if (handle > 0) {
+        // Only track cancels for events still in the heap — already-polled handles are ignored.
+        if (handle > 0 && liveHandles.contains(handle)) {
             cancelledHandles.add(handle);
         }
     }
@@ -79,6 +88,7 @@ public final class EventCalendar {
         while (size > 0) {
             long handle = handles[0];
             if (cancelledHandles.remove(handle) || cancelled[0]) {
+                liveHandles.remove(handle);
                 removeAt(0);
                 continue;
             }
@@ -90,6 +100,7 @@ public final class EventCalendar {
             out.arg1 = a1[0];
             out.arg2 = a2[0];
             out.handle = handle;
+            liveHandles.remove(handle);
             removeAt(0);
             return true;
         }
@@ -105,6 +116,7 @@ public final class EventCalendar {
         while (size > 0) {
             long handle = handles[0];
             if (cancelledHandles.remove(handle) || cancelled[0]) {
+                liveHandles.remove(handle);
                 removeAt(0);
             } else {
                 break;

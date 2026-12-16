@@ -5,6 +5,7 @@ import com.ispf.plugin.sim.EntityManager;
 import com.ispf.plugin.sim.EventCalendar;
 import com.ispf.plugin.sim.EventKinds;
 import com.ispf.plugin.sim.distribution.Distribution;
+import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ResourcePool;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
@@ -15,9 +16,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.random.RandomGenerator;
 
@@ -42,6 +45,10 @@ public final class Replication {
         EntityManager entities = new EntityManager();
         SimStatistics stats = new SimStatistics();
         List<Map<String, Object>> zoneTrace = new ArrayList<>();
+        List<Map<String, Object>> entityPassports = new ArrayList<>();
+        WeatherMarkov weather = model.newWeather();
+        Map<String, Set<Integer>> waitersBySignal = new HashMap<>();
+        Map<String, Deque<Integer>> combineQueues = new HashMap<>();
 
         Map<String, ResourcePool> pools = new HashMap<>();
         for (var e : model.resourceCapacities().entrySet()) {
@@ -65,8 +72,8 @@ public final class Replication {
                 storeTons.put(sid, 0.0);
             }
             blockQueues.put(b.id(), new ArrayDeque<>());
+            combineQueues.put(b.id(), new ArrayDeque<>());
         }
-        // Compiled init.map first, then caller override (run-time initState wins).
         for (var e : model.initStoreTons().entrySet()) {
             if (storeTons.containsKey(e.getKey())) {
                 storeTons.put(e.getKey(), e.getValue());
@@ -85,12 +92,15 @@ public final class Replication {
             networks.put(e.getKey(), e.getValue().copyFresh());
         }
         long now = 0L;
+        long lastWeatherTick = 0L;
         boolean warmupCleared = model.warmupTicks() <= 0;
         EventCalendar.Event ev = new EventCalendar.Event();
+        Ctx ctx = new Ctx(calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
+                zoneTrace, entityPassports, waitersBySignal, combineQueues, weather, effective);
 
         for (CompiledSimModel.BlockDef b : model.blocks()) {
-            if ("Source".equals(b.type())) {
-                scheduleNextArrival(calendar, rng, b, now, effective);
+            if ("Source".equals(b.type()) || "Schedule".equals(b.type()) || "Enter".equals(b.type())) {
+                scheduleNextArrival(ctx, b, now);
             }
         }
 
@@ -102,6 +112,11 @@ public final class Replication {
                 break;
             }
             now = ev.tick;
+            if (weather != null && now - lastWeatherTick >= Math.max(1L, (long) (60 * model.ticksPerMinute()))) {
+                weather.step(rng.stream("weather"));
+                lastWeatherTick = now;
+                stats.increment("weather." + weather.state());
+            }
             if (!warmupCleared && now >= model.warmupTicks()) {
                 stats.clearSamples();
                 warmupCleared = true;
@@ -112,14 +127,10 @@ public final class Replication {
             }
 
             switch (ev.kind) {
-                case EventKinds.ARRIVAL -> onArrival(ev, calendar, entities, rng, stats, pools, storeTons, storeCap,
-                        blockQueues, networks, zoneTrace, effective, now);
-                case EventKinds.END_DELAY, EventKinds.END_SERVICE -> onEndServiceOrDelay(ev, calendar, entities, rng,
-                        stats, pools, storeTons, storeCap, blockQueues, networks, zoneTrace, effective, now);
-                case EventKinds.MOVE_ARRIVE -> onMoveArrive(ev, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, effective, now);
-                case EventKinds.HOLD_CHECK -> onHoldCheck(ev, calendar, entities, rng, stats, pools, storeTons, storeCap,
-                        blockQueues, networks, zoneTrace, effective, now);
+                case EventKinds.ARRIVAL -> onArrival(ev, ctx, now);
+                case EventKinds.END_DELAY, EventKinds.END_SERVICE -> onEndServiceOrDelay(ev, ctx, now);
+                case EventKinds.MOVE_ARRIVE -> onMoveArrive(ev, ctx, now);
+                case EventKinds.HOLD_CHECK -> onHoldCheck(ev, ctx, now);
                 default -> {
                 }
             }
@@ -129,6 +140,10 @@ public final class Replication {
         entityStats.put("createdByType", entities.createdByType());
         entityStats.put("disposedByType", entities.disposedByType());
         entityStats.put("liveByType", entities.liveByType());
+        entityStats.put("entities", List.copyOf(entityPassports));
+        if (weather != null) {
+            entityStats.put("weather.final", weather.state());
+        }
         for (var e : pools.entrySet()) {
             entityStats.put("resource." + e.getKey() + ".util", e.getValue().utilization(now));
             entityStats.put("resource." + e.getKey() + ".queue", (double) e.getValue().queueLength());
@@ -147,187 +162,259 @@ public final class Replication {
                 model.modelSha256());
     }
 
-    private void scheduleNextArrival(
-            EventCalendar calendar, SimRandom rng, CompiledSimModel.BlockDef source, long now, Map<String, Double> params
-    ) {
-        RandomGenerator r = rng.stream(source.id());
+    private void scheduleNextArrival(Ctx ctx, CompiledSimModel.BlockDef source, long now) {
+        RandomGenerator r = ctx.rng.stream(source.id());
         Distribution dist = source.delayDist() != null ? model.distributions().get(source.delayDist()) : null;
         double meanMin = source.delayConstantMinutes() > 0
                 ? source.delayConstantMinutes()
-                : params.getOrDefault("arrivalMeanMin", 1.0);
+                : ctx.params.getOrDefault("arrivalMeanMin", 1.0);
         double minutes = dist != null
                 ? dist.sample(r)
                 : Math.max(1e-9, -Math.log(Math.max(1e-16, r.nextDouble())) * meanMin);
         long dt = Math.max(1L, Math.round(minutes * model.ticksPerMinute()));
         long tick = now + dt;
         if (tick <= model.horizonTicks()) {
-            calendar.schedule(tick, EventKinds.ARRIVAL, model.indexOf(source.id()));
+            ctx.calendar.schedule(tick, EventKinds.ARRIVAL, model.indexOf(source.id()));
         }
     }
 
-    private void onArrival(
-            EventCalendar.Event ev, EventCalendar calendar, EntityManager entities, SimRandom rng, SimStatistics stats,
-            Map<String, ResourcePool> pools, Map<String, Double> storeTons, Map<String, Double> storeCap,
-            Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
-    ) {
+    private void onArrival(EventCalendar.Event ev, Ctx ctx, long now) {
         CompiledSimModel.BlockDef source = model.blocks().get(ev.arg0);
         String agent = source.agentType() != null ? source.agentType() : "Entity";
-        Entity entity = entities.create(agent, now);
+        Entity entity = ctx.entities.create(agent, now);
         if (entity.get("tons") == null) {
-            entity.set("tons", params.getOrDefault("defaultTons", 70.0));
+            entity.set("tons", ctx.params.getOrDefault("defaultTons", 70.0));
         }
-        stats.increment("arrivals." + agent);
-        stats.increment("arrivals");
-        recordZone(zoneTrace, now, entity, zoneOf(source), "create");
-        scheduleNextArrival(calendar, rng, source, now, params);
-        String next = source.next() != null ? source.next() : nextLinear(source.id());
-        enter(next, entity, calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
-                zoneTrace, params, now);
+        ctx.stats.increment("arrivals." + agent);
+        ctx.stats.increment("arrivals");
+        recordZone(ctx.zoneTrace, now, entity, zoneOf(source), "create");
+        scheduleNextArrival(ctx, source, now);
+        enter(source.next() != null ? source.next() : nextLinear(source.id()), entity, ctx, now);
     }
 
-    private void enter(
-            String blockId, Entity entity, EventCalendar calendar, EntityManager entities, SimRandom rng,
-            SimStatistics stats, Map<String, ResourcePool> pools, Map<String, Double> storeTons,
-            Map<String, Double> storeCap, Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
-    ) {
+    private void enter(String blockId, Entity entity, Ctx ctx, long now) {
         if (entity == null || entity.isDisposed()) {
             return;
         }
         if (blockId == null) {
-            entities.dispose(entity);
+            ctx.entities.dispose(entity);
             return;
         }
         Integer idx = model.indexOf(blockId);
         if (idx == null) {
-            entities.dispose(entity);
+            ctx.entities.dispose(entity);
             return;
         }
         CompiledSimModel.BlockDef block = model.blocks().get(idx);
         entity.setCurrentBlockId(blockId);
-        recordZone(zoneTrace, now, entity, zoneOf(block), "enter");
+        recordZone(ctx.zoneTrace, now, entity, zoneOf(block), "enter");
 
         switch (block.type()) {
-            case "Sink", "Exit" -> {
-                stats.increment("departures." + entity.typeId());
-                stats.increment("departures");
-                double sojourn = (now - entity.createdTick()) / model.ticksPerMinute();
-                stats.observation("sojourn").observe(sojourn);
-                if (entity.measureStartTick() >= 0) {
-                    stats.observation(entity.measureName() != null ? entity.measureName() : "measured")
-                            .observe((now - entity.measureStartTick()) / model.ticksPerMinute());
-                }
-                recordZone(zoneTrace, now, entity, zoneOf(block), "sink");
-                entities.dispose(entity);
-            }
-            case "Queue" -> {
-                // Pass-through queue accounting then forward
-                stats.timeWeighted("queue." + block.id()).setLevel(now, 1);
-                stats.timeWeighted("queue." + block.id()).setLevel(now, 0);
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
-            }
-            case "Delay" -> calendar.schedule(now + delayTicks(block, rng, params), EventKinds.END_DELAY, entity.id(),
-                    idx, 0L);
-            case "Hold", "Gate" -> {
-                ShiftCalendar cal = block.untilCalendar() != null ? model.calendars().get(block.untilCalendar()) : null;
-                if (cal != null && !cal.isOpen(now)) {
-                    calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.HOLD_CHECK,
-                            entity.id(), idx, 0L);
-                    return;
-                }
-                // Open gate with no configured delay: pass through (do not invent exponential delay).
-                boolean hasDelay = block.delayDist() != null || block.delayConstantMinutes() > 0;
-                if (!hasDelay) {
-                    enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                            storeCap, blockQueues, networks, zoneTrace, params, now);
-                } else {
-                    calendar.schedule(now + Math.max(1L, delayTicks(block, rng, params)), EventKinds.END_DELAY,
-                            entity.id(), idx, 0L);
-                }
-            }
-            case "Service" -> beginService(block, entity, idx, pools, calendar, rng, params, now);
+            case "Sink", "Exit" -> disposeWithPassport(entity, block, ctx, now);
+            case "Queue", "Enter", "Statistics", "Custom", "Calendar", "Shift", "ResourcePool" ->
+                    enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            case "Delay", "Timeout", "Event" ->
+                    ctx.calendar.schedule(now + delayTicks(block, ctx), EventKinds.END_DELAY, entity.id(), idx, 0L);
+            case "Hold", "Gate" -> holdOrGate(block, entity, idx, ctx, now);
+            case "Service", "ResourceTask" -> beginService(block, entity, idx, ctx, now);
             case "Seize" -> {
-                String res = block.seizeResource();
-                int units = Math.max(1, block.seizeUnits());
-                ResourcePool pool = res != null ? pools.get(res) : null;
-                if (pool == null || pool.trySeizeOrEnqueue(units, entity.id())) {
-                    entity.set("seizedResource", res);
-                    entity.set("seizedUnits", units);
-                    enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                            storeCap, blockQueues, networks, zoneTrace, params, now);
+                if (seizeAll(block, entity, ctx)) {
+                    enter(resolveNext(block, entity, ctx), entity, ctx, now);
                 } else {
                     entity.set("waitingBlock", block.id());
                     entity.set("waitingKind", "seize");
                 }
             }
             case "Release" -> {
-                releaseEntityResource(entity, pools, now, calendar, entities, rng, stats, storeTons, storeCap,
-                        blockQueues, networks, zoneTrace, params);
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
+                releaseEntityResource(entity, ctx, now);
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
-            case "SelectOutput" -> enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools,
-                    storeTons, storeCap, blockQueues, networks, zoneTrace, params, now);
-            case "Store", "Inventory" -> {
-                String sid = block.storeId() != null ? block.storeId() : block.id();
-                double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-                double cap = storeCap.getOrDefault(sid, block.storeCapacityTons());
-                double cur = storeTons.getOrDefault(sid, 0.0);
-                if (cap > 0 && cur + tons > cap) {
-                    calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.HOLD_CHECK,
-                            entity.id(), idx, 0L);
-                    return;
-                }
-                storeTons.put(sid, cur + tons);
-                stats.timeWeighted("store." + sid).setLevel(now, storeTons.get(sid));
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
-            }
+            case "SelectOutput" -> enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            case "Store", "Inventory" -> store(block, entity, idx, ctx, now);
             case "Retrieve" -> {
                 String sid = block.storeId() != null ? block.storeId() : block.id();
                 double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-                storeTons.put(sid, Math.max(0, storeTons.getOrDefault(sid, 0.0) - tons));
-                stats.timeWeighted("store." + sid).setLevel(now, storeTons.get(sid));
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
+                ctx.storeTons.put(sid, Math.max(0, ctx.storeTons.getOrDefault(sid, 0.0) - tons));
+                ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
-            case "MoveTo", "Transporter" -> startMove(block, entity, idx, calendar, networks, pools, now);
+            case "MoveTo", "Transporter" -> startMove(block, entity, idx, ctx, now);
             case "TimeMeasureStart" -> {
                 entity.setMeasureStartTick(now);
                 entity.setMeasureName(block.id());
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
-            case "Batch" -> {
-                // Simplified: attach trailer count attribute (up to transporterCapacity)
-                int cap = Math.max(1, block.transporterCapacity());
+            case "TimeMeasureEnd" -> {
+                if (entity.measureStartTick() >= 0) {
+                    ctx.stats.observation(entity.measureName() != null ? entity.measureName() : block.id())
+                            .observe((now - entity.measureStartTick()) / model.ticksPerMinute());
+                }
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            }
+            case "Batch", "Assembler" -> {
+                int cap = Math.max(1, block.batchSize() > 0 ? block.batchSize() : block.transporterCapacity());
                 int trailers = entity.get("trailers") instanceof Number n ? n.intValue() : 0;
                 entity.set("trailers", Math.min(cap, trailers + 1));
-                enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                        storeCap, blockQueues, networks, zoneTrace, params, now);
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
             }
-            default -> enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons,
-                    storeCap, blockQueues, networks, zoneTrace, params, now);
+            case "Unbatch", "Split" -> splitEntity(block, entity, ctx, now);
+            case "Combine", "Match" -> combineEntity(block, entity, ctx, now);
+            case "Wait" -> waitSignal(block, entity, ctx, now);
+            case "Signal" -> {
+                signal(block, ctx, now);
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            }
+            case "Schedule", "Source" -> {
+                // Arrival already scheduled; treat as pass-through if an entity lands here.
+                enter(resolveNext(block, entity, ctx), entity, ctx, now);
+            }
+            default -> enter(resolveNext(block, entity, ctx), entity, ctx, now);
         }
     }
 
-    private void beginService(
-            CompiledSimModel.BlockDef block, Entity entity, int idx, Map<String, ResourcePool> pools,
-            EventCalendar calendar, SimRandom rng, Map<String, Double> params, long now
-    ) {
-        String res = block.seizeResource();
-        int units = Math.max(1, block.seizeUnits());
-        ResourcePool pool = res != null ? pools.get(res) : null;
-        if (pool == null) {
-            calendar.schedule(now + delayTicks(block, rng, params), EventKinds.END_SERVICE, entity.id(), idx, 0L);
+    private void disposeWithPassport(Entity entity, CompiledSimModel.BlockDef block, Ctx ctx, long now) {
+        ctx.stats.increment("departures." + entity.typeId());
+        ctx.stats.increment("departures");
+        double sojourn = (now - entity.createdTick()) / model.ticksPerMinute();
+        ctx.stats.observation("sojourn").observe(sojourn);
+        if (entity.measureStartTick() >= 0) {
+            ctx.stats.observation(entity.measureName() != null ? entity.measureName() : "measured")
+                    .observe((now - entity.measureStartTick()) / model.ticksPerMinute());
+        }
+        if (ctx.entityPassports.size() < 20_000) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", entity.id());
+            row.put("type", entity.typeId());
+            row.put("sojournMin", sojourn);
+            row.put("tons", entity.get("tons"));
+            row.put("createdTick", entity.createdTick());
+            row.put("departTick", now);
+            row.put("zone", zoneOf(block));
+            ctx.entityPassports.add(row);
+        }
+        recordZone(ctx.zoneTrace, now, entity, zoneOf(block), "sink");
+        ctx.entities.dispose(entity);
+    }
+
+    private void holdOrGate(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
+        ShiftCalendar cal = block.untilCalendar() != null ? model.calendars().get(block.untilCalendar()) : null;
+        if (cal != null && !cal.isOpen(now)) {
+            ctx.calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.HOLD_CHECK,
+                    entity.id(), idx, 0L);
             return;
         }
-        if (pool.trySeizeOrEnqueue(units, entity.id())) {
-            entity.set("seizedResource", res);
-            entity.set("seizedUnits", units);
-            calendar.schedule(now + delayTicks(block, rng, params), EventKinds.END_SERVICE, entity.id(), idx, 0L);
+        // weatherGate = required weather state name; wait while current differs.
+        if (block.weatherGate() != null && ctx.weather != null
+                && !block.weatherGate().equals(ctx.weather.state())) {
+            ctx.calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.HOLD_CHECK,
+                    entity.id(), idx, 0L);
+            return;
+        }
+        boolean hasDelay = block.delayDist() != null || block.delayConstantMinutes() > 0;
+        if (!hasDelay) {
+            enter(resolveNext(block, entity, ctx), entity, ctx, now);
+        } else {
+            ctx.calendar.schedule(now + Math.max(1L, delayTicks(block, ctx)), EventKinds.END_DELAY,
+                    entity.id(), idx, 0L);
+        }
+    }
+
+    private void store(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
+        String sid = block.storeId() != null ? block.storeId() : block.id();
+        double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
+        double cap = ctx.storeCap.getOrDefault(sid, block.storeCapacityTons());
+        double cur = ctx.storeTons.getOrDefault(sid, 0.0);
+        if (cap > 0 && cur + tons > cap) {
+            ctx.calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.HOLD_CHECK,
+                    entity.id(), idx, 0L);
+            return;
+        }
+        ctx.storeTons.put(sid, cur + tons);
+        ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
+        enter(resolveNext(block, entity, ctx), entity, ctx, now);
+    }
+
+    private void splitEntity(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
+        int copies = Math.max(1, block.splitCount());
+        String next = resolveNext(block, entity, ctx);
+        enter(next, entity, ctx, now);
+        for (int i = 1; i < copies; i++) {
+            Entity child = ctx.entities.create(entity.typeId(), now);
+            child.set("tons", entity.get("tons"));
+            child.set("splitFrom", entity.id());
+            ctx.stats.increment("arrivals." + child.typeId());
+            enter(next, child, ctx, now);
+        }
+    }
+
+    private void combineEntity(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
+        Deque<Integer> q = ctx.combineQueues.computeIfAbsent(block.id(), k -> new ArrayDeque<>());
+        q.addLast(entity.id());
+        int need = Math.max(2, block.batchSize());
+        if (q.size() < need) {
+            return;
+        }
+        List<Entity> batch = new ArrayList<>();
+        while (!q.isEmpty() && batch.size() < need) {
+            Entity e = ctx.entities.get(q.removeFirst());
+            if (e != null && !e.isDisposed()) {
+                batch.add(e);
+            }
+        }
+        if (batch.isEmpty()) {
+            return;
+        }
+        Entity lead = batch.getFirst();
+        double tons = 0;
+        for (Entity e : batch) {
+            tons += e.get("tons") instanceof Number n ? n.doubleValue() : 0;
+            if (e != lead) {
+                ctx.entities.dispose(e);
+            }
+        }
+        lead.set("tons", tons);
+        lead.set("batchSize", batch.size());
+        enter(resolveNext(block, lead, ctx), lead, ctx, now);
+    }
+
+    private void waitSignal(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx, long now) {
+        String sig = block.signalName() != null ? block.signalName() : block.id();
+        ctx.waitersBySignal.computeIfAbsent(sig, k -> new HashSet<>()).add(entity.id());
+        entity.set("waitingSignal", sig);
+        entity.set("waitingBlock", block.id());
+        entity.set("waitingKind", "signal");
+    }
+
+    private void signal(CompiledSimModel.BlockDef block, Ctx ctx, long now) {
+        String sig = block.signalName() != null ? block.signalName() : block.id();
+        Set<Integer> waiters = ctx.waitersBySignal.getOrDefault(sig, Set.of());
+        for (Integer id : List.copyOf(waiters)) {
+            Entity waiter = ctx.entities.get(id);
+            if (waiter == null || waiter.isDisposed()) {
+                continue;
+            }
+            waiter.set("waitingSignal", null);
+            String wb = waiter.get("waitingBlock") != null ? String.valueOf(waiter.get("waitingBlock")) : null;
+            Integer wIdx = model.indexOf(wb);
+            if (wIdx == null) {
+                continue;
+            }
+            CompiledSimModel.BlockDef wbDef = model.blocks().get(wIdx);
+            waiter.set("waitingBlock", null);
+            waiter.set("waitingKind", null);
+            enter(resolveNext(wbDef, waiter, ctx), waiter, ctx, now);
+        }
+        ctx.waitersBySignal.remove(sig);
+    }
+
+    private void beginService(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
+        List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
+        if (resources.isEmpty()) {
+            ctx.calendar.schedule(now + delayTicks(block, ctx), EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            return;
+        }
+        if (seizeAll(block, entity, ctx)) {
+            ctx.calendar.schedule(now + delayTicks(block, ctx), EventKinds.END_SERVICE, entity.id(), idx, 0L);
         } else {
             entity.set("waitingBlock", block.id());
             entity.set("waitingKind", "service");
@@ -335,121 +422,189 @@ public final class Replication {
         }
     }
 
-    private void releaseEntityResource(
-            Entity entity, Map<String, ResourcePool> pools, long now, EventCalendar calendar, EntityManager entities,
-            SimRandom rng, SimStatistics stats, Map<String, Double> storeTons, Map<String, Double> storeCap,
-            Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params
-    ) {
-        Object res = entity.get("seizedResource");
-        if (res == null) {
-            return;
+    /** Seize every listed resource (all-or-nothing). Enqueues on the first pool that cannot grant. */
+    private boolean seizeAll(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+        List<String> resources = block.seizeResources() != null ? block.seizeResources() : List.of();
+        if (resources.isEmpty()) {
+            return true;
         }
-        ResourcePool pool = pools.get(String.valueOf(res));
-        if (pool == null) {
+        int units = Math.max(1, block.seizeUnits());
+        List<String> got = new ArrayList<>();
+        for (String res : resources) {
+            ResourcePool pool = ctx.pools.get(res);
+            if (pool == null) {
+                continue;
+            }
+            if (!pool.trySeizeImmediate(units)) {
+                for (String g : got) {
+                    ctx.pools.get(g).release(units, 0L);
+                }
+                pool.enqueue(units, entity.id());
+                return false;
+            }
+            got.add(res);
+        }
+        entity.set("seizedResources", String.join(",", got));
+        entity.set("seizedResource", got.isEmpty() ? null : got.getFirst());
+        entity.set("seizedUnits", units);
+        return true;
+    }
+
+    private void releaseEntityResource(Entity entity, Ctx ctx, long now) {
+        Object multi = entity.get("seizedResources");
+        List<String> resources = new ArrayList<>();
+        if (multi instanceof String s && !s.isBlank()) {
+            for (String part : s.split(",")) {
+                if (!part.isBlank()) {
+                    resources.add(part);
+                }
+            }
+        } else if (entity.get("seizedResource") != null) {
+            resources.add(String.valueOf(entity.get("seizedResource")));
+        }
+        if (resources.isEmpty()) {
             return;
         }
         int units = entity.get("seizedUnits") instanceof Number n ? n.intValue() : 1;
+        entity.set("seizedResources", null);
         entity.set("seizedResource", null);
         entity.set("seizedUnits", 0);
-        List<ResourcePool.Started> started = pool.release(units, now);
-        for (ResourcePool.Started s : started) {
-            Entity waiter = entities.get(s.entityId());
-            if (waiter == null || waiter.isDisposed()) {
+        // Pool.release already grants capacity to waiters — do not seizeAll again for that pool.
+        for (String res : resources) {
+            ResourcePool pool = ctx.pools.get(res);
+            if (pool == null) {
                 continue;
             }
-            String waitingBlock = waiter.get("waitingBlock") != null ? String.valueOf(waiter.get("waitingBlock")) : null;
-            String kind = waiter.get("waitingKind") != null ? String.valueOf(waiter.get("waitingKind")) : "service";
-            Integer wIdx = model.indexOf(waitingBlock);
-            if (wIdx == null) {
-                continue;
-            }
-            CompiledSimModel.BlockDef wb = model.blocks().get(wIdx);
-            waiter.set("seizedResource", res);
-            waiter.set("seizedUnits", s.units());
-            waiter.set("waitingBlock", null);
-            waiter.set("waitingKind", null);
-            if ("service".equals(kind) || "Service".equals(wb.type())) {
-                calendar.schedule(now + delayTicks(wb, rng, params), EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
-            } else if ("move".equals(kind) || "MoveTo".equals(wb.type()) || "Transporter".equals(wb.type())) {
-                startMove(wb, waiter, wIdx, calendar, networks, pools, now);
-            } else {
-                enter(resolveNext(wb, waiter, rng), waiter, calendar, entities, rng, stats, pools, storeTons, storeCap,
-                        blockQueues, networks, zoneTrace, params, now);
+            for (ResourcePool.Started s : pool.release(units, now)) {
+                Entity waiter = ctx.entities.get(s.entityId());
+                if (waiter == null || waiter.isDisposed()) {
+                    continue;
+                }
+                String waitingBlock = waiter.get("waitingBlock") != null
+                        ? String.valueOf(waiter.get("waitingBlock")) : null;
+                String kind = waiter.get("waitingKind") != null
+                        ? String.valueOf(waiter.get("waitingKind")) : "service";
+                Integer wIdx = model.indexOf(waitingBlock);
+                if (wIdx == null) {
+                    continue;
+                }
+                CompiledSimModel.BlockDef wb = model.blocks().get(wIdx);
+                waiter.set("waitingBlock", null);
+                waiter.set("waitingKind", null);
+                resumeAfterGranted(wb, waiter, wIdx, res, s.units(), kind, ctx, now);
             }
         }
     }
 
-    private void startMove(
-            CompiledSimModel.BlockDef block, Entity entity, int idx, EventCalendar calendar,
-            Map<String, SimNetwork> networks, Map<String, ResourcePool> pools, long now
+    /**
+     * Waiter already holds {@code grantedResource} from {@link ResourcePool#release}.
+     * Seize any remaining listed resources, then continue the block.
+     */
+    private void resumeAfterGranted(
+            CompiledSimModel.BlockDef wb, Entity waiter, int wIdx, String grantedResource, int units,
+            String kind, Ctx ctx, long now
     ) {
-        // Transporter / MoveTo may seize a resource (tractor, loco) for the whole move.
-        if (block.seizeResource() != null && entity.get("seizedResource") == null) {
-            ResourcePool pool = pools.get(block.seizeResource());
-            int units = Math.max(1, block.seizeUnits());
-            if (pool != null && !pool.trySeizeOrEnqueue(units, entity.id())) {
+        List<String> need = wb.seizeResources() != null ? wb.seizeResources() : List.of(grantedResource);
+        List<String> got = new ArrayList<>();
+        got.add(grantedResource);
+        for (String res : need) {
+            if (res.equals(grantedResource)) {
+                continue;
+            }
+            ResourcePool pool = ctx.pools.get(res);
+            if (pool == null) {
+                continue;
+            }
+            if (!pool.trySeizeImmediate(units)) {
+                for (String g : got) {
+                    if (!g.equals(grantedResource)) {
+                        ResourcePool p = ctx.pools.get(g);
+                        if (p != null) {
+                            p.release(units, now);
+                        }
+                    }
+                }
+                // Keep grantedResource held? Release it too and re-enqueue on first missing pool.
+                ResourcePool granted = ctx.pools.get(grantedResource);
+                if (granted != null) {
+                    granted.release(units, now);
+                }
+                pool.enqueue(units, waiter.id());
+                waiter.set("waitingBlock", wb.id());
+                waiter.set("waitingKind", kind);
+                return;
+            }
+            got.add(res);
+        }
+        waiter.set("seizedResources", String.join(",", got));
+        waiter.set("seizedResource", got.getFirst());
+        waiter.set("seizedUnits", units);
+        if ("service".equals(kind) || "Service".equals(wb.type()) || "ResourceTask".equals(wb.type())) {
+            ctx.calendar.schedule(now + delayTicks(wb, ctx), EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+        } else if ("move".equals(kind) || "MoveTo".equals(wb.type()) || "Transporter".equals(wb.type())) {
+            startMove(wb, waiter, wIdx, ctx, now);
+        } else {
+            // seize / default: resource already held — continue flow
+            enter(resolveNext(wb, waiter, ctx), waiter, ctx, now);
+        }
+    }
+
+    private void startMove(CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, long now) {
+        if (block.seizeResources() != null && !block.seizeResources().isEmpty()
+                && entity.get("seizedResources") == null && entity.get("seizedResource") == null) {
+            if (!seizeAll(block, entity, ctx)) {
                 entity.set("waitingBlock", block.id());
                 entity.set("waitingKind", "move");
                 entity.set("waitingBlockIdx", idx);
                 return;
             }
-            if (pool != null) {
-                entity.set("seizedResource", block.seizeResource());
-                entity.set("seizedUnits", units);
-            }
         }
-        SimNetwork net = networks.get(block.networkId());
+        SimNetwork net = ctx.networks.get(block.networkId());
         if (net == null) {
-            calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.MOVE_ARRIVE, entity.id(),
-                    idx, 0L);
+            ctx.calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()), EventKinds.MOVE_ARRIVE,
+                    entity.id(), idx, 0L);
             return;
         }
         List<String> path = net.shortestPath(block.fromNode(), block.toNode());
         entity.set("movePath", String.join(",", path));
         entity.set("movePathIdx", 0);
-        advanceSegment(block, entity, idx, calendar, net, now);
+        advanceSegment(block, entity, idx, ctx, net, now);
     }
 
     private void advanceSegment(
-            CompiledSimModel.BlockDef block, Entity entity, int idx, EventCalendar calendar, SimNetwork net, long now
+            CompiledSimModel.BlockDef block, Entity entity, int idx, Ctx ctx, SimNetwork net, long now
     ) {
         Object pathObj = entity.get("movePath");
         int pathIdx = entity.get("movePathIdx") instanceof Number n ? n.intValue() : 0;
         String[] segs = pathObj instanceof String s && !s.isBlank() ? s.split(",") : new String[0];
         if (pathIdx >= segs.length) {
-            calendar.schedule(now + 1, EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
+            ctx.calendar.schedule(now + 1, EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
             return;
         }
         String segId = segs[pathIdx];
         SimNetwork.Segment seg = net.segment(segId);
         if (seg == null) {
-            calendar.schedule(now + 1, EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
+            ctx.calendar.schedule(now + 1, EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
             return;
         }
         if (!seg.tryEnter()) {
-            calendar.schedule(now + Math.max(1L, (long) (model.ticksPerMinute() / 6)), EventKinds.HOLD_CHECK,
+            ctx.calendar.schedule(now + Math.max(1L, (long) (model.ticksPerMinute() / 6)), EventKinds.HOLD_CHECK,
                     entity.id(), idx, 0L);
             return;
         }
         entity.set("currentSegment", segId);
         double ticksPerSecond = model.ticksPerMinute() / 60.0;
         long travel = net.travelTicks(segId, Math.max(1e-9, ticksPerSecond));
-        calendar.schedule(now + Math.max(1L, travel), EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
+        ctx.calendar.schedule(now + Math.max(1L, travel), EventKinds.MOVE_ARRIVE, entity.id(), idx, 0L);
     }
 
-    private void onMoveArrive(
-            EventCalendar.Event ev, EventCalendar calendar, EntityManager entities, SimRandom rng, SimStatistics stats,
-            Map<String, ResourcePool> pools, Map<String, Double> storeTons, Map<String, Double> storeCap,
-            Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
-    ) {
-        Entity entity = entities.get(ev.arg0);
+    private void onMoveArrive(EventCalendar.Event ev, Ctx ctx, long now) {
+        Entity entity = ctx.entities.get(ev.arg0);
         if (entity == null || entity.isDisposed()) {
             return;
         }
         CompiledSimModel.BlockDef block = model.blocks().get(ev.arg1);
-        SimNetwork net = networks.get(block.networkId());
+        SimNetwork net = ctx.networks.get(block.networkId());
         Object segObj = entity.get("currentSegment");
         if (net != null && segObj != null) {
             SimNetwork.Segment seg = net.segment(String.valueOf(segObj));
@@ -463,68 +618,75 @@ public final class Replication {
         pathIdx++;
         entity.set("movePathIdx", pathIdx);
         if (pathIdx < segs.length) {
-            advanceSegment(block, entity, ev.arg1, calendar, net, now);
+            advanceSegment(block, entity, ev.arg1, ctx, net, now);
             return;
         }
         entity.set("movePath", null);
         entity.set("movePathIdx", 0);
         entity.set("currentSegment", null);
-        // Release transporter resource seized for this move.
         if ("Transporter".equals(block.type()) || "MoveTo".equals(block.type())) {
-            releaseEntityResource(entity, pools, now, calendar, entities, rng, stats, storeTons, storeCap, blockQueues,
-                    networks, zoneTrace, params);
+            releaseEntityResource(entity, ctx, now);
         }
-        enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons, storeCap,
-                blockQueues, networks, zoneTrace, params, now);
+        enter(resolveNext(block, entity, ctx), entity, ctx, now);
     }
 
-    private void onEndServiceOrDelay(
-            EventCalendar.Event ev, EventCalendar calendar, EntityManager entities, SimRandom rng, SimStatistics stats,
-            Map<String, ResourcePool> pools, Map<String, Double> storeTons, Map<String, Double> storeCap,
-            Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
-    ) {
-        Entity entity = entities.get(ev.arg0);
+    private void onEndServiceOrDelay(EventCalendar.Event ev, Ctx ctx, long now) {
+        Entity entity = ctx.entities.get(ev.arg0);
         if (entity == null || entity.isDisposed()) {
             return;
         }
         CompiledSimModel.BlockDef block = model.blocks().get(ev.arg1);
         if (ev.kind == EventKinds.END_SERVICE) {
-            stats.increment("served." + block.id());
-            releaseEntityResource(entity, pools, now, calendar, entities, rng, stats, storeTons, storeCap, blockQueues,
-                    networks, zoneTrace, params);
+            ctx.stats.increment("served." + block.id());
+            releaseEntityResource(entity, ctx, now);
         }
-        enter(resolveNext(block, entity, rng), entity, calendar, entities, rng, stats, pools, storeTons, storeCap,
-                blockQueues, networks, zoneTrace, params, now);
+        enter(resolveNext(block, entity, ctx), entity, ctx, now);
     }
 
-    private void onHoldCheck(
-            EventCalendar.Event ev, EventCalendar calendar, EntityManager entities, SimRandom rng, SimStatistics stats,
-            Map<String, ResourcePool> pools, Map<String, Double> storeTons, Map<String, Double> storeCap,
-            Map<String, Deque<Integer>> blockQueues, Map<String, SimNetwork> networks,
-            List<Map<String, Object>> zoneTrace, Map<String, Double> params, long now
-    ) {
-        Entity entity = entities.get(ev.arg0);
+    private void onHoldCheck(EventCalendar.Event ev, Ctx ctx, long now) {
+        Entity entity = ctx.entities.get(ev.arg0);
         if (entity == null || entity.isDisposed()) {
             return;
         }
         CompiledSimModel.BlockDef block = model.blocks().get(ev.arg1);
-        // Resume in-progress MoveTo/Transporter without recomputing the path (occupancy wait).
         if (entity.get("movePath") != null
                 && ("MoveTo".equals(block.type()) || "Transporter".equals(block.type()))) {
-            SimNetwork net = networks.get(block.networkId());
+            SimNetwork net = ctx.networks.get(block.networkId());
             if (net != null) {
-                advanceSegment(block, entity, ev.arg1, calendar, net, now);
+                advanceSegment(block, entity, ev.arg1, ctx, net, now);
                 return;
             }
         }
-        enter(block.id(), entity, calendar, entities, rng, stats, pools, storeTons, storeCap, blockQueues, networks,
-                zoneTrace, params, now);
+        enter(block.id(), entity, ctx, now);
     }
 
-    private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, SimRandom rng) {
+    private String resolveNext(CompiledSimModel.BlockDef block, Entity entity, Ctx ctx) {
+        if (block.conditionCel() != null && !block.conditionCel().isBlank()) {
+            try {
+                Map<String, Object> payload = new LinkedHashMap<>(entity.attrs());
+                payload.put("entityType", entity.typeId());
+                payload.put("entityId", entity.id());
+                payload.putAll(ctx.params);
+                Object out = model.expressionEngine().evaluateWithPayload(block.conditionCel(), payload);
+                if (out instanceof Boolean b) {
+                    if (b && block.nextCandidates() != null && !block.nextCandidates().isEmpty()) {
+                        return block.nextCandidates().getFirst();
+                    }
+                    if (!b && block.nextCandidates() != null && block.nextCandidates().size() > 1) {
+                        return block.nextCandidates().get(1);
+                    }
+                } else if (out != null) {
+                    String as = String.valueOf(out);
+                    if (model.indexOf(as) != null) {
+                        return as;
+                    }
+                }
+            } catch (Exception ignored) {
+                // fall through to probabilistic / linear routing
+            }
+        }
         if (block.nextCandidates() != null && !block.nextCandidates().isEmpty()) {
-            RandomGenerator r = rng.stream(block.id() + ":route");
+            RandomGenerator r = ctx.rng.stream(block.id() + ":route");
             if (block.nextProbabilities() != null && block.nextProbabilities().size() == block.nextCandidates().size()) {
                 double u = r.nextDouble();
                 double acc = 0;
@@ -552,15 +714,24 @@ public final class Replication {
         return model.blocks().get(idx + 1).id();
     }
 
-    private long delayTicks(CompiledSimModel.BlockDef block, SimRandom rng, Map<String, Double> params) {
-        RandomGenerator r = rng.stream(block.id() + ":delay");
+    private long delayTicks(CompiledSimModel.BlockDef block, Ctx ctx) {
+        RandomGenerator r = ctx.rng.stream(block.id() + ":delay");
         double minutes;
         if (block.delayDist() != null && model.distributions().get(block.delayDist()) != null) {
             minutes = model.distributions().get(block.delayDist()).sample(r);
         } else if (block.delayConstantMinutes() > 0) {
             minutes = block.delayConstantMinutes();
+        } else if (block.raw().get("delay") instanceof String cel
+                && !cel.startsWith("dist.")
+                && !cel.chars().allMatch(ch -> Character.isDigit(ch) || ch == '.')) {
+            try {
+                Object v = model.expressionEngine().evaluateWithPayload(cel, Map.copyOf(ctx.params));
+                minutes = v instanceof Number n ? n.doubleValue() : ctx.params.getOrDefault("serviceMeanMin", 1.0);
+            } catch (Exception ex) {
+                minutes = ctx.params.getOrDefault("serviceMeanMin", 1.0);
+            }
         } else {
-            double mean = params.getOrDefault("serviceMeanMin", 1.0);
+            double mean = ctx.params.getOrDefault("serviceMeanMin", 1.0);
             minutes = Math.max(1e-9, -Math.log(Math.max(1e-16, r.nextDouble())) * mean);
         }
         return Math.max(1L, Math.round(minutes * model.ticksPerMinute()));
@@ -581,5 +752,58 @@ public final class Replication {
         row.put("zone", zone);
         row.put("action", action);
         trace.add(row);
+    }
+
+    /** Bundles replication-local mutable state to keep method signatures short. */
+    private static final class Ctx {
+        final EventCalendar calendar;
+        final EntityManager entities;
+        final SimRandom rng;
+        final SimStatistics stats;
+        final Map<String, ResourcePool> pools;
+        final Map<String, Double> storeTons;
+        final Map<String, Double> storeCap;
+        final Map<String, Deque<Integer>> blockQueues;
+        final Map<String, SimNetwork> networks;
+        final List<Map<String, Object>> zoneTrace;
+        final List<Map<String, Object>> entityPassports;
+        final Map<String, Set<Integer>> waitersBySignal;
+        final Map<String, Deque<Integer>> combineQueues;
+        final WeatherMarkov weather;
+        final Map<String, Double> params;
+
+        Ctx(
+                EventCalendar calendar,
+                EntityManager entities,
+                SimRandom rng,
+                SimStatistics stats,
+                Map<String, ResourcePool> pools,
+                Map<String, Double> storeTons,
+                Map<String, Double> storeCap,
+                Map<String, Deque<Integer>> blockQueues,
+                Map<String, SimNetwork> networks,
+                List<Map<String, Object>> zoneTrace,
+                List<Map<String, Object>> entityPassports,
+                Map<String, Set<Integer>> waitersBySignal,
+                Map<String, Deque<Integer>> combineQueues,
+                WeatherMarkov weather,
+                Map<String, Double> params
+        ) {
+            this.calendar = calendar;
+            this.entities = entities;
+            this.rng = rng;
+            this.stats = stats;
+            this.pools = pools;
+            this.storeTons = storeTons;
+            this.storeCap = storeCap;
+            this.blockQueues = blockQueues;
+            this.networks = networks;
+            this.zoneTrace = zoneTrace;
+            this.entityPassports = entityPassports;
+            this.waitersBySignal = waitersBySignal;
+            this.combineQueues = combineQueues;
+            this.weather = weather;
+            this.params = params;
+        }
     }
 }

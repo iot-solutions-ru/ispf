@@ -154,19 +154,22 @@ public class SimExperimentService {
         Instant now = Instant.now();
         if (error != null) {
             boolean cancelled = "cancelled".equalsIgnoreCase(error) || "CANCELLED".equalsIgnoreCase(error);
-            jdbcTemplate.update(
-                    """
-                            UPDATE sim_runs
-                            SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
-                            WHERE run_id = ?
-                            """,
-                    cancelled ? "CANCELLED" : "FAILED",
-                    error,
-                    Timestamp.from(now),
-                    jobId,
-                    runId
-            );
             if (cancelled) {
+                jdbcTemplate.update(
+                        """
+                                UPDATE sim_runs
+                                SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
+                                WHERE run_id = ? AND status IN (?, ?, ?)
+                                """,
+                        "CANCELLED",
+                        error,
+                        Timestamp.from(now),
+                        jobId,
+                        runId,
+                        "QUEUED",
+                        "RUNNING",
+                        "CANCELLED"
+                );
                 jdbcTemplate.update(
                         """
                                 UPDATE sim_experiments SET status = ?, updated_at = ?
@@ -176,15 +179,46 @@ public class SimExperimentService {
                         Timestamp.from(now),
                         runId
                 );
+            } else {
+                // Do not overwrite an already-CANCELLED run with FAILED.
+                int updated = jdbcTemplate.update(
+                        """
+                                UPDATE sim_runs
+                                SET status = ?, error_message = ?, completed_at = ?, job_id = COALESCE(?, job_id)
+                                WHERE run_id = ? AND status IN (?, ?)
+                                """,
+                        "FAILED",
+                        error,
+                        Timestamp.from(now),
+                        jobId,
+                        runId,
+                        "QUEUED",
+                        "RUNNING"
+                );
+                if (updated > 0) {
+                    jdbcTemplate.update(
+                            """
+                                    UPDATE sim_experiments SET status = ?, updated_at = ?
+                                    WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
+                                      AND status NOT IN (?, ?)
+                                    """,
+                            "FAILED",
+                            Timestamp.from(now),
+                            runId,
+                            "CANCELLED",
+                            "COMPLETED"
+                    );
+                }
             }
             return;
         }
-        jdbcTemplate.update(
+        // Success must not resurrect a CANCELLED run.
+        int updated = jdbcTemplate.update(
                 """
                         UPDATE sim_runs
                         SET status = ?, model_sha256 = ?, kpi_json = ?, entity_stats_json = ?, results_hash = ?,
                             completed_at = ?, started_at = COALESCE(started_at, ?), job_id = COALESCE(?, job_id)
-                        WHERE run_id = ?
+                        WHERE run_id = ? AND status IN (?, ?)
                         """,
                 "COMPLETED",
                 results.modelSha256(),
@@ -194,17 +228,23 @@ public class SimExperimentService {
                 Timestamp.from(now),
                 Timestamp.from(now),
                 jobId,
-                runId
+                runId,
+                "QUEUED",
+                "RUNNING"
         );
-        jdbcTemplate.update(
-                """
-                        UPDATE sim_experiments SET status = ?, updated_at = ?
-                        WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
-                        """,
-                "COMPLETED",
-                Timestamp.from(now),
-                runId
-        );
+        if (updated > 0) {
+            jdbcTemplate.update(
+                    """
+                            UPDATE sim_experiments SET status = ?, updated_at = ?
+                            WHERE experiment_id = (SELECT experiment_id FROM sim_runs WHERE run_id = ?)
+                              AND status <> ?
+                            """,
+                    "COMPLETED",
+                    Timestamp.from(now),
+                    runId,
+                    "CANCELLED"
+            );
+        }
     }
 
     public Map<String, Object> getRun(UUID runId) {
@@ -278,9 +318,40 @@ public class SimExperimentService {
             Map<String, Object> entity = readJsonMap(String.valueOf(run.getOrDefault("entity_stats_json", "{}")));
             int er = 1;
             for (var e : entity.entrySet()) {
+                if ("entities".equals(e.getKey())) {
+                    continue;
+                }
                 Row r = ent.createRow(er++);
                 r.createCell(0).setCellValue(e.getKey());
                 r.createCell(1).setCellValue(String.valueOf(e.getValue()));
+            }
+            Sheet passports = wb.createSheet("EntityPassports");
+            Row ph = passports.createRow(0);
+            ph.createCell(0).setCellValue("id");
+            ph.createCell(1).setCellValue("type");
+            ph.createCell(2).setCellValue("sojournMin");
+            ph.createCell(3).setCellValue("tons");
+            ph.createCell(4).setCellValue("createdTick");
+            ph.createCell(5).setCellValue("departTick");
+            ph.createCell(6).setCellValue("zone");
+            Object entitiesRaw = entity.get("entities");
+            if (entitiesRaw instanceof List<?> rows) {
+                int pr = 1;
+                for (Object rowObj : rows) {
+                    if (!(rowObj instanceof Map<?, ?> m)) {
+                        continue;
+                    }
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> passport = (Map<String, Object>) m;
+                    Row excelRow = passports.createRow(pr++);
+                    excelRow.createCell(0).setCellValue(String.valueOf(passport.getOrDefault("id", "")));
+                    excelRow.createCell(1).setCellValue(String.valueOf(passport.getOrDefault("type", "")));
+                    excelRow.createCell(2).setCellValue(String.valueOf(passport.getOrDefault("sojournMin", "")));
+                    excelRow.createCell(3).setCellValue(String.valueOf(passport.getOrDefault("tons", "")));
+                    excelRow.createCell(4).setCellValue(String.valueOf(passport.getOrDefault("createdTick", "")));
+                    excelRow.createCell(5).setCellValue(String.valueOf(passport.getOrDefault("departTick", "")));
+                    excelRow.createCell(6).setCellValue(String.valueOf(passport.getOrDefault("zone", "")));
+                }
             }
             wb.write(out);
             return out.toByteArray();
@@ -339,10 +410,16 @@ public class SimExperimentService {
             if (e.getKey() == null || e.getValue() == null) {
                 continue;
             }
+            String name = String.valueOf(e.getKey());
             if (e.getValue() instanceof Number n) {
-                out.put(String.valueOf(e.getKey()), n.doubleValue());
+                out.put(name, n.doubleValue());
             } else {
-                out.put(String.valueOf(e.getKey()), Double.parseDouble(String.valueOf(e.getValue())));
+                try {
+                    out.put(name, Double.parseDouble(String.valueOf(e.getValue())));
+                } catch (NumberFormatException ex) {
+                    throw new IllegalArgumentException(
+                            "Parameter '" + name + "' must be numeric, got: " + e.getValue(), ex);
+                }
             }
         }
         return out;

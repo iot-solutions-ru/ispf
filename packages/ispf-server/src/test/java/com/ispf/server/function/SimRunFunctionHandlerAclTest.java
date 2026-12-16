@@ -58,15 +58,22 @@ class SimRunFunctionHandlerAclTest {
     }
 
     @Test
-    void invokeRequiresReadOnModelPath() {
+    void invokeRequiresWriteOnModelPath() {
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "denied"))
-                .when(objectAccessService).requireRead(eq(MODEL), any());
+                .when(objectAccessService).requireWrite(eq(MODEL), any());
         DataSchema inSchema = DataSchema.builder("in").field("modelPath", FieldType.STRING).build();
         DataRecord input = DataRecord.single(inSchema, Map.of("modelPath", MODEL));
 
         assertThatThrownBy(() -> handler.invoke(HUB, "simRun", input))
                 .isInstanceOf(ResponseStatusException.class);
         verify(experimentService, never()).createAndQueueRun(anyString(), any(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void toDoubleMapRejectsNonNumericWithParamName() {
+        assertThatThrownBy(() -> SimExperimentService.toDoubleMap(Map.of("craneCount", "abc")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("craneCount");
     }
 
     @Test

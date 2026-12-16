@@ -16,12 +16,12 @@ Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic en
 2. **Model as data:** declarative JSON `sim-model-v1` on `ObjectType.SIM_MODEL` (`sim-model-v1` intrinsic), also deployable via bundle section `simModels[]`. Industry models (e.g. NMTP) are application bundles — **no** industry Java in `ispf-server`.
 3. **CEL** from `ispf-expression` is a **compile-time** dependency of the plugin: expressions compile once at model load; the hot path only evaluates. (Unlike workflow, where CEL is injected from the server layer.)
 4. **Execution:** replications run as `platform_jobs` type `sim_run` on replicas with the `jobs` capability (`compute` / `unified`). Progress: job `result`/payload progress fields + hub variables on the experiment SINGLETON (visible over `/ws/objects`). Cancellation: job status `CANCELLED` + cooperative cancel flag. Extend RUNNING reclaim via heartbeat/`expires_at` refresh (default TTL 1800 s is too short for long horizons without heartbeat).
-5. **AuthZ:** reuse `ObjectAccessService` + function `invokeRoles`; **no** new `sim-*` platform roles in Э1.
+5. **AuthZ:** reuse `ObjectAccessService` + function `invokeRoles`; **no** new `sim-*` platform roles in Э1. REST paths are canonicalized via `TenantVirtualRootService` before ACL. Starting or cancelling a run requires **write** on the model path (not read-only VIEWER); reads/export stay on read.
 6. **Storage:** platform tables `sim_*` in PostgreSQL (H2 inherits the PG Flyway pack). ClickHouse is **not** required for Э1.
 7. **Package naming:** distribution code lives in `com.ispf.plugin.sim.distribution` (not `…sim.dist`) because repository `.gitignore` excludes `dist/` directories.
 8. **RNG:** `java.util.random` LXM (`L64X128MixRandom`), master seed per replication, per-element streams derived from master seed + stable element id (CRN-friendly). Streams are **cached** for the life of a replication so successive samples advance one sequence (not re-seeded per call).
 9. **Network state:** each replication clones networks via `SimNetwork.copyFresh()` so segment occupancy never leaks across replications. Dijkstra uses a distance-keyed priority queue (stale entries skipped).
-10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication).
+10. **Jobs:** `sim_run` marks `sim_runs.status=RUNNING` when claimed; cancel requested before the engine starts completes as `CANCELLED` without running. Watchdog heartbeats are best-effort (exceptions do not abort the replication). `completeRun` never overwrites an already-`CANCELLED` row with `COMPLETED`/`FAILED`.
 11. **External DES engines** (SimPy, Salabim, JaamSim) may appear only under test/CI scripts — never as runtime dependencies of the platform.
 
 ## Consequences

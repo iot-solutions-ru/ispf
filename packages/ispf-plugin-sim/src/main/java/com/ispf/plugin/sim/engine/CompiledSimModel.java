@@ -1,6 +1,8 @@
 package com.ispf.plugin.sim.engine;
 
+import com.ispf.expression.ExpressionEngine;
 import com.ispf.plugin.sim.distribution.Distribution;
+import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
 
@@ -8,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * Compiled, immutable simulation model ready for {@link Replication#run}.
@@ -32,6 +35,9 @@ public final class CompiledSimModel {
     /** Initial store levels compiled from init.map (storeId -> tons). */
     private final Map<String, Double> initStoreTons;
     private final Map<String, Object> outputs;
+    /** Fresh weather chain per replication (null if model has no weather). */
+    private final Supplier<WeatherMarkov> weatherFactory;
+    private final ExpressionEngine expressionEngine;
 
     public CompiledSimModel(
             String id,
@@ -48,7 +54,9 @@ public final class CompiledSimModel {
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
             Map<String, Double> initStoreTons,
-            Map<String, Object> outputs
+            Map<String, Object> outputs,
+            Supplier<WeatherMarkov> weatherFactory,
+            ExpressionEngine expressionEngine
     ) {
         this.id = id;
         this.version = version;
@@ -70,6 +78,8 @@ public final class CompiledSimModel {
         this.defaultParams = Map.copyOf(defaultParams);
         this.initStoreTons = initStoreTons == null ? Map.of() : Map.copyOf(initStoreTons);
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
+        this.weatherFactory = weatherFactory;
+        this.expressionEngine = expressionEngine != null ? expressionEngine : new ExpressionEngine();
     }
 
     public String id() {
@@ -136,6 +146,14 @@ public final class CompiledSimModel {
         return outputs;
     }
 
+    public WeatherMarkov newWeather() {
+        return weatherFactory != null ? weatherFactory.get() : null;
+    }
+
+    public ExpressionEngine expressionEngine() {
+        return expressionEngine;
+    }
+
     public SimResults run(long seed, Map<String, Double> params, Map<String, Object> initState, AtomicBoolean cancel) {
         return new Replication(this).run(seed, params, initState, cancel);
     }
@@ -148,7 +166,7 @@ public final class CompiledSimModel {
             String next,
             List<String> nextCandidates,
             List<Double> nextProbabilities,
-            String seizeResource,
+            List<String> seizeResources,
             int seizeUnits,
             String delayDist,
             double delayConstantMinutes,
@@ -160,7 +178,15 @@ public final class CompiledSimModel {
             String toNode,
             int transporterCapacity,
             String zone,
+            String conditionCel,
+            String weatherGate,
+            String signalName,
+            int splitCount,
+            int batchSize,
             Map<String, Object> raw
     ) {
+        public String seizeResource() {
+            return seizeResources == null || seizeResources.isEmpty() ? null : seizeResources.getFirst();
+        }
     }
 }

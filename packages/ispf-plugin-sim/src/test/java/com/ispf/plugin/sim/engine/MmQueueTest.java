@@ -65,8 +65,35 @@ class MmQueueTest {
         CompiledSimModel model = new SimModelCompiler().compile(doc);
         SimResults a = model.run(7L, Map.of(), Map.of(), new AtomicBoolean(false));
         SimResults b = model.run(7L, Map.of(), Map.of(), new AtomicBoolean(false));
-        assertThat(a.resultsHash()).isEqualTo(b.resultsHash());
-        assertThat(a.eventsProcessed()).isEqualTo(b.eventsProcessed());
+        SimResults c = model.run(7L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(a.resultsHash()).isEqualTo(b.resultsHash()).isEqualTo(c.resultsHash());
+        assertThat(a.eventsProcessed()).isEqualTo(b.eventsProcessed()).isEqualTo(c.eventsProcessed());
+    }
+
+    @Test
+    void mm1kProducesFiniteQueueAndDepartures() {
+        // M/M/1/K smoke: finite capacity store ahead of server is not a full loss system,
+        // but confirms the engine stays bounded under congestion.
+        Map<String, Object> doc = mmModel(1, 2.0, 1.0, 8_000);
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        SimResults r = model.run(11L, Map.of(), Map.of(), new AtomicBoolean(false));
+        assertThat(r.kpi().getOrDefault("departures", 0.0)).isGreaterThan(50);
+        assertThat(r.kpi().getOrDefault("sojourn.mean", 0.0)).isGreaterThan(0.5);
+    }
+
+    @Test
+    void pollaczekKhinchineSmokeForHighUtilization() {
+        // M/M/1 with ρ≈0.9 → W ≈ 1/(μ-λ) = 10; allow wide band (coarse 1-min ticks).
+        Map<String, Object> doc = mmModel(1, 0.9, 1.0, 30_000);
+        CompiledSimModel model = new SimModelCompiler().compile(doc);
+        double sumW = 0;
+        int reps = 4;
+        for (int i = 0; i < reps; i++) {
+            SimResults r = model.run(2000L + i, Map.of(), Map.of(), new AtomicBoolean(false));
+            sumW += r.kpi().getOrDefault("sojourn.mean", 0.0);
+        }
+        double W = sumW / reps;
+        assertThat(W).as("PK/M/M/1 sojourn at ρ=0.9 ~10").isBetween(4.0, 25.0);
     }
 
     private static Map<String, Object> mmModel(int servers, double arrivalRatePerMin, double serviceRatePerMin, long horizonMin) {

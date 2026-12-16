@@ -50,12 +50,8 @@ public final class ResourcePool {
         return busyTicksAccum / (double) (capacity * horizon);
     }
 
-    /**
-     * Immediate seize if capacity free and no queue; otherwise enqueue.
-     *
-     * @return true if seized immediately
-     */
-    public boolean trySeizeOrEnqueue(int units, int entityId) {
+    /** Seize immediately without enqueueing. False if insufficient capacity or queue non-empty. */
+    public boolean trySeizeImmediate(int units) {
         if (units <= 0) {
             return true;
         }
@@ -64,7 +60,26 @@ public final class ResourcePool {
             seizedNow += units;
             return true;
         }
+        return false;
+    }
+
+    public void enqueue(int units, int entityId) {
+        if (units <= 0) {
+            return;
+        }
         waiters.addLast(new Waiter(entityId, units));
+    }
+
+    /**
+     * Immediate seize if capacity free and no queue; otherwise enqueue.
+     *
+     * @return true if seized immediately
+     */
+    public boolean trySeizeOrEnqueue(int units, int entityId) {
+        if (trySeizeImmediate(units)) {
+            return true;
+        }
+        enqueue(units, entityId);
         return false;
     }
 

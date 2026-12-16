@@ -63,8 +63,9 @@ public class SimRunFunctionHandler implements FunctionHandler {
             throw new IllegalArgumentException("modelPath is required");
         }
         Authentication caller = authorPrincipalResolver.currentAuthentication();
-        // Invoke ACL on the hub is enforced by the function pipeline; still require read on the model.
-        objectAccessService.requireRead(modelPath, caller);
+        // Invoke ACL on the hub is enforced by the function pipeline; starting a run needs write on the model
+        // (progress variables + compute queue), same bar as REST POST /experiments.
+        objectAccessService.requireWrite(modelPath, caller);
 
         boolean async = !Boolean.FALSE.equals(in.get("async"));
         if (!async) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../api/httpClient";
 
@@ -9,15 +9,25 @@ type Props = {
   onOpenProperties?: () => void;
 };
 
+type Scenario = { id: string; name: string; params: Record<string, number>; seed: number };
+
 /**
- * E1 MVP editor: JSON document + validate/compile/run. Visual flow canvas is E2.
+ * E1 MVP editor: JSON document + validate/compile/run with job polling,
+ * scenario compare, Excel download, and zoneTrace preview.
  */
 export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: Props) {
   const { t } = useTranslation("common");
   const [text, setText] = useState("{}");
   const [status, setStatus] = useState("");
   const [runResult, setRunResult] = useState<string>("");
+  const [zonePreview, setZonePreview] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  const [scenarios, setScenarios] = useState<Scenario[]>([
+    { id: "base", name: "base", params: {}, seed: 1 },
+    { id: "moreCranes", name: "moreCranes", params: { craneCount: 8 }, seed: 1 },
+  ]);
+  const [compareText, setCompareText] = useState("");
+  const pollAbort = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -36,6 +46,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
 
   useEffect(() => {
     void load();
+    return () => pollAbort.current?.abort();
   }, [load]);
 
   async function save() {
@@ -70,8 +81,27 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
     }
   }
 
+  async function pollRun(runId: string): Promise<Record<string, unknown>> {
+    pollAbort.current?.abort();
+    pollAbort.current = new AbortController();
+    for (let i = 0; i < 120; i++) {
+      if (pollAbort.current.signal.aborted) {
+        throw new Error("poll aborted");
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+      const row = await request<Record<string, unknown>>(`/api/v1/sim/runs/${runId}`);
+      const status = String(row.status ?? "");
+      setStatus(t("sim.editor.queued", { status, runId }));
+      if (status === "COMPLETED" || status === "FAILED" || status === "CANCELLED") {
+        return row;
+      }
+    }
+    throw new Error("run poll timeout");
+  }
+
   async function runQueued() {
     setBusy(true);
+    setZonePreview("");
     try {
       const document = JSON.parse(text) as Record<string, unknown>;
       await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`, {
@@ -87,18 +117,63 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
           params: {},
         }),
       });
+      const runId = String(res.runId ?? "");
       setRunResult(JSON.stringify(res, null, 2));
-      setStatus(
-        t("sim.editor.queued", {
-          status: String(res.status ?? ""),
-          runId: String(res.runId ?? ""),
-        }),
-      );
+      setStatus(t("sim.editor.queued", { status: String(res.status ?? ""), runId }));
+      if (runId) {
+        const finalRow = await pollRun(runId);
+        setRunResult(JSON.stringify(finalRow, null, 2));
+        const kpi = finalRow.kpi_json ?? finalRow.kpi;
+        setZonePreview(typeof kpi === "string" ? kpi : JSON.stringify(kpi ?? {}, null, 2));
+      }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function compareScenarios() {
+    setBusy(true);
+    setCompareText("");
+    try {
+      const document = JSON.parse(text) as Record<string, unknown>;
+      await request(`/api/v1/sim/models/by-path?path=${encodeURIComponent(path)}`, {
+        method: "PUT",
+        body: JSON.stringify(document),
+      });
+      const rows: Array<Record<string, unknown>> = [];
+      for (const sc of scenarios) {
+        const res = await request<Record<string, unknown>>("/api/v1/sim/experiments", {
+          method: "POST",
+          body: JSON.stringify({
+            modelPath: path,
+            async: true,
+            seed: sc.seed,
+            params: sc.params,
+          }),
+        });
+        const runId = String(res.runId ?? "");
+        const finalRow = runId ? await pollRun(runId) : res;
+        rows.push({ scenario: sc.name, ...finalRow });
+      }
+      setCompareText(JSON.stringify(rows, null, 2));
+      setStatus(t("sim.editor.compareDone", { count: rows.length }));
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadExcel() {
+    const parsed = runResult ? (JSON.parse(runResult) as Record<string, unknown>) : null;
+    const runId = parsed?.run_id ?? parsed?.runId;
+    if (!runId) {
+      setStatus(t("sim.editor.needRun"));
+      return;
+    }
+    window.open(`/api/v1/sim/runs/${String(runId)}/export.xlsx`, "_blank");
   }
 
   return (
@@ -116,6 +191,12 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         </button>
         <button type="button" disabled={busy} onClick={() => void runQueued()}>
           {t("action.runJob")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void compareScenarios()}>
+          {t("action.compareScenarios")}
+        </button>
+        <button type="button" disabled={busy} onClick={() => downloadExcel()}>
+          {t("action.excel")}
         </button>
         {onOpenProperties ? (
           <button type="button" onClick={onOpenProperties}>
@@ -136,11 +217,24 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
         style={{ flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
       />
       {runResult ? (
-        <pre style={{ maxHeight: 220, overflow: "auto", background: "#f6f6f6", padding: 8, fontSize: 12 }}>
+        <pre style={{ maxHeight: 160, overflow: "auto", background: "#f6f6f6", padding: 8, fontSize: 12 }}>
           {runResult}
         </pre>
       ) : null}
+      {zonePreview ? (
+        <pre style={{ maxHeight: 120, overflow: "auto", background: "#f0f4ff", padding: 8, fontSize: 12 }}>
+          {zonePreview}
+        </pre>
+      ) : null}
+      {compareText ? (
+        <pre style={{ maxHeight: 160, overflow: "auto", background: "#f6fff0", padding: 8, fontSize: 12 }}>
+          {compareText}
+        </pre>
+      ) : null}
       <div style={{ fontSize: 12, color: "#666" }}>{t("sim.editor.zonePlaybackHint")}</div>
+      <div style={{ fontSize: 11, color: "#888" }}>
+        {scenarios.map((s) => s.name).join(" vs ")}
+      </div>
     </div>
   );
 }
