@@ -622,7 +622,7 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
             <div
               ref={viewer3dRef}
               style={{ width: 320, height: 240, border: "1px solid #ccc", background: "#0f172a" }}
-              title="3D beta"
+              title={t("sim.editor.viewer3dBeta")}
             />
           </div>
           {poseFrames.length > 0 ? (

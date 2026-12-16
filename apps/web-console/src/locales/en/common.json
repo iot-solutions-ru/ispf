@@ -49,6 +49,7 @@
   "sim.editor.applySpeed": "Apply speed",
   "sim.editor.applyInspect": "Inspect",
   "sim.editor.posePlayback": "Pose playback",
+  "sim.editor.viewer3dBeta": "3D beta",
   "sim.editor.controlUpdated": "Run control updated (active={{active}})",
   "sim.editor.expHint": "Enqueue Monte Carlo, OFAT sensitivity, CRN compare, or optimizer via SimController REST; poll experiment status until terminal. Enqueue saves the current editor JSON to the model path first (same as Run / compare).",
   "sim.editor.expStepDesign": "Design",
