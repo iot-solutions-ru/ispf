@@ -485,6 +485,10 @@ function AppShell() {
     setWorkspaceTab(tab.id);
   }, [objectList, treeObjects, editorTabs, isMobileLayout, applyDashboardOpenOptions, setSelectedPath]);
 
+  const openTreeEditor = useCallback((path: string, rowKey: string) => {
+    openEditor(path, undefined, rowKey);
+  }, [openEditor]);
+
   const handleTreeRowSelect = useCallback(
     (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => {
       setPrimaryPath(row.path);
@@ -1000,7 +1004,7 @@ function AppShell() {
                   selectedPath={selectedPath}
                   selectedKeys={selectedKeys}
                   onRowSelect={handleTreeRowSelect}
-                  onOpenEditor={openEditor}
+                  onOpenEditor={openTreeEditor}
                   onOpenOperatorApp={openOperatorAppFromPath}
                   canReorder={canConfigure && !treeFilter.trim()}
                   onReorder={handleTreeReorder}
