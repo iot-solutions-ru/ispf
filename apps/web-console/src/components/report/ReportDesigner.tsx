@@ -89,6 +89,12 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
     setTarget(undefined);
   }
 
+  function paperIndex(event: DragEvent) {
+    const next = Array.from(event.currentTarget.children)
+      .findIndex(tile => tile.getBoundingClientRect().top > event.clientY);
+    return next < 0 ? page.length : next;
+  }
+
   function drop(event: DragEvent, at: number) {
     event.preventDefault();
     event.stopPropagation();
@@ -164,10 +170,8 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
           <div className="rp-paper" ref={stage} onDragOver={event => {
             if (drag.current === null || event.target !== event.currentTarget) return;
             event.preventDefault();
-            const next = Array.from(event.currentTarget.children)
-              .findIndex(tile => tile.getBoundingClientRect().top > event.clientY);
-            setTarget(next < 0 ? page.length : next);
-          }} onDrop={event => drop(event, target ?? page.length)}>
+            setTarget(paperIndex(event));
+          }} onDrop={event => drop(event, paperIndex(event))}>
             {page.map((b, i) => <div key={i} className={"rp-tile " + pageClass(b)}
               data-drop={target === i ? "before" : target === page.length && i === page.length - 1 ? "after" : undefined}
               data-kind={b.kind} role="button" tabIndex={0} aria-pressed={i === index}

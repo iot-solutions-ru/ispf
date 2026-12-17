@@ -100,7 +100,11 @@ In the SQL or tree report editor select **Layout designer**. Preview the draft f
 - The table and summary slots can move but cannot be deleted. Enable a calculation to display the summary. Use the column editor for field order and captions.
 - Select **Apply** to update the draft, preview it and save the report. Close without applying to discard changes. On narrow screens scroll the palette horizontally.
 
-The page layout applies to the console, archive, HTML exports and snapshots. Snapshots count only rows matching the search. Archives retain the page as it was at run time. Older runs use the standard layout. CSV, Excel, PDF and Band1 templates keep their existing formats.
+The page layout applies to the console, archive, HTML, snapshots, XLS, XLSX and PDF. Snapshots count only rows matching the search. Archives retain the page as it was at run time. Older runs use the standard layout. CSV keeps only detail rows.
+
+**Print and Excel.** Without a template, all layout blocks including the summary appear in canvas order on the Report worksheet. Printing uses A4 and fits the table to one page across, allowing as many pages vertically as needed. PDF requires LibreOffice. Page numbers and a truncation notice when applicable appear in the footer. Very wide tables may be scaled down substantially.
+
+An uploaded Band1 template takes precedence, including for archive exports. In normal mode a template rendering failure uses the run's layout. Strict mode stops the export. Workbooks without a layout retain the separate Summary worksheet when totals are enabled.
 
 The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
 
@@ -109,7 +113,7 @@ The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks includi
 1. In Edit mode enter field names and captions. Move columns with the arrows and check their order in the header strip.
 2. Enable **Summary and totals**. Choose one grouping field or leave it blank for a grand total only. For sum, average, minimum or maximum select a numeric column and 0–6 decimal places. Row count requires no measure. Customize both captions.
 3. Preview the draft on up to 100 rows. Save and run the report. If truncated, totals cover only the returned rows. Numeric operations skip nulls. Row counts include them. The overall average uses individual values. Rounding happens once after aggregation.
-4. HTML and the Summary worksheet in plain Excel exports include totals. Plain PDF uses that workbook. CSV and custom Band1 templates receive detail rows. Searching hides totals in the console and offline snapshot until the filter is cleared.
+4. HTML and Excel without a template include the summary. Plain PDF uses that workbook. CSV and custom Band1 templates receive detail rows. Searching hides totals in the console and offline snapshot until the filter is cleared.
 
 The SQL and tree report editors store a rule under `ispfSummaryV1` in the `layout` JSON object and retain other keys. Run results and archives carry totals as `summary` alongside the original detail rows.
 
@@ -117,7 +121,7 @@ The SQL and tree report editors store a rule under `ispfSummaryV1` in the `layou
 
 In view mode open **Archive**. Apply parameters before selecting **Run and archive**. The server executes the saved definition once with the applied parameters. Values may differ from the earlier on-screen run. Search, draft previews, background jobs and automatic refresh never create archive entries on their own.
 
-Select a run by time from the latest 100 available entries. Search and offline HTML snapshots work on the selected result. CSV, HTML, Excel and PDF exports use all archived rows without querying the source again. Excel and PDF use the current template and validation policy. PDF requires LibreOffice. Keep a copy of the exported file if the layout must remain unchanged.
+Select a run by time from the latest 100 available entries. Search and offline HTML snapshots work on the selected result. CSV, HTML, Excel and PDF exports use all archived rows without querying the source again. Excel and PDF use the current template and validation policy or, without a template, the archived layout. PDF requires LibreOffice. Keep a copy of the exported file if the layout must remain unchanged.
 
 Entries belong to a username, tenant scope, report path, type, source and variable name. Opening a result checks current read access to the report, its source and each contributing device variable. Changing the source hides previous entries. Deleting a contributing device or variable prevents verification of current access and blocks the corresponding result. The database holds result rows and supporting metadata. SQL and input parameters are not stored separately.
 

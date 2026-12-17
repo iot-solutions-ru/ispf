@@ -8,3 +8,4 @@
 - The personal report archive stores explicit runs, checks current permissions on retrieval and exports saved rows without querying the source. Migration V109 adds the archive table.
 - Reorder columns, group rows and set aggregate precision in the report editor. Archive exports retain numeric and JDBC date types. Binary cells use Base64.
 - The layout designer supports drag and drop, block properties and undo. Archives and HTML keep block order and styling.
+- XLS, XLSX and PDF exports without a template lay out blocks on a single worksheet, including archived runs. Printed pages are numbered.
