@@ -796,7 +796,7 @@ export default function CreateObjectDialog({
                     min={1000}
                     step={1000}
                     value={scheduleIntervalMs}
-                    onChange={(value) => setScheduleIntervalMs(Number(value) || 60_000)}
+                    onChange={(value) => { setEdited(true); setScheduleIntervalMs(Number(value) || 60_000); }}
                     required
                     style={{ width: "100%" }}
                   />
@@ -911,9 +911,10 @@ export default function CreateObjectDialog({
                     min={driverId === "websocket" ? 1 : 500}
                     step={driverId === "websocket" ? 1 : 500}
                     value={pollIntervalMs}
-                    onChange={(value) =>
-                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS)
-                    }
+                    onChange={(value) => {
+                      setEdited(true);
+                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS);
+                    }}
                     style={{ width: "100%" }}
                   />
                 </Form.Item>
