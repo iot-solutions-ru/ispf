@@ -2,7 +2,7 @@ import type { FlowEdge, WorkflowDiagram } from "./types";
 import { deserializeWorkflowDiagram } from "./deserialize";
 
 export function checkBpmnXml(xml: string) {
-  if (!xml.trim()) return "invalidXml";
+  if (!xml.trim()) return null;
   try {
     const diagram = deserializeWorkflowDiagram(xml);
     if (!diagram.nodes.some(node => node.type === "startEvent")) return "missingStart";

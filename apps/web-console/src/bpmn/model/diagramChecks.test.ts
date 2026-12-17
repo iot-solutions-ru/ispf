@@ -13,6 +13,7 @@ const documentXml = `<definitions xmlns:ispf="http://ispf.io/bpmn"><process id="
 </process></definitions>`;
 
 it("distinguishes malformed XML, missing starts and unresolved references", () => {
+  expect(checkBpmnXml("  \n ")).toBeNull();
   expect(checkBpmnXml("<definitions>")).toBe("invalidXml");
   expect(checkBpmnXml("<process/>")).toBe("missingStart");
   expect(checkBpmnXml(documentXml.replace('targetRef="g"', 'targetRef="unknown"'))).toBe("brokenFlow");
