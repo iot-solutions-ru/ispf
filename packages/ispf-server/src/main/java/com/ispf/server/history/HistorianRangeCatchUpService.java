@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -128,6 +130,12 @@ public class HistorianRangeCatchUpService {
     public void seedCatchUpSnapshot() {
         synchronized (walLock) {
             refreshSnapshotLocked();
+            ZoneId zone = ZoneId.systemDefault();
+            if (openRangeCount > 0 && !ZoneOffset.UTC.equals(zone.normalized())) {
+                log.warn("Found {} historian_catchup_ranges with JVM zone {}. Bounds are interpreted as UTC. "
+                        + "Verify legacy ranges were drained or converted and all writers upgraded together (ADR-0035).",
+                        openRangeCount, zone);
+            }
         }
     }
 
