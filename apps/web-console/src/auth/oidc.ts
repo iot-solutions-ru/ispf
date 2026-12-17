@@ -1,3 +1,5 @@
+import { stashAppsReturnFromLocation } from "./routing";
+
 export interface AuthConfig {
   mode: "local" | "oidc";
   localLoginEnabled?: boolean;
@@ -53,6 +55,7 @@ export async function startOidcLogin(config: AuthConfig): Promise<void> {
   const state = randomVerifier();
   sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
   sessionStorage.setItem(PKCE_STATE_KEY, state);
+  stashAppsReturnFromLocation();
   const redirectUri = `${window.location.origin}${window.location.pathname}`;
   const challenge = await codeChallenge(verifier);
   const url = new URL(discovery.authorization_endpoint);

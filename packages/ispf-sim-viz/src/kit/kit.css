@@ -1,0 +1,56 @@
+.sim-kit {
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.sim-kit * { box-sizing: border-box; }
+.sim-kit button, .sim-kit input, .sim-kit select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 4px);
+}
+.sim-kit button { padding: 6px 10px; cursor: pointer; }
+.sim-kit button:hover { background: var(--bg-hover); }
+.sim-kit button.primary { background: var(--accent); color: var(--accent-fg, #fff); border-color: transparent; }
+.sim-kit input, .sim-kit select { padding: 5px 8px; }
+.sim-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sim-card, .sim-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--ui-shadow-surface);
+  padding: 12px;
+}
+.sim-grid { display: grid; gap: 10px; }
+.sim-kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.sim-kpi .label { color: var(--text-muted); font-size: 12px; }
+.sim-kpi .value { font-size: 22px; font-weight: 650; margin-top: 4px; }
+.sim-kpi .unit { font-size: 12px; color: var(--text-muted); margin-left: 4px; font-weight: 500; }
+.sim-delta.up { color: var(--success); }
+.sim-delta.down { color: var(--danger); }
+.sim-delta.flat { color: var(--text-muted); }
+.sim-state { padding: 28px 16px; text-align: center; color: var(--text-muted); }
+.sim-state.error { color: var(--danger); }
+.sim-bar { height: 8px; background: var(--bg-muted, var(--surface-2)); border-radius: 99px; overflow: hidden; }
+.sim-bar > span { display: block; height: 100%; background: var(--accent); }
+.sim-table { width: 100%; border-collapse: collapse; }
+.sim-table th, .sim-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.sim-table th { color: var(--text-muted); font-weight: 600; }
+.sim-table tr.selected { background: var(--accent-soft); }
+.sim-tag { display: inline-block; padding: 1px 6px; border-radius: 99px; background: var(--bg-muted, var(--surface-2)); color: var(--text-muted); font-size: 11px; }
+.sim-tag.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.sim-tag.ok { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.sim-split { display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
+.sim-scene { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.sim-scene svg { width: 100%; height: 100%; display: block; }
+.sim-legend { display: flex; gap: 10px; flex-wrap: wrap; color: var(--text-muted); font-size: 12px; }
+.sim-dot { width: 8px; height: 8px; border-radius: 99px; display: inline-block; margin-right: 4px; }
+.sim-dialog-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 20; }
+.sim-dialog { width: min(520px, calc(100% - 32px)); }
+.sim-issues { color: var(--danger); margin: 6px 0 0; padding-left: 18px; }
+.sim-h { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.sim-muted { color: var(--text-muted); }
+.sim-3d { min-height: 220px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
