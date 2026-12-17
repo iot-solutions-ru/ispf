@@ -67,7 +67,7 @@ class AnalyticsEngineSchedulerFailureTest {
         when(objectManager.isInitialized()).thenReturn(true);
         when(engineService.isEnabled()).thenReturn(true);
         when(clusterProperties.isSchedulerActive()).thenReturn(true);
-        when(leaderLockService.runIfLeader(eq("analytics_engine_scheduler"), eq(Duration.ofSeconds(30)), any()))
+        when(leaderLockService.runExclusiveIfLeader(eq("analytics_engine_scheduler"), eq(Duration.ofSeconds(30)), any()))
                 .thenAnswer(invocation -> {
                     invocation.<Runnable>getArgument(2).run();
                     return true;

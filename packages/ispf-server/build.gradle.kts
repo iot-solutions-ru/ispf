@@ -155,7 +155,7 @@ fun shouldEmbedWebConsole(): Boolean {
     if (!indexHtml.exists()) {
         throw GradleException(
             "embedWebConsole=true but apps/web-console/dist/index.html is missing. " +
-                "Build the console first: cd apps/web-console && npm ci && npm run build"
+                "Build the console first: (cd packages/ispf-sim-viz && npm ci) && cd apps/web-console && npm ci && npm run build"
         )
     }
     return true

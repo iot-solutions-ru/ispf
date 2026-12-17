@@ -1,3 +1,4 @@
+import { recordsEqual } from "../../utils/ui/record";
 import { createContext } from "react";
 import type { DataRecord } from "../../types";
 import type { VariableHistoryState } from "./variableHistoryModel";
@@ -14,6 +15,23 @@ interface Draft {
   state: EditorState;
   baseline: EditorState;
   revision: number;
+}
+
+export interface Submission {
+  state: EditorState;
+  baseline: EditorState;
+}
+
+// Live telemetry advances the baseline of untouched variables while a save is in flight.
+// For submitted writes compare against the submitted value, including intentional reversions.
+export function comparisonBase(pending: Draft, submitted?: Submission): EditorState {
+  if (!submitted) return pending.baseline;
+  const variables = { ...pending.baseline.variables };
+  for (const [name, value] of Object.entries(submitted.state.variables)) {
+    const original = submitted.baseline.variables[name];
+    if (original && !recordsEqual(value, original)) variables[name] = value;
+  }
+  return { ...submitted.state, variables };
 }
 
 /** One store per signed-in session. Only the path list is published to the sidebar. */
@@ -42,6 +60,15 @@ export class PropertyDrafts {
 
   get(path: string) {
     return this.entries.get(path);
+  }
+
+  removeSubtrees(roots: string[]) {
+    if (!roots.length) return;
+    const removed = this.paths.filter(path => roots.some(root => path === root || path.startsWith(root + ".")));
+    if (!removed.length) return;
+    for (const path of removed) this.entries.delete(path);
+    this.paths = Array.from(this.entries.keys());
+    this.listeners.forEach(listener => listener());
   }
 
   update(path: string, draft?: Draft) {
