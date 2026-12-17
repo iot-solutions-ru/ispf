@@ -82,6 +82,19 @@ class HistorianReconcilerTest {
     }
 
     @Test
+    void localWalFailureDoesNotRollBackVerifiedRange() {
+        var indexed = insert(jdbc, START, "GOOD");
+        var local = insert(jdbc, START.plusSeconds(5), "GOOD");
+        ranges.cover("root.device|temperature|value", START, START);
+        secondary.rows.add(indexed);
+        secondary.afterInsert = () -> { throw new IllegalStateException("local read-back failed"); };
+        var result = service.repairLocked(secondary, List.of(local));
+        assertThat(result.verified()).containsExactly(indexed);
+        assertThat(ranges.list()).isEmpty();
+        assertThat(service.repairLocked(secondary, List.of(local)).verified()).containsExactly(local);
+    }
+
+    @Test
     void lostReplyLeavesDebtAndRetryReadsBackBeforeWriting() {
         insert(jdbc, START, "GOOD");
         ranges.cover("root.device|temperature|value", START, START);

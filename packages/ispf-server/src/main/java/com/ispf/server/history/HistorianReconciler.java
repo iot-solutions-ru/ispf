@@ -22,6 +22,7 @@ import static com.ispf.server.history.HistorianRangeCatchUpService.REPLAY_CHUNK;
 @Service
 @ConditionalOnProperty(name = "ispf.variable-history.catchup.reconcile-enabled", havingValue = "true")
 public class HistorianReconciler {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(HistorianReconciler.class);
     private final JdbcTemplate jdbc;
     private final VariableHistoryProperties properties;
     private long cursor;
@@ -62,7 +63,14 @@ public class HistorianReconciler {
             var group = wal.stream().filter(r -> r.objectPath().equals(first.objectPath())
                     && r.variableName().equals(first.variableName()) && r.fieldName().equals(first.fieldName())
                     && r.sampledAt().equals(first.sampledAt())).limit(REPLAY_CHUNK).toList();
-            copied += copyMissing(writer, group, first.sampledAt(), first.sampledAt(), verified);
+            try {
+                copied += copyMissing(writer, group, first.sampledAt(), first.sampledAt(), verified);
+            } catch (RuntimeException failure) {
+                if (verified.isEmpty()) throw failure;
+                // The independent local WAL is acknowledged only through verified.
+                // Preserve the transaction's index progress when its drain fails.
+                log.warn("Retaining unverified local WAL group at {} for retry", first.sampledAt(), failure);
+            }
         }
         return new Result(copied, verified);
     }
