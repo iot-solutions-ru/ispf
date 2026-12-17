@@ -167,8 +167,8 @@ export default function PlatformChangeSetsPanel() {
 
       <Space className="platform-change-sets-toolbar">
         <Form layout="vertical">
-          <Form.Item label={t("changeSets.statusFilter")}>
-            <Select
+          <Form.Item htmlFor="PlatformChangeSetsPanel-1" label={t("changeSets.statusFilter")}>
+            <Select id="PlatformChangeSetsPanel-1"
               value={statusFilter}
               onChange={setStatusFilter}
               options={[
@@ -213,15 +213,15 @@ export default function PlatformChangeSetsPanel() {
           <div className="platform-change-sets-detail">
             <Typography.Title level={3}>{t("changeSets.createTitle")}</Typography.Title>
             <Form layout="vertical">
-              <Form.Item label={t("changeSets.field.title")}>
-                <Input
+              <Form.Item htmlFor="PlatformChangeSetsPanel-2" label={t("changeSets.field.title")}>
+                <Input id="PlatformChangeSetsPanel-2"
                   value={createTitle}
                   onChange={(e) => setCreateTitle(e.target.value)}
                   placeholder={t("changeSets.titlePlaceholder")}
                 />
               </Form.Item>
-              <Form.Item label={t("changeSets.field.opsJson")}>
-                <Input.TextArea
+              <Form.Item htmlFor="PlatformChangeSetsPanel-3" label={t("changeSets.field.opsJson")}>
+                <Input.TextArea id="PlatformChangeSetsPanel-3"
                   className="mono"
                   rows={8}
                   value={createOpsJson}

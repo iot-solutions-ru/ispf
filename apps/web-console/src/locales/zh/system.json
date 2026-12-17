@@ -1,4 +1,9 @@
 {
+  "appSchedules.invalidInterval": "请输入至少为 1 毫秒的整数。",
+  "backup.invalidJson": "JSON 无效。请检查文件并重新选择。",
+  "backup.previewFailed": "预览失败。请检查备份和服务器连接。",
+  "backup.confirm": "应用“{{fileName}}”中的更改？",
+  "discardDraft": "放弃未保存的更改并关闭？",
   "appSchedules.cancel": "取消",
   "appSchedules.column.action": "操作",
   "appSchedules.column.app": "应用",

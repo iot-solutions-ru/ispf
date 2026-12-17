@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Activity, useEffect, useRef, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import ClusterView from "./ClusterView";
 import SystemMetricsView from "./SystemMetricsView";
@@ -36,24 +36,24 @@ const SYSTEM_TABS: readonly SystemTab[] = [
 
 const SYSTEM_TAB_IDS = SYSTEM_TABS as readonly string[];
 
+function DraftPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  if (!visited && !active) return null;
+  if (!visited) setVisited(true);
+  return <Activity mode={active ? "visible" : "hidden"}>{children}</Activity>;
+}
+
 export default function SystemView() {
   const { t } = useTranslation("system");
   const [tab, setTab] = usePersistentTab<SystemTab>("system", "metrics", SYSTEM_TABS);
 
-  const tabs: { id: SystemTab; labelKey: string }[] = [
-    { id: "metrics", labelKey: "tab.metrics" },
-    { id: "cluster", labelKey: "tab.cluster" },
-    { id: "settings", labelKey: "tab.settings" },
-    { id: "solutions", labelKey: "tab.solutions" },
-    { id: "formulas", labelKey: "tab.formulas" },
-    { id: "events", labelKey: "tab.events" },
-    { id: "functions", labelKey: "tab.functions" },
-    { id: "bindings", labelKey: "tab.bindings" },
-    { id: "changeSets", labelKey: "tab.changeSets" },
-    { id: "schedules", labelKey: "tab.schedules" },
-    { id: "semanticExport", labelKey: "tab.semanticExport" },
-    { id: "backup", labelKey: "tab.backup" },
-  ];
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", tab);
+    window.history.replaceState(window.history.state, "", url);
+  }, [tab]);
 
   const systemFocus = useMemo((): AdminClientFocus => {
     const tabHints: Record<string, string> = {
@@ -85,43 +85,46 @@ export default function SystemView() {
   usePublishAdminFocus("system-view", systemFocus, true);
 
   return (
-    <main className="main system-view">
-      <header className="system-metrics-header">
-        <div>
-          <h2>{t("title")}</h2>
-          <p className="op-muted">{t("subtitle")}</p>
-        </div>
-      </header>
-
-      <div className="tabs-scroll">
-        <nav className="tabs" aria-label={t("tab.tabsAria")}>
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={tab === item.id ? "active" : ""}
-              onClick={() => setTab(item.id)}
-            >
-              {t(item.labelKey)}
-            </button>
-          ))}
-        </nav>
+    <main className="main system-view" id="main-content" tabIndex={-1}>
+      <nav className="system-nav" aria-label={t("tab.tabsAria")}>
+        <h2>{t("title")}</h2>
+        {SYSTEM_TABS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => setTab(id)}
+          >
+            {t(`tab.${id}`)}
+          </button>
+        ))}
+        <select
+          aria-label={t("tab.tabsAria")}
+          value={tab}
+          onChange={(event) => setTab(event.target.value as SystemTab)}
+        >
+          {SYSTEM_TABS.map((id) => <option key={id} value={id}>{t(`tab.${id}`)}</option>)}
+        </select>
+      </nav>
+      <div ref={content} className="system-content">
+        {["metrics", "cluster", "settings", "changeSets"].includes(tab) && (
+          <h2>{t(`tab.${tab}`)}</h2>
+        )}
+        {tab === "metrics" && <SystemMetricsView embedded />}
+        {tab === "cluster" && <ClusterView />}
+        <DraftPanel active={tab === "settings"}><SystemSettingsView /></DraftPanel>
+        {tab === "solutions" && <SolutionCatalogPanel />}
+        {tab === "formulas" && <AnalyticsFormulasPanel />}
+        {tab === "events" && (
+          <EventJournalPanel limit={100} showFilters objectPathFilter="" publishAdminFocus />
+        )}
+        {tab === "functions" && <FunctionInvokeJournalPanel limit={100} showFilters publishAdminFocus />}
+        {tab === "bindings" && <BindingInvokeJournalPanel limit={100} showFilters publishAdminFocus />}
+        <DraftPanel active={tab === "changeSets"}><PlatformChangeSetsPanel /></DraftPanel>
+        <DraftPanel active={tab === "schedules"}><PlatformSchedulesPanel /></DraftPanel>
+        {tab === "semanticExport" && <SemanticExportPanel />}
+        {tab === "backup" && <PlatformBackupPanel />}
       </div>
-
-      {tab === "metrics" && <SystemMetricsView embedded />}
-      {tab === "cluster" && <ClusterView />}
-      {tab === "settings" && <SystemSettingsView />}
-      {tab === "solutions" && <SolutionCatalogPanel />}
-      {tab === "formulas" && <AnalyticsFormulasPanel />}
-      {tab === "events" && (
-        <EventJournalPanel limit={100} showFilters objectPathFilter="" publishAdminFocus />
-      )}
-      {tab === "functions" && <FunctionInvokeJournalPanel limit={100} showFilters publishAdminFocus />}
-      {tab === "bindings" && <BindingInvokeJournalPanel limit={100} showFilters publishAdminFocus />}
-      {tab === "changeSets" && <PlatformChangeSetsPanel />}
-      {tab === "schedules" && <PlatformSchedulesPanel />}
-      {tab === "semanticExport" && <SemanticExportPanel />}
-      {tab === "backup" && <PlatformBackupPanel />}
     </main>
   );
 }

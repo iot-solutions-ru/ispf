@@ -45,7 +45,7 @@ export default function AdminCopilotFab() {
         style={drag.buttonStyle}
         data-ispf-drag="1"
         aria-expanded={open}
-        aria-label={`${label}. ${moveHint}`}
+        aria-label={`${open ? "×" : "AI"} · ${label}. ${moveHint}`}
         title={`${label}. ${moveHint}`}
         onPointerDown={drag.onPointerDown}
         onPointerMove={drag.onPointerMove}

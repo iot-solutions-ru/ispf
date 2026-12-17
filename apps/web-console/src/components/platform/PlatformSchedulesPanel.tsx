@@ -10,7 +10,7 @@ import {
 } from "../../api/platformAppSchedules";
 import { ObjectFunctionSelect, ObjectPathField } from "../../ui";
 
-const DEFAULT_ACTION_JSON = '{"objectPath":"root.platform.devices.demo-sensor-01","functionName":"poll"}';
+const DEFAULT_ACTION_JSON = '{"objectPath":"","functionName":""}';
 
 function parseInvokeAction(json: string): { objectPath: string; functionName: string; hasObjectPath: boolean } {
   try {
@@ -85,7 +85,7 @@ export default function PlatformSchedulesPanel() {
         scheduleId: scheduleId.trim(),
         appId: appId.trim(),
         enabled,
-        intervalMs: Number(intervalMs) || 60_000,
+        intervalMs: Number(intervalMs),
         action: { type: actionType.trim(), json: actionJson.trim() },
       }),
     onSuccess: () => {
@@ -94,6 +94,7 @@ export default function PlatformSchedulesPanel() {
     },
   });
 
+  const invalidInterval = !Number.isSafeInteger(Number(intervalMs)) || Number(intervalMs) < 1;
   const invokeAction = parseInvokeAction(actionJson);
   const showObjectPathField =
     actionType.trim() === "invoke_function" || invokeAction.hasObjectPath;
@@ -167,17 +168,17 @@ export default function PlatformSchedulesPanel() {
       <div className="platform-schedules-form panel-card">
         <Typography.Title level={4}>{editing ? t("appSchedules.editTitle") : t("appSchedules.createTitle")}</Typography.Title>
         <Form layout="vertical">
-          <Form.Item label={`${t("appSchedules.column.id")} *`}>
-            <Input value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
+          <Form.Item htmlFor="PlatformSchedulesPanel-1" label={`${t("appSchedules.column.id")} *`}>
+            <Input id="PlatformSchedulesPanel-1" value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
           </Form.Item>
-          <Form.Item label={`${t("appSchedules.column.app")} *`}>
-            <Input value={appId} onChange={(e) => setAppId(e.target.value)} required />
+          <Form.Item htmlFor="PlatformSchedulesPanel-2" label={`${t("appSchedules.column.app")} *`}>
+            <Input id="PlatformSchedulesPanel-2" value={appId} onChange={(e) => setAppId(e.target.value)} required />
           </Form.Item>
-          <Form.Item label={`${tp("schedule.intervalMs")} *`}>
-            <Input value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
+          <Form.Item validateStatus={invalidInterval ? "error" : undefined} help={invalidInterval ? t("appSchedules.invalidInterval") : undefined} htmlFor="PlatformSchedulesPanel-3" label={`${tp("schedule.intervalMs")} *`}>
+            <Input id="PlatformSchedulesPanel-3" type="number" aria-invalid={invalidInterval} min={1} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
           </Form.Item>
-          <Form.Item label={tp("schedule.enabled")}>
-            <Select
+          <Form.Item htmlFor="PlatformSchedulesPanel-4" label={tp("schedule.enabled")}>
+            <Select id="PlatformSchedulesPanel-4"
               value={enabled ? "true" : "false"}
               onChange={(value) => setEnabled(value === "true")}
               options={[
@@ -186,8 +187,8 @@ export default function PlatformSchedulesPanel() {
               ]}
             />
           </Form.Item>
-          <Form.Item label={t("appSchedules.column.action")}>
-            <Input value={actionType} onChange={(e) => setActionType(e.target.value)} />
+          <Form.Item htmlFor="PlatformSchedulesPanel-5" label={t("appSchedules.column.action")}>
+            <Input id="PlatformSchedulesPanel-5" value={actionType} onChange={(e) => setActionType(e.target.value)} />
           </Form.Item>
           {showObjectPathField && (
             <>
@@ -215,8 +216,8 @@ export default function PlatformSchedulesPanel() {
               />
             </>
           )}
-          <Form.Item label={`${t("appSchedules.column.action")} JSON`} className="full">
-            <Input.TextArea
+          <Form.Item htmlFor="PlatformSchedulesPanel-6" label={`${t("appSchedules.column.action")} JSON`} className="full">
+            <Input.TextArea id="PlatformSchedulesPanel-6"
               className="mono"
               rows={4}
               value={actionJson}
@@ -227,7 +228,8 @@ export default function PlatformSchedulesPanel() {
         <Space className="form-actions">
           <Button
             type="primary"
-            disabled={saveMutation.isPending || !scheduleId.trim() || !appId.trim()}
+            disabled={saveMutation.isPending || !scheduleId.trim() || !appId.trim() || invalidInterval || !actionType.trim()
+              || (actionType.trim() === "invoke_function" && (!invokeAction.objectPath.trim() || !invokeAction.functionName.trim()))}
             onClick={() => saveMutation.mutate()}
           >
             {saveMutation.isPending ? t("appSchedules.saving") : t("appSchedules.save")}

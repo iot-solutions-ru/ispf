@@ -104,6 +104,8 @@ function flattenVisibleNodes(
 }
 
 interface TreeRowProps {
+  index: number;
+  tabStop: boolean;
   node: TreeNode;
   depth: number;
   rowKey: string;
@@ -122,6 +124,8 @@ interface TreeRowProps {
 }
 
 const TreeRow = memo(function TreeRow({
+  index,
+  tabStop,
   node,
   depth,
   rowKey,
@@ -193,7 +197,10 @@ const TreeRow = memo(function TreeRow({
   return (
     <div
       role="treeitem"
-      tabIndex={0}
+      data-index={index}
+      tabIndex={tabStop ? 0 : -1}
+      aria-expanded={hasChildren ? expanded : undefined}
+      aria-level={depth + 1}
       aria-selected={isSelected}
       title={node.object.groupRef ? t("tree.linkTitle", { path }) : path}
       className={`tree-row ${isSelected ? "selected" : ""} ${isDragging ? "dragging" : ""} ${isDropTarget ? "drop-target" : ""} ${node.object.groupRef ? "group-ref" : ""} ${node.object.groupMemberMissing ? "missing-ref" : ""}${driverTreeClass ? ` ${driverTreeClass}` : ""}`}
@@ -220,6 +227,12 @@ const TreeRow = memo(function TreeRow({
         onRowContextMenu?.(selectionFromObject(node.object), event);
       }}
       onKeyDown={(event) => {
+        if (hasChildren && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!expanded) onLoadChildren?.(path, true);
+          toggle(path);
+        }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onRowSelect(selectionFromObject(node.object), { metaKey: false, shiftKey: false });
@@ -370,6 +383,10 @@ export default function ObjectTree({
       return;
     }
     const defaults = defaultExpandedPaths(nodes);
+    // The first page may contain only the two root folders before lazy children arrive.
+    if (nodes.some(node => node.object.path === "root.platform" && !node.children.length)) {
+      defaults.push("root.platform");
+    }
     if (defaults.length === 0) {
       setDefaultsSeeded(true);
       return;
@@ -468,6 +485,11 @@ export default function ObjectTree({
     Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
   );
   const visibleRows = flatRows.slice(startIndex, endIndex);
+  const [focusedKey, setFocusedKey] = useState<string>();
+  const tabStop = visibleRows.find(row => row.rowKey === focusedKey)
+    ?? visibleRows.find(row => row.node.object.path === selectedPath)
+    ?? visibleRows[0];
+
   const offsetY = startIndex * ROW_HEIGHT;
   const totalHeight = flatRows.length * ROW_HEIGHT;
 
@@ -513,6 +535,41 @@ export default function ObjectTree({
         <div
           ref={containerRef}
           role="tree"
+          onFocus={(event) => {
+            const row = flatRows[Number(event.target.dataset.index)];
+            if (row) setFocusedKey(row.rowKey);
+          }}
+          onKeyDown={(event) => {
+            const current = Number((event.target as HTMLElement).dataset.index);
+            const row = flatRows[current];
+            if (!row) return;
+            let next = current;
+            switch (event.key) {
+              case "ArrowDown": next++; break;
+              case "ArrowUp": next--; break;
+              case "Home": next = 0; break;
+              case "End": next = flatRows.length - 1; break;
+              case "ArrowLeft":
+                while (--next >= 0 && flatRows[next].depth >= row.depth) continue;
+                break;
+              case "ArrowRight":
+                if (flatRows[current + 1]?.depth > row.depth) next++;
+                break;
+              default: return;
+            }
+            event.preventDefault();
+            if (!flatRows[next]) return;
+            const tree = event.currentTarget;
+            const selector = `[data-index="${next}"]`;
+            const target = tree.querySelector<HTMLElement>(selector);
+            if (target) {
+              target.focus();
+            } else {
+              tree.scrollTop = next * ROW_HEIGHT;
+              setScrollTop(tree.scrollTop);
+              requestAnimationFrame(() => tree.querySelector<HTMLElement>(selector)?.focus());
+            }
+          }}
           className={`object-tree ${draggingPath ? "is-dragging" : ""}`}
           onScroll={(event) => {
             setScrollTop(event.currentTarget.scrollTop);
@@ -523,8 +580,10 @@ export default function ObjectTree({
           {flatRows.length > 0 && (
             <div className="object-tree-virtual" style={{ height: totalHeight }}>
               <div className="object-tree-window" style={{ transform: `translateY(${offsetY}px)` }}>
-                {visibleRows.map(({ node, depth, rowKey }) => (
+                {visibleRows.map(({ node, depth, rowKey }, offset) => (
                   <TreeRow
+                    index={startIndex + offset}
+                    tabStop={rowKey === tabStop?.rowKey}
                     key={rowKey}
                     node={node}
                     depth={depth}

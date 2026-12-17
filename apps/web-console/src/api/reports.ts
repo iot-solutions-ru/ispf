@@ -215,6 +215,9 @@ async function pollReportJob(
       }
       return job.result;
     }
+    if (job.status === "CANCELLED") {
+      throw new Error(job.errorMessage || "Report job cancelled");
+    }
     if (job.status === "FAILED") {
       throw new Error(job.errorMessage || "Report job failed");
     }

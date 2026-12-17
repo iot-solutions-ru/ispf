@@ -12,6 +12,10 @@ function readTab<T extends string>(
 ): T {
   if (typeof window === "undefined") return fallback;
   try {
+    if (storageKey === "system") {
+      const section = new URLSearchParams(window.location.search).get("section");
+      if (section && allowedValues.includes(section as T)) return section as T;
+    }
     const stored = window.sessionStorage.getItem(`${STORAGE_PREFIX}${storageKey}`);
     return stored && allowedValues.includes(stored as T) ? (stored as T) : fallback;
   } catch {

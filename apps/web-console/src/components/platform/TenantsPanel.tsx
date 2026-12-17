@@ -241,22 +241,22 @@ export default function TenantsPanel({ canManage, onSelectPath }: TenantsPanelPr
           {t("tenants.newTenant")}
         </Typography.Title>
         <Space size="middle" align="start" wrap>
-          <Form.Item label={t("tenants.field.tenantId")} style={{ minWidth: 240, marginBottom: 0 }}>
-            <Input
+          <Form.Item htmlFor="TenantsPanel-1" label={t("tenants.field.tenantId")} style={{ minWidth: 240, marginBottom: 0 }}>
+            <Input id="TenantsPanel-1"
               value={tenantId}
               onChange={(e) => setTenantId(e.target.value)}
               placeholder={t("tenants.field.tenantIdHint")}
             />
           </Form.Item>
-          <Form.Item label={t("tenants.field.displayName")} style={{ minWidth: 260, marginBottom: 0 }}>
-            <Input
+          <Form.Item htmlFor="TenantsPanel-2" label={t("tenants.field.displayName")} style={{ minWidth: 260, marginBottom: 0 }}>
+            <Input id="TenantsPanel-2"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder={t("tenants.field.displayNameHint")}
             />
           </Form.Item>
-          <Form.Item label={t("tenants.field.adminPassword")} style={{ minWidth: 260, marginBottom: 0 }}>
-            <Input.Password
+          <Form.Item htmlFor="TenantsPanel-3" label={t("tenants.field.adminPassword")} style={{ minWidth: 260, marginBottom: 0 }}>
+            <Input.Password id="TenantsPanel-3"
               value={adminPassword}
               onChange={(e) => setAdminPassword(e.target.value)}
               placeholder={t("tenants.field.adminPasswordHint")}
@@ -278,8 +278,8 @@ export default function TenantsPanel({ canManage, onSelectPath }: TenantsPanelPr
         </Typography.Title>
         <Form layout="vertical">
           <Space size="middle" align="start" wrap>
-            <Form.Item label={t("tenants.field.tenant")} style={{ minWidth: 240, marginBottom: 0 }}>
-              <Select
+            <Form.Item htmlFor="TenantsPanel-4" label={t("tenants.field.tenant")} style={{ minWidth: 240, marginBottom: 0 }}>
+              <Select id="TenantsPanel-4"
                 value={assignTenantId}
                 onChange={setAssignTenantId}
                 options={[
@@ -288,8 +288,8 @@ export default function TenantsPanel({ canManage, onSelectPath }: TenantsPanelPr
                 ]}
               />
             </Form.Item>
-            <Form.Item label={t("tenants.field.username")} style={{ minWidth: 240, marginBottom: 0 }}>
-              <Input value={assignUsername} onChange={(e) => setAssignUsername(e.target.value)} />
+            <Form.Item htmlFor="TenantsPanel-5" label={t("tenants.field.username")} style={{ minWidth: 240, marginBottom: 0 }}>
+              <Input id="TenantsPanel-5" value={assignUsername} onChange={(e) => setAssignUsername(e.target.value)} />
             </Form.Item>
           </Space>
         </Form>
