@@ -58,6 +58,16 @@ export function resolveInitialAppMode(session: AuthSession | null): "admin" | "o
 
 const APPS_RETURN_KEY = "ispf-apps-return";
 
+function hasAsciiControl(path: string): boolean {
+  for (let i = 0; i < path.length; i += 1) {
+    const code = path.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Same-origin ui-pack path. The caller passes a value already decoded once
  * ({@code URLSearchParams.get}). Dot segments are rejected so {@code /apps/a/../admin}
@@ -73,7 +83,7 @@ export function safeAppsReturnUrl(value: string | null): string | null {
   if (!path.startsWith("/apps/") || path.startsWith("//") || path.includes("\\") || path.includes("://")) {
     return null;
   }
-  if (/[\u0000-\u001F\u007F]/.test(path) || /%(?:[01][0-9a-f]|7f)/i.test(path) || /%2e/i.test(path)) {
+  if (hasAsciiControl(path) || /%(?:[01][0-9a-f]|7f)/i.test(path) || /%2e/i.test(path)) {
     return null;
   }
   const pathOnly = path.split(/[?#]/, 1)[0];
