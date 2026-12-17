@@ -9,3 +9,4 @@
 - Reorder columns, group rows and set aggregate precision in the report editor. Archive exports retain numeric and JDBC date types. Binary cells use Base64.
 - The layout designer supports drag and drop, block properties and undo. Archives and HTML keep block order and styling.
 - XLS, XLSX and PDF exports without a template lay out blocks on a single worksheet, including archived runs. Printed pages are numbered.
+- Add a bar chart to compare grouped totals in the designer, HTML, Excel and PDF.

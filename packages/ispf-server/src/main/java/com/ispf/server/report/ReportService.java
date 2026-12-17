@@ -516,7 +516,7 @@ public class ReportService {
         String text = raw == null ? "" : String.valueOf(raw);
         String stored = switch (name) {
             case "title" -> requireReportTitle(text);
-            case "columns" -> normalizedColumns(text);
+            case "columns" -> normalizedColumns(node, text);
             case "parameters" -> normalizedParameters(text);
             case "defaultParameters" -> normalizedDefaults(text);
             case "layout" -> normalizedLayout(node, text);
@@ -533,7 +533,17 @@ public class ReportService {
         return name != null && EXTERNAL_REPORT_FIELDS.contains(name);
     }
 
-    private String normalizedColumns(String json) {
+    // A definition can rename a column and update its summary in the same save.
+    // The synchronous constraint must then check the incoming layout, not the previous one.
+    private record ColumnWrite(String path, String json, String layout) {}
+    private static final ScopedValue<ColumnWrite> COLUMN_WRITE = ScopedValue.newInstance();
+
+    private void writeColumns(String path, String json, String layout) {
+        ScopedValue.where(COLUMN_WRITE, new ColumnWrite(path, json, layout))
+                .run(() -> setString(path, "columns", json));
+    }
+
+    private String normalizedColumns(PlatformObject node, String json) {
         List<Map<String, String>> raw;
         try {
             raw = deserializeColumns(json);
@@ -547,6 +557,17 @@ public class ReportService {
                 .map(column -> new ReportColumn(column.get("field"), column.get("label")))
                 .toList();
         requireColumnFields(columns);
+        var write = COLUMN_WRITE.isBound() ? COLUMN_WRITE.get() : null;
+        String layout = write != null && write.path().equals(node.path()) && write.json().equals(json)
+                ? write.layout() : readString(node, "layout").orElse("");
+        if (layout != null && !layout.isBlank()) {
+            try {
+                ReportSummary.validate(objectMapper, objectMapper.readTree(layout), columns);
+            } catch (JacksonException ex) {
+                // Older reports may contain opaque designer text rather than a JSON layout.
+                if (layout.contains("ispfSummaryV1")) throw new IllegalArgumentException("Invalid layout JSON", ex);
+            }
+        }
         return json;
     }
 
@@ -1051,7 +1072,7 @@ public class ReportService {
         setString(path, "devicePathPattern", devicePathPattern);
         setString(path, "variableName", variableName);
         setString(path, "reportType", REPORT_TYPE_TREE_VARIABLES);
-        setString(path, "columns", serialize(columns));
+        writeColumns(path, serialize(columns), layout);
         setString(path, "defaultParameters", "{}");
         setInteger(path, "maxRows", maxRows);
         setInteger(path, "refreshIntervalMs", refreshIntervalMs);
@@ -1063,7 +1084,7 @@ public class ReportService {
         setString(path, "dataSourcePath", definition.dataSourcePath());
         setString(path, "query", definition.query());
         setString(path, "parameters", serialize(definition.parameters()));
-        setString(path, "columns", serialize(definition.columns()));
+        writeColumns(path, serialize(definition.columns()), definition.layout());
         setString(path, "defaultParameters", serialize(definition.defaultParameters()));
         setInteger(path, "maxRows", definition.maxRows());
         setInteger(path, "refreshIntervalMs", definition.refreshIntervalMs());

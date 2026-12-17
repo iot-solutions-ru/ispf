@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { block, defaultPage, moveBlock, validPage } from "./reportPage";
+import { block, chartData, defaultPage, moveBlock, validPage } from "./reportPage";
 import { reportSnapshot } from "./reportSnapshot";
 
 it("keeps a single detail table and summary slot and limits arbitrary blocks", () => {
@@ -23,4 +23,26 @@ it("prints blocks in the configured order with escaped content and the filtered 
   expect(html.indexOf("<td>A</td>")).toBeLessThan(html.indexOf("&lt;img&gt;"));
   expect(html).toContain("Rows 1");
   expect(html.match(/<h1>/g)).toHaveLength(1);
+});
+
+it("charts only the selected groups, scales around zero and keeps escaped labels", async () => {
+  const b = { ...block("chart", "<heading>"), limit: "5" as const };
+  const page = [b, ...defaultPage()];
+  expect(validPage(page)).toBe(true);
+  expect(validPage([...page, b])).toBe(false);
+  expect(validPage([{ ...b, limit: "8" }, ...defaultPage()])).toBe(false);
+  expect(chartData(b)).toBeNull();
+  const totals = { label: "Power", totalLabel: "Total", groupLabel: "Stations", total: "420", decimals: 0,
+    rows: ["-10", "30", "—", "0", "0", "400"].map(value => ({ group: "<site>", value })) };
+  const chart = chartData(b, totals)!;
+  expect(chart.title).toBe("<heading> · 5/6");
+  expect(chart.zero).toBeCloseTo(25);
+  expect(chart.bars[0].left).toBe(0);
+  expect(chart.bars[1].width).toBeCloseTo(75);
+  expect(chart.bars[2].width).toBe(0);
+  const html = await reportSnapshot({ page, totals, title: "Test", receivedAt: 12, summary: "", warning: "",
+    fields: [], labels: {}, rows: [] }).blob.text();
+  expect(html).toContain("&lt;heading&gt; · 5/6");
+  expect(html).not.toContain("<site>");
+  expect(html.match(/<svg/g)).toHaveLength(5);
 });

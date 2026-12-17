@@ -104,3 +104,7 @@
   .rp-footer .hint { display: none; }
   .rp-paper { padding: 14px 10px 20px 28px; }
 }
+
+.rp-bars { break-inside: avoid; overflow-wrap: anywhere; }
+.rp-bar { display: grid; grid-template-columns: 26% minmax(0, 1fr) 22%; align-items: center; gap: 1%; margin: .55em 0; }
+.rp-bar strong { text-align: right; font-variant-numeric: tabular-nums; }

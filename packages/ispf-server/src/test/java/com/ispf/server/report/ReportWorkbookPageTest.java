@@ -43,6 +43,29 @@ class ReportWorkbookPageTest {
     }
 
     @Test
+    void chartSpansBothSignsAndExportsAlongsideExactValues() throws Exception {
+        var result = data();
+        var chart = new LinkedHashMap<>(block("chart", "<output>", "blue", "left"));
+        chart.put("limit", "5");
+        result.put("page", List.of(chart, block("summary", "", "ink", "left"), block("details", "", "ink", "left")));
+        result.put("summary", Map.of("label", "Power", "groupLabel", "Site", "decimals", 2,
+                "rows", List.of(Map.of("group", "<A>", "value", "-10"), Map.of("group", "B", "value", "30"),
+                        Map.of("group", "C", "value", "—")), "totalLabel", "Total", "total", "20"));
+        var model = ReportChart.from(chart, result);
+        assertEquals(0.25, model.zero(), 0.00001);
+        assertEquals(model.zero(), model.bars().get(2).end());
+        String html = new String(ReportTableExport.toHtmlTable(result), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(html.contains("&lt;output&gt;"));
+        assertTrue(html.contains("width:75.0%"));
+        for (byte[] bytes : List.of(ReportTableExport.toXlsTable(result), ReportTableExport.toXlsxTable(result))) {
+            try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                assertEquals(1, book.getAllPictures().size());
+                assertEquals(-10, book.getSheetAt(0).getRow(3).getCell(1).getNumericCellValue());
+            }
+        }
+    }
+
+    @Test
     void rendersOnePrintableSheetInCanvasOrderForBothFormats() throws Exception {
         for (byte[] bytes : List.of(ReportTableExport.toXlsTable(data()), ReportTableExport.toXlsxTable(data()))) {
             try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {

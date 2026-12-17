@@ -106,7 +106,13 @@ The page layout applies to the console, archive, HTML, snapshots, XLS, XLSX and 
 
 An uploaded Band1 template takes precedence, including for archive exports. In normal mode a template rendering failure uses the run's layout. Strict mode stops the export. Workbooks without a layout retain the separate Summary worksheet when totals are enabled.
 
-The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
+The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count`, `chart` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
+
+### Comparing groups
+
+Enable **Summary and totals**, select a group and calculation, then preview the draft. In **Layout designer**, insert **Bar chart**. Set a heading or leave it blank to use the metric heading. Choose the first 5, 10 or 15 groups in summary order. The caption shows the displayed count and total when groups are omitted. The chart uses rounded summary values and a shared zero line. A dash means no value.
+
+The chart is hidden without groups or during a detail search. The complete summary remains available when the search is cleared. Excel embeds a PNG and keeps the summary cells. PDF uses that workbook through LibreOffice. Long labels may be shortened in the image. An uploaded Band1 template takes precedence. The layout accepts one `chart` block with a required string `limit` of `"5"`, `"10"` or `"15"`.
 
 ### Summary and totals
 

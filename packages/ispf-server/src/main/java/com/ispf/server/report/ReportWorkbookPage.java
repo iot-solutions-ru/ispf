@@ -43,6 +43,7 @@ final class ReportWorkbookPage {
         for (Object raw : blocks) {
             var block = (Map<?, ?>) raw;
             height += switch (block.get("kind").toString()) {
+                case "chart" -> ReportChart.from(block, result) == null ? 0L : 2L;
                 case "details" -> 1L + rows(result).size();
                 case "summary" -> result.get("summary") instanceof Map<?, ?> summary ? 2L + rows(summary).size() : 0L;
                 default -> 1L;
@@ -109,6 +110,13 @@ final class ReportWorkbookPage {
                 case "line" -> fullWidth(b, "", false);
                 case "summary" -> {
                     if (result.get("summary") instanceof Map<?, ?> summary) writeSummary(b, summary);
+                }
+                case "chart" -> {
+                    var chart = ReportChart.from(b, result);
+                    if (chart != null) {
+                        fullWidth(b, chart.title(), true);
+                        chart.draw(sheet, next++, Math.min(7, widths.length), b);
+                    }
                 }
                 case "details" -> writeDetails(b);
                 default -> throw new IllegalArgumentException("Invalid report block");

@@ -156,6 +156,19 @@ class ReportExternalFieldTest {
     }
 
     @Test
+    void directColumnWriteRetainsSummaryReferences() {
+        String layout = """
+                {"ispfSummaryV1":{"operation":"sum","field":"power","group":"",
+                "decimals":2,"label":"Power","totalLabel":"Total"}}
+                """;
+        report.addVariable(new Variable("layout", STRING, true, true, text(layout)));
+        String valid = "[{\"field\":\"power\",\"label\":\"Output\"}]";
+        assertEquals(valid, stored("columns", valid));
+        assertEquals("Select an existing report column for the summary",
+                rejection("columns", valid.replace("power", "voltage")));
+    }
+
+    @Test
     void previouslyStoredInvalidLayoutIsKept() {
         report.addVariable(new Variable("layout", STRING, true, true, text("{")));
 

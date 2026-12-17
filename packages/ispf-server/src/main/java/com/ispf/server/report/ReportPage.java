@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class ReportPage {
-    private static final Set<String> KINDS = Set.of("title", "note", "count", "line", "summary", "details");
+    private static final Set<String> KINDS = Set.of("title", "note", "count", "line", "chart", "summary", "details");
     private static final Set<String> ALIGN = Set.of("left", "center", "right");
     private static final Set<String> TONES = Set.of("ink", "blue", "teal");
     private static final Set<String> SIZES = Set.of("small", "normal", "large");
@@ -30,6 +30,7 @@ final class ReportPage {
         List<Map<String, String>> blocks = new ArrayList<>();
         int details = 0;
         int summaries = 0;
+        int charts = 0;
         for (var item : page) {
             if (!item.isObject() || !item.path("text").isString()) {
                 throw new IllegalArgumentException("Expected a report block with plain text");
@@ -39,8 +40,13 @@ final class ReportPage {
             if (text.length() > 2000) throw new IllegalArgumentException("Report block exceeds 2000 characters");
             if (kind.equals("details")) details++;
             if (kind.equals("summary")) summaries++;
-            blocks.add(Map.of("kind", kind, "text", text, "align", option(item, "align", ALIGN),
+            var block = new LinkedHashMap<>(Map.of("kind", kind, "text", text, "align", option(item, "align", ALIGN),
                     "tone", option(item, "tone", TONES), "size", option(item, "size", SIZES)));
+            if (kind.equals("chart")) {
+                if (++charts > 1) throw new IllegalArgumentException("Only one chart per report");
+                block.put("limit", option(item, "limit", Set.of("5", "10", "15")));
+            }
+            blocks.add(block);
         }
         if (details != 1 || summaries != 1) {
             throw new IllegalArgumentException("Report layout needs one detail table and one summary slot");

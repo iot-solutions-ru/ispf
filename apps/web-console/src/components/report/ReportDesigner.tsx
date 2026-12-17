@@ -1,10 +1,11 @@
+import ReportChart from "./ReportChart";
 import { useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { Button, Modal, Space } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined, ArrowDownOutlined, ArrowUpOutlined,
   DeleteOutlined, DragOutlined, FileTextOutlined, FontSizeOutlined, LayoutOutlined, LineOutlined,
-  NumberOutlined, RedoOutlined, TableOutlined, UndoOutlined,
+  BarChartOutlined, NumberOutlined, RedoOutlined, TableOutlined, UndoOutlined,
 } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import type { ReportColumn, ReportRunResult } from "../../api/reports";
@@ -22,7 +23,7 @@ interface Props {
 }
 
 const icons = { title: FontSizeOutlined, note: FileTextOutlined, count: NumberOutlined,
-  line: LineOutlined, summary: LayoutOutlined, details: TableOutlined };
+  chart: BarChartOutlined, line: LineOutlined, summary: LayoutOutlined, details: TableOutlined };
 const alignment = { left: AlignLeftOutlined, center: AlignCenterOutlined, right: AlignRightOutlined };
 type Frame = { page: PageBlock[]; index: number };
 
@@ -112,6 +113,9 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
       case "note": return <p>{b.text || "—"}</p>;
       case "line": return <hr />;
       case "count": return <strong>{b.text} {preview?.rowCount ?? "—"}</strong>;
+      case "chart": return parsed?.rule?.group && preview?.summary?.rows.length
+        ? <ReportChart block={b} summary={preview.summary} />
+        : <span className="hint">{t("page.chartHint")}</span>;
       case "summary": return parsed?.rule
         ? <strong>{parsed.rule.totalLabel} · {parsed.rule.label} {preview?.summary?.total ?? "—"}</strong>
         : <span className="hint">{t("page.summaryHint")}</span>;
@@ -134,7 +138,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
       <span className="hint">{t("page.scope")}</span>
       <Space>
         <Button onClick={cancel}>{t("common:action.cancel")}</Button>
-        <Button type="primary" disabled={!changed || !parsed} onClick={() => {
+        <Button type="primary" disabled={!parsed || (!changed && parsed.base.ispfPageV1 !== undefined)} onClick={() => {
           if (!parsed) return;
           onApply(JSON.stringify({ ...parsed.base, ispfPageV1: page }));
           close();
@@ -147,7 +151,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
         {kinds.map(kind => {
           const Icon = icons[kind];
           const locked = fixed(kind);
-          const disabled = !locked && page.length >= blockLimit;
+          const disabled = (!locked && page.length >= blockLimit) || (kind === "chart" && page.some(b => b.kind === "chart"));
           return <button key={kind} type="button" disabled={disabled}
             draggable={!locked && !disabled} onDragStart={event => start(event, kind)} onDragEnd={clearDrag}
             onClick={() => locked ? select(page.findIndex(b => b.kind === kind)) : insert(kind, index + 1)}>
@@ -200,9 +204,14 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
       <aside className="rp-inspector">
         <h3>{t("page.properties")}</h3>
         <b>{t("page." + selected.kind)}</b>
-        {["title", "note", "count"].includes(selected.kind) && <label>{t("page.text")}
+        {["title", "note", "count", "chart"].includes(selected.kind) && <label>{t("page.text")}
           <textarea maxLength={2000} rows={3} value={selected.text} placeholder={selected.kind === "title" ? title : ""}
             onChange={event => update({ text: event.target.value })} />
+        </label>}
+        {selected.kind === "chart" && <label>{t("page.chartLimit")}
+          <select value={selected.limit} onChange={event => update({ limit: event.target.value as PageBlock["limit"] })}>
+            {["5", "10", "15"].map(n => <option key={n}>{n}</option>)}
+          </select>
         </label>}
         {selected.kind !== "line" && <>
           <label>{t("page.size")}<select value={selected.size}
