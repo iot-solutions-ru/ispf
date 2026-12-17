@@ -77,8 +77,8 @@ class ReportArchiveTest {
         var now = java.time.Instant.parse("2026-01-01T10:05:00Z");
         var action = Map.of("objectPath", PATH, "notify", true, "periodMinutes", 60,
                 "parameters", Map.of("from", "$periodStart", "until", "$periodEnd"));
-        UUID id = worker.enqueue("shift", null, now, user.getName(), action);
-        assertEquals(id, worker.enqueue("shift", now, now.plusSeconds(5), user.getName(), action));
+        UUID id = worker.enqueue("shift", "first", null, now, user.getName(), action);
+        assertEquals(id, worker.enqueue("shift", "first", now, now.plusSeconds(5), user.getName(), action));
         var job = queue.claimNextJob().orElseThrow();
         assertTrue(queue.claimNextJob().isEmpty());
         assertEquals(Map.of("from", "2026-01-01T09:00:00Z", "until", "2026-01-01T10:00:00Z"),
@@ -94,7 +94,8 @@ class ReportArchiveTest {
         verify(exports, times(1)).exportArchived(eq(PATH), eq(ReportExportFormat.XLSX), anyMap());
         verify(relay, times(3)).sendWebhook(anyString(), argThat(body -> id.toString().equals(body.get("archiveId"))
                 && !body.containsKey("parameters") && !body.containsKey("rows")));
-        assertNotEquals(id, worker.enqueue("shift", now, now.plusSeconds(3600), user.getName(), action));
+        assertNotEquals(id, worker.enqueue("shift", "first", now, now.plusSeconds(3600), user.getName(), action));
+        assertNotEquals(id, worker.enqueue("shift", "recreated", null, now, user.getName(), action));
         when(authors.resolveAuthorPrincipal(user.getName(), PATH)).thenReturn(null);
         assertThrows(AccessDeniedException.class, () -> worker.execute(request));
     }

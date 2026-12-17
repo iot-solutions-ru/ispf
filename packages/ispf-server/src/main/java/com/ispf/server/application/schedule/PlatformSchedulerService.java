@@ -223,7 +223,7 @@ public class PlatformSchedulerService {
             ObjectTreeTenantContext.runForOwnerPath(schedule.path(), () -> {
                 try {
                     runAsAuthor(schedule.owner(), schedule.path(), () ->
-                            executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now, schedule.lastTickAt(), schedule.owner()));
+                            executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now, schedule.lastTickAt(), schedule.owner(), schedule.generation()));
                     scheduleObjectService.recordTick(schedule.path(), now, null);
                 } catch (Exception ex) {
                     log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
@@ -279,7 +279,7 @@ public class PlatformSchedulerService {
                     String.valueOf(schedule.get("action_type")),
                     String.valueOf(schedule.get("action_json")),
                     scheduleId,
-                    now, toInstant(schedule.get("last_tick_at")), rowOwner
+                    now, toInstant(schedule.get("last_tick_at")), rowOwner, "legacy:" + schedule.get("created_at")
             ));
             jdbcTemplate.update(
                     "UPDATE platform_schedules SET last_tick_at = ?, last_error = NULL WHERE schedule_id = ?",
@@ -320,13 +320,13 @@ public class PlatformSchedulerService {
     }
 
     private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt,
-                               Instant previousTick, String owner)
+                               Instant previousTick, String owner, String generation)
             throws Exception {
+        if (hasNoScheduleAction(objectMapper, actionJson)) return;
         if (ScheduleObjectService.ACTION_REPORT.equals(actionType)) {
-            scheduledReports.getObject().enqueue(scheduleRef, previousTick, tickAt, owner, objectMapper.readValue(actionJson, Map.class));
+            scheduledReports.getObject().enqueue(scheduleRef, generation, previousTick, tickAt, owner, objectMapper.readValue(actionJson, Map.class));
             return;
         }
-        if (hasNoScheduleAction(objectMapper, actionJson)) return;
         if (ScheduleObjectService.ACTION_INVOKE_FUNCTION.equals(actionType)) {
             executeInvokeFunction(actionJson, scheduleRef, tickAt);
             return;

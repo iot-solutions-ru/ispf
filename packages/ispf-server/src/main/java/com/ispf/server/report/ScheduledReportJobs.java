@@ -58,7 +58,7 @@ public class ScheduledReportJobs implements PlatformJobExecutor {
         }
     }
 
-    public UUID enqueue(String schedule, Instant previous, Instant now, String owner, Map<?, ?> action) {
+    public UUID enqueue(String schedule, String generation, Instant previous, Instant now, String owner, Map<?, ?> action) {
         var request = ScheduledReportAction.parse(action);
         checkOwner(owner, authors.currentAuthentication());
         if (request.notifyOwner() && webhook.isBlank()) throw new IllegalStateException("Report webhook not configured");
@@ -67,7 +67,7 @@ public class ScheduledReportJobs implements PlatformJobExecutor {
         // A retry after the queue insert sees the same cursor until recordTick succeeds.
         String slot = request.periodMinutes() > 0 ? request.periodMinutes() + ":" + request.end(now)
                 : previous == null ? "initial" : previous.toString();
-        String key = String.join("\u0000", TYPE, tenant, schedule, owner, request.path(), slot);
+        String key = String.join("\u0000", TYPE, tenant, schedule, generation, owner, request.path(), slot);
         UUID id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
         if (jobs.getJob(id).isPresent()) return id;
         Map<String, Object> payload = Map.of("path", request.path(), "tenant", tenant,

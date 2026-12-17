@@ -141,9 +141,22 @@ class PlatformSchedulerServiceGateTest {
         when(scheduleObjectService.listEnabled()).thenReturn(List.of(schedule));
         when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true)).thenReturn(List.of());
         scheduler.tickSchedules();
-        verify(task).enqueue(eq(ref), isNull(), any(), eq("Ana"), eq(Map.of("objectPath", "root.platform.reports.shift")));
+        verify(task).enqueue(eq(ref), eq(schedule.generation()), isNull(), any(), eq("Ana"), eq(Map.of("objectPath", "root.platform.reports.shift")));
         verify(scheduleObjectService).recordTick(eq(ref), any(), isNull());
         org.mockito.Mockito.verifyNoInteractions(functionService, driverRuntimeService);
+    }
+
+    @Test
+    void emptyReportActionsAdvanceWithoutQueueing() {
+        var empty = new ScheduleDefinition("root.empty", "empty", true, 60000L, null, null,
+                "archive_report", "{}", null, null, "Ana");
+        var blank = new ScheduleDefinition("root.blank", "blank", true, 60000L, null, null,
+                "archive_report", "  ", null, null, "Ana");
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of(empty, blank));
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true)).thenReturn(List.of());
+        scheduler.tickSchedules();
+        verify(scheduleObjectService).recordTick(eq(empty.path()), any(), isNull());
+        verify(scheduleObjectService).recordTick(eq(blank.path()), any(), isNull());
     }
 
     @Test

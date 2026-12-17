@@ -1021,7 +1021,8 @@ public class ScheduleObjectService {
                 readString(node, "actionJson").orElse("{}"),
                 readInstant(node, "lastTickAt"),
                 readString(node, "lastError").orElse(null),
-                readString(node, "owner").filter(s -> !s.isBlank()).orElse(null)
+                readString(node, "owner").filter(s -> !s.isBlank()).orElse(null),
+                "tree:" + node.id() + ":" + node.createdAt().toEpochMilli()
         ));
     }
 
@@ -1091,8 +1092,17 @@ public class ScheduleObjectService {
             String actionJson,
             Instant lastTickAt,
             String lastError,
-            String owner
+            String owner,
+            String generation
     ) {
+        public ScheduleDefinition(
+                String path, String scheduleId, boolean enabled, long intervalMs, String cronExpression,
+                String timeZone, String actionType, String actionJson, Instant lastTickAt, String lastError, String owner
+        ) {
+            this(path, scheduleId, enabled, intervalMs, cronExpression, timeZone, actionType, actionJson,
+                    lastTickAt, lastError, owner, "tree:" + path);
+        }
+
         public ScheduleDefinition(
                 String path,
                 String scheduleId,

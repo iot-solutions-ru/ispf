@@ -313,6 +313,10 @@ test("configure a report using an existing platform schedule and keep JDBC field
   await panel.getByText("invoke_function", { exact: true }).click();
   await page.locator(".ant-select-item-option-content").filter({ hasText: "Archive a report" }).click();
   await panel.locator("textarea").fill('{"objectPath":"root.platform.reports.shift","format":"PDF","notify":false}');
+  await panel.getByLabel("Data period (min)").fill("0");
+  await expect(panel.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await panel.getByLabel("Data period (min)").fill("");
+  await expect(panel.getByRole("button", { name: "Save schedule" })).toBeEnabled();
   await panel.getByLabel("Data period (min)").fill("720");
   await panel.getByLabel("Offset from UTC (min)").fill("720");
   await expect(panel.getByRole("button", { name: "Save schedule" })).toBeDisabled();

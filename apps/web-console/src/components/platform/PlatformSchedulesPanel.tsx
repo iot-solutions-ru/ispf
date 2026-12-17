@@ -110,8 +110,10 @@ export default function PlatformSchedulesPanel() {
   }
   const period = Number(reportAction?.periodMinutes ?? 0);
   const offset = Number(reportAction?.offsetMinutes ?? 0);
-  const invalidWindow = !Number.isInteger(period) || period < 0 || period > 525600 ||
-    !Number.isInteger(offset) || offset < 0 || offset >= Math.max(1, period);
+  const invalidWindow = (reportAction?.periodMinutes !== undefined &&
+    (!Number.isInteger(reportAction.periodMinutes) || period < 1 || period > 525600)) ||
+    (reportAction?.offsetMinutes !== undefined &&
+      (!Number.isInteger(reportAction.offsetMinutes) || offset < 0 || offset >= period));
   const patchReport = (patch: Record<string, unknown>) => setActionJson(JSON.stringify({ ...reportAction, ...patch }));
   const columns: TableColumnsType<PlatformAppSchedule> = [
     {
@@ -237,7 +239,7 @@ export default function PlatformSchedulesPanel() {
               ]} onChange={value => patchReport({ notify: value === "true" })} />
             </Form.Item>
             <Form.Item htmlFor={formId + "-period"} label={t("appSchedules.period")} validateStatus={invalidWindow ? "error" : undefined}>
-              <Input id={formId + "-period"} type="number" min={1} max={525600} placeholder="60" value={period || ""}
+              <Input id={formId + "-period"} type="number" min={1} max={525600} placeholder="60" value={reportAction.periodMinutes == null ? "" : period}
                 onChange={event => patchReport(event.target.value ? { periodMinutes: Number(event.target.value) }
                   : { periodMinutes: undefined, offsetMinutes: undefined })} />
             </Form.Item>
