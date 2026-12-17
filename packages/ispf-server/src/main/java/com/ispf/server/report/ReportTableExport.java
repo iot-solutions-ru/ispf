@@ -67,6 +67,16 @@ final class ReportTableExport {
             html.append(rowCount);
             html.append(" строк (truncated).</p>");
         }
+        if (result.get("summary") instanceof Map<?, ?> summary) {
+            html.append("<table><thead><tr><th>").append(escapeHtml(summary.get("groupLabel").toString()))
+                    .append("</th><th>").append(escapeHtml(summary.get("label").toString())).append("</th></tr></thead><tbody>");
+            for (var line : rows(summary)) {
+                html.append("<tr><td>").append(escapeHtml(line.get("group").toString()))
+                        .append("</td><td>").append(escapeHtml(line.get("value").toString())).append("</td></tr>");
+            }
+            html.append("</tbody><tfoot><tr><th>").append(escapeHtml(summary.get("totalLabel").toString()))
+                    .append("</th><th>").append(escapeHtml(summary.get("total").toString())).append("</th></tr></tfoot></table><br>");
+        }
         html.append("<table><thead><tr>");
         List<String> fields = columns.stream().map(col -> col.get("field")).toList();
         for (Map<String, String> column : columns) {
@@ -104,7 +114,8 @@ final class ReportTableExport {
 
     private static void checkSheetLimits(Map<String, Object> result, SpreadsheetVersion version, String format) {
         int maxDataRows = version.getMaxRows() - 1; // Reserve the header.
-        if (rows(result).size() > maxDataRows || columns(result).size() > version.getMaxColumns()) {
+        if ((result.get("summary") instanceof Map<?, ?> summary && rows(summary).size() >= maxDataRows)
+                || rows(result).size() > maxDataRows || columns(result).size() > version.getMaxColumns()) {
             throw new IllegalArgumentException(format + " table exceeds " + maxDataRows
                     + " data rows or " + version.getMaxColumns() + " columns");
         }
@@ -156,6 +167,7 @@ final class ReportTableExport {
                 if (widths == null) sheet.autoSizeColumn(columnIndex);
                 else sheet.setColumnWidth(columnIndex, (Math.min(widths[columnIndex], 60) + 2) * 256);
             }
+            if (result.get("summary") instanceof Map<?, ?> summary) writeSummary(workbook, summary);
             workbook.write(out);
             return out.toByteArray();
         } catch (java.util.concurrent.CancellationException cancelled) {
@@ -165,13 +177,47 @@ final class ReportTableExport {
         }
     }
 
+    private static void writeSummary(Workbook workbook, Map<?, ?> summary) {
+        Sheet sheet = workbook.createSheet("Summary");
+        sheet.setColumnWidth(0, 32 * 256);
+        sheet.setColumnWidth(1, 26 * 256);
+        sheet.createFreezePane(0, 1);
+        Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue(summary.get("groupLabel").toString());
+        header.createCell(1).setCellValue(summary.get("label").toString());
+        int digits = ((Number) summary.get("decimals")).intValue();
+        var style = workbook.createCellStyle();
+        style.setDataFormat(workbook.createDataFormat().getFormat(digits == 0 ? "0" : "0." + "0".repeat(digits)));
+        int index = 1;
+        for (var line : rows(summary)) {
+            writeSummaryLine(sheet.createRow(index++), line.get("group"), line.get("value"), style);
+        }
+        writeSummaryLine(sheet.createRow(index), summary.get("totalLabel"), summary.get("total"), style);
+    }
+
+    private static void writeSummaryLine(Row row, Object label, Object value, org.apache.poi.ss.usermodel.CellStyle style) {
+        row.createCell(0).setCellValue(label.toString());
+        var cell = row.createCell(1);
+        String text = value.toString();
+        if (!"—".equals(text)) {
+            var number = new java.math.BigDecimal(text);
+            if (number.precision() <= 15 && Double.isFinite(number.doubleValue())
+                    && java.math.BigDecimal.valueOf(number.doubleValue()).compareTo(number) == 0) {
+                cell.setCellValue(number.doubleValue());
+                cell.setCellStyle(style);
+                return;
+            }
+        }
+        cell.setCellValue(text);
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, String>> columns(Map<String, Object> result) {
         return (List<Map<String, String>>) result.get("columns");
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> rows(Map<String, Object> result) {
+    private static List<Map<String, Object>> rows(Map<?, ?> result) {
         return (List<Map<String, Object>>) result.get("rows");
     }
 

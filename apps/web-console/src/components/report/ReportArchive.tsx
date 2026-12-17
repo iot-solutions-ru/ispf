@@ -64,12 +64,12 @@ function ArchiveContent({ path, parameters, canCreate }: Props) {
         disabled={create.isPending || download.isPending}
         options={entries.map(item => ({ value: item.id, label: date(item.createdAt) + " · " +
           t("archive.rows", { count: item.rowCount }) + (item.truncated ? " +" : "") }))}
-        onChange={id => { setSelected(id); setFallback(false); download.reset(); }} />
+        onChange={id => { create.reset(); setSelected(id); setFallback(false); download.reset(); }} />
       <div className="hint">{t("archive.filter")}</div>
       <Space wrap>
         <span>{t("archive.expires", { date: date(entry.expiresAt) })}</span>
         <ReportExportControls disabled={!result.isSuccess || create.isPending} busy={download.isPending}
-          onExport={format => download.mutate(format)} />
+          onExport={format => { create.reset(); download.mutate(format); }} />
       </Space>
       {fallback && <div role="status" className="banner warning">{t("ui.fallback")}</div>}
       {result.isLoading && <Spin />}

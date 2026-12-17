@@ -1,4 +1,7 @@
+import type { ReportSummary } from "../../api/reports";
+
 interface Snapshot {
+  totals?: ReportSummary;
   title: string;
   receivedAt: number;
   summary: string;
@@ -14,7 +17,7 @@ function escapeText(value: unknown): string {
 }
 
 // Only text nodes contain user data. The file is self-contained and printable offline.
-export function reportSnapshot({ title, receivedAt, summary, warning, fields, labels, rows }: Snapshot) {
+export function reportSnapshot({ title, receivedAt, summary, warning, fields, labels, rows, totals }: Snapshot) {
   const time = new Date(receivedAt).toISOString();
   const header = fields.map(field => "<th scope=col>" +
     escapeText(Object.hasOwn(labels, field) ? labels[field] : field) + "</th>").join("");
@@ -32,6 +35,9 @@ th{background:#e5eff8}tbody tr:nth-child(even){background:#f5f8fb}
 </style>
 <h1>${escapeText(title)}</h1><p><time>${time}</time> · ${escapeText(summary)}</p>
 ${warning ? "<strong>" + escapeText(warning) + "</strong>" : ""}
+${totals ? `<table><thead><tr><th>${escapeText(totals.groupLabel)}</th><th>${escapeText(totals.label)}</th></tr></thead>
+<tbody>${totals.rows.map(row => "<tr><td>" + escapeText(row.group) + "</td><td>" + escapeText(row.value) + "</td></tr>").join("")}</tbody>
+<tfoot><tr><th>${escapeText(totals.totalLabel)}</th><th>${escapeText(totals.total)}</th></tr></tfoot></table>` : ""}
 <table><thead><tr>${header}</tr></thead><tbody>`];
   for (const row of rows) {
     parts.push("<tr>" + fields.map(field => "<td>" +

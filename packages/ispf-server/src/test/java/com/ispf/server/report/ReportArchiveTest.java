@@ -64,6 +64,22 @@ class ReportArchiveTest {
     }
 
     @Test
+    void keepsJdbcValuesAndExactFloatingPointExports() {
+        var row = Map.<String, Object>of("ts", java.sql.Timestamp.valueOf("2026-01-19 12:13:14.123456"),
+                "d", java.sql.Date.valueOf("2026-01-19"), "t", java.sql.Time.valueOf("12:13:14"),
+                "fraction", 1.0 / 3, "ratio", 0.1f, "price", new BigDecimal("0.1000"), "data", new byte[]{1, 2});
+        var normalized = ReportSqlQuery.normalizeRowKeys(List.of(row));
+        assertEquals("AQI=", normalized.getFirst().get("data"));
+        var live = Map.<String, Object>of("path", PATH, "rowCount", 1, "rows", normalized,
+                "columns", row.keySet().stream().map(key -> Map.of("field", key, "label", key)).toList());
+        when(reports.runForArchive(eq(view), anyMap(), any())).thenReturn(live);
+        var id = UUID.fromString(archive.create(PATH, Map.of(), user).id());
+        var stored = archive.read(PATH, id, user);
+        assertEquals(live, stored);
+        assertArrayEquals(ReportTableExport.toCsv(live), ReportTableExport.toCsv(stored));
+    }
+
+    @Test
     void isolatesUsersTenantsAndSources() {
         UUID id = UUID.fromString(archive.create(PATH, Map.of(), user).id());
         var other = UsernamePasswordAuthenticationToken.authenticated("ana", null, List.of());
