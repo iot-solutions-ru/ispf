@@ -175,6 +175,7 @@ function MimicElementNode({
   return (
     <g
       transform={transform}
+      data-element-id={editMode ? el.id : undefined}
       onClick={(e) => {
         e.stopPropagation();
         if (connectMode && onElementConnectClick) {

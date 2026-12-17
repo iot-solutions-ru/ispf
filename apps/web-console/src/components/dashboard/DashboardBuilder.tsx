@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Input, Space } from "antd";
+import { Button, Input, Select, Space } from "antd";
 import {
   fetchObjects,
   fetchDashboard,
@@ -31,6 +31,9 @@ import DashboardModal from "./DashboardModal";
 import { DashboardEditorProvider } from "./DashboardEditorContext";
 import type { ContainerActiveSlots } from "./useDashboardEditor";
 import {
+  defaultSlotForContainer,
+  getSlotChildrenFromContainer,
+  isNestedContainerType,
   findWidgetInLayout,
   getChildrenAtSlot,
   removeWidgetFromLayout,
@@ -115,7 +118,9 @@ export default function DashboardBuilder({
 }: DashboardBuilderProps) {
   const { t } = useTranslation(["dashboard", "common"]);
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"view" | "edit">(operatorMode ? "view" : "view");
+  const [mode, setMode] = useState<"view" | "edit">("view");
+  const [showGrid, setShowGrid] = useState(true);
+  const [previewWidth, setPreviewWidth] = useState(0);
   const {
     present: draftLayout,
     setPresent: setDraftPresent,
@@ -266,6 +271,7 @@ export default function DashboardBuilder({
   }, [layout.layoutPreset, onLayoutPresetChange]);
 
   useEffect(() => {
+    setPreviewWidth(0);
     resetDraftLayout(null);
     setDraftTitle(null);
     setDraftRefreshMs(null);
@@ -309,10 +315,26 @@ export default function DashboardBuilder({
     [objects.data]
   );
 
-  const selectedWidget = useMemo(() => {
+  const selectedLocation = useMemo(() => {
     if (!selectedWidgetId) return null;
-    return findWidgetInLayout(layout, selectedWidgetId)?.widget ?? null;
+    return findWidgetInLayout(layout, selectedWidgetId);
   }, [layout, selectedWidgetId]);
+  const selectedWidget = selectedLocation?.widget ?? null;
+  const widgetOptions = useMemo(() => {
+    const options: { value: string; label: string }[] = [];
+    function append(widgets: DashboardWidget[], prefix: string) {
+      for (const widget of widgets) {
+        const name = widget.title || widget.type;
+        options.push({ value: widget.id, label: prefix + name + " · " + widget.id });
+        if (isNestedContainerType(widget.type)) {
+          const slot = defaultSlotForContainer(widget, activeSlots);
+          append(getSlotChildrenFromContainer(widget, slot), prefix + name + " / ");
+        }
+      }
+    }
+    if (!operatorMode && mode === "edit") append(layout.widgets, "");
+    return options;
+  }, [layout.widgets, activeSlots, operatorMode, mode]);
 
   const dashboardFocus = useMemo((): AdminClientFocus => {
     return {
@@ -440,7 +462,7 @@ export default function DashboardBuilder({
   };
 
   const updateWidgets = (widgets: DashboardWidget[]) => {
-    commitLayout(setChildrenAtSlot(layout, { kind: "root" }, widgets));
+    if (selectedLocation) commitLayout(setChildrenAtSlot(layout, selectedLocation.slot, widgets));
   };
 
   const updateWidget = useCallback((widget: DashboardWidget) => {
@@ -448,10 +470,10 @@ export default function DashboardBuilder({
   }, [commitLayout]);
 
   const setChildrenAtSlotDraft = useCallback(
-    (slot: import("./widgetLayoutTree").WidgetSlotRef, children: DashboardWidget[]) => {
-      commitLayout(setChildrenAtSlot(layout, slot, children));
+    (slot: import("./widgetLayoutTree").WidgetSlotRef, children: DashboardWidget[], recordHistory = true) => {
+      setDraftPresent(setChildrenAtSlot(layoutRef.current, slot, children), recordHistory);
     },
-    [layout, commitLayout]
+    [setDraftPresent]
   );
 
   const reparentToSlot = useCallback(
@@ -494,8 +516,8 @@ export default function DashboardBuilder({
     setSelectedWidgetId(null);
   }, [commitLayout]);
 
-  const handleLayoutChange = (widgets: DashboardWidget[]) => {
-    commitLayout(setChildrenAtSlot(layoutRef.current, { kind: "root" }, widgets));
+  const handleLayoutChange = (widgets: DashboardWidget[], recordHistory = true) => {
+    setDraftPresent(setChildrenAtSlot(layoutRef.current, { kind: "root" }, widgets), recordHistory);
   };
 
   const isEditorWorkspace = !operatorMode && mode === "edit";
@@ -503,6 +525,7 @@ export default function DashboardBuilder({
   const editorContextValue = useMemo(
     () => ({
       enabled: isEditorWorkspace,
+      showGrid,
       layout,
       refreshIntervalMs,
       selectedWidgetId,
@@ -529,6 +552,7 @@ export default function DashboardBuilder({
     }),
     [
       activeSlots,
+      showGrid,
       addWidget,
       deleteWidget,
       draggingWidgetId,
@@ -565,7 +589,14 @@ export default function DashboardBuilder({
     if (!isEditorWorkspace) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isKeyboardEditableTarget(event.target)) return;
+      if (event.defaultPrevented || event.isComposing || isKeyboardEditableTarget(event.target)) return;
+      if (document.body.classList.contains("scada-mimic-editor-open") ||
+          Array.from(document.querySelectorAll('[aria-modal="true"]')).some(node => node.getClientRects().length > 0)) return;
+      if (event.key === "Escape" && selectedWidgetIdRef.current) {
+        event.preventDefault();
+        setSelectedWidgetId(null);
+        return;
+      }
       const withModifier = event.ctrlKey || event.metaKey;
       if (withModifier && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -672,17 +703,31 @@ export default function DashboardBuilder({
           </div>
           <Space className="dashboard-toolbar-actions" wrap>
             <Button
+              aria-pressed={mode === "view"}
               type={mode === "view" ? "primary" : "default"}
               onClick={() => setMode("view")}
             >
               {t("mode.view")}
             </Button>
             <Button
+              aria-pressed={mode === "edit"}
               type={mode === "edit" ? "primary" : "default"}
               onClick={() => setMode("edit")}
             >
               {t("mode.edit")}
             </Button>
+            {mode === "view" && (
+              <Select
+                aria-label={t("canvas.preview")}
+                title={t("canvas.preview")}
+                className="dashboard-preview-width"
+                value={previewWidth}
+                onChange={setPreviewWidth}
+                options={[{ value: 0, label: t("canvas.fit") }, ...[390, 768, 1280].map(value => ({
+                  value, label: value + " px",
+                }))]}
+              />
+            )}
             {mode === "edit" && (
               <>
                 <Button
@@ -701,7 +746,7 @@ export default function DashboardBuilder({
                 </Button>
               </>
             )}
-            <Button onClick={() => setShowJson((v) => !v)}>
+            <Button aria-pressed={showJson} onClick={() => setShowJson((v) => !v)}>
               {t("json")}
             </Button>
             {mode === "edit" && (
@@ -740,6 +785,7 @@ export default function DashboardBuilder({
                 {t("common:action.properties")}
               </Button>
             )}
+            {dirty && <span role="status" className="dashboard-dirty">{t("canvas.unsaved")}</span>}
             {dirty && (
               <Button
                 type="primary"
@@ -793,8 +839,30 @@ export default function DashboardBuilder({
           >
             <DashboardEditorProvider value={editorContextValue}>
               <main className="dashboard-canvas dashboard-canvas--editor">
+                <div className="dashboard-canvas-controls">
+                  <Select
+                    allowClear
+                    showSearch={{ optionFilterProp: "label" }}
+                    className="dashboard-widget-picker"
+                    aria-label={t("canvas.pick")}
+                    placeholder={t("canvas.pick")}
+                    value={selectedWidget?.id}
+                    onChange={id => selectWidget(id ?? null)}
+                    options={widgetOptions}
+                  />
+                  {selectedWidget && (
+                    <output className="dashboard-selection-size">
+                      X {selectedWidget.x} · Y {selectedWidget.y} · {selectedWidget.w} × {selectedWidget.h}
+                    </output>
+                  )}
+                  <Button aria-pressed={showGrid} onClick={() => setShowGrid(value => !value)}>
+                    {t("canvas.grid")} · {layout.columns}
+                  </Button>
+                </div>
                 {emptyLayoutPanel}
                 <DashboardGrid
+                  showGrid={showGrid}
+                  onClearSelection={() => selectWidget(null)}
                   layout={layout}
                   refreshIntervalMs={refreshIntervalMs}
                   editable
@@ -826,6 +894,7 @@ export default function DashboardBuilder({
           ) : (
             <WidgetEditorPanel
               widget={selectedWidget}
+              layerWidgets={selectedLocation ? getChildrenAtSlot(layout, selectedLocation.slot) : []}
               widgets={layout.widgets}
               objects={bindingObjects}
               dashboards={dashboardObjects}
@@ -857,6 +926,7 @@ export default function DashboardBuilder({
               <DashboardGrid
                 layout={layout}
                 refreshIntervalMs={refreshIntervalMs}
+                previewWidth={operatorMode ? undefined : previewWidth}
                 editable={false}
                 embeddedModal={embeddedModal}
                 selectedWidgetId={null}

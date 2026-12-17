@@ -1,4 +1,7 @@
 {
+  "editor.groupHint": "Gruppe verschieben oder ausrichten. Zum Bearbeiten der Eigenschaften ein Element auswählen.",
+  "tools.gridStep": "Rasterabstand",
+  "editor.selectionCount": "Ausgewählte Elemente {{count}}",
   "behaviorTypes.blink": "Blinzeln",
   "behaviorTypes.fill": "Füllfarbe",
   "behaviorTypes.fillLevel": "Füllstand",

@@ -271,7 +271,7 @@
   }
 }
 
-body:has(.ant-modal-wrap:not([style*="display: none"]), .command-palette-backdrop) :is(.first-run-tutor-chip, .admin-copilot-fab) {
+body:has(.dashboard-shell--editor-fullscreen, .scada-mimic-editor-overlay, .ant-modal-wrap:not([style*="display: none"]), .command-palette-backdrop) :is(.first-run-tutor-chip, .admin-copilot-fab) {
   visibility: hidden;
 }
 
