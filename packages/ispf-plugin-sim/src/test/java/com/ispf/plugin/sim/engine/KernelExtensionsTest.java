@@ -392,6 +392,53 @@ class KernelExtensionsTest {
     }
 
     @Test
+    void carriedMoveFinishesTheSegmentAndKeepsItOccupied() {
+        Map<String, Object> doc = base("carry-move", "80m");
+        doc.put("networks", Map.of("road", Map.of(
+                "nodes", List.of(Map.of("id", "A", "x", 0, "y", 0), Map.of("id", "B", "x", 6000, "y", 0)),
+                "segments", List.of(Map.of(
+                        "id", "ab", "from", "A", "to", "B", "lengthM", 6000, "speedMps", 10, "capacity", 1))
+        )));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0), Map.of("t", 5)), "next", "move"),
+                Map.of("id", "move", "block", "MoveTo", "network", "road", "from", "A", "to", "B", "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        CompiledSimModel model = compiler.compile(doc);
+        List<RollingHorizonRunner.WindowRunResult> runs = new RollingHorizonRunner(model, true).run(
+                new RollingHorizonPlan(7L, 1L, List.of(
+                        new RollingHorizonWindow(0, 4),
+                        new RollingHorizonWindow(4, 40)
+                )),
+                null,
+                new AtomicBoolean());
+        assertThat(runs.get(0).results().kpi().getOrDefault("departures", 0.0)).isEqualTo(0.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> carried =
+                (List<Map<String, Object>>) runs.get(0).results().entityStats().get("inProcess");
+        assertThat(carried).hasSize(1);
+        assertThat(carried.getFirst().get("phase")).isEqualTo("move");
+        assertThat(((Number) carried.getFirst().get("remainingMinutes")).doubleValue()).isCloseTo(6.0, within(1.0));
+        assertThat(runs.get(1).results().kpi().get("departures")).isEqualTo(2.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> passports =
+                (List<Map<String, Object>>) runs.get(1).results().entityStats().get("entities");
+        double first = sojournOf(passports, 0);
+        double second = sojournOf(passports, 5);
+        assertThat(first).isCloseTo(10.0, within(1.0));
+        assertThat(second).isGreaterThan(12.0);
+    }
+
+    private static double sojournOf(List<Map<String, Object>> passports, long createdTick) {
+        return passports.stream()
+                .filter(row -> row.get("createdTick") instanceof Number n && n.longValue() == createdTick)
+                .mapToDouble(row -> ((Number) row.get("sojournMin")).doubleValue())
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     void warmupIsRelativeToTheWindowOrigin() {
         Map<String, Object> doc = base("warmup-origin", "80m");
         doc.put("time", Map.of("unit", "min", "horizon", "80m", "warmup", "5m", "tickResolutionMs", 60_000));

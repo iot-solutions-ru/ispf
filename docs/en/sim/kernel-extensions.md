@@ -28,7 +28,7 @@ Weather itself is a `WEATHER_STEP` every 60 model minutes, including stretches w
 
 `repeat.count` / `repeat.length` build evenly spaced windows. `count` may be `param.<name>`. A window may use `startParam` / `endParam` (minutes) plus `startOffset` / `endOffset`.
 
-Each rolling-horizon window starts at `startOffsetMinutes`, so shift windows do not restart at t = 0. Warmup is the first `warmup` minutes of that window, not model time from zero. Warm-start copies store levels, resource capacities, and `inProcess` entities (type, attributes, block, remaining delay/service/move). A carried service or move re-seizes its units and keeps the remaining time; a carried move also re-enters the segment it was on. The list is capped at 5 000 entities. Ending a move releases only the units that move seized, and a later seize of the same pool stays held.
+Each rolling-horizon window starts at `startOffsetMinutes`, so shift windows do not restart at t = 0. Warmup is the first `warmup` minutes of that window, not model time from zero. Warm-start copies store levels, resource capacities, and `inProcess` entities (type, attributes, block, remaining delay/service/move). A carried service or move re-seizes its units and keeps the remaining time; a carried move also re-enters the segment it was on. A Seize that ended before a carried delay is not copied and is not taken again, so that pool looks free at the start of the next window. A service that was still waiting for a resource, once granted in the next window, uses the block's full delay. The list is capped at 5 000 entities. Ending a move releases only the units that move seized, and a later seize of the same pool stays held.
 
 ## Two-way route from a parameter
 
