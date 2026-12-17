@@ -39,7 +39,8 @@ final class ReportSummary {
     static Map<String, Object> present(ObjectMapper mapper, ReportService.ReportView report,
                                        List<Map<String, Object>> rows, Map<String, Object> detail) {
         Rule rule = rule(mapper, report);
-        if (rule == null) return detail;
+        var page = ReportPage.attach(mapper, report.layout(), detail);
+        if (rule == null) return page;
         var groups = new LinkedHashMap<Object, Aggregate>();
         var total = new Aggregate();
         String groupKey = rule.group().toLowerCase(java.util.Locale.ROOT);
@@ -50,7 +51,14 @@ final class ReportSummary {
             if (!rule.group().isEmpty()) {
                 if (!row.containsKey(groupKey)) throw new IllegalArgumentException("Missing group field: " + rule.group());
                 Object key = row.get(groupKey);
-                if (key instanceof Number n) key = new BigDecimal(n.toString()).stripTrailingZeros();
+                if (key instanceof Number n) {
+                    if ((n instanceof Float || n instanceof Double) && !Double.isFinite(n.doubleValue())) {
+                        // Canonicalize Float/Double NaN and infinities without merging them with text labels.
+                        key = n.doubleValue();
+                    } else {
+                        key = new BigDecimal(n.toString()).stripTrailingZeros();
+                    }
+                }
                 groups.computeIfAbsent(key, ignored -> new Aggregate()).add(number, rule.operation());
             }
         }
@@ -60,7 +68,7 @@ final class ReportSummary {
         groups.forEach((key, group) -> lines.add(Map.of("group", key == null ? "—" :
                 key instanceof BigDecimal decimal ? decimal.toPlainString() : key.toString(),
                 "value", group.format(rule))));
-        var result = new LinkedHashMap<>(detail);
+        var result = new LinkedHashMap<>(page);
         result.put("summary", Map.of("groupLabel", groupLabel, "label", rule.label(), "rows", lines,
                 "totalLabel", rule.totalLabel(), "total", total.format(rule), "decimals",
                 "count".equals(rule.operation()) ? 0 : rule.decimals()));

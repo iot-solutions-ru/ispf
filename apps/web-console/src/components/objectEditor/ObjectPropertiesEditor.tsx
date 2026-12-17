@@ -408,6 +408,8 @@ export default function ObjectPropertiesEditor({
   }, [variablesQuery.data, path]);
 
   const latestReload = useRef<symbol | null>(null);
+  const committedRevision = useRef(revision);
+  useLayoutEffect(() => { committedRevision.current = revision; }, [revision]);
   const discardAt = useRef<number | null>(null);
   const mountedPath = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -605,25 +607,33 @@ export default function ObjectPropertiesEditor({
   });
 
   async function onVariableDeleted(name: string) {
-    latestReload.current = null;
+    const request = Symbol();
+    if (mountedPath.current === path) latestReload.current = request;
+    const superseded = () => mountedPath.current === path && latestReload.current !== request;
     drafts?.removeVariable(path, name);
     if (mountedPath.current === path) {
       setSettingsVariable(null);
       setState(current => current && withoutVariable(current, name));
       setBaseline(current => current && withoutVariable(current, name));
     }
-    await queryClient.invalidateQueries({ queryKey: ["variables", path] });
     const queryKey = ["object-editor", path];
-    await queryClient.cancelQueries({ queryKey, exact: true });
-    await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
-    // The mutation can outlive its editor. Reconcile retained edits through the session store.
-    const fresh = await queryClient.fetchQuery({ queryKey, queryFn: () => fetchObjectEditor(path), staleTime: 0 });
-    const data = resolveInspectorEditor(path, fresh);
-    if (!data) return;
-    const next = buildState(data);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["variables", path] }),
+      queryClient.invalidateQueries({ queryKey, refetchType: "none" }),
+    ]);
+    if (superseded()) return;
+    // Keep this response outside the query cache until both request order and revision are checked.
+    const data = resolveInspectorEditor(path, await fetchObjectEditor(path));
+    if (!data || superseded()) return;
     const rev = data.object.revision ?? 0;
+    const cached = queryClient.getQueryData<ObjectEditorDto>(queryKey);
+    if (rev < (cached?.object.revision ?? 0) || rev < (drafts?.get(path)?.revision ?? 0)
+        || (mountedPath.current === path && rev < committedRevision.current)) return;
+    if (latestReload.current === request) latestReload.current = null;
+    queryClient.setQueryData(queryKey, data);
+    const next = buildState(data);
     if (drafts?.get(path)) drafts.reconcileDeletion(path, next, rev);
-    else if (mountedPath.current === path && rev >= revision) refreshEditor(next, rev);
+    else if (mountedPath.current === path) refreshEditor(next, rev);
   }
 
   const deleteVariableMutation = useMutation({

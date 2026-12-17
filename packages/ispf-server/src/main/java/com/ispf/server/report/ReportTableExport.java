@@ -59,14 +59,44 @@ final class ReportTableExport {
         html.append("table{border-collapse:collapse;width:100%;font-size:14px}");
         html.append("th,td{border:1px solid #ccc;padding:0.45rem 0.65rem;text-align:left}");
         html.append("th{background:#f3f4f6}.note{color:#666;font-size:13px;margin:0 0 1rem}");
-        html.append("</style></head><body><h1>");
-        html.append(escapeHtml(title));
-        html.append("</h1>");
+        html.append("section{margin:1em 0;overflow-wrap:anywhere}section p,section h1,section b{white-space:pre-wrap}");
+        html.append(".blue{color:#185aba}.teal{color:#08766d}.small{font-size:0.85em}.large{font-size:1.2em}");
+        html.append(".center{text-align:center}.right{text-align:right}section table{font:inherit}section :is(th,td){text-align:inherit}");
+        html.append("hr{border:0;border-top:2px solid currentColor}</style></head><body>");
         if (truncated) {
             html.append("<p class=\"note\">Показаны первые ");
             html.append(rowCount);
             html.append(" строк (truncated).</p>");
         }
+        if (result.get("page") instanceof List<?> blocks) {
+            for (Object raw : blocks) {
+                if (!(raw instanceof Map<?, ?> block)) continue;
+                String kind = String.valueOf(block.get("kind"));
+                if ("summary".equals(kind) && !result.containsKey("summary")) continue;
+                String text = String.valueOf(block.get("text"));
+                html.append("<section class=\"").append(escapeHtml(block.get("align") + " " + block.get("tone")
+                        + " " + block.get("size"))).append("\">");
+                switch (kind) {
+                    case "title" -> html.append("<h1>").append(escapeHtml(text.isBlank() ? title : text)).append("</h1>");
+                    case "note" -> html.append("<p>").append(escapeHtml(text)).append("</p>");
+                    case "line" -> html.append("<hr>");
+                    case "count" -> html.append("<b>").append(escapeHtml(text)).append(" ").append(rowCount).append("</b>");
+                    case "summary" -> appendSummary(html, result);
+                    case "details" -> appendDetails(html, columns, rows);
+                    default -> throw new IllegalArgumentException("Invalid report block");
+                }
+                html.append("</section>");
+            }
+        } else {
+            html.append("<h1>").append(escapeHtml(title)).append("</h1>");
+            appendSummary(html, result);
+            appendDetails(html, columns, rows);
+        }
+        html.append("</body></html>");
+        return html.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void appendSummary(StringBuilder html, Map<String, Object> result) {
         if (result.get("summary") instanceof Map<?, ?> summary) {
             html.append("<table><thead><tr><th>").append(escapeHtml(summary.get("groupLabel").toString()))
                     .append("</th><th>").append(escapeHtml(summary.get("label").toString())).append("</th></tr></thead><tbody>");
@@ -77,6 +107,9 @@ final class ReportTableExport {
             html.append("</tbody><tfoot><tr><th>").append(escapeHtml(summary.get("totalLabel").toString()))
                     .append("</th><th>").append(escapeHtml(summary.get("total").toString())).append("</th></tr></tfoot></table><br>");
         }
+    }
+
+    private static void appendDetails(StringBuilder html, List<Map<String, String>> columns, List<Map<String, Object>> rows) {
         html.append("<table><thead><tr>");
         List<String> fields = columns.stream().map(col -> col.get("field")).toList();
         for (Map<String, String> column : columns) {
@@ -91,8 +124,7 @@ final class ReportTableExport {
             }
             html.append("</tr>");
         }
-        html.append("</tbody></table></body></html>");
-        return html.toString().getBytes(StandardCharsets.UTF_8);
+        html.append("</tbody></table>");
     }
 
     /** Office Open XML (.xlsx). */

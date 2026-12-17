@@ -7,3 +7,4 @@
 - Save filtered rows across all pages as offline HTML without another query. Refreshed parameter lists now stay in sync with report runs.
 - The personal report archive stores explicit runs, checks current permissions on retrieval and exports saved rows without querying the source. Migration V109 adds the archive table.
 - Reorder columns, group rows and set aggregate precision in the report editor. Archive exports retain numeric and JDBC date types. Binary cells use Base64.
+- The layout designer supports drag and drop, block properties and undo. Archives and HTML keep block order and styling.

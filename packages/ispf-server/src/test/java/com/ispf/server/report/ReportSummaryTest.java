@@ -77,6 +77,17 @@ class ReportSummaryTest {
     }
 
     @Test
+    void groupsNonFiniteKeysWithoutCoercingThemToDecimals() {
+        var result = run("count", List.of(Map.of("site", Double.NaN), Map.of("site", Float.NaN),
+                Map.of("site", Double.POSITIVE_INFINITY), Map.of("site", Float.NEGATIVE_INFINITY)));
+        var summary = (Map<?, ?>) result.get("summary");
+        assertEquals("4", summary.get("total"));
+        assertEquals(List.of(Map.of("group", "NaN", "value", "2"),
+                Map.of("group", "Infinity", "value", "1"), Map.of("group", "-Infinity", "value", "1")),
+                summary.get("rows"));
+    }
+
+    @Test
     void rejectsUnsupportedOrMissingFieldsAndPreservesLegacyLayouts() {
         assertThrows(IllegalArgumentException.class, () -> run("unknown", List.of()));
         assertThrows(IllegalArgumentException.class, () -> run("sum", List.of(Map.of("site", "A"))));

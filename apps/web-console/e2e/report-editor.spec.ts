@@ -176,3 +176,71 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   await panel.getByPlaceholder("Search results").fill("North");
   await expect(panel.getByText("3.50")).toHaveCount(0);
 });
+
+test("design a page by dragging blocks and reopen the saved layout", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await seedAuthSession(page);
+  let definition = {
+    path: "root.platform.reports.shift", title: "Shift report", reportType: "",
+    dataSourcePath: "root.platform.data-sources.demo", query: "SELECT name FROM stations",
+    columns: [{ field: "name", label: "Station" }], parameters: [], defaultParameters: {},
+    maxRows: 1000, refreshIntervalMs: 60000, hasTemplate: false, layout: '{"pageSize":"A4"}',
+  };
+  const rows = [{ name: "North" }, { name: "South" }];
+  await page.route("**/api/v1/info", route => route.fulfill({ json: { jobConsumerActive: false } }));
+  await page.route("**/reports/by-path?*", route => route.fulfill({ json: definition }));
+  await page.route("**/reports/by-path/run?*", route => route.fulfill({ json: { ...definition,
+    rows, rowCount: rows.length, page: JSON.parse(definition.layout).ispfPageV1 } }));
+  await page.route("**/reports/by-path/preview?*", route => route.fulfill({ json: { ...definition,
+    rows, rowCount: rows.length, page: JSON.parse(route.request().postDataJSON().sql.layout || "{}").ispfPageV1 } }));
+  await page.route("**/reports/by-path/definition?*", route => {
+    definition = { ...definition, ...route.request().postDataJSON() };
+    return route.fulfill({ json: definition });
+  });
+  await page.goto("/?mode=admin&lang=en");
+  await expandTreeTo(page, "Reports");
+  await selectTreeObjectByLabel(page, "Shift report");
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  const panel = page.locator(".report-workspace");
+  const edit = panel.getByRole("button", { name: "Edit", exact: true });
+  const designer = panel.getByRole("button", { name: "Layout designer" });
+  await edit.click();
+  await panel.getByRole("button", { name: "Preview draft" }).click();
+  await expect(panel.getByText("North")).toBeVisible();
+  await designer.click();
+  const dialog = page.getByRole("dialog", { name: "Layout designer" });
+  await expect(dialog.getByText("North")).toBeVisible();
+  const palette = dialog.locator(".rp-palette");
+  const table = dialog.locator('[data-kind="details"]');
+  await dialog.evaluate(async node => {
+    await Promise.all(node.getAnimations().map(animation => animation.finished));
+  });
+  await palette.getByRole("button", { name: "Text" }).dragTo(table, { targetPosition: { x: 8, y: 5 } });
+  await expect(dialog.locator(".rp-note")).toHaveCount(1);
+  await dialog.getByLabel("Block text").fill("Dispatch <12>");
+  await dialog.getByRole("button", { name: "Teal" }).click();
+  await dialog.getByRole("button", { name: "Center" }).click();
+  await dialog.getByRole("button", { name: "Move down" }).click();
+  await expect(dialog.locator(".rp-tile").last()).toContainText("Dispatch");
+  await dialog.getByRole("button", { name: "Undo" }).click();
+  await expect(dialog.locator(".rp-tile").last()).toHaveAttribute("data-kind", "details");
+  await dialog.getByRole("button", { name: "Redo" }).click();
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(dialog).toBeHidden();
+  expect(definition.layout).toBe('{"pageSize":"A4"}');
+  await panel.getByRole("button", { name: "Preview draft" }).click();
+  await expect(panel.locator(".rp-note")).toHaveText("Dispatch <12>");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit).toBeVisible();
+  expect(JSON.parse(definition.layout).pageSize).toBe("A4");
+  await expect(panel.locator(".rp-note.rp-teal.rp-center")).toHaveText("Dispatch <12>");
+  await edit.click();
+  await designer.click();
+  await expect(dialog.locator(".rp-tile").last()).toContainText("Dispatch <12>");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dialog.getByRole("button", { name: "Apply" })).toBeInViewport();
+  await expect.poll(() => dialog.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= window.innerWidth && node.scrollWidth <= node.clientWidth;
+  })).toBe(true);
+});

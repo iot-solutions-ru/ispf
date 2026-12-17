@@ -1,3 +1,5 @@
+import { pageClass, validPage } from "./reportPage";
+import "./reportPage.css";
 import { useMemo, useState } from "react";
 import { reportSnapshot } from "./reportSnapshot";
 import { triggerBlobDownload } from "../../api/reports";
@@ -30,12 +32,13 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
   }, [needle, result]);
   const page = Math.min(current, Math.max(1, Math.ceil(rows.length / size)));
   const summary = t("ui.count", { shown: rows.length, total: result.rows.length });
+  const pageBlocks = validPage(result.page) ? result.page : undefined;
   function saveSnapshot() {
     if (!receivedAt) return;
     setFailed(false);
     try {
       const file = reportSnapshot({
-        title: result.title, receivedAt, summary, fields, labels, rows, totals: needle ? undefined : result.summary,
+        title: result.title, receivedAt, summary, fields, labels, rows, page: pageBlocks, totals: needle ? undefined : result.summary,
         warning: result.truncated ? t("truncatedRows", { count: result.rowCount }) : "",
       });
       triggerBlobDownload(file.blob, file.filename);
@@ -43,22 +46,7 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
       setFailed(true);
     }
   }
-  return (
-    <section className="report-results-block">
-      <div className="report-results-heading">
-        <strong>{draft ? t("ui.preview") : result.title}</strong>
-        <span role="status">{summary}</span>
-        <Input allowClear value={search} placeholder={t("ui.search")} aria-label={t("ui.search")}
-          onChange={event => { setSearch(event.target.value); setCurrent(1); }} />
-        {!draft && !!receivedAt && <Button onClick={saveSnapshot} title={t("ui.snapshotHint")}>
-          {t("ui.snapshot")}
-        </Button>}
-      </div>
-      {failed && <div role="alert" className="banner error">{t("ui.snapshotError")}</div>}
-      {needle && !draft && !archived && <p className="hint">{t("ui.local")}</p>}
-      {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
-      {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
-      {result.summary && (needle ? <p className="hint">{t("design.filtered")}</p> :
+  const totals = result.summary && (needle ? <p className="hint">{t("design.filtered")}</p> :
         <section className="report-summary" aria-label={t("design.summary")}>
           <div className="report-summary-total">
             <span>{result.summary.totalLabel} · {result.summary.label}</span>
@@ -71,12 +59,40 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
                 <tr key={i}><td>{row.group}</td><td>{row.value}</td></tr>)}</tbody>
             </table>
           </div>}
-        </section>)}
+        </section>);
+  const details = <>
       <BffDataTable rows={rows.slice((page - 1) * size, page * size)} labels={labels}
         columnOrder={fields} emptyMessage={t("emptyRows")} />
       {rows.length > 25 && <Pagination size="small" current={page} total={rows.length}
         pageSize={size} showSizeChanger pageSizeOptions={[25, 50, 100]}
         onChange={(next, limit) => { setCurrent(next); setSize(limit); }} />}
+  </>;
+  return (
+    <section className="report-results-block">
+      <div className="report-results-heading">
+        {(draft || !pageBlocks?.some(b => b.kind === "title")) && <strong>{draft ? t("ui.preview") : result.title}</strong>}
+        <span role="status">{summary}</span>
+        <Input allowClear value={search} placeholder={t("ui.search")} aria-label={t("ui.search")}
+          onChange={event => { setSearch(event.target.value); setCurrent(1); }} />
+        {!draft && !!receivedAt && <Button onClick={saveSnapshot} title={t("ui.snapshotHint")}>
+          {t("ui.snapshot")}
+        </Button>}
+      </div>
+      {failed && <div role="alert" className="banner error">{t("ui.snapshotError")}</div>}
+      {needle && !draft && !archived && <p className="hint">{t("ui.local")}</p>}
+      {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
+      {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
+      {pageBlocks ? pageBlocks.map((b, i) => {
+        if (b.kind === "summary" && !result.summary) return null;
+        return <div key={i} className={pageClass(b)}>
+          {b.kind === "title" && <h2>{b.text.trim() ? b.text : result.title}</h2>}
+          {b.kind === "note" && <p>{b.text}</p>}
+          {b.kind === "line" && <hr />}
+          {b.kind === "count" && <strong>{b.text} {rows.length}</strong>}
+          {b.kind === "summary" && totals}
+          {b.kind === "details" && details}
+        </div>;
+      }) : <>{totals}{details}</>}
     </section>
   );
 }
