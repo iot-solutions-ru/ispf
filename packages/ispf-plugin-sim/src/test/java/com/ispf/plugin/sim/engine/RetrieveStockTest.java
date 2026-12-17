@@ -16,6 +16,10 @@ class RetrieveStockTest {
     }
 
     private Map<String, Object> run(boolean strict, List<?> orders, List<?> deliveries, int capacity) {
+        return run(strict, orders, deliveries, capacity, false);
+    }
+
+    private Map<String, Object> run(boolean strict, List<?> orders, List<?> deliveries, int capacity, boolean takeAgain) {
         Map<String, Object> doc = Map.of(
                 "format", "sim-model-v1", "id", "reserve", "version", "1.0.0",
                 "time", Map.of("unit", "min", "horizon", "15m", "tickResolutionMs", 60_000),
@@ -24,10 +28,41 @@ class RetrieveStockTest {
                                 "arrivals", orders, "next", "take"),
                         Map.of("id", "supply", "block", "Source", "agent", "Delivery", "mode", "historical",
                                 "arrivals", deliveries, "next", "add"),
-                        Map.of("id", "take", "block", "Retrieve", "storeId", "yard", "waitForStock", strict, "next", "end"),
+                        Map.of("id", "take", "block", "Retrieve", "storeId", "yard", "waitForStock", strict,
+                                "next", takeAgain ? "again" : "end"),
+                        Map.of("id", "again", "block", "Retrieve", "storeId", "yard", "next", "end"),
                         Map.of("id", "add", "block", "Store", "storeId", "yard", "capacityTons", capacity, "next", "end"),
                         Map.of("id", "end", "block", "Sink")));
         return new SimModelCompiler().compile(doc).run(1L, Map.of(), Map.of(), new AtomicBoolean(false)).entityStats();
+    }
+
+    @Test
+    void decimalDeliveriesExactlyCoverQueuedAndImmediateOrders() {
+        for (int tick : List.of(1, 5)) {
+            var stats = run(true, List.of(Map.of("t", 2, "tons", 0.1), Map.of("t", 3, "tons", 0.2)),
+                    List.of(Map.of("t", tick, "tons", 0.3)), 10);
+            assertThat(stats.get("store.yard.tons")).isEqualTo(0.0);
+            var rows = (List<?>) stats.get("entities");
+            assertThat(rows.stream().filter(r -> "sink".equals(((Map<?, ?>) r).get("disposition"))).count()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void olderDeliveryGetsFreedSpaceBeforeDownstreamWithdrawal() {
+        var stats = run(true, List.of(Map.of("t", 3, "tons", 12)),
+                List.of(Map.of("t", 1, "tons", 6), Map.of("t", 2, "tons", 5), Map.of("t", 4, "tons", 6)), 10, true);
+        assertThat(stats.get("store.yard.tons")).isEqualTo(0.0);
+        var rows = (List<?>) stats.get("entities");
+        assertThat(rows.stream().filter(r -> "sink".equals(((Map<?, ?>) r).get("disposition"))).count()).isEqualTo(4);
+    }
+
+    @Test
+    void nestedWakeCanSeeTheNextBlockedDelivery() {
+        var stats = run(true, List.of(Map.of("t", 5, "tons", 12)),
+                List.of(Map.of("t", 1, "tons", 6), Map.of("t", 2, "tons", 6), Map.of("t", 3, "tons", 5)), 10, true);
+        assertThat(stats.get("store.yard.tons")).isEqualTo(0.0);
+        var rows = (List<?>) stats.get("entities");
+        assertThat(rows.stream().filter(r -> "sink".equals(((Map<?, ?>) r).get("disposition"))).count()).isEqualTo(4);
     }
 
     @Test

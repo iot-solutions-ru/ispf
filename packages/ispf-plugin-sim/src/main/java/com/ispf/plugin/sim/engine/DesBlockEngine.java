@@ -20,6 +20,7 @@ import com.ispf.plugin.sim.sd.SdIntegrator;
 import com.ispf.plugin.sim.sd.SdModel;
 import com.ispf.plugin.sim.stats.SimStatistics;
 
+import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -319,7 +320,8 @@ final class DesBlockEngine {
                     return;
                 }
             }
-            ctx.storeTons.put(sid, Math.max(0, ctx.storeTons.getOrDefault(sid, 0.0) - tons));
+            ctx.storeTons.put(sid, BigDecimal.valueOf(ctx.storeTons.getOrDefault(sid, 0.0))
+                    .subtract(BigDecimal.valueOf(tons)).max(BigDecimal.ZERO).doubleValue());
             ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
             wakeStore(sid, ctx, now);
             enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
@@ -513,7 +515,7 @@ final class DesBlockEngine {
     double cap = ctx.storeCap.getOrDefault(sid, block.storeCapacityTons());
     // Plan the exchange before mutating stock. A delivery can satisfy a waiting
     // withdrawal in the same event, so only the remainder needs storage space.
-    double remaining = ctx.storeTons.getOrDefault(sid, 0.0) + tons;
+    BigDecimal remaining = BigDecimal.valueOf(ctx.storeTons.getOrDefault(sid, 0.0)).add(BigDecimal.valueOf(tons));
     Deque<Integer> orders = ctx.retrieveWaiters.get(sid);
     List<Entity> filled = new ArrayList<>();
     if (orders != null) {
@@ -524,23 +526,25 @@ final class DesBlockEngine {
                 continue;
             }
             double demand = order.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-            if (remaining >= demand) {
-                remaining -= demand;
+            BigDecimal requested = BigDecimal.valueOf(demand);
+            if (remaining.compareTo(requested) >= 0) {
+                remaining = remaining.subtract(requested);
                 filled.add(order);
             }
         }
     }
-    if (cap > 0 && remaining > cap) {
+    if (cap > 0 && remaining.doubleValue() > cap) {
         ctx.storeWaiters.computeIfAbsent(sid, k -> new ArrayDeque<>()).addLast(entity.id());
         entity.set("waitingBlock", block.id());
         entity.set("waitingKind", "store");
         entity.set("waitingBlockIdx", idx);
         return;
     }
-    ctx.storeTons.put(sid, remaining);
-    ctx.stats.timeWeighted("store." + sid).setLevel(now, remaining);
+    ctx.storeTons.put(sid, remaining.doubleValue());
+    ctx.stats.timeWeighted("store." + sid).setLevel(now, remaining.doubleValue());
     // Detach all successful orders before entering downstream blocks, which can reenter this store.
     for (Entity order : filled) orders.removeFirstOccurrence(order.id());
+    if (!filled.isEmpty()) wakeStore(sid, ctx, now);
     for (Entity order : filled) {
         var take = model.blocks().get((Integer) order.get("waitingBlockIdx"));
         order.set("waitingBlock", null);
@@ -548,7 +552,6 @@ final class DesBlockEngine {
         order.set("waitingBlockIdx", null);
         enter(resolveNext(take, order, ctx, now), order, ctx, now);
     }
-    if (!filled.isEmpty()) wakeStore(sid, ctx, now);
     enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
 }
 
@@ -1836,11 +1839,10 @@ final class DesBlockEngine {
         if (q == null || q.isEmpty()) {
             return;
         }
-        List<Integer> pending = new ArrayList<>();
-        while (!q.isEmpty()) {
-            pending.add(q.removeFirst());
-        }
-        for (Integer id : pending) {
+        // Leave the other deliveries visible to a nested withdrawal, but never
+        // spin on deliveries requeued for lack of capacity in this pass.
+        for (int attempts = q.size(); attempts > 0 && !q.isEmpty(); attempts--) {
+            int id = q.removeFirst();
             Entity waiter = ctx.entities.get(id);
             if (waiter == null || waiter.isDisposed()) {
                 continue;
