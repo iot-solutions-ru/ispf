@@ -85,6 +85,11 @@ export default function VariableHistoryPanel({
     field: comparison?.field, range, limit: 1000, refreshIntervalMs, enabled: Boolean(comparison),
   });
   const plot = useMemo(() => historyPlot(points, second.points, bucket), [points, second.points, bucket]);
+  const dots = (field: "value" | "comparison") => {
+    const isolated = plot.some((row, i) =>
+      row[field] != null && plot[i - 1]?.[field] == null && plot[i + 1]?.[field] == null);
+    return plot.length < 80 || isolated ? { r: 2 } : false;
+  };
   const ticks = useMemo(() => {
     const stride = Math.max(1, Math.ceil(plot.length / 10));
     return [...new Set(plot.filter((_, i) => i % stride === 0 || i === plot.length - 1).map(point => point.t))];
@@ -291,14 +296,14 @@ export default function VariableHistoryPanel({
                 dataKey="value"
                 stroke="var(--accent)"
                 strokeWidth={2}
-                dot={plot.length < 80 ? { r: 2 } : false}
+                dot={dots("value")}
                 isAnimationActive={false}
               />
               {comparison && <Legend />}
               {comparison && (
                 <Line type="linear" dataKey="comparison" name={`${comparison.variable} · ${comparison.field}`}
                   stroke="var(--warn)" strokeDasharray="6 3" strokeWidth={2}
-                  dot={plot.length < 80 ? { r: 2 } : false} connectNulls={false} isAnimationActive={false} />
+                  dot={dots("comparison")} connectNulls={false} isAnimationActive={false} />
               )}
             </LineChart>
           </ResponsiveContainer>
