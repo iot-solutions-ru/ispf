@@ -75,7 +75,8 @@ public class BindingPeriodicScheduler {
         runDueAndReschedule();
     }
 
-    public boolean isWakeScheduled() {
+    // Never observe the gap between cancelling the previous wake and installing its replacement.
+    public synchronized boolean isWakeScheduled() {
         ScheduledFuture<?> future = wakeTask.get();
         return future != null && !future.isDone();
     }

@@ -64,6 +64,21 @@ class VariableHistoryAsyncWriterTest {
     }
 
     @Test
+    void partialCommitRetriesOnlyPendingRowsAndCountsBoth() {
+        var hot = sample("root.hot", "temperature", "value", 1.0);
+        var cold = sample("root.cold", "temperature", "value", 2.0);
+        var pending = VariableHistoryWriteRecord.fromEntity(cold);
+        org.mockito.Mockito.doThrow(new TierRoutingVariableHistoryWriteStore.PartialWriteException(
+                List.of(pending), new IllegalStateException("warm store unavailable")))
+                .when(batchPersister).persistBatch(anyList());
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(writer, "flushBatch", List.of(hot, cold));
+        verify(automationMetricsRecorder, times(2)).recordVariableHistoryFlushed(1);
+        verify(batchPersister).retryRecord(pending);
+        verify(batchPersister, times(1)).retryRecord(org.mockito.ArgumentMatchers.any());
+        verify(batchPersister, never()).persistOne(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void enqueueReturnsBeforePersistence() throws InterruptedException {
         writer.shutdown();
         properties.setFlushIntervalMs(3_600_000);
