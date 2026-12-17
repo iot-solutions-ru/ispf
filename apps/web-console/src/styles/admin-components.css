@@ -464,3 +464,82 @@
 .dashboard-sidebar-head .ant-typography {
   margin: 0;
 }
+
+.workflow-flow-route,
+.workflow-step-error,
+.ispf-bpmn-editor .bpmn-editor-error {
+  padding: 8px 12px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+
+.workflow-flow-route {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.workflow-step-error,
+.ispf-bpmn-editor .bpmn-editor-error {
+  max-height: 12rem;
+  overflow: auto;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.ispf-bpmn-editor .ispf-bpmn-tools {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  z-index: 1;
+  padding-bottom: 8px;
+}
+
+.ispf-bpmn-editor .ispf-bpmn-palette-group button:hover,
+.ispf-bpmn-editor .ispf-bpmn-edge:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.ispf-bpmn-editor .ispf-bpmn-canvas {
+  background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 20%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.ispf-bpmn-editor .bpmn-ispf-panel {
+  background: var(--bg-elevated);
+  gap: 12px;
+}
+
+.ispf-bpmn-editor .bpmn-ispf-panel :is(h4, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ispf-bpmn-editor .bpmn-ispf-panel :is(input:not([type="checkbox"]), select, textarea) {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.ispf-bpmn-editor .bpmn-ispf-panel :disabled {
+  opacity: 0.65;
+}
+
+.ispf-bpmn-editor .ispf-bpmn-palette-group {
+  display: grid;
+  gap: 4px;
+}
+
+.ispf-bpmn-editor .ispf-bpmn-palette {
+  width: 184px;
+}
+
+.ispf-bpmn-editor .ispf-bpmn-tools button.active {
+  background: var(--accent);
+  color: white;
+}

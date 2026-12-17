@@ -1,3 +1,4 @@
+import { checkBpmnXml } from "../../bpmn/model/diagramChecks";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -61,7 +62,11 @@ function instanceStatusColor(status?: string) {
 type BpmnTab = "diagram" | "xml";
 const BPMN_TABS: readonly BpmnTab[] = ["diagram", "xml"];
 
-export default function WorkflowBuilder({
+export default function WorkflowBuilder(props: WorkflowBuilderProps) {
+  return <WorkflowWorkspace key={props.path} {...props} />;
+}
+
+function WorkflowWorkspace({
   path,
   onClose,
   onOpenProperties,
@@ -99,12 +104,22 @@ export default function WorkflowBuilder({
     queryFn: () => fetchWorkflowSteps(required(instance.instanceId, "instance.instanceId")),
     enabled: Boolean(instance.instanceId),
   });
-  const dirty = draftBpmn !== null;
+  const dirty = draftBpmn !== null && draftBpmn !== workflow.data?.bpmnXml;
+  const issue = useMemo(() => checkBpmnXml(bpmnXml), [bpmnXml]);
+  const invalidXml = issue === "invalidXml";
+  const showDiagram = bpmnTab === "diagram" && (!invalidXml || (!dirty && !bpmnXml));
+  const closeWorkflow = () => {
+    if (!dirty || window.confirm(t("workflow:checks.discard"))) onClose();
+  };
+  const updateDraft = (xml: string) => {
+    setDraftBpmn(xml);
+    if (saveMutation.isError) saveMutation.reset();
+  };
 
   const saveMutation = useMutation({
-    mutationFn: () => saveWorkflowBpmn(path, bpmnXml),
-    onSuccess: (data) => {
-      setDraftBpmn(null);
+    mutationFn: (snapshot: string) => saveWorkflowBpmn(path, snapshot),
+    onSuccess: (data, snapshot) => {
+      setDraftBpmn(current => current === snapshot ? null : current);
       queryClient.setQueryData(["workflow", path], data);
     },
   });
@@ -118,6 +133,7 @@ export default function WorkflowBuilder({
     mutationFn: () => runWorkflow(path),
     onSuccess: (data) => {
       queryClient.setQueryData(["workflow", path], data);
+      queryClient.invalidateQueries({ queryKey: ["workflow-steps"] });
       queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
     },
   });
@@ -202,7 +218,7 @@ export default function WorkflowBuilder({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if ((e.target as HTMLElement | null)?.isContentEditable) return;
-      if (e.key === "Escape") {
+      if (!e.defaultPrevented && e.key === "Escape") {
         e.preventDefault();
         setMode("view");
       }
@@ -269,9 +285,9 @@ export default function WorkflowBuilder({
               {dirty && (
                 <Button
                   type="primary"
-                  disabled={saveMutation.isPending}
+                  disabled={saveMutation.isPending || invalidXml}
                   loading={saveMutation.isPending}
-                  onClick={() => saveMutation.mutate()}
+                  onClick={() => saveMutation.mutate(bpmnXml)}
                 >
                   {t("workflow:saveBpmn")}
                 </Button>
@@ -282,7 +298,7 @@ export default function WorkflowBuilder({
               >
                 {t("workflow:bpmn.exitFullscreen")}
               </Button>
-              <Button onClick={onClose}>{t("common:action.close")}</Button>
+              <Button onClick={closeWorkflow}>{t("common:action.close")}</Button>
             </Space>
           </header>
           {(saveMutation.error || runMutation.error || statusMutation.error) && (
@@ -297,13 +313,14 @@ export default function WorkflowBuilder({
               )}
             />
           )}
+          {issue && <Alert type={invalidXml ? "error" : "warning"} showIcon title={t(`workflow:checks.${issue}`)} />}
           <div className="workflow-bpmn-editor-fs-body">
-            {bpmnTab === "diagram" && (
+            {showDiagram && (
               <Typography.Paragraph type="secondary" className="bpmn-hint">
                 {t("workflow:bpmn.hint")}
               </Typography.Paragraph>
             )}
-            {bpmnTab === "diagram" && (
+            {showDiagram && (
               <Suspense
                 fallback={
                   <Typography.Paragraph type="secondary">
@@ -314,7 +331,7 @@ export default function WorkflowBuilder({
                 <BpmnDiagramEditor
                   key={`${path}-diagram-fs`}
                   xml={bpmnXml}
-                  onChange={(next) => setDraftBpmn(next)}
+                  onChange={updateDraft}
                 />
               </Suspense>
             )}
@@ -322,7 +339,7 @@ export default function WorkflowBuilder({
               <textarea
                 className="workflow-bpmn-editor workflow-bpmn-editor--fullscreen"
                 value={bpmnXml}
-                onChange={(e) => setDraftBpmn(e.target.value)}
+                onChange={(e) => updateDraft(e.target.value)}
                 spellCheck={false}
               />
             )}
@@ -335,6 +352,8 @@ export default function WorkflowBuilder({
   return (
     <div className="workflow-shell">
       {bpmnEditorOverlay}
+      {!bpmnFullscreen && dirty && <Alert type="info" showIcon title={t("workflow:checks.saveFirst")} />}
+      {!bpmnFullscreen && issue && <Alert type="warning" showIcon title={t(`workflow:checks.${issue}`)} />}
       <header className="dashboard-toolbar workflow-toolbar">
         <div>
           <div className="dashboard-kicker">
@@ -364,7 +383,7 @@ export default function WorkflowBuilder({
             onChange={(nextMode) => {
               setMode(nextMode);
               if (nextMode === "edit") {
-                setBpmnTab("diagram");
+                setBpmnTab(invalidXml && bpmnXml ? "xml" : "diagram");
               }
             }}
             options={[
@@ -374,7 +393,7 @@ export default function WorkflowBuilder({
           />
           {status !== "ACTIVE" && (
             <Button
-              disabled={statusMutation.isPending}
+              disabled={statusMutation.isPending || dirty || Boolean(issue)}
               loading={statusMutation.isPending}
               onClick={() => statusMutation.mutate("ACTIVE")}
             >
@@ -392,7 +411,7 @@ export default function WorkflowBuilder({
           )}
           <Button
             type="primary"
-            disabled={runMutation.isPending}
+            disabled={runMutation.isPending || dirty || Boolean(issue) || saveMutation.isPending}
             loading={runMutation.isPending}
             onClick={() => runMutation.mutate()}
           >
@@ -406,14 +425,14 @@ export default function WorkflowBuilder({
           {dirty && !bpmnFullscreen && (
             <Button
               type="primary"
-              disabled={saveMutation.isPending}
+              disabled={saveMutation.isPending || invalidXml}
               loading={saveMutation.isPending}
-              onClick={() => saveMutation.mutate()}
+              onClick={() => saveMutation.mutate(bpmnXml)}
             >
               {t("workflow:saveBpmn")}
             </Button>
           )}
-          <Button onClick={onClose}>
+          <Button onClick={closeWorkflow}>
             {t("common:action.close")}
           </Button>
         </Space>
@@ -588,6 +607,8 @@ export default function WorkflowBuilder({
           {(cancelMutation.isSuccess || signalMutation.isSuccess) && (
             <Alert type="success" showIcon title={t("workflow:instance.actionDone")} />
           )}
+          {stepsQuery.isError && <Alert type="error" showIcon title={t("workflow:checks.stepsFailed")}
+            action={<Button loading={stepsQuery.isFetching} onClick={() => void stepsQuery.refetch()}>{t("common:action.refresh")}</Button>} />}
           {stepsQuery.data && stepsQuery.data.length > 0 && (
             <div className="workflow-step-timeline">
               <Typography.Title level={4}>{t("workflow:instance.timeline")}</Typography.Title>
@@ -603,14 +624,14 @@ export default function WorkflowBuilder({
                         <Tag color={instanceStatusColor(step.status)}>{step.status}</Tag>
                       </Space>
                     </div>
-                    {(step.inputJson || step.outputJson || step.errorJson) && (
+                    {step.errorJson && <pre className="workflow-step-error" role="alert">{step.errorJson}</pre>}
+                    {(step.inputJson || step.outputJson) && (
                       <details>
                         <summary>{t("workflow:instance.stepPayload")}</summary>
                         <pre className="workflow-code-block">
                           {[
                             step.inputJson ? `in: ${step.inputJson}` : null,
                             step.outputJson ? `out: ${step.outputJson}` : null,
-                            step.errorJson ? `err: ${step.errorJson}` : null,
                           ]
                             .filter(Boolean)
                             .join("\n")}
@@ -640,7 +661,7 @@ export default function WorkflowBuilder({
                 type="primary"
                 onClick={() => {
                   setMode("edit");
-                  setBpmnTab("diagram");
+                  setBpmnTab(invalidXml && bpmnXml ? "xml" : "diagram");
                 }}
               >
                 {t("workflow:bpmn.openFullscreen")}
@@ -648,7 +669,7 @@ export default function WorkflowBuilder({
             )}
           </div>
 
-          {mode === "view" && (
+          {mode === "view" && !invalidXml && (
             <Suspense fallback={<Typography.Paragraph type="secondary">{t("workflow:bpmn.loadingDiagram")}</Typography.Paragraph>}>
               <BpmnDiagramViewer xml={bpmnXml} />
             </Suspense>
