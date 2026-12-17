@@ -229,6 +229,28 @@ public class SimObjectAccessService implements SimObjectAccess {
         }
     }
 
+    // The history API caps responses at 2,000 buckets. Reserve one row for a split tier boundary.
+    static String historyBucket(Instant from, Instant to) {
+        if (from == null || to == null || to.isBefore(from)) throw new IllegalArgumentException("Invalid window");
+        for (String spec : List.of("1h", "6h", "1d")) {
+            long seconds = VariableHistoryService.parseBucket(spec).getSeconds();
+            long span = Math.floorDiv(to.getEpochSecond(), seconds) - Math.floorDiv(from.getEpochSecond(), seconds);
+            if (span < 1_999) return spec;
+        }
+        throw new IllegalArgumentException("Window exceeds 1,999 daily buckets");
+    }
+
+    static Optional<Double> weightedMean(List<VariableHistoryService.VariableHistoryBucket> buckets) {
+        long count = 0;
+        double total = 0;
+        for (var bucket : buckets) {
+            if (bucket.avg() == null || bucket.count() <= 0) continue;
+            total += bucket.avg() * bucket.count();
+            count += bucket.count();
+        }
+        return count == 0 ? Optional.empty() : Optional.of(total / count);
+    }
+
     @Override
     public Optional<Double> aggregateHistory(
             String objectPath,
@@ -244,7 +266,8 @@ public class SimObjectAccessService implements SimObjectAccess {
         }
         try {
             requireAuthorizedVariableRead(objectPath, variableName);
-            var response = history.aggregate(objectPath, variableName, fieldName, from, to, "1h", 256);
+            String interval = historyBucket(from, to);
+            var response = history.aggregateRawWindow(objectPath, variableName, fieldName, from, to, interval, 2_000);
             String op = fn == null ? "avg" : fn.trim().toLowerCase();
             List<VariableHistoryService.VariableHistoryBucket> buckets = response.buckets();
             if (buckets == null || buckets.isEmpty()) {
@@ -282,12 +305,7 @@ public class SimObjectAccessService implements SimObjectAccess {
                     yield max.isPresent() ? Optional.of(max.getAsDouble()) : Optional.empty();
                 }
                 default -> {
-                    var avg = buckets.stream()
-                            .map(VariableHistoryService.VariableHistoryBucket::avg)
-                            .filter(v -> v != null)
-                            .mapToDouble(Double::doubleValue)
-                            .average();
-                    yield avg.isPresent() ? Optional.of(avg.getAsDouble()) : Optional.empty();
+                    yield weightedMean(buckets);
                 }
             };
         } catch (RuntimeException ex) {

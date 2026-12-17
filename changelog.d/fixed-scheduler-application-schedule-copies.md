@@ -1,0 +1,3 @@
+### Fixed
+
+- **Scheduler and application schedule copies** — The platform scheduler no longer ticks catalog copies under `root.platform.applications.<app>.schedules.*` (and the same folder under a tenant partition). Those nodes are a tree view of legacy `platform_schedules` rows and do not have `lastTickAt` or `lastError`. Each poll tried to write those variables, logged an error with a stack trace, and stopped before legacy rows ran. Copies without schedule variables are skipped. A schedule that has schedule variables, including one stored under an application path or a tenant partition, still ticks. A failure while recording one tree schedule no longer skips the other tree schedules or the legacy table.
