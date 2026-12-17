@@ -878,52 +878,46 @@ final class DesBlockEngine {
         stats.observeQueueWait(entity, ctx, now);
         return true;
     }
-    int units = Math.max(1, block.seizeUnits());
     int priority = resolveQueuePriority(block, entity, ctx, now);
     List<String> got = new ArrayList<>();
-    final int keep = got.size();
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    final int keep = 0;
     for (String res : resources) {
         ResourcePool pool = ctx.pools.get(res);
         if (pool == null) {
             continue;
         }
+        int units = seizeCount(block, res, ctx);
+        if (units <= 0) {
+            continue;
+        }
         ShiftCalendar cal = resourceCalendar(ctx, res);
         if (cal != null && !cal.isOpen(now)) {
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
             return false;
         }
         if (!ctx.units.canAssign(res, units, now) || !pool.trySeizeImmediate(units)) {
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
             return false;
         }
         List<ResourceUnit> named = ctx.units.assign(res, entity.id(), units, now);
         if (ctx.units.hasUnits(res) && named.size() < units) {
             pool.release(units, now, false);
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
             return false;
         }
         rememberUnits(entity, named);
+        counts.put(res, units);
         got.add(res);
     }
     syncHeldIds(entity, ctx);
     stats.observeQueueWait(entity, ctx, now);
     entity.set("moveHeldResources", String.join(",", got));
-    entity.set("moveHeldUnits", units);
+    entity.set("moveHeldUnits", counts.isEmpty() ? Math.max(1, block.seizeUnits()) : counts.values().iterator().next());
+    entity.set("moveHeldUnitsByResource", formatCounts(counts));
     return true;
 }
 
@@ -1087,14 +1081,18 @@ final class DesBlockEngine {
         return;
     }
     int units = entity.get("moveHeldUnits") instanceof Number n ? n.intValue() : 1;
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (String part : s.split(",")) {
+        if (!part.isBlank()) {
+            counts.put(part, heldCount(entity, "moveHeldUnitsByResource", part, units));
+        }
+    }
     entity.set("moveHeldResources", null);
     entity.set("moveHeldUnits", 0);
-    for (String part : s.split(",")) {
-        if (part.isBlank()) {
-            continue;
-        }
-        releaseNamed(part, entity, units, true, now, ctx);
-        releasePool(ctx.pools.get(part), units, now, part, ctx);
+    entity.set("moveHeldUnitsByResource", null);
+    for (var entry : counts.entrySet()) {
+        releaseNamed(entry.getKey(), entity, entry.getValue(), true, now, ctx);
+        releasePool(ctx.pools.get(entry.getKey()), entry.getValue(), now, entry.getKey(), ctx);
     }
 }
 
@@ -1206,6 +1204,7 @@ final class DesBlockEngine {
     if ("move".equals(kind) || "MoveTo".equals(wb.type()) || "Transporter".equals(wb.type())) {
         waiter.set("moveHeldResources", String.join(",", got));
         waiter.set("moveHeldUnits", units);
+        waiter.set("moveHeldUnitsByResource", formatCounts(counts));
         startMove(wb, waiter, wIdx, ctx, now);
         return;
     }
@@ -1909,7 +1908,7 @@ final class DesBlockEngine {
     static boolean isLiveHold(String key) {
         return switch (key) {
             case "seizedResources", "seizedResource", "seizedUnits", "seizedUnitsByResource",
-                    "moveHeldResources", "moveHeldUnits", "currentSegment",
+                    "moveHeldResources", "moveHeldUnits", "moveHeldUnitsByResource", "currentSegment",
                     "waitingPool", "waitingSeq", "waitingKind", "waitingBlock",
                     "waitingBlockIdx", "waitingSegment", "batchKey",
                     "resumeTick", "resumeKind", "unitIds", "crewIds" -> true;

@@ -26,6 +26,7 @@ import {
   resolveInitialAppMode,
   safeAppsReturnUrl,
   shouldOpenOperatorShell,
+  takeStashedAppsReturn,
 } from "./auth/routing";
 import { AuthLoadingCard, AuthLoginGate } from "./shell/AuthBootstrapViews";
 import OperatorShellGate from "./shell/OperatorShellGate";
@@ -175,6 +176,11 @@ function AppShell() {
         setStoredSession(nextSession);
         setSession(nextSession);
         clearOidcCallbackParams();
+        const stashed = takeStashedAppsReturn();
+        if (stashed) {
+          window.location.replace(stashed);
+          return;
+        }
       } catch (error) {
         if (!cancelled) {
           console.error(error);

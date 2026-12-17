@@ -68,6 +68,9 @@ describe("safeAppsReturnUrl", () => {
   it("keeps a ui-pack path and drops anything else", () => {
     expect(safeAppsReturnUrl("/apps/nmtp-des/")).toBe("/apps/nmtp-des/");
     expect(safeAppsReturnUrl("/apps/nmtp-des/?tab=kpi")).toBe("/apps/nmtp-des/?tab=kpi");
+    expect(safeAppsReturnUrl("/apps/nmtp-des/?q=100%")).toBe("/apps/nmtp-des/?q=100%");
+    expect(safeAppsReturnUrl("/apps/nmtp-des/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/%2e%2e/admin")).toBeNull();
     expect(safeAppsReturnUrl("//evil.example/apps/nmtp-des/")).toBeNull();
     expect(safeAppsReturnUrl("https://evil.example/apps/nmtp-des/")).toBeNull();
     expect(safeAppsReturnUrl("/admin")).toBeNull();

@@ -56,19 +56,44 @@ export function resolveInitialAppMode(session: AuthSession | null): "admin" | "o
   return "admin";
 }
 
-/** Same-origin ui-pack path. Rejects protocol-relative and backslash tricks. */
+const APPS_RETURN_KEY = "ispf-apps-return";
+
+/**
+ * Same-origin ui-pack path. The caller passes a value already decoded once
+ * ({@code URLSearchParams.get}). Dot segments are rejected so {@code /apps/a/../admin}
+ * cannot leave the pack. A literal {@code %} in a query is kept.
+ */
 export function safeAppsReturnUrl(value: string | null): string | null {
   if (!value) {
     return null;
   }
-  let path = value.trim();
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    return null;
-  }
+  const path = value.trim();
   if (!path.startsWith("/apps/") || path.startsWith("//") || path.includes("\\") || path.includes("://")) {
     return null;
   }
+  if (/%2e/i.test(path)) {
+    return null;
+  }
+  const pathOnly = path.split(/[?#]/, 1)[0];
+  const segments = pathOnly.split("/");
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    return null;
+  }
   return path;
+}
+
+/** Remember a safe return across an OIDC round-trip, which drops the page query. */
+export function stashAppsReturnFromLocation(): void {
+  const value = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+  if (value) {
+    sessionStorage.setItem(APPS_RETURN_KEY, value);
+  } else {
+    sessionStorage.removeItem(APPS_RETURN_KEY);
+  }
+}
+
+export function takeStashedAppsReturn(): string | null {
+  const raw = sessionStorage.getItem(APPS_RETURN_KEY);
+  sessionStorage.removeItem(APPS_RETURN_KEY);
+  return safeAppsReturnUrl(raw);
 }
