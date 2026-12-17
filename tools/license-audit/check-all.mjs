@@ -13,6 +13,7 @@ function run(script) {
 }
 
 run("parent-pom.test.mjs");
+run("package-notices.test.mjs");
 run("check-npm-licenses.mjs");
 run("check-driver-packs-json.mjs");
 console.log("All license audits passed.");
