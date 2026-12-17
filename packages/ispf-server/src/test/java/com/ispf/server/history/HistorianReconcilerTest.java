@@ -122,14 +122,24 @@ class HistorianReconcilerTest {
     }
 
     @Test
-    void pageDoesNotSplitTheLastMillisecond() {
+    void repairsRetainedPartOfExpiredRangeAndKeepsMissingTail() {
+        config.setRetentionDays(1);
+        Instant recent = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        insert(jdbc, recent, "GOOD");
+        ranges.cover("root.device|temperature|value", recent.minusSeconds(172800), recent.plusSeconds(1));
+        assertThat(service.repairLocked(secondary, List.of()).copied()).isEqualTo(1);
+        assertThat(ranges.list().getFirst().from()).isEqualTo(recent.plusMillis(1));
+    }
+
+    @Test
+    void missingPrefixDoesNotBlockLaterPagesOrSplitTheLastMillisecond() {
         jdbc.execute("""
                 INSERT INTO variable_samples
                 SELECT 'root.device', 'temperature', 'value', DATEADD('MILLISECOND', X, TIMESTAMP '2026-01-15 10:00:00'),
                        NULL, 42, NULL, 'GOOD' FROM SYSTEM_RANGE(0, 1999)
                 """);
         insert(jdbc, START.plusMillis(1999), "BAD");
-        ranges.cover("root.device|temperature|value", START, START.plusMillis(1999));
+        ranges.cover("root.device|temperature|value", START.minusSeconds(1), START.plusMillis(1999));
         assertThat(service.repairLocked(secondary, List.of()).copied()).isEqualTo(1999);
         assertThat(ranges.list().getFirst().from()).isEqualTo(START.plusMillis(1999));
         assertThat(service.repairLocked(secondary, List.of()).copied()).isEqualTo(2);

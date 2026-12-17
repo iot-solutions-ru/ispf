@@ -87,7 +87,9 @@ public class HistorianReconciler {
         String[] parts = debt.key().split("[|]", -1);
         if (parts.length != 3 || debt.to().isBefore(debt.from())) return 0;
         int days = properties.getRetentionDays();
-        if (days > 0 && debt.from().isBefore(Instant.now().minus(days, ChronoUnit.DAYS))) return 0;
+        Instant cutoff = days > 0 ? Instant.now().minus(days, ChronoUnit.DAYS) : debt.from();
+        Instant start = debt.from().isBefore(cutoff) ? cutoff : debt.from();
+        if (start.isAfter(debt.to())) return 0;
         var rows = jdbc.query("""
                 SELECT sampled_at, observed_at, value_double, value_text, quality
                 FROM variable_samples
@@ -96,7 +98,7 @@ public class HistorianReconciler {
                 ORDER BY sampled_at LIMIT ?
                 """, ps -> {
             for (int i = 0; i < parts.length; i++) ps.setString(i + 1, parts[i]);
-            JdbcUtcTimestamps.bind(ps, 4, debt.from());
+            JdbcUtcTimestamps.bind(ps, 4, start);
             JdbcUtcTimestamps.bind(ps, 5, debt.to().plusMillis(1));
             ps.setInt(6, REPLAY_CHUNK + 1);
         }, (rs, i) -> new VariableHistoryWriteRecord(parts[0], parts[1], parts[2],
@@ -110,18 +112,17 @@ public class HistorianReconciler {
                 .filter(row -> resume == null || row.sampledAt().isBefore(resume)).toList();
         if (page.isEmpty()) return 0;
         Instant end = page.getLast().sampledAt();
-        int copied = copyMissing(writer, page, debt.from(), end, verified);
-        // Missing endpoints may indicate primary retention or an incomplete source.
-        if (!page.getFirst().sampledAt().equals(debt.from()) || (resume == null && !end.equals(debt.to()))) {
-            return copied;
-        }
+        int copied = copyMissing(writer, page, page.getFirst().sampledAt(), end, verified);
+        // The retained prefix can disappear. Advance only after successful read-back,
+        // keeping a missing suffix open without re-reading the same verified page.
+        Instant next = resume != null ? resume : (end.isBefore(debt.to()) ? end.plusMillis(1) : null);
         // cover() replaces a row with a new identity even when its bounds do not change.
-        if (resume == null) {
+        if (next == null) {
             jdbc.update("DELETE FROM historian_catchup_ranges WHERE id = ? AND from_ts = ? AND to_ts = ?",
                     debt.id(), Timestamp.from(debt.from()), Timestamp.from(debt.to()));
         } else {
             jdbc.update("UPDATE historian_catchup_ranges SET from_ts = ? WHERE id = ? AND from_ts = ? AND to_ts = ?",
-                    Timestamp.from(resume), debt.id(), Timestamp.from(debt.from()), Timestamp.from(debt.to()));
+                    Timestamp.from(next), debt.id(), Timestamp.from(debt.from()), Timestamp.from(debt.to()));
         }
         return copied;
     }
