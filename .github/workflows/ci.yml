@@ -98,7 +98,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@v6
@@ -142,7 +143,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # testPrFast normally runs 63–85 minutes; 90 cancelled PR #1068 before coverage.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -177,7 +179,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -244,7 +247,9 @@ jobs:
           # jsdom 30 requires ^22.22.2 (or newer LTS lines).
           node-version: "22.22.2"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -257,12 +262,14 @@ jobs:
           npm test
           npm run build
 
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
+
       - name: "@ispf/sim-viz unit tests"
         if: needs.changes.outputs.web_console == 'true'
         working-directory: packages/ispf-sim-viz
-        run: |
-          npm ci
-          npm test
+        run: npm test
 
       - name: Lint, unit tests, i18n gate, build
         working-directory: apps/web-console
@@ -365,7 +372,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -460,6 +468,7 @@ jobs:
           python tools/changelog/assemble_test.py
           python tools/ai-pack/pack_publish_test.py
           bash tools/ci/gradlew-retry_test.sh
+          bash tools/ci/gradle-dep-cache_test.sh
 
       - name: nginx templates proxy /apps/ and /ispf-embed/
         run: |

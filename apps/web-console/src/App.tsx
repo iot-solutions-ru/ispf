@@ -1021,9 +1021,7 @@ function AppShell() {
                           onDeleted: (deleted) => {
                             const removed = (path: string) => deleted.some(parent => path === parent || path.startsWith(parent + "."));
                             if (selectedPath && removed(selectedPath)) setSelectedPath("root");
-                            for (const path of drafts.snapshot()) {
-                              if (removed(path)) drafts.update(path);
-                            }
+                            drafts.removeSubtrees(deleted);
                             void invalidateAll();
                           },
                           onMembersChanged: () => void invalidateAll(),

@@ -183,7 +183,8 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run-async")
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run-async",
+                        "/api/v1/reports/by-path/run-async/cancel")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
         auth.requestMatchers(HttpMethod.POST, "/api/v1/platform/analytics/expression/evaluate",

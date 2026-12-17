@@ -163,9 +163,11 @@ class OracleFlywayBaselineTckTest {
         CountDownLatch firstClaimed = new CountDownLatch(1);
         CountDownLatch secondClaimed = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        var firstAttempt = new java.util.concurrent.atomic.AtomicReference<PlatformJobService.ClaimedJob>();
         try {
             Future<UUID> holder = pool.submit(() -> tx.execute(status -> {
-                UUID claimed = jobs.claimNextJob().orElseThrow().jobId();
+                firstAttempt.set(jobs.claimNextJob().orElseThrow());
+                UUID claimed = firstAttempt.get().jobId();
                 firstClaimed.countDown();
                 // Keep the row lock until the second claimer has run.
                 await(secondClaimed);
@@ -184,7 +186,7 @@ class OracleFlywayBaselineTckTest {
         } finally {
             pool.shutdownNow();
         }
-        jobs.completeJob(first, Map.of("ok", true));
+        jobs.completeJob(firstAttempt.get(), Map.of("ok", true));
         assertThat(jobs.getJob(first).orElseThrow().status()).isEqualTo("COMPLETED");
         assertThat(jobs.getJob(second).orElseThrow().status()).isEqualTo("RUNNING");
     }

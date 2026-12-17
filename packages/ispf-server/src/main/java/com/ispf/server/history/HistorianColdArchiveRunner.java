@@ -38,6 +38,6 @@ public class HistorianColdArchiveRunner {
         if (!clusterProperties.isSchedulerActive()) {
             return;
         }
-        leaderLockService.runIfLeader(LOCK_NAME, LOCK_TTL, archiveService::exportEligibleDay);
+        leaderLockService.runExclusiveIfLeader(LOCK_NAME, LOCK_TTL, archiveService::exportEligibleDay);
     }
 }
