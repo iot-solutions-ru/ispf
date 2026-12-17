@@ -2,6 +2,11 @@ import { ConfigProvider, theme as antdTheme } from "antd";
 import type { ThemeConfig } from "antd";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import de from "antd/locale/de_DE";
+import en from "antd/locale/en_US";
+import ru from "antd/locale/ru_RU";
+import zh from "antd/locale/zh_CN";
 import { useTheme } from "../useTheme";
 import type { ResolvedTheme } from "../useTheme";
 
@@ -113,6 +118,10 @@ function buildTheme(mode: ResolvedTheme): ThemeConfig {
       Button: {
         primaryColor: c.accentFg,
       },
+      Tooltip: {
+        colorBgSpotlight: c.text,
+        colorTextLightSolid: c.surface,
+      },
       Modal: {
         contentBg: c.surfaceElevated,
         headerBg: c.surfaceElevated,
@@ -139,12 +148,13 @@ function buildTheme(mode: ResolvedTheme): ThemeConfig {
   };
 }
 
-/**
- * POC: Ant Design with ISPF shell palette (keyed by resolvedTheme, not live CSS vars).
- */
+const locales = { de, en, ru, zh };
 export default function AntdThemeProvider({ children }: { children: ReactNode }) {
+  const { i18n } = useTranslation();
+  const language = (i18n.resolvedLanguage ?? i18n.language ?? "en").split("-")[0];
+  const locale = locales[language as keyof typeof locales] ?? en;
   const { resolvedTheme } = useTheme();
   const theme = useMemo(() => buildTheme(resolvedTheme), [resolvedTheme]);
 
-  return <ConfigProvider theme={theme}>{children}</ConfigProvider>;
+  return <ConfigProvider locale={locale} theme={theme}>{children}</ConfigProvider>;
 }

@@ -1,4 +1,10 @@
 {
+  "admin.drafts": "Entwürfe",
+  "admin.draftCount": "Öffnen ({{count}})",
+  "admin.discardDrafts": "Ungespeicherte Änderungen verwerfen?",
+  "admin.confirmOverwrite": "Neuere Objektversion auf dem Server überschreiben?",
+  "admin.matches": "Gefundene Objekte — {{count}}",
+  "admin.selected": "Ausgewählt — {{count}}",
   "admin.agentBusyTitle": "Der Agent führt eine Aufgabe aus",
   "admin.createChild": "Untergeordnetes Objekt erstellen",
   "admin.skipToContent": "Zum Hauptinhalt springen",

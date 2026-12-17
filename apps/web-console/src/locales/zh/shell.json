@@ -1,4 +1,10 @@
 {
+  "admin.drafts": "草稿",
+  "admin.draftCount": "打开 ({{count}})",
+  "admin.discardDrafts": "放弃未保存的更改？",
+  "admin.confirmOverwrite": "覆盖服务器上的较新对象版本？",
+  "admin.matches": "找到 {{count}} 个对象",
+  "admin.selected": "已选择 {{count}} 个",
   "admin.agentBusyTitle": "代理正在运行任务",
   "admin.createChild": "创建子对象",
   "admin.skipToContent": "跳转到主要内容",

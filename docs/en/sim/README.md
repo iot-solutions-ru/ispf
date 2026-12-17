@@ -12,6 +12,8 @@ ISPF Sim is the platform’s first-party discrete-event simulation feature (`sim
 | Solution / bundle authors | [Bundle author guide](bundle-author-guide.md) |
 | Integrators / platform engineers | [Platform integration](platform-integration.md) |
 | REST / BFF / events | [API reference](api-reference.md) |
+| Model authors | [Kernel extensions](kernel-extensions.md) |
+| Operator UI | [UI kit](ui-kit.md) |
 
 ## Architecture decisions
 

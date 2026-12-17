@@ -91,11 +91,38 @@ final class ReplicationTraceSupport {
     if (seg != null) {
         row.put("segment", String.valueOf(seg));
     }
+    if (entity.get("unitIds") != null) {
+        row.put("unitIds", String.valueOf(entity.get("unitIds")));
+    }
     ctx.poseTrace.add(row);
     entity.set("pose.x", node.x);
     entity.set("pose.y", node.y);
     entity.set("pose.node", nodeId);
 }
+
+    /** Pose at the entity's last coordinates, including named units held at that moment. */
+    void recordHeldPose(ReplicationContext ctx, long now, Entity entity) {
+        if (!ctx.tracePoses || ctx.poseTrace.size() > 50_000) {
+            return;
+        }
+        if (!(entity.get("pose.x") instanceof Number x) || !(entity.get("pose.y") instanceof Number y)) {
+            return;
+        }
+        Map<String, Object> row = new LinkedHashMap<>(10);
+        row.put("t", now);
+        row.put("entityId", entity.id());
+        row.put("type", entity.typeId());
+        row.put("x", x.doubleValue());
+        row.put("y", y.doubleValue());
+        row.put("action", "seize");
+        if (entity.get("pose.node") != null) {
+            row.put("node", String.valueOf(entity.get("pose.node")));
+        }
+        if (entity.get("unitIds") != null) {
+            row.put("unitIds", String.valueOf(entity.get("unitIds")));
+        }
+        ctx.poseTrace.add(row);
+    }
 
     /**
      * Frames contain changes since the previous frame. Sampling individual ticks loses a moving

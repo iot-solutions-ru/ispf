@@ -52,8 +52,23 @@ export default function TreeBulkContextMenu({
     if (!menu) {
       return;
     }
+    const opener = document.activeElement;
+    const items = () => Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:enabled') ?? []);
+    items()[0]?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLButtonElement && menuRef.current?.contains(event.target)) {
+        const choices = items();
+        const current = choices.indexOf(event.target);
+        if (choices.length && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+          event.preventDefault();
+          const step = event.key === "ArrowUp" ? -1 : 1;
+          const index = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
+            : (current + step + choices.length) % choices.length;
+          choices[index]?.focus();
+        }
+      }
       if (event.key === "Escape") {
+        if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
         onClose();
       }
     };
@@ -161,53 +176,55 @@ export default function TreeBulkContextMenu({
       <div
         ref={menuRef}
         className="tree-context-menu"
-        role="menu"
         style={{ left: menu.x, top: menu.y }}
         onContextMenu={(event) => event.preventDefault()}
       >
-        {canCreateChild && onCreateChild && contextPath && item(
-          createLabel,
-          () => onCreateChild(contextPath),
-        )}
-        {canCreateVisualGroup && onCreateVisualGroup && visualGroupParentPath && item(
-          t("contextMenu.create.visual-group"),
-          () => onCreateVisualGroup(visualGroupParentPath),
-        )}
-        {isDeviceContext && contextPath && (
-          <>
+        <div role="menu">
+          {canCreateChild && onCreateChild && contextPath && item(
+            createLabel,
+            () => onCreateChild(contextPath),
+          )}
+          {canCreateVisualGroup && onCreateVisualGroup && visualGroupParentPath && item(
+            t("contextMenu.create.visual-group"),
+            () => onCreateVisualGroup(visualGroupParentPath),
+          )}
+          {isDeviceContext && contextPath && (
+            <>
+              <div className="tree-context-menu-sep" role="separator" />
+              {item(
+                t("contextMenu.driver.poll"),
+                () => pollMutation.mutate(contextPath),
+                { disabled: pollMutation.isPending },
+              )}
+              {onDriverWrite && item(
+                t("contextMenu.driver.write"),
+                () => onDriverWrite(contextPath),
+              )}
+            </>
+          )}
+          {(canCreateChild || canCreateVisualGroup) && (
             <div className="tree-context-menu-sep" role="separator" />
-            {item(
-              t("contextMenu.driver.poll"),
-              () => pollMutation.mutate(contextPath),
-              { disabled: pollMutation.isPending },
-            )}
-            {onDriverWrite && item(
-              t("contextMenu.driver.write"),
-              () => onDriverWrite(contextPath),
-            )}
-          </>
-        )}
-        {(canCreateChild || canCreateVisualGroup) && (
+          )}
+          {item(t("bulk.selectAll"), actions.selectAll)}
+          {item(t("bulk.clearSelection"), actions.clearSelection, { disabled: !actions.hasSelection })}
           <div className="tree-context-menu-sep" role="separator" />
-        )}
-        {item(t("bulk.selectAll"), actions.selectAll)}
-        {item(t("bulk.clearSelection"), actions.clearSelection, { disabled: !actions.hasSelection })}
-        <div className="tree-context-menu-sep" role="separator" />
-        {item(t("bulk.deleteObjects"), actions.deleteSelected, {
-          disabled:
-            !actions.hasSelection
-            || actions.isDeleting
-            || actions.deletablePaths.length === 0
-            || actions.hasNonDeletableSelection,
-          danger: true,
-        })}
-        {item(t("bulk.removeFromGroup"), actions.removeFromGroup, {
-          disabled: !actions.hasGroupRefs || actions.isRemovingFromGroup,
-        })}
-        <div className="tree-context-menu-sep" role="separator" />
-        <div className="tree-context-menu-field" role="none">
+          {item(t("bulk.deleteObjects"), actions.deleteSelected, {
+            disabled:
+              !actions.hasSelection
+              || actions.isDeleting
+              || actions.deletablePaths.length === 0
+              || actions.hasNonDeletableSelection,
+            danger: true,
+          })}
+          {item(t("bulk.removeFromGroup"), actions.removeFromGroup, {
+            disabled: !actions.hasGroupRefs || actions.isRemovingFromGroup,
+          })}
+          <div className="tree-context-menu-sep" role="separator" />
+        </div>
+        <div className="tree-context-menu-field">
           <span className="tree-context-menu-label">{t("bulk.addToGroup")}</span>
           <select
+            aria-label={t("bulk.addToGroup")}
             className="tree-context-menu-select"
             value={selectedGroupPath}
             disabled={

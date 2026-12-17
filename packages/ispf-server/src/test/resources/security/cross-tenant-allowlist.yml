@@ -470,6 +470,9 @@ rest:
   - key: POST /api/v1/sim/models/validate
     kind: global
     reason: Stateless sim-model-v1 document check; no tree path or tenant resource is read or written.
+  - key: POST /api/v1/sim/import/tabular
+    kind: global
+    reason: Parses a caller-supplied CSV or XLSX body into rows; no tree path or tenant resource is read or written.
   - key: GET /api/v1/sim/runs/{runId}
     kind: unseeded
     reason: Sim run ids are server-generated UUIDs; probed with a random id.
