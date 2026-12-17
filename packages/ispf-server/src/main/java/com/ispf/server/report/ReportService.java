@@ -329,6 +329,7 @@ public class ReportService {
     }
 
     private void checkStrictColumns(ReportView draft) {
+        ReportSummary.rule(objectMapper, draft);
         if (draft.strictTemplate()) {
             var template = templateStore.find(draft.path()).orElseThrow(
                     () -> new IllegalArgumentException("Report template changed. Reload the report."));
@@ -409,7 +410,7 @@ public class ReportService {
         return new ReportView(current.path(), title != null ? title : current.title(), "", "", "",
                 REPORT_TYPE_TREE_VARIABLES, devicePathPattern, variableName, List.of(), columns, Map.of(), maxRows,
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
-                current.templateFormat(), current.layout(), current.hasTemplate(), current.strictTemplate());
+                current.templateFormat(), request.layout() != null ? request.layout() : current.layout(), current.hasTemplate(), current.strictTemplate());
     }
 
     /** Preview uses the normal query/binding path and never installs a blueprint or writes the draft. */
@@ -895,7 +896,7 @@ public class ReportService {
             rows = new ArrayList<>(rows.subList(0, rowCap));
         }
         rows = ReportSqlQuery.normalizeRowKeys(rows);
-        return Map.of(
+        return ReportSummary.present(objectMapper, report, rows, Map.of(
                 "path", report.path(),
                 "reportId", reportIdFromPath(report.path()),
                 "title", report.title(),
@@ -903,7 +904,7 @@ public class ReportService {
                 "rows", rows,
                 "rowCount", rows.size(),
                 "truncated", truncated
-        );
+        ));
     }
 
     private Map<String, Object> runLegacy(String appId, String reportId, Map<String, Object> parameters) {
@@ -986,7 +987,7 @@ public class ReportService {
                 : treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName(), report.maxRows(), source);
         boolean truncated = page.truncated();
         var rows = ReportSqlQuery.normalizeRowKeys(page.rows());
-        return Map.of(
+        return ReportSummary.present(objectMapper, report, rows, Map.of(
                 "path", report.path(),
                 "reportId", reportIdFromPath(report.path()),
                 "title", report.title(),
@@ -995,7 +996,7 @@ public class ReportService {
                 "rows", rows,
                 "rowCount", rows.size(),
                 "truncated", truncated
-        );
+        ));
     }
 
     private String ensureReportNode(String path, String title, String description, String templateId) {
@@ -1307,7 +1308,12 @@ public class ReportService {
             String variableName,
             List<ReportColumn> columns,
             Integer maxRows,
-            Integer refreshIntervalMs
+            Integer refreshIntervalMs,
+            String layout
     ) {
+        public SaveTreeVariablesDefinitionRequest(String title, String devicePathPattern, String variableName,
+                List<ReportColumn> columns, Integer maxRows, Integer refreshIntervalMs) {
+            this(title, devicePathPattern, variableName, columns, maxRows, refreshIntervalMs, null);
+        }
     }
 }

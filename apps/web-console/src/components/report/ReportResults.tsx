@@ -31,7 +31,7 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
     setFailed(false);
     try {
       const file = reportSnapshot({
-        title: result.title, receivedAt, summary, fields, labels, rows,
+        title: result.title, receivedAt, summary, fields, labels, rows, totals: needle ? undefined : result.summary,
         warning: result.truncated ? t("truncatedRows", { count: result.rowCount }) : "",
       });
       triggerBlobDownload(file.blob, file.filename);
@@ -54,6 +54,20 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
       {needle && !draft && !archived && <p className="hint">{t("ui.local")}</p>}
       {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
       {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
+      {result.summary && (needle ? <p className="hint">{t("design.filtered")}</p> :
+        <section className="report-summary" aria-label={t("design.summary")}>
+          <div className="report-summary-total">
+            <span>{result.summary.totalLabel} · {result.summary.label}</span>
+            <strong>{result.summary.total}</strong>
+          </div>
+          {result.summary.rows.length > 0 && <div className="op-table-wrap">
+            <table>
+              <thead><tr><th>{result.summary.groupLabel}</th><th>{result.summary.label}</th></tr></thead>
+              <tbody>{result.summary.rows.map((row, i) =>
+                <tr key={i}><td>{row.group}</td><td>{row.value}</td></tr>)}</tbody>
+            </table>
+          </div>}
+        </section>)}
       <BffDataTable rows={rows.slice((page - 1) * size, page * size)} labels={labels}
         columnOrder={fields} emptyMessage={t("emptyRows")} />
       {rows.length > 25 && <Pagination size="small" current={page} total={rows.length}

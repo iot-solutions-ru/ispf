@@ -28,7 +28,54 @@ import java.util.UUID;
 @Service
 public class ReportArchive {
     public record Entry(String id, long createdAt, long expiresAt, int rowCount, boolean truncated) {}
-    record Payload(Map<String, Object> result, List<String> devices) {}
+    record Cell(int row, String name, String kind, String text) {}
+    record Payload(Map<String, Object> result, List<String> devices, List<Cell> types) {
+        @SuppressWarnings("unchecked")
+        static List<Map<String, Object>> rows(Map<String, Object> result) {
+            return (List<Map<String, Object>>) result.get("rows");
+        }
+
+        static Payload capture(Map<String, Object> result, List<String> devices) {
+            var rows = rows(result);
+            List<Cell> types = new ArrayList<>();
+            for (int i = 0; i < rows.size(); i++) {
+                for (var entry : rows.get(i).entrySet()) {
+                    Object value = entry.getValue();
+                    String kind = switch (value) {
+                        case Float ignored -> "float";
+                        case Double ignored -> "double";
+                        case java.math.BigDecimal ignored -> "decimal";
+                        case java.sql.Timestamp ignored -> "timestamp";
+                        case java.sql.Date ignored -> "date";
+                        case java.sql.Time ignored -> "time";
+                        case java.time.temporal.TemporalAccessor ignored -> "iso";
+                        case null, default -> null;
+                    };
+                    if (kind != null) types.add(new Cell(i, entry.getKey(), kind, value.toString()));
+                }
+            }
+            return new Payload(result, devices, types);
+        }
+
+        Map<String, Object> restore() {
+            if (types == null || types.isEmpty()) return result;
+            var rows = rows(result);
+            for (Cell cell : types) {
+                Object value = switch (cell.kind()) {
+                    case "float" -> Float.valueOf(cell.text());
+                    case "double" -> Double.valueOf(cell.text());
+                    case "decimal" -> new java.math.BigDecimal(cell.text());
+                    case "timestamp" -> java.sql.Timestamp.valueOf(cell.text());
+                    case "date" -> java.sql.Date.valueOf(cell.text());
+                    case "time" -> java.sql.Time.valueOf(cell.text());
+                    case "iso" -> cell.text();
+                    default -> throw new IllegalStateException("Unsupported archive cell type");
+                };
+                rows.get(cell.row()).put(cell.name(), value);
+            }
+            return result;
+        }
+    }
     private record Scope(String key, ReportService.ReportView report) {}
 
     private final JdbcTemplate jdbc;
@@ -80,7 +127,7 @@ public class ReportArchive {
         List<String> devices = new ArrayList<>();
         var result = VariableAclRequestContext.callAsMember(user,
                 () -> reports.runForArchive(scope.report(), parameters, devices::add));
-        byte[] bytes = json.writeValueAsBytes(new Payload(result, devices));
+        byte[] bytes = json.writeValueAsBytes(Payload.capture(result, devices));
         if (bytes.length > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Report exceeds archive size limit");
         }
@@ -121,7 +168,7 @@ public class ReportArchive {
                 throw new AccessDeniedException("Archived report contains inaccessible variables");
             }
         }
-        return payload.result();
+        return payload.restore();
     }
 
     @Scheduled(fixedDelayString = "${ispf.reports.archive.cleanup-ms:3600000}")

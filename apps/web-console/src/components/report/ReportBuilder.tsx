@@ -22,6 +22,8 @@ import type {
   ReportExportFormat,
   SaveReportDefinitionPayload,
 } from "../../api/reports";
+import ReportLayoutEditor from "./ReportLayoutEditor";
+import { readLayout, validRule } from "./reportLayout";
 import ReportArchive from "./ReportArchive";
 import ReportResults from "./ReportResults";
 import ReportExportControls from "./ReportExportControls";
@@ -148,6 +150,16 @@ function ColumnsEditor({
                 />
               </td>
               <td>
+                {([-1, 1] as const).map(offset => (
+                  <Button key={offset} size="small" disabled={!columns[index + offset]}
+                    aria-label={t(offset < 0 ? "design.up" : "design.down") + " " + (col.label || index + 1)}
+                    onClick={() => {
+                      const next = [...columns];
+                      next.splice(index, 1);
+                      next.splice(index + offset, 0, col);
+                      onChange(next);
+                    }}>{offset < 0 ? "↑" : "↓"}</Button>
+                ))}
                 <Button
                   size="small"
                   danger
@@ -247,6 +259,7 @@ function ReportWorkspace({
   const [editKind, setEditKind] = useState<ReportKind>("sql");
   const [parameters, setParameters] = useState<string[]>([]);
   const [columns, setColumns] = useState<ReportColumn[]>([]);
+  const [layoutDraft, setLayoutDraft] = useState<string>();
   const [originalDefaults, setOriginalDefaults] = useState<unknown[]>([]);
   const [defaults, setDefaults] = useState<string[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -274,19 +287,21 @@ function ReportWorkspace({
   const activeKind = mode === "edit" ? editKind : reportKind;
 
   const saved = reportQuery.data;
+  const layout = layoutDraft ?? saved?.layout ?? "";
   const savedNames = saved?.parameters ?? [];
   const schema = JSON.stringify(savedNames);
   const [runtimeSchema, setRuntimeSchema] = useState<string>();
   const savedValues = defaultParameterValues(savedNames, saved?.defaultParameters);
   const savedColumns = (saved?.columns ?? []).map(normalizeColumn);
   const isDirty = applied !== null && (
-    sqlDraft !== null || treeDraft !== null || editKind !== reportKind ||
+    layout !== (saved?.layout ?? "") || sqlDraft !== null || treeDraft !== null || editKind !== reportKind ||
     JSON.stringify(columns) !== JSON.stringify(savedColumns) ||
     JSON.stringify(parameters) !== JSON.stringify(savedNames) ||
     JSON.stringify(defaults) !== JSON.stringify(savedNames.map(name => savedValues[name]))
   );
 
   function resetDefinition() {
+    setLayoutDraft(undefined);
     setColumns(savedColumns);
     setParameters(savedNames);
     setOriginalDefaults(savedNames.map(name => saved?.defaultParameters?.[name]));
@@ -346,7 +361,7 @@ function ReportWorkspace({
   const runEnabled = canRun && activeTab === "data" && mode === "view";
   const runQuery = useQuery({
     queryKey: ["report-run", path, schema, runParameters, reportKind, saved?.query, saved?.dataSourcePath,
-      saved?.devicePathPattern, saved?.variableName, saved?.columns, saved?.maxRows, saved?.defaultParameters],
+      saved?.devicePathPattern, saved?.variableName, saved?.columns, saved?.layout, saved?.maxRows, saved?.defaultParameters],
     queryFn: () => runReportByPath(path, runParameters),
     enabled: runEnabled,
     retry: false,
@@ -365,6 +380,8 @@ function ReportWorkspace({
 
   function draftPayload(): ReportDraft {
       if (!reportQuery.data) throw new Error(t("report:loading"));
+      const rule = readLayout(layout)?.rule;
+      if (rule && !validRule(rule, columns)) throw new Error(t("report:design.invalid"));
       const limits = editKind === "tree-variables" ? effectiveTree : effectiveSql;
       if (!limits?.title.trim()) throw new Error(t("report:ui.titleRequired"));
       if (!Number.isInteger(limits.maxRows) || limits.maxRows < 1 ||
@@ -382,6 +399,7 @@ function ReportWorkspace({
           title: treeDraft?.title ?? reportQuery.data.title,
           devicePathPattern,
           variableName,
+          layout: layoutDraft,
           columns: columns.map(normalizeColumn),
           maxRows: treeDraft?.maxRows ?? reportQuery.data.maxRows,
           refreshIntervalMs: treeDraft?.refreshIntervalMs ?? reportQuery.data.refreshIntervalMs,
@@ -406,6 +424,7 @@ function ReportWorkspace({
         title: sqlDraft?.title ?? reportQuery.data.title,
         dataSourcePath,
         query,
+        layout: layoutDraft,
         parameters: paramNames,
         columns: columns.map(normalizeColumn),
         defaultParameters: buildDefaultParameters(paramNames,
@@ -444,6 +463,7 @@ function ReportWorkspace({
       const values = defaultParameterValues(names, definition.defaultParameters);
       setParameters(names);
       setOriginalDefaults(names.map(name => definition.defaultParameters?.[name]));
+      setLayoutDraft(undefined);
       setColumns((definition.columns ?? []).map(normalizeColumn));
       setDefaults(names.map(name => values[name]));
       setEditKind(isTreeVariablesReport(definition.reportType) ? "tree-variables" : "sql");
@@ -783,6 +803,11 @@ function ReportWorkspace({
             </>
           )}
 
+          <ReportLayoutEditor columns={columns} layout={layout} onChange={value => {
+            preview.reset();
+            setSaveError(null);
+            setLayoutDraft(value);
+          }} />
           <ColumnsEditor columns={columns} onChange={next => { preview.reset(); setSaveError(null); setColumns(next); }} />
 
           <label>

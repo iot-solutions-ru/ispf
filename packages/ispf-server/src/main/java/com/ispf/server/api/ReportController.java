@@ -117,7 +117,8 @@ public class ReportController {
                                     .map(col -> new ReportService.ReportColumn(col.field(), col.label()))
                                     .toList(),
                     request.maxRows(),
-                    request.refreshIntervalMs()
+                    request.refreshIntervalMs(),
+                    request.layout()
             );
     }
 
@@ -338,7 +339,8 @@ public class ReportController {
             @NotBlank String variableName,
             List<ReportColumnDto> columns,
             Integer maxRows,
-            Integer refreshIntervalMs
+            Integer refreshIntervalMs,
+            String layout
     ) {
     }
 

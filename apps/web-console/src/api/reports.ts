@@ -19,12 +19,23 @@ export interface ReportDefinition {
   defaultParameters: Record<string, unknown>;
   maxRows: number;
   refreshIntervalMs: number;
+  layout?: string;
   templateFormat: string;
   hasTemplate: boolean;
   strictTemplate?: boolean;
 }
 
+export interface ReportSummary {
+  groupLabel: string;
+  label: string;
+  rows: { group: string; value: string }[];
+  totalLabel: string;
+  total: string;
+  decimals: number;
+}
+
 export interface ReportRunResult {
+  summary?: ReportSummary;
   path?: string;
   reportId: string;
   title: string;
@@ -56,6 +67,7 @@ export interface SaveReportDefinitionPayload {
   defaultParameters?: Record<string, unknown>;
   maxRows?: number;
   refreshIntervalMs?: number;
+  layout?: string;
 }
 
 export interface SaveTreeVariablesReportPayload {
@@ -65,6 +77,7 @@ export interface SaveTreeVariablesReportPayload {
   columns?: ReportColumn[];
   maxRows?: number;
   refreshIntervalMs?: number;
+  layout?: string;
 }
 
 export interface ObjectWriteOptions {

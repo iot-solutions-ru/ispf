@@ -75,3 +75,22 @@ it("conflicts only when a deleted variable had local value or history edits", ()
   const changed = { ...history, historyEnabled: !history.historyEnabled };
   expect(carryEdits({ ...base, variableHistory: { v: changed } }, base, next)).toBeNull();
 });
+
+it("clears only a confirmed variable deletion in a reopened draft", () => {
+  const store = new PropertyDrafts();
+  const reading = (value: number) => ({
+    schema: { name: "v", fields: [{ name: "value", type: "DOUBLE" as const }] }, rows: [{ value }],
+  });
+  const baseline = { displayName: "A", description: "", iconId: null, variableHistory: {},
+    variables: { old: reading(1), kept: reading(2) } };
+  const state = { ...baseline, variables: { old: reading(3), kept: reading(4) } };
+  const refreshed = vi.fn();
+  store.onRefresh(refreshed);
+  store.update("root.a", { baseline, state, revision: 1 });
+  store.removeVariable("root.a", "old");
+  expect(store.get("root.a")?.state.variables).toEqual({ kept: reading(4) });
+  expect(store.get("root.a")?.baseline.variables).toEqual({ kept: reading(2) });
+  store.removeVariable("root.a", "kept");
+  expect(store.snapshot()).toEqual([]);
+  expect(refreshed).toHaveBeenCalledTimes(2);
+});

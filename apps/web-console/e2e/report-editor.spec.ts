@@ -127,3 +127,52 @@ test("archive runs once with applied parameters and reopens stored rows for expo
   await file;
   expect([runs, archives, exports]).toEqual([1, 1, 1]);
 });
+
+test("reorder columns, preview a grouped total, save and filter details", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await seedAuthSession(page);
+  let definition = {
+    path: "root.platform.reports.shift", title: "Shift report", reportType: "",
+    dataSourcePath: "root.platform.data-sources.demo", query: "SELECT name, power FROM stations",
+    columns: [{ field: "name", label: "Station" }, { field: "power", label: "Power" }],
+    parameters: [], defaultParameters: {}, maxRows: 1000, refreshIntervalMs: 60000,
+    hasTemplate: false, layout: '{"pageSize":"A4"}',
+  };
+  const summary = { label: "Power (kW)", groupLabel: "Station", totalLabel: "Total", total: "3.50",
+    rows: [{ group: "North", value: "1.25" }, { group: "South", value: "2.25" }], decimals: 2 };
+  const data = { rows: [{ name: "North", power: 1.25 }, { name: "South", power: 2.25 }], rowCount: 2 };
+  await page.route("**/api/v1/info", route => route.fulfill({ json: { jobConsumerActive: false } }));
+  await page.route("**/reports/by-path?*", route => route.fulfill({ json: definition }));
+  await page.route("**/reports/by-path/run?*", route => route.fulfill({ json: { ...definition, ...data,
+    summary: JSON.parse(definition.layout).ispfSummaryV1 ? summary : undefined } }));
+  await page.route("**/reports/by-path/preview?*", route => route.fulfill({ json: { ...definition, ...data, summary } }));
+  await page.route("**/reports/by-path/definition?*", route => {
+    definition = { ...definition, ...route.request().postDataJSON() };
+    return route.fulfill({ json: definition });
+  });
+  await page.goto("/?mode=admin&lang=en");
+  await expandTreeTo(page, "Reports");
+  await selectTreeObjectByLabel(page, "Shift report");
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  const panel = page.locator(".report-workspace");
+  await panel.getByRole("button", { name: "Edit", exact: true }).click();
+  await panel.getByRole("checkbox", { name: "Summary and totals" }).check();
+  await panel.getByLabel("Group by").selectOption("name");
+  await panel.getByLabel("Calculation").selectOption("sum");
+  await panel.getByLabel("Metric heading").fill("Power (kW)");
+  await panel.getByRole("button", { name: "Move up Power" }).click();
+  const request = page.waitForRequest("**/reports/by-path/preview?*");
+  await panel.getByRole("button", { name: "Preview draft" }).click();
+  const draft = (await request).postDataJSON().sql;
+  expect(draft.columns[0].field).toBe("power");
+  expect(JSON.parse(draft.layout)).toMatchObject({ pageSize: "A4",
+    ispfSummaryV1: { group: "name", operation: "sum", field: "power", label: "Power (kW)" } });
+  await expect(panel.getByText("3.50")).toBeVisible();
+  expect(definition.layout).toBe('{"pageSize":"A4"}');
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  expect(definition.layout).toBe(draft.layout);
+  await expect(panel.getByText("3.50")).toBeVisible();
+  await panel.getByPlaceholder("Search results").fill("North");
+  await expect(panel.getByText("3.50")).toHaveCount(0);
+});

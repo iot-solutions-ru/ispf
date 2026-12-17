@@ -17,7 +17,8 @@ Auth required unless noted. Paths under `/api/v1/sim/**` are tenant-canonicalize
 
 | Method | Path | ACL | Notes |
 |--------|------|-----|--------|
-| POST | `/api/v1/sim/experiments` | **write** | Queue `sim_run` job (`async=false` → 400) |
+| POST | `/api/v1/sim/experiments` | **write** | Queue `sim_run`. Optional `horizonMinutes` (0 < n ≤ 366 days) and `timeOriginMinutes` (>=0). `async=false` → 400 |
+| POST | `/api/v1/sim/import/tabular` | authenticated | CSV (`text`) or XLSX (`base64`). Optional `filename`, `sheet`, caller-supplied `rename`. No industry schema |
 | GET | `/api/v1/sim/runs/{runId}` | read on model | Status, KPI, snapshot metadata |
 | POST | `/api/v1/sim/runs/{runId}/cancel` | write | Cooperative cancel |
 | POST | `/api/v1/sim/experiments/design` | write | Monte Carlo / sensitivity / CRN / optimizer (`sim_experiment` job) |

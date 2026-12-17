@@ -30,6 +30,17 @@ ISPF Sim needs a strict, AI-friendly, versioned model document stored on `SIM_MO
 - Automatic future-timestamped historian forecasts (write-back uses current-time values until the store is verified for future ts).
 - Cross-tenant population (Object Query + ACL remain tenant-scoped).
 
+## Amendment (2026-12-17) — units, zones, calendars, batch timeout
+
+Still `sim-model-v1`. New optional fields (unknown ones were already allowed inside resources, flow blocks, calendars, and weather):
+
+- `resources[].units[]`: named members (`id`, `model`, `type`, `x`, `y`, `node`, `shift`, `crew`, `attachmentCapacity`, `attachments`). Capacity still caps how many of the first units are active. Pools without `units` stay anonymous.
+- `weather.zones`: per-zone Markov chains. A top-level `states` array remains one legacy zone on the `weather` RNG stream. Blocks may set `weatherZone` / `weatherArea`.
+- Calendars may set `repeat.count` (`param.*` or a number) and `repeat.length`, and windows may set `shift` plus `startParam` / `endParam` with an offset. A run rebuilds those calendars from the effective parameters.
+- `batchTimeoutMinutes` on Batch/Transporter flushes a partial batch. `batchPerUnit: true` seizes one unit first and batches up to that unit's `attachmentCapacity`.
+- Source `interarrival: "param.<name>"` reads the mean from the run parameters.
+- Rolling-horizon windows start at `startOffsetMinutes` and, when warm-start is on, carry `inProcess` entities.
+
 ## Related
 
 - [0082-custom-des-sim-engine](0082-custom-des-sim-engine.md)

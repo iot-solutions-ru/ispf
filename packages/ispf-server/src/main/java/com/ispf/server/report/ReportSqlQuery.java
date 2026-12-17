@@ -361,7 +361,10 @@ final class ReportSqlQuery {
         for (Map<String, Object> row : rows) {
             Map<String, Object> mapped = new LinkedHashMap<>();
             for (Map.Entry<String, Object> entry : row.entrySet()) {
-                mapped.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
+                Object value = entry.getValue();
+                // Use the JSON representation for binary columns in live and archived downloads.
+                if (value instanceof byte[] bytes) value = java.util.Base64.getEncoder().encodeToString(bytes);
+                mapped.put(entry.getKey().toLowerCase(Locale.ROOT), value);
             }
             normalized.add(mapped);
         }
