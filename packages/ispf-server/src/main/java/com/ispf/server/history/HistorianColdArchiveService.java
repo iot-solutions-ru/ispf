@@ -167,6 +167,22 @@ public class HistorianColdArchiveService {
         while (true) {
             int remaining = limit - samples.size();
             int pageSize = remaining >= 10_000 ? 10_000 : remaining + 1;
+            if (queryStore instanceof VariableHistoryQueryStore.IngestionPaging store) {
+                var chunk = store.byIngestion(entity.getObjectPath(), entity.getName(), field, start, until, pageSize);
+                if (chunk.size() > remaining) {
+                    throw new IllegalStateException("maxSamplesPerSeries=" + limit + " exceeded");
+                }
+                chunk.reversed().forEach(samples::addFirst);
+                if (chunk.size() < pageSize) return new ArrayList<>(samples);
+                // sampled_at is the unique clustering key at millisecond precision.
+                Instant oldest = chunk.getFirst().ingestedAt();
+                if (oldest == null || oldest.isAfter(until) || oldest.isBefore(start)) {
+                    throw new IllegalStateException("Invalid archive page boundary");
+                }
+                if (oldest.equals(start)) return new ArrayList<>(samples);
+                until = oldest.minusMillis(1);
+                continue;
+            }
             var page = queryStore.query(entity.getObjectPath(), entity.getName(), field, start, until, pageSize);
             if (page.size() > remaining) {
                 throw new IllegalStateException("maxSamplesPerSeries=" + limit + " exceeded");

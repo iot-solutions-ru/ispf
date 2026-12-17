@@ -50,7 +50,7 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
         }
 
         // Both stores include their endpoints. ClickHouse timestamps have millisecond precision.
-        Instant cutoff = hotCutoff().truncatedTo(ChronoUnit.MILLIS);
+        Instant cutoff = hotCutoff();
         if (from != null && !from.isBefore(cutoff)) {
             return hotStore.query(objectPath, variableName, fieldName, from, to, limit);
         }
@@ -64,7 +64,7 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
             return hotSamples;
         }
         var warmSamples = warmStore.query(
-                objectPath, variableName, fieldName, from, cutoff.minusMillis(1), limit - hotSamples.size()
+                objectPath, variableName, fieldName, from, warmEnd(cutoff), limit - hotSamples.size()
         );
         List<VariableHistoryService.VariableHistorySample> merged = new ArrayList<>(warmSamples.size() + hotSamples.size());
         merged.addAll(warmSamples);
@@ -111,6 +111,11 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
 
     private boolean warmRoutingActive() {
         return tierProperties.warmTier().isEnabled() && warmStore.isConfigured();
+    }
+
+    static Instant warmEnd(Instant cutoff) {
+        // Keep the millisecond containing a fractional cutoff when it can contain warm points.
+        return cutoff.minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
     }
 
     private Instant hotCutoff() {

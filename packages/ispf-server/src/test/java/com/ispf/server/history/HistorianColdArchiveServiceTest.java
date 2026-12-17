@@ -155,6 +155,28 @@ class HistorianColdArchiveServiceTest {
     }
 
     @Test
+    void ingestionPagesAdvanceIndependentlyOfObservationTime() throws Exception {
+        var store = mock(VariableHistoryQueryStore.IngestionPaging.class);
+        var gateway = mock(HistoryParquetExportGateway.class);
+        when(gateway.isAvailable()).thenReturn(true);
+        when(gateway.export(any())).thenReturn(new byte[]{1});
+        service = new HistorianColdArchiveService(tierProperties,
+                new HistorianColdArchiveProperties(true, tempDir.toString(), 1, 10_001),
+                variableRepository, store, sink, gateway);
+        when(variableRepository.findByHistoryEnabledTrue()).thenReturn(List.of(series("t")));
+        Instant boundary = service.warmCutoff().truncatedTo(ChronoUnit.DAYS).minusSeconds(20);
+        var full = java.util.stream.IntStream.range(0, 10_000).mapToObj(i ->
+                new VariableHistoryService.VariableHistorySample(boundary.minusMillis(i), 1.0, null,
+                        boundary.plusMillis(i))).toList();
+        when(store.byIngestion(any(), any(), any(), any(), any(), eq(10_000))).thenReturn(full);
+        var first = new VariableHistoryService.VariableHistorySample(boundary.plusSeconds(5), 2.0, null,
+                boundary.minusMillis(1));
+        when(store.byIngestion(any(), any(), any(), any(), eq(boundary.minusMillis(1)), eq(2)))
+                .thenReturn(List.of(first));
+        assertThat(service.exportEligibleDay().exportedSamples()).isEqualTo(10_001);
+    }
+
+    @Test
     void skipsWhenDisabled() {
         archiveProperties = new HistorianColdArchiveProperties(false, tempDir.toString(), 10, 100);
         service = new HistorianColdArchiveService(
