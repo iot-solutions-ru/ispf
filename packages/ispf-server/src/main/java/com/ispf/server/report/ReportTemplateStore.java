@@ -26,13 +26,21 @@ public class ReportTemplateStore {
         return repository.findById(reportPath).map(this::toStored);
     }
 
+    Optional<Boolean> strictMode(String reportPath) {
+        return repository.findStrictMode(reportPath).map(value -> value != 0);
+    }
+
     @Transactional
-    public void save(String reportPath, String format, byte[] content) {
+    public void save(String reportPath, String format, byte[] content, Boolean strict, ReportService.ReportView report) {
         if (content == null || content.length == 0) {
             throw new IllegalArgumentException("Template content is required");
         }
         validateFormat(format);
         ReportTemplateEntity entity = repository.findById(reportPath).orElseGet(ReportTemplateEntity::new);
+        // Older upload clients omit the option. Keep the existing policy on replacement.
+        boolean enforce = strict == null ? entity.isStrict() : strict;
+        if (enforce) PoiSpreadsheetTemplateEngine.validateFields(content, report.columns());
+        entity.setStrict(enforce);
         entity.setReportPath(reportPath);
         entity.setFormat(format.trim().toLowerCase(Locale.ROOT));
         entity.setContent(content);
@@ -60,9 +68,12 @@ public class ReportTemplateStore {
     }
 
     private StoredTemplate toStored(ReportTemplateEntity entity) {
-        return new StoredTemplate(entity.getReportPath(), entity.getFormat(), entity.getContent(), entity.getUpdatedAt());
+        return new StoredTemplate(entity.getReportPath(), entity.getFormat(), entity.getContent(), entity.getUpdatedAt(), entity.isStrict());
     }
 
-    public record StoredTemplate(String reportPath, String format, byte[] content, Instant updatedAt) {
+    public record StoredTemplate(String reportPath, String format, byte[] content, Instant updatedAt, boolean strict) {
+        public StoredTemplate(String reportPath, String format, byte[] content, Instant updatedAt) {
+            this(reportPath, format, content, updatedAt, false);
+        }
     }
 }

@@ -1,4 +1,4 @@
-import { Button, Space } from "antd";
+import { Button, Checkbox, Space, Tag } from "antd";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -254,6 +254,8 @@ function ReportWorkspace({
   const exportVersion = useRef(0);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [uploadPolicy, setUploadPolicy] = useState<{ path: string; strict: boolean } | null>(null);
+  const strictUpload = uploadPolicy?.path === path ? uploadPolicy.strict : undefined;
   const [templateBusy, setTemplateBusy] = useState(false);
   const [fallback, setFallback] = useState(false);
   const userTimeZone = useOptionalUserTimeZone();
@@ -480,7 +482,9 @@ function ReportWorkspace({
       return;
     }
     try {
-      await uploadReportTemplate(path, inferredFormat, file);
+      const updated = await uploadReportTemplate(path, inferredFormat, file, strictUpload);
+      queryClient.setQueryData(["report", path], updated);
+      setUploadPolicy(null);
       await queryClient.invalidateQueries({ queryKey: ["report", path] });
     } catch (error) {
       setTemplateError((error as Error).message);
@@ -495,6 +499,7 @@ function ReportWorkspace({
     setTemplateError(null);
     try {
       await deleteReportTemplate(path);
+      setUploadPolicy(null);
       await queryClient.invalidateQueries({ queryKey: ["report", path] });
     } catch (error) {
       setTemplateError((error as Error).message);
@@ -535,6 +540,7 @@ function ReportWorkspace({
           <Button type="primary" onClick={executeSaved} disabled={!canRun} loading={runQuery.isFetching}>
             {runQuery.isFetching ? t("report:running") : t("report:run")}
           </Button>
+          {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
           <ReportExportControls disabled={!canRun || paramsPending || runQuery.isFetching || runQuery.isError}
             busy={exportBusy} onExport={handleExport} />
         </>
@@ -611,12 +617,18 @@ function ReportWorkspace({
             {t("report:template.bandHint")}
           </p>
           <p className="hint">{t("report:ui.excelOnly")}</p>
+          {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
+          <Checkbox checked={strictUpload ?? saved?.strictTemplate ?? false} disabled={templateBusy || !saved}
+            onChange={event => setUploadPolicy({ path, strict: event.target.checked })}>
+            {t("report:template.strictUpload")}
+          </Checkbox>
+          <p className="hint">{t("report:template.strictHint")}</p>
           <label className="full">
             {t("report:template.fileLabel")}
             <input
               type="file"
               accept=".xlsx,.xls"
-              disabled={templateBusy}
+              disabled={templateBusy || !saved}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void handleTemplateUpload(file);

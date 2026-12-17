@@ -314,6 +314,7 @@ public class ReportService {
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
         ReportView draft = prepareSql(path, request);
+        checkStrictColumns(draft);
         ReportView current = getReport(draft.path());
         if (REPORT_TYPE_TREE_VARIABLES.equals(current.reportType())) {
             structureService.ensureSqlReportStructure(draft.path());
@@ -325,6 +326,14 @@ public class ReportService {
             setString(draft.path(), "reportType", "");
         }
         return getReport(draft.path());
+    }
+
+    private void checkStrictColumns(ReportView draft) {
+        if (draft.strictTemplate()) {
+            var template = templateStore.find(draft.path()).orElseThrow(
+                    () -> new IllegalArgumentException("Report template changed. Reload the report."));
+            PoiSpreadsheetTemplateEngine.validateFields(template.content(), draft.columns());
+        }
     }
 
     private ReportView prepareSql(String path, SaveReportDefinitionRequest request) {
@@ -352,7 +361,7 @@ public class ReportService {
                 maxRows,
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
                 current.templateFormat(), request.layout() != null ? request.layout() : current.layout(),
-                current.hasTemplate()
+                current.hasTemplate(), current.strictTemplate()
         );
     }
 
@@ -372,6 +381,7 @@ public class ReportService {
         String canonical = node.path() != null ? node.path() : resolved;
         ensureTreeVariablesReportStructure(canonical);
         ReportView draft = prepareTree(getReport(canonical), request);
+        checkStrictColumns(draft);
         saveTreeVariablesDefinitionInternal(canonical, draft.title(), draft.devicePathPattern(), draft.variableName(),
                 draft.columns(), draft.maxRows(), draft.refreshIntervalMs(), draft.layout());
         return getReport(canonical);
@@ -399,7 +409,7 @@ public class ReportService {
         return new ReportView(current.path(), title != null ? title : current.title(), "", "", "",
                 REPORT_TYPE_TREE_VARIABLES, devicePathPattern, variableName, List.of(), columns, Map.of(), maxRows,
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
-                current.templateFormat(), current.layout(), current.hasTemplate());
+                current.templateFormat(), current.layout(), current.hasTemplate(), current.strictTemplate());
     }
 
     /** Preview uses the normal query/binding path and never installs a blueprint or writes the draft. */
@@ -416,7 +426,7 @@ public class ReportService {
         ReportView limited = new ReportView(draft.path(), draft.title(), draft.dataSourcePath(), draft.legacyAppId(),
                 draft.query(), draft.reportType(), draft.devicePathPattern(), draft.variableName(),
                 draft.parameters(), draft.columns(), draft.defaultParameters(), Math.min(100, draft.maxRows()),
-                draft.refreshIntervalMs(), draft.templateFormat(), draft.layout(), draft.hasTemplate());
+                draft.refreshIntervalMs(), draft.templateFormat(), draft.layout(), draft.hasTemplate(), draft.strictTemplate());
         return runDefinition(limited, parameters);
     }
 
@@ -785,7 +795,7 @@ public class ReportService {
     }
 
     @Transactional
-    public ReportView saveTemplate(String path, String format, byte[] content) {
+    public ReportView saveTemplate(String path, String format, byte[] content, Boolean strict) {
         String resolved = resolvePath(path);
         PlatformObject node = objectManager.require(resolved);
         if (node.type() != ObjectType.REPORT) {
@@ -793,7 +803,7 @@ public class ReportService {
         }
         String canonical = node.path() != null ? node.path() : resolved;
         ReportTemplateStore.validateFormat(format);
-        templateStore.save(canonical, format, content);
+        templateStore.save(canonical, format, content, strict, toView(canonical, node));
         setString(canonical, "templateFormat", format.trim().toLowerCase(Locale.ROOT));
         return getReport(canonical);
     }
@@ -1041,6 +1051,7 @@ public class ReportService {
         if (dataSourcePath.isBlank() && !legacyAppId.isBlank()) {
             dataSourcePath = dataSourceObjectService.pathForNodeName(legacyAppId);
         }
+        var mode = templateStore.strictMode(path);
         return new ReportView(
                 path,
                 readString(node, "title").orElse(node.displayName()),
@@ -1057,7 +1068,7 @@ public class ReportService {
                 readInteger(node, "refreshIntervalMs").orElse(30000),
                 readString(node, "templateFormat").orElse(""),
                 readString(node, "layout").orElse(""),
-                templateStore.exists(path)
+                mode.isPresent(), mode.orElse(false)
         );
     }
 
@@ -1250,8 +1261,17 @@ public class ReportService {
             int refreshIntervalMs,
             String templateFormat,
             String layout,
-            boolean hasTemplate
+            boolean hasTemplate,
+            boolean strictTemplate
     ) {
+        public ReportView(String path, String title, String dataSourcePath, String legacyAppId, String query,
+                          String reportType, String devicePathPattern, String variableName, List<String> parameters,
+                          List<ReportColumn> columns, Map<String, Object> defaultParameters, int maxRows,
+                          int refreshIntervalMs, String templateFormat, String layout, boolean hasTemplate) {
+            this(path, title, dataSourcePath, legacyAppId, query, reportType, devicePathPattern, variableName,
+                    parameters, columns, defaultParameters, maxRows, refreshIntervalMs, templateFormat, layout,
+                    hasTemplate, false);
+        }
     }
 
     public record SaveReportDefinitionRequest(

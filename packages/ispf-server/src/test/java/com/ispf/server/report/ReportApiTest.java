@@ -254,6 +254,37 @@ class ReportApiTest {
                                 """.formatted(DATA_SOURCE_PATH)))
                 .andExpect(status().isOk());
 
+        var strictFile = new MockMultipartFile("file", "form.xls", "application/vnd.ms-excel",
+                ReportTemplateTestHelper.band("${Band1.ITEM_CODE}"));
+        mockMvc.perform(multipart("/api/v1/reports/by-path/template").file(strictFile)
+                        .param("path", path).param("format", "xls").param("strict", "true")
+                        .header("X-ISPF-Role", "admin"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.strictTemplate").value(true));
+        mockMvc.perform(put("/api/v1/reports/by-path/definition")
+                        .header("X-ISPF-Role", "admin")
+                        .param("path", path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Incompatible columns",
+                                  "dataSourcePath": "%s",
+                                  "query": "SELECT item_code AS other FROM platform_item",
+                                  "columns": [{ "field": "other", "label": "Other" }]
+                                }
+                                """.formatted(DATA_SOURCE_PATH)))
+                .andExpect(status().isBadRequest())
+                .andExpect(result -> assertTrue(result.getResponse().getContentAsString().contains("ITEM_CODE")));
+        var wrong = new MockMultipartFile("file", "bad.xls", "application/vnd.ms-excel",
+                ReportTemplateTestHelper.band("${Band1.UNKNOWN}"));
+        mockMvc.perform(multipart("/api/v1/reports/by-path/template").file(wrong)
+                        .param("path", path).param("format", "xls").header("X-ISPF-Role", "admin"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/reports/by-path/template")
+                        .param("path", path).header("X-ISPF-Role", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes(strictFile.getBytes()));
+
         byte[] template = ReportTemplateTestHelper.smokeTestTemplate();
         MockMultipartFile file = new MockMultipartFile(
                 "file",
@@ -264,6 +295,7 @@ class ReportApiTest {
 
         mockMvc.perform(multipart("/api/v1/reports/by-path/template")
                         .file(file)
+                        .param("strict", "false")
                         .param("path", path)
                         .param("format", "xls")
                         .header("X-ISPF-Role", "admin"))

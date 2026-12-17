@@ -21,6 +21,7 @@ export interface ReportDefinition {
   refreshIntervalMs: number;
   templateFormat: string;
   hasTemplate: boolean;
+  strictTemplate?: boolean;
 }
 
 export interface ReportRunResult {
@@ -297,8 +298,9 @@ export function downloadReportExportByPath(
   });
 }
 
-export function uploadReportTemplate(path: string, format: string, file: File): Promise<ReportDefinition> {
+export function uploadReportTemplate(path: string, format: string, file: File, strict?: boolean): Promise<ReportDefinition> {
   const params = new URLSearchParams({ path, format });
+  if (strict !== undefined) params.set("strict", String(strict));
   const body = new FormData();
   body.append("file", file);
   return fetch(`/api/v1/reports/by-path/template?${params}`, {
