@@ -42,6 +42,11 @@ public class TreeVariablesReportRows {
     record Page(List<Map<String, Object>> rows, boolean truncated) {}
 
     Page collect(String devicePathPattern, String variableName, int maxRows) {
+        return collect(devicePathPattern, variableName, maxRows, ignored -> {});
+    }
+
+    Page collect(String devicePathPattern, String variableName, int maxRows,
+                 java.util.function.Consumer<String> source) {
         if (maxRows < 1) throw new IllegalArgumentException("Positive row limit required");
         if (devicePathPattern == null || devicePathPattern.isBlank()) {
             throw new IllegalArgumentException("Report devicePathPattern is required for tree-variables reports");
@@ -60,8 +65,10 @@ public class TreeVariablesReportRows {
                     && !variableMemberAccessService.canRead(node.path(), variableName, memberAuthentication)) {
                 return true;
             }
+            int before = rows.size();
             node.getVariable(variableName).flatMap(Variable::value).ifPresent(record ->
                     flattenVariableToRows(node.path(), record, rows, maxRows));
+            if (rows.size() > before && before < maxRows) source.accept(node.path());
             return rows.size() <= maxRows;
         });
         boolean truncated = rows.size() > maxRows;

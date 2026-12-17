@@ -5,3 +5,4 @@
 - Plain XLSX exports above 1,000 data rows use compressed temporary files. XLS and XLSX dimensions are checked before creating the workbook.
 - Strict templates validate Band1 fields on upload, definition save and export. Excel and PDF errors stop export without table fallback. Migration V108 preserves normal mode for existing templates.
 - Save filtered rows across all pages as offline HTML without another query. Refreshed parameter lists now stay in sync with report runs.
+- The personal report archive stores explicit runs, checks current permissions on retrieval and exports saved rows without querying the source. Migration V109 adds the archive table.

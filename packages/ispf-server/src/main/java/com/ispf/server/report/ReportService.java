@@ -969,8 +969,21 @@ public class ReportService {
     }
 
     private Map<String, Object> runTreeVariablesDefinition(ReportView report) {
+        return runTreeVariablesDefinition(report, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> runForArchive(ReportView report, Map<String, Object> parameters,
+                                              java.util.function.Consumer<String> source) {
+        return REPORT_TYPE_TREE_VARIABLES.equals(report.reportType())
+                ? runTreeVariablesDefinition(report, source) : runDefinition(report, parameters);
+    }
+
+    private Map<String, Object> runTreeVariablesDefinition(ReportView report, java.util.function.Consumer<String> source) {
         requirePositiveMaxRows(report.maxRows());
-        var page = treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName(), report.maxRows());
+        var page = source == null
+                ? treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName(), report.maxRows())
+                : treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName(), report.maxRows(), source);
         boolean truncated = page.truncated();
         var rows = ReportSqlQuery.normalizeRowKeys(page.rows());
         return Map.of(
