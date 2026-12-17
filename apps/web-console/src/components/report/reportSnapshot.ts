@@ -1,4 +1,4 @@
-import { pageClass, validPage, type PageBlock } from "./reportPage";
+import { chartData, pageClass, validPage, type PageBlock } from "./reportPage";
 import type { ReportSummary } from "../../api/reports";
 
 interface Snapshot {
@@ -58,6 +58,20 @@ ${warning ? "<strong>" + escapeText(warning) + "</strong>" : ""}
       parts.push('<section class="' + pageClass(b) + '">');
       switch (b.kind) {
         case "details": details(); break;
+        case "chart": {
+          const chart = chartData(b, totals);
+          if (!chart) break;
+          parts.push("<b>" + escapeText(chart.title) + "</b>");
+          for (const bar of chart.bars) {
+            parts.push('<div style="display:grid;grid-template-columns:26% 1fr 22%;gap:1%;align-items:center">' +
+              "<span>" + escapeText(bar.group) + '</span><svg width="100%" height="14" aria-hidden="true">' +
+              '<rect width="100%" height="100%" fill="currentColor" opacity=".08"/>' +
+              '<rect x="' + bar.left + '%" width="' + bar.width + '%" height="100%" fill="currentColor"/>' +
+              '<rect x="' + chart.zero + '%" width="1" height="100%" fill="currentColor"/></svg>' +
+              '<strong style="text-align:right">' + escapeText(bar.value) + "</strong></div>");
+          }
+          break;
+        }
         case "summary": parts.push(summaryHtml); break;
         case "note": parts.push("<p>" + escapeText(b.text) + "</p>"); break;
         case "title": parts.push("<h1>" + escapeText(b.text.trim() ? b.text : title) + "</h1>"); break;

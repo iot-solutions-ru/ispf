@@ -82,6 +82,7 @@ final class ReportTableExport {
                     case "note" -> html.append("<p>").append(escapeHtml(text)).append("</p>");
                     case "line" -> html.append("<hr>");
                     case "count" -> html.append("<b>").append(escapeHtml(text)).append(" ").append(rowCount).append("</b>");
+                    case "chart" -> ReportChart.appendHtml(html, block, result);
                     case "summary" -> appendSummary(html, result);
                     case "details" -> appendDetails(html, columns, rows);
                     default -> throw new IllegalArgumentException("Invalid report block");

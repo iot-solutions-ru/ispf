@@ -144,6 +144,7 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   await page.route("**/api/v1/info", route => route.fulfill({ json: { jobConsumerActive: false } }));
   await page.route("**/reports/by-path?*", route => route.fulfill({ json: definition }));
   await page.route("**/reports/by-path/run?*", route => route.fulfill({ json: { ...definition, ...data,
+    page: JSON.parse(definition.layout).ispfPageV1,
     summary: JSON.parse(definition.layout).ispfSummaryV1 ? summary : undefined } }));
   await page.route("**/reports/by-path/preview?*", route => route.fulfill({ json: { ...definition, ...data, summary } }));
   await page.route("**/reports/by-path/definition?*", route => {
@@ -168,13 +169,24 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   expect(JSON.parse(draft.layout)).toMatchObject({ pageSize: "A4",
     ispfSummaryV1: { group: "name", operation: "sum", field: "power", label: "Power (kW)" } });
   await expect(panel.getByText("3.50")).toBeVisible();
+  await panel.getByRole("button", { name: "Layout designer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Layout designer" });
+  await expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await dialog.locator(".rp-palette").getByRole("button", { name: "Bar chart" }).click();
+  await dialog.getByLabel("First groups").selectOption("5");
+  await expect(dialog.locator(".rp-bar")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(dialog).toBeHidden();
   expect(definition.layout).toBe('{"pageSize":"A4"}');
   await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-  expect(definition.layout).toBe(draft.layout);
+  expect(JSON.parse(definition.layout)).toMatchObject({ ...JSON.parse(draft.layout),
+    ispfPageV1: expect.arrayContaining([expect.objectContaining({ kind: "chart", limit: "5" })]) });
+  await expect(panel.locator(".rp-bar")).toHaveCount(2);
   await expect(panel.getByText("3.50")).toBeVisible();
   await panel.getByPlaceholder("Search results").fill("North");
   await expect(panel.getByText("3.50")).toHaveCount(0);
+  await expect(panel.locator(".rp-bar")).toHaveCount(0);
 });
 
 test("design a page by dragging blocks and reopen the saved layout", async ({ page }) => {

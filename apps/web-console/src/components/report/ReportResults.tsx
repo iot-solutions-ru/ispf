@@ -1,3 +1,4 @@
+import ReportChart from "./ReportChart";
 import { pageClass, validPage } from "./reportPage";
 import "./reportPage.css";
 import { useMemo, useState } from "react";
@@ -86,12 +87,14 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
       {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
       {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
       {pageBlocks ? pageBlocks.map((b, i) => {
+        if (b.kind === "chart" && (needle || !result.summary?.rows.length)) return null;
         if (b.kind === "summary" && !result.summary) return null;
         return <div key={i} className={pageClass(b)}>
           {b.kind === "title" && <h2>{b.text.trim() ? b.text : result.title}</h2>}
           {b.kind === "note" && <p>{b.text}</p>}
           {b.kind === "line" && <hr />}
           {b.kind === "count" && <strong>{b.text} {rows.length}</strong>}
+          {b.kind === "chart" && <ReportChart block={b} summary={result.summary} />}
           {b.kind === "summary" && totals}
           {b.kind === "details" && details}
         </div>;
