@@ -14,7 +14,7 @@ export interface TreeBulkActionsConfig {
   selectedKeys: Set<string>;
   objects: ObjectSummary[];
   onSelectionChange: (keys: Set<string>) => void;
-  onDeleted?: () => void;
+  onDeleted?: (paths: string[]) => void;
   onMembersChanged?: () => void;
   contextPath?: string | null;
   contextObjectType?: ObjectSummary["type"];
@@ -98,9 +98,9 @@ export function useTreeBulkActions({
 
   const deleteMutation = useMutation({
     mutationFn: () => bulkDeleteObjects(deletablePaths),
-    onSuccess: () => {
+    onSuccess: ({ results }) => {
       onSelectionChange(new Set());
-      onDeleted?.();
+      onDeleted?.(results.filter(item => item.success).map(item => item.path));
     },
   });
 
