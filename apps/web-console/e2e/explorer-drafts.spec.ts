@@ -66,3 +66,27 @@ test("tree search reveals matches without changing collapsed folders", async ({ 
   await input.press("Escape");
   await expect(devices).toHaveAttribute("aria-expanded", "false");
 });
+
+test("deleting the selected object from the context menu returns to root", async ({ page }) => {
+  await page.route("**/api/v1/objects/bulk-delete", route => {
+    expect(route.request().postDataJSON().paths).toEqual([MOCK_DEVICE_PATH]);
+    return route.fulfill({ json: { deleted: 1, results: [{ path: MOCK_DEVICE_PATH, success: true, error: null }] } });
+  });
+  await selectTreeObjectByLabel(page, "Lab sensor");
+  await expect(page).toHaveURL(/path=root\.platform\.devices\./);
+  await page.locator(`.tree-row[title="${MOCK_DEVICE_PATH}"]`).click({ button: "right" });
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("menu").getByText("Delete objects", { exact: true }).click();
+  await expect(page).not.toHaveURL(/[?&]path=/);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("ispf-tree-selected-path"))).toBe("root");
+});
+
+test("unknown deep link resets only after a confirmed 404", async ({ page }) => {
+  await page.route("**/api/v1/objects/by-path/editor?path=root.missing", route =>
+    route.fulfill({ status: 404, json: { message: "Missing object" } }));
+  const missing = page.waitForResponse(response => response.url().includes("editor?path=root.missing"));
+  await page.goto("/?mode=admin&lang=en&path=root.missing");
+  expect((await missing).status()).toBe(404);
+  await expect(page).not.toHaveURL(/[?&]path=/, { timeout: 15000 });
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("ispf-tree-selected-path"))).toBe("root");
+});
