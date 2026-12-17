@@ -2,7 +2,7 @@ import { Button, Drawer, Empty, Select, Space, Spin } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
-import { ArchiveRequestError, archiveReport, downloadArchivedReport, listArchivedReports, readArchivedReport } from "../../api/reports";
+import { retryArchivedExport, notifyArchivedReport, ArchiveRequestError, archiveReport, downloadArchivedReport, listArchivedReports, readArchivedReport } from "../../api/reports";
 import type { ReportExportFormat } from "../../api/reports";
 import ReportExportControls from "./ReportExportControls";
 import ReportResults from "./ReportResults";
@@ -34,6 +34,12 @@ function ArchiveContent({ path, parameters, canCreate }: Props) {
   const entry = entries.find(item => item.id === selected) ?? entries[0];
   const result = useQuery({ ...options, queryKey: ["report-archive", path, entry?.id],
     queryFn: entry && !list.isError ? () => readArchivedReport(path, entry.id) : skipToken });
+  const retryFile = useMutation({
+    mutationFn: (id: string) => retryArchivedExport(path, id),
+    onSuccess: async () => { await result.refetch(); },
+  });
+  const notify = useMutation({ mutationFn: (id: string) => notifyArchivedReport(path, id) });
+  const delivery = result.data?.scheduled;
   const download = useMutation({
     mutationFn: (format: ReportExportFormat) => downloadArchivedReport(path, entry.id, format, () => setFallback(true)),
     onMutate: () => setFallback(false),
@@ -47,7 +53,7 @@ function ArchiveContent({ path, parameters, canCreate }: Props) {
       setSelected(item.id);
     },
   });
-  const error = create.error ?? list.error ?? result.error ?? download.error;
+  const error = (retryFile.variables === entry?.id ? retryFile.error : null) ?? (notify.variables === entry?.id ? notify.error : null) ?? create.error ?? list.error ?? result.error ?? download.error;
   const status = error instanceof ArchiveRequestError ? error.status : undefined;
   const message = status === 413 ? t("archive.tooLarge")
     : status === 403 || status === 404 ? t("archive.unavailable") : error?.message;
@@ -56,6 +62,7 @@ function ArchiveContent({ path, parameters, canCreate }: Props) {
     <div>{t("archive.hint")}</div>
     <Button type="primary" loading={create.isPending} disabled={!canCreate || download.isPending}
       onClick={() => create.mutate()}>{t("archive.create")}</Button>
+    <Button loading={list.isFetching || result.isFetching} onClick={() => { void list.refetch(); if (entry) void result.refetch(); }}>{t("archive.reload")}</Button>
     {message && <div role="alert" className="banner error">{message}</div>}
     {list.isLoading && <Spin />}
     {!list.isError && !list.isLoading && !entry && <Empty description={t("archive.empty")} />}
@@ -71,6 +78,16 @@ function ArchiveContent({ path, parameters, canCreate }: Props) {
         <ReportExportControls disabled={!result.isSuccess || create.isPending} busy={download.isPending}
           onExport={format => { create.reset(); download.mutate(format); }} />
       </Space>
+      {delivery && <Space wrap>
+        <span>{t(delivery.ready ? "archive.savedFile" : "archive.notRendered", { format: delivery.format })}</span>
+        {!delivery.ready && <Button loading={retryFile.isPending} onClick={() => retryFile.mutate(entry.id)}>
+          {t("archive.retryFile")}
+        </Button>}
+        {delivery.canNotify && <Button loading={notify.isPending} onClick={() => notify.mutate(entry.id)}>
+          {t("archive.notify")}
+        </Button>}
+        {notify.isSuccess && notify.variables === entry.id && <span role="status">{t("archive.sent")}</span>}
+      </Space>}
       {fallback && <div role="status" className="banner warning">{t("ui.fallback")}</div>}
       {result.isLoading && <Spin />}
       {result.isSuccess && <ReportResults key={entry.id} result={result.data} receivedAt={entry.createdAt} archived />}

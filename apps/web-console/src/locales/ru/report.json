@@ -1,4 +1,10 @@
 {
+  "archive.retryFile": "Сформировать файл из снимка",
+  "archive.reload": "Обновить архив",
+  "archive.savedFile": "По расписанию · сохранён файл {{format}}",
+  "archive.notRendered": "Снимок готов, файл {{format}} не сформирован",
+  "archive.notify": "Повторить уведомление",
+  "archive.sent": "Вебхук принял уведомление",
   "columns.add": "+ Колонка",
   "columns.empty": "Нет колонок — добавьте field и label.",
   "columns.field": "поле",

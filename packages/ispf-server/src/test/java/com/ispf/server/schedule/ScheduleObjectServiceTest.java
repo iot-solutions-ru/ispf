@@ -639,6 +639,21 @@ class ScheduleObjectServiceTest {
                 eq("root.platform.devices.later"), any(), anyBoolean());
     }
 
+    @Test
+    void reportTargetMayBeCreatedLaterInTheBundleButMustBeAReport() {
+        ObjectTree tree = bundleTree();
+        String path = "root.platform.schedules.shift";
+        String report = "root.platform.reports.shift";
+        service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                "", "shift", true, 60000L, "", "UTC", "archive_report",
+                "{\"objectPath\":\"root.platform.reports.shift\",\"format\":\"XLSX\"}", null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.requireStoredActionTarget(path));
+        tree.register(new PlatformObject("shift-report", report, ObjectType.REPORT, "shift", "", null));
+        service.requireStoredActionTarget(path);
+        assertThrows(IllegalArgumentException.class, () -> service.storeActionPair(path, "archive_report",
+                "{\"objectPath\":\"root.platform.schedules.shift\"}"));
+    }
+
     private ObjectTree bundleTree() {
         ObjectTree tree = new ObjectTree();
         when(objectManager.tree()).thenReturn(tree);

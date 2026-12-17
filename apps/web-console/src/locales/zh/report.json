@@ -1,4 +1,10 @@
 {
+  "archive.retryFile": "从快照生成文件",
+  "archive.reload": "刷新归档",
+  "archive.savedFile": "计划任务 · 已保存 {{format}} 文件",
+  "archive.notRendered": "已保存快照，{{format}} 文件不可用",
+  "archive.notify": "重新发送通知",
+  "archive.sent": "Webhook 已接收通知",
   "columns.add": "+ 列",
   "columns.empty": "无列 — 请添加 field 和 label。",
   "columns.field": "领域",

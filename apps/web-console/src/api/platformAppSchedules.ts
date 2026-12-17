@@ -7,6 +7,7 @@ export interface PlatformAppSchedule {
   intervalMs: number;
   actionType?: string;
   actionJson?: string;
+  lastError?: string;
 }
 
 export interface UpsertPlatformAppSchedulePayload {
@@ -27,14 +28,19 @@ export async function fetchPlatformAppSchedules(): Promise<PlatformAppSchedule[]
     throw new Error(text || `Schedules list failed: ${response.status}`);
   }
   const rows = (await response.json()) as Array<Record<string, unknown>>;
-  return rows.map((row) => ({
-    scheduleId: String(row.scheduleId ?? ""),
-    appId: String(row.appId ?? ""),
-    enabled: Boolean(row.enabled),
-    intervalMs: Number(row.intervalMs ?? 0),
-    actionType: row.actionType != null ? String(row.actionType) : undefined,
-    actionJson: row.actionJson != null ? String(row.actionJson) : undefined,
-  }));
+  return rows.map(row => {
+    // The schedule endpoint returns JDBC column labels, including uppercase labels on some databases.
+    const fields = Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replaceAll("_", "").toLowerCase(), value]));
+    return {
+      scheduleId: String(fields.scheduleid ?? ""),
+      appId: String(fields.appid ?? ""),
+      enabled: [true, 1, "1", "true"].includes(fields.enabled as string | number | boolean),
+      intervalMs: Number(fields.intervalms ?? 0),
+      actionType: fields.actiontype != null ? String(fields.actiontype) : undefined,
+      actionJson: fields.actionjson != null ? String(fields.actionjson) : undefined,
+      lastError: fields.lasterror ? String(fields.lasterror) : undefined,
+    };
+  });
 }
 
 export async function upsertPlatformAppSchedule(

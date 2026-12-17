@@ -1,4 +1,10 @@
 {
+  "archive.retryFile": "Render file from snapshot",
+  "archive.reload": "Refresh archive",
+  "archive.savedFile": "Scheduled · {{format}} file saved",
+  "archive.notRendered": "Snapshot saved, {{format}} file unavailable",
+  "archive.notify": "Resend notification",
+  "archive.sent": "Webhook accepted the notification",
   "loading": "Loading report…",
   "mode.view": "View",
   "mode.edit": "Edit",

@@ -127,6 +127,26 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void dueReportQueuesForTheStoredOwnerAndDoesNotRunInline() {
+        var task = org.mockito.Mockito.mock(com.ispf.server.report.ScheduledReportJobs.class);
+        org.springframework.beans.factory.ObjectProvider<com.ispf.server.report.ScheduledReportJobs> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getObject()).thenReturn(task);
+        scheduler.setScheduledReports(provider);
+        String ref = "root.platform.schedules.shift";
+        String action = "{\"objectPath\":\"root.platform.reports.shift\"}";
+        var schedule = new ScheduleDefinition(ref, "shift", true, 60000L, null, null,
+                "archive_report", action, null, null, "Ana");
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of(schedule));
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true)).thenReturn(List.of());
+        scheduler.tickSchedules();
+        verify(task).enqueue(eq(ref), isNull(), any(), eq("Ana"), eq(Map.of("objectPath", "root.platform.reports.shift")));
+        verify(scheduleObjectService).recordTick(eq(ref), any(), isNull());
+        org.mockito.Mockito.verifyNoInteractions(functionService, driverRuntimeService);
+    }
+
+    @Test
     void failedTreeScheduleRecordsErrorWithoutAdvancingLastTick() {
         ScheduleDefinition schedule = new ScheduleDefinition(
                 "schedules.demo",

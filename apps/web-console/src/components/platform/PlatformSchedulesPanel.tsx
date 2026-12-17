@@ -99,8 +99,20 @@ export default function PlatformSchedulesPanel() {
 
   const invalidInterval = !Number.isSafeInteger(Number(intervalMs)) || Number(intervalMs) < 1;
   const invokeAction = parseInvokeAction(actionJson);
-  const showObjectPathField =
-    actionType.trim() === "invoke_function" || invokeAction.hasObjectPath;
+  const isReport = actionType.trim() === "archive_report";
+  const showObjectPathField = !isReport && (actionType.trim() === "invoke_function" || invokeAction.hasObjectPath);
+  let reportAction: Record<string, unknown> | null = null;
+  if (isReport) {
+    try {
+      const parsed = JSON.parse(actionJson);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) reportAction = parsed;
+    } catch { /* Keep incomplete JSON editable. */ }
+  }
+  const period = Number(reportAction?.periodMinutes ?? 0);
+  const offset = Number(reportAction?.offsetMinutes ?? 0);
+  const invalidWindow = !Number.isInteger(period) || period < 0 || period > 525600 ||
+    !Number.isInteger(offset) || offset < 0 || offset >= Math.max(1, period);
+  const patchReport = (patch: Record<string, unknown>) => setActionJson(JSON.stringify({ ...reportAction, ...patch }));
   const columns: TableColumnsType<PlatformAppSchedule> = [
     {
       title: t("appSchedules.column.id"),
@@ -134,7 +146,10 @@ export default function PlatformSchedulesPanel() {
       title: t("appSchedules.column.action"),
       dataIndex: "actionType",
       key: "actionType",
-      render: (value: string | null | undefined) => <Typography.Text code>{value ?? "—"}</Typography.Text>,
+      render: (value: string | null | undefined, row) => <>
+        <Typography.Text code>{value === "archive_report" ? t("appSchedules.report") : value ?? "—"}</Typography.Text>
+        {row.lastError && <div role="alert" className="banner error">{row.lastError}</div>}
+      </>,
     },
     {
       title: "",
@@ -197,8 +212,42 @@ export default function PlatformSchedulesPanel() {
             />
           </Form.Item>
           <Form.Item htmlFor={`${formId}-5`} label={t("appSchedules.column.action")}>
-            <Input id={`${formId}-5`} value={actionType} onChange={(e) => setActionType(e.target.value)} />
+            <Select id={`${formId}-5`} value={actionType} options={[
+              { value: "invoke_function", label: "invoke_function" },
+              { value: "write_point", label: "write_point" },
+              { value: "archive_report", label: t("appSchedules.report") },
+            ]} onChange={value => {
+              if (value === actionType) return;
+              setActionType(value);
+              setActionJson(value === "archive_report" ? '{"objectPath":"","format":"XLSX","parameters":{},"notify":false}'
+                : value === "invoke_function" ? DEFAULT_ACTION_JSON : '{"pointId":"","value":null}');
+            }} />
           </Form.Item>
+          {isReport && reportAction && <>
+            <ObjectPathField className="full" label={t("appSchedules.reportPath")}
+              value={invokeAction.objectPath} onChange={objectPath => patchReport({ objectPath })} />
+            <Form.Item htmlFor={formId + "-format"} label={t("appSchedules.format")}>
+              <Select id={formId + "-format"} value={String(reportAction.format ?? "XLSX").toUpperCase()}
+                options={["XLSX", "PDF", "CSV", "HTML", "XLS"].map(value => ({ value, label: value }))}
+                onChange={format => patchReport({ format })} />
+            </Form.Item>
+            <Form.Item htmlFor={formId + "-notify"} label={t("appSchedules.notify")}>
+              <Select id={formId + "-notify"} value={reportAction.notify === true ? "true" : "false"} options={[
+                { value: "false", label: t("appSchedules.no") }, { value: "true", label: t("appSchedules.yes") },
+              ]} onChange={value => patchReport({ notify: value === "true" })} />
+            </Form.Item>
+            <Form.Item htmlFor={formId + "-period"} label={t("appSchedules.period")} validateStatus={invalidWindow ? "error" : undefined}>
+              <Input id={formId + "-period"} type="number" min={1} max={525600} placeholder="60" value={period || ""}
+                onChange={event => patchReport(event.target.value ? { periodMinutes: Number(event.target.value) }
+                  : { periodMinutes: undefined, offsetMinutes: undefined })} />
+            </Form.Item>
+            <Form.Item htmlFor={formId + "-offset"} label={t("appSchedules.offset")} validateStatus={invalidWindow ? "error" : undefined}>
+              <Input id={formId + "-offset"} type="number" min={0} max={Math.max(0, period - 1)} disabled={!period} value={offset}
+                onChange={event => patchReport({ offsetMinutes: Number(event.target.value) })} />
+            </Form.Item>
+            <Typography.Text className="full" type="secondary">{t("appSchedules.windowHint")}</Typography.Text>
+            <Typography.Text className="full" type="secondary">{t("appSchedules.reportHint")}</Typography.Text>
+          </>}
           {showObjectPathField && (
             <>
               <ObjectPathField
@@ -238,6 +287,7 @@ export default function PlatformSchedulesPanel() {
           <Button
             type="primary"
             disabled={saveMutation.isPending || !scheduleId.trim() || !appId.trim() || invalidInterval || !actionType.trim()
+              || (isReport && (!reportAction || invalidWindow || !invokeAction.objectPath.trim()))
               || (actionType.trim() === "invoke_function" && (!invokeAction.objectPath.trim() || !invokeAction.functionName.trim()))}
             onClick={() => saveMutation.mutate()}
           >

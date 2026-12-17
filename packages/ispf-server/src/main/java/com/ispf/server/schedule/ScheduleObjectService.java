@@ -1,5 +1,6 @@
 package com.ispf.server.schedule;
 
+import com.ispf.server.report.ScheduledReportAction;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
@@ -38,6 +39,7 @@ public class ScheduleObjectService {
     public static final String ACTION_INVOKE_FUNCTION = "invoke_function";
 
     /** Scheduler action that writes a driver point. */
+    public static final String ACTION_REPORT = "archive_report";
     public static final String ACTION_WRITE_POINT = "write_point";
 
     private static final TypeReference<LinkedHashMap<String, Object>> ACTION_MAP =
@@ -536,6 +538,10 @@ public class ScheduleObjectService {
         }
         String type = readString(node, "actionType").orElse("").trim();
         String json = readString(node, "actionJson").orElse("");
+        if (ACTION_REPORT.equals(type) && !json.isBlank()) {
+            requireReport(readActionObject(json), true);
+            return;
+        }
         if (!ACTION_INVOKE_FUNCTION.equals(type) || json.isBlank()) {
             return;
         }
@@ -589,7 +595,7 @@ public class ScheduleObjectService {
     private StoredAction normalizeIncomingActionPair(String actionType, String actionJson, boolean requireTargets) {
         String requested = actionType == null ? "" : actionType.trim();
         String type = requested.isEmpty() ? ACTION_INVOKE_FUNCTION : requested;
-        if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type)) {
+        if (!ACTION_INVOKE_FUNCTION.equals(type) && !ACTION_WRITE_POINT.equals(type) && !ACTION_REPORT.equals(type)) {
             throw new IllegalArgumentException("Unknown actionType: " + type);
         }
         if (actionJson == null || actionJson.isBlank()) {
@@ -598,6 +604,10 @@ public class ScheduleObjectService {
         Map<String, Object> action = readActionObject(actionJson);
         if (isBlankAction(action)) {
             return new StoredAction(blankTypeStaysBlank(requested, type), actionJson);
+        }
+        if (ACTION_REPORT.equals(type)) {
+            requireReport(action, requireTargets);
+            return new StoredAction(type, actionJson);
         }
         if (ACTION_WRITE_POINT.equals(type)) {
             if (!isWritePointShape(action)) {
@@ -639,7 +649,7 @@ public class ScheduleObjectService {
 
     private String requireActionType(PlatformObject node, Object raw) {
         String text = raw instanceof String value ? value.trim() : String.valueOf(raw);
-        if (!ACTION_INVOKE_FUNCTION.equals(text) && !ACTION_WRITE_POINT.equals(text)) {
+        if (!ACTION_INVOKE_FUNCTION.equals(text) && !ACTION_WRITE_POINT.equals(text) && !ACTION_REPORT.equals(text)) {
             throw new IllegalArgumentException("Unknown actionType: " + text);
         }
         String storedJson = readString(node, "actionJson").orElse("");
@@ -648,6 +658,10 @@ public class ScheduleObjectService {
         }
         Map<String, Object> action = readActionObject(storedJson);
         if (isBlankAction(action)) {
+            return text;
+        }
+        if (ACTION_REPORT.equals(text)) {
+            requireReport(action, true);
             return text;
         }
         if (ACTION_WRITE_POINT.equals(text)) {
@@ -676,6 +690,10 @@ public class ScheduleObjectService {
             return text;
         }
         String actionType = effectiveActionType(readString(node, "actionType").orElse(""));
+        if (ACTION_REPORT.equals(actionType)) {
+            requireReport(action, true);
+            return text;
+        }
         if (ACTION_WRITE_POINT.equals(actionType)) {
             if (!isWritePointShape(action)) {
                 throw new IllegalArgumentException("actionJson does not match actionType write_point");
@@ -741,6 +759,16 @@ public class ScheduleObjectService {
             return objectMapper.writeValueAsString(action);
         } catch (Exception ex) {
             throw new IllegalArgumentException("Invalid schedule actionJson", ex);
+        }
+    }
+
+    private void requireReport(Map<String, Object> action, boolean resolve) {
+        var request = ScheduledReportAction.parse(action);
+        if (resolve) {
+            var target = resolveActionObject(request.path());
+            if (target == null || target.type() != ObjectType.REPORT) {
+                throw new IllegalArgumentException("Expected a report object");
+            }
         }
     }
 

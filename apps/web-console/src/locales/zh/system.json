@@ -1,4 +1,12 @@
 {
+  "appSchedules.period": "数据周期（分钟）",
+  "appSchedules.offset": "UTC 偏移（分钟）",
+  "appSchedules.windowHint": "周期为空时每次触发都执行。使用 parameters 中的 $periodStart 和 $periodEnd 指定上一个完整周期。偏移量必须小于周期。",
+  "appSchedules.report": "归档报表",
+  "appSchedules.reportPath": "报表路径",
+  "appSchedules.format": "文件格式",
+  "appSchedules.notify": "通过 Webhook 通知",
+  "appSchedules.reportHint": "以所有者身份运行。在 parameters 中填写报表参数。管理员在服务器上配置 Webhook。",
   "table.search": "搜索列表",
   "table.columns": "列",
   "table.reset": "恢复所有列",
