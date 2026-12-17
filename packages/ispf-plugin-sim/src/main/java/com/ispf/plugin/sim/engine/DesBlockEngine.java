@@ -306,13 +306,7 @@ final class DesBlockEngine {
         }
         case "SelectOutput" -> enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
         case "Store", "Inventory" -> store(block, entity, idx, ctx, now);
-        case "Retrieve" -> {
-            String sid = block.storeId() != null ? block.storeId() : block.id();
-            double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-            ctx.storeTons.put(sid, Math.max(0, ctx.storeTons.getOrDefault(sid, 0.0) - tons));
-            ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
-            enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
-        }
+        case "Retrieve" -> retrieve(block, entity, idx, ctx, now);
         case "MoveTo", "Transporter" -> startMove(block, entity, idx, ctx, now);
         case "TimeMeasureStart" -> {
             entity.setMeasureStartTick(now);
@@ -479,6 +473,28 @@ final class DesBlockEngine {
                 entity.id(), idx, 0L);
     }
 }
+
+    /** Opt in per block so existing models keep their non-blocking withdrawal semantics. */
+    void retrieve(CompiledSimModel.BlockDef block, Entity entity, int idx, ReplicationContext ctx, long now) {
+        String sid = block.storeId() != null ? block.storeId() : block.id();
+        double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
+        double available = ctx.storeTons.getOrDefault(sid, 0.0);
+        if (Boolean.TRUE.equals(block.raw().get("waitForStock"))) {
+            if (!Double.isFinite(tons) || tons < 0) {
+                throw new IllegalArgumentException("Invalid withdrawal at " + block.id());
+            }
+            if (available < tons) {
+                entity.set("waitingBlock", block.id());
+                ctx.calendar.schedule(now + Math.max(1L, (long) model.ticksPerMinute()),
+                        EventKinds.HOLD_CHECK, entity.id(), idx, 0L);
+                return;
+            }
+            entity.set("waitingBlock", null);
+        }
+        ctx.storeTons.put(sid, Math.max(0, available - tons));
+        ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
+    }
 
     void store(CompiledSimModel.BlockDef block, Entity entity, int idx, ReplicationContext ctx, long now) {
     String sid = block.storeId() != null ? block.storeId() : block.id();
@@ -1180,6 +1196,10 @@ final class DesBlockEngine {
     }
     if ("Store".equals(block.type()) || "Inventory".equals(block.type())) {
         store(block, entity, ev.arg1, ctx, now);
+        return;
+    }
+    if ("Retrieve".equals(block.type())) {
+        retrieve(block, entity, ev.arg1, ctx, now);
         return;
     }
     // Remaining HOLD_CHECK (e.g. unexpected): never treat sticky waitingPool as a resource-calendar wake.
