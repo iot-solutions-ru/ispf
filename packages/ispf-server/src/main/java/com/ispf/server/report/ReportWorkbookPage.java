@@ -8,6 +8,7 @@ import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.IndexedColors;
@@ -310,7 +311,11 @@ final class ReportWorkbookPage {
                 setValue(cell, value);
                 cell.setCellStyle(alert != null && ReportIndicators.highlight(b, columns.get(i).get("field"), value)
                         ? alert : body);
-                if (value instanceof String text) height = Math.max(height, lines(text, widths[i], points(b)));
+                // Use the rendered cell type. Dates and numbers that exceed Excel's
+                // precision are written as text even when the source was not a String.
+                if (cell.getCellType() == CellType.STRING) {
+                    height = Math.max(height, lines(cell.getStringCellValue(), widths[i], points(b)));
+                }
             }
             if (height > 1) row.setHeightInPoints(Math.min(405, 8 + height * points(b) * 1.45f));
         }

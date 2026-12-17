@@ -159,6 +159,23 @@ class ReportWorkbookPageTest {
     }
 
     @Test
+    void wrapsDatesAndHighPrecisionNumbersWrittenAsText() throws Exception {
+        var result = data();
+        var stamp = java.sql.Timestamp.valueOf("2026-01-02 12:34:56.123456789");
+        var amount = new java.math.BigInteger("1234567890123456789012345678901234567890");
+        result.put("rows", List.of(Map.of("hours", 1), Map.of("site", stamp), Map.of("hours", amount)));
+        for (byte[] bytes : List.of(ReportTableExport.toXlsTable(result), ReportTableExport.toXlsxTable(result))) {
+            try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                var sheet = book.getSheetAt(0);
+                assertEquals(stamp.toString(), sheet.getRow(8).getCell(0).getStringCellValue());
+                assertEquals(amount.toString(), sheet.getRow(9).getCell(2).getStringCellValue());
+                assertTrue(sheet.getRow(8).getHeight() > sheet.getRow(7).getHeight());
+                assertTrue(sheet.getRow(9).getHeight() > sheet.getRow(7).getHeight());
+            }
+        }
+    }
+
+    @Test
     void omittedAndEmptyColumnLabelsLeaveDataAligned() throws Exception {
         var result = data();
         result.put("columns", List.of(Map.of("field", "site"), Map.of("field", "Power", "label", "")));
