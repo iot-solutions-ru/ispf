@@ -70,6 +70,10 @@ describe("safeAppsReturnUrl", () => {
     expect(safeAppsReturnUrl("/apps/nmtp-des/?tab=kpi")).toBe("/apps/nmtp-des/?tab=kpi");
     expect(safeAppsReturnUrl("/apps/nmtp-des/?q=100%")).toBe("/apps/nmtp-des/?q=100%");
     expect(safeAppsReturnUrl("/apps/nmtp-des/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\t/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\n/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\r/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/%09/../admin")).toBeNull();
     expect(safeAppsReturnUrl("/apps/%2e%2e/admin")).toBeNull();
     expect(safeAppsReturnUrl("//evil.example/apps/nmtp-des/")).toBeNull();
     expect(safeAppsReturnUrl("https://evil.example/apps/nmtp-des/")).toBeNull();

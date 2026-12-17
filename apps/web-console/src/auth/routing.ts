@@ -62,6 +62,8 @@ const APPS_RETURN_KEY = "ispf-apps-return";
  * Same-origin ui-pack path. The caller passes a value already decoded once
  * ({@code URLSearchParams.get}). Dot segments are rejected so {@code /apps/a/../admin}
  * cannot leave the pack. A literal {@code %} in a query is kept.
+ * Tab, newline, and carriage return are rejected, including {@code %09}/{@code %0A}/{@code %0D},
+ * because the browser strips them before resolving {@code ..}.
  */
 export function safeAppsReturnUrl(value: string | null): string | null {
   if (!value) {
@@ -71,7 +73,7 @@ export function safeAppsReturnUrl(value: string | null): string | null {
   if (!path.startsWith("/apps/") || path.startsWith("//") || path.includes("\\") || path.includes("://")) {
     return null;
   }
-  if (/%2e/i.test(path)) {
+  if (/[\u0000-\u001F\u007F]/.test(path) || /%(?:[01][0-9a-f]|7f)/i.test(path) || /%2e/i.test(path)) {
     return null;
   }
   const pathOnly = path.split(/[?#]/, 1)[0];
