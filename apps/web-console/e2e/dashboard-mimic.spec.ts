@@ -39,6 +39,14 @@ test("grid visibility, selection, one-step undo and draft preview", async ({ pag
   await expect(tools).toContainText("Y 4");
   await page.keyboard.press("Control+z");
   await expect(tools).toContainText("Y 4");
+  // Deliver both moves before React can commit the intermediate layout.
+  await page.evaluate(({ x, y }) => {
+    for (const dy of [84, 60]) document.dispatchEvent(new MouseEvent("mousemove", {
+      bubbles: true, clientX: x + 12, clientY: y + dy, buttons: 1,
+    }));
+  }, box);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(tools).toContainText("Y 4");
   await page.mouse.move(box.x + 12, box.y + 108, { steps: 3 });
   await page.mouse.up();
   await expect(tools).toContainText("Y 8");
