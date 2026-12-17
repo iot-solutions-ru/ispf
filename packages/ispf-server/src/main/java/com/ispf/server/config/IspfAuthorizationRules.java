@@ -180,7 +180,8 @@ public final class IspfAuthorizationRules {
         auth.requestMatchers(HttpMethod.POST, "/api/v1/applications/*/reports/*/run")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
-        auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run")
+        auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run",
+                        "/api/v1/reports/by-path/archive")
                 .hasAnyRole(IspfRoles.ROLES_READ);
 
         auth.requestMatchers(HttpMethod.POST, "/api/v1/reports/by-path/run-async",

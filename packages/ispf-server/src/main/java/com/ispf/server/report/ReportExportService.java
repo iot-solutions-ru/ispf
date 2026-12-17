@@ -33,9 +33,9 @@ public class ReportExportService {
         return switch (format) {
             case CSV -> csv(path, parameters);
             case HTML -> exportHtml(path, parameters);
-            case XLSX -> exportSpreadsheet(path, parameters, ReportExportFormat.XLSX);
-            case XLS -> exportSpreadsheet(path, parameters, ReportExportFormat.XLS);
-            case PDF -> exportPdf(path, parameters);
+            case XLSX -> exportWithTemplate(path, parameters, ReportExportFormat.XLSX);
+            case XLS -> exportWithTemplate(path, parameters, ReportExportFormat.XLS);
+            case PDF -> exportWithTemplate(path, parameters, ReportExportFormat.PDF);
             case DOCX -> throw docxTemplateUnsupported();
         };
     }
@@ -50,139 +50,76 @@ public class ReportExportService {
     }
 
     private ExportedFile exportHtml(String path, Map<String, Object> parameters) {
-        return table(path, parameters, ReportExportFormat.HTML);
+        return file(path, ReportExportFormat.HTML, reportService.exportHtmlTable(path, parameters), false);
     }
 
-    private ExportedFile table(String path, Map<String, Object> parameters, ReportExportFormat format) {
-        byte[] content = format == ReportExportFormat.HTML
-                ? reportService.exportHtmlTable(path, parameters)
-                : format == ReportExportFormat.XLS
-                ? reportService.exportXlsTable(path, parameters)
-                : reportService.exportXlsxTable(path, parameters);
-        return new ExportedFile(
-                content,
-                ReportService.reportIdFromPath(path) + "." + format.fileExtension(),
-                format.contentType()
-        );
+    private ExportedFile exportWithTemplate(String path, Map<String, Object> parameters, ReportExportFormat target) {
+        Optional<ReportTemplateStore.StoredTemplate> stored = templateStore.find(path);
+        // Keep one result even if the renderer fails. A second query could observe different rows.
+        Map<String, Object> result = reportService.run(path, parameters);
+        return render(path, target, result, stored);
     }
 
-    private ExportedFile exportSpreadsheet(String path, Map<String, Object> parameters, ReportExportFormat targetFormat) {
-        Optional<ReportTemplateStore.StoredTemplate> template = templateStore.find(path);
-        if (template.isEmpty()) {
-            return table(path, parameters, targetFormat);
-        }
+    public ExportedFile exportArchived(String path, ReportExportFormat target, Map<String, Object> result) {
+        return switch (target) {
+            case CSV -> file(path, target, ReportTableExport.toCsv(result), false);
+            case HTML -> file(path, target, ReportTableExport.toHtmlTable(result), false);
+            case XLS, XLSX, PDF -> render(path, target, result, templateStore.find(path));
+            case DOCX -> throw docxTemplateUnsupported();
+        };
+    }
 
-        String templateFormat = template.get().format().toLowerCase(Locale.ROOT);
-        if (!"xls".equals(templateFormat) && !"xlsx".equals(templateFormat)) {
-            return table(path, parameters, targetFormat);
-        }
-
-        ReportExportFormat nativeFormat = "xls".equals(templateFormat)
-                ? ReportExportFormat.XLS
-                : ReportExportFormat.XLSX;
-
-        try {
-            Map<String, Object> runResult = reportService.run(path, parameters);
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) runResult.get("rows");
-
-            byte[] content;
-            String filename;
-            String contentType;
-
-            ReportService.ReportView report = reportService.getReport(path);
-            TemplateExportResult filled = templateRouter.fillSpreadsheet(
-                    report, template.get(), rows, nativeFormat
-            );
-            content = filled.content();
-            filename = filled.filename();
-            contentType = filled.contentType();
-
-            if (targetFormat == ReportExportFormat.XLSX && nativeFormat == ReportExportFormat.XLS) {
-                content = libreOfficeDocumentConverter.convertSpreadsheet(content, "xls", "xlsx");
-                filename = ReportService.reportIdFromPath(path) + ".xlsx";
-                contentType = ReportExportFormat.XLSX.contentType();
-            } else if (targetFormat == ReportExportFormat.XLS && nativeFormat == ReportExportFormat.XLSX) {
-                content = libreOfficeDocumentConverter.convertSpreadsheet(content, "xlsx", "xls");
-                filename = ReportService.reportIdFromPath(path) + ".xls";
-                contentType = ReportExportFormat.XLS.contentType();
-            } else if (targetFormat == ReportExportFormat.XLSX) {
-                filename = ReportService.reportIdFromPath(path) + ".xlsx";
-                contentType = ReportExportFormat.XLSX.contentType();
+    private ExportedFile render(String path, ReportExportFormat target, Map<String, Object> result,
+                                Optional<ReportTemplateStore.StoredTemplate> stored) {
+        if (stored.isPresent()) {
+            ReportTemplateStore.StoredTemplate template = stored.get();
+            String format = template.format().toLowerCase(Locale.ROOT);
+            if ("xls".equals(format) || "xlsx".equals(format)) {
+                ReportService.ReportView report = reportService.getReport(path);
+                try {
+                    return fromTemplate(report, template, result, target, format);
+                } catch (IllegalArgumentException ex) {
+                    if (template.strict() || LibreOfficeSupport.isLibreOfficeRequiredError(ex.getMessage())) throw ex;
+                    // Preserve the established plain-table fallback and report it to the caller.
+                }
             }
-
-            // XLSX is a ZIP; UTF-8 substring search is unreliable. Guard applies to .xls (BIFF).
-            if (nativeFormat == ReportExportFormat.XLS
-                    && ReportExportContentGuard.outputMissingReportData(content, runResult)) {
-                return table(path, parameters, targetFormat);
-            }
-
-            return new ExportedFile(content, filename, contentType);
-        } catch (IllegalArgumentException ex) {
-            if (LibreOfficeSupport.isLibreOfficeRequiredError(ex.getMessage())) {
-                throw ex;
-            }
-            return table(path, parameters, targetFormat);
         }
+        if (stored.isPresent() && stored.get().strict()) {
+            throw new IllegalArgumentException("Strict report requires an XLS or XLSX template");
+        }
+        byte[] content = switch (target) {
+            case XLS -> ReportTableExport.toXlsTable(result);
+            case XLSX -> ReportTableExport.toXlsxTable(result);
+            case PDF -> libreOfficeDocumentConverter.convertSpreadsheetToPdf(ReportTableExport.toXlsxTable(result), "xlsx");
+            default -> throw new IllegalArgumentException("Expected a spreadsheet or PDF");
+        };
+        return file(path, target, content, stored.isPresent());
     }
 
-    private ExportedFile exportPdf(String path, Map<String, Object> parameters) {
-        Optional<ReportTemplateStore.StoredTemplate> template = templateStore.find(path);
-        if (template.isEmpty()) {
-            return pdfFromTable(path, parameters);
-        }
-
-        String templateFormat = template.get().format().toLowerCase(Locale.ROOT);
-        if ("xlsx".equals(templateFormat) || "xls".equals(templateFormat)) {
-            return exportPdfFromExcelTemplate(path, parameters, template.get());
-        }
-
-        return pdfFromTable(path, parameters);
-    }
-
-    private ExportedFile exportPdfFromExcelTemplate(
-            String path,
-            Map<String, Object> parameters,
-            ReportTemplateStore.StoredTemplate template
+    private ExportedFile fromTemplate(
+            ReportService.ReportView report, ReportTemplateStore.StoredTemplate template, Map<String, Object> result,
+            ReportExportFormat target, String format
     ) {
-        String templateFormat = template.format().toLowerCase(Locale.ROOT);
-        try {
-            Map<String, Object> runResult = reportService.run(path, parameters);
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> rows = (List<Map<String, Object>>) runResult.get("rows");
-
-            byte[] spreadsheet;
-            String loFormat = templateFormat;
-            ReportExportFormat nativeFormat = "xls".equals(templateFormat)
-                    ? ReportExportFormat.XLS
-                    : ReportExportFormat.XLSX;
-
-            ReportService.ReportView report = reportService.getReport(path);
-            TemplateExportResult filled = templateRouter.fillSpreadsheet(
-                    report, template, rows, nativeFormat
-            );
-            spreadsheet = filled.content();
-            if (nativeFormat == ReportExportFormat.XLS
-                    && ReportExportContentGuard.outputMissingReportData(spreadsheet, runResult)) {
-                return pdfFromTable(path, parameters);
+        ReportExportFormat nativeFormat = "xls".equals(format) ? ReportExportFormat.XLS : ReportExportFormat.XLSX;
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.get("rows");
+        byte[] bytes = templateRouter.fillSpreadsheet(report, template, rows, nativeFormat).content();
+        if (bytes.length == 0) throw new IllegalArgumentException("Empty template result");
+        // POI produces binary workbooks. A text search misses numeric cells and compressed XML.
+        if (target == ReportExportFormat.PDF) {
+            if (nativeFormat == ReportExportFormat.XLS) {
+                bytes = libreOfficeDocumentConverter.convertSpreadsheet(bytes, format, "xlsx");
             }
-
-            if ("xls".equals(loFormat)) {
-                spreadsheet = libreOfficeDocumentConverter.convertSpreadsheet(spreadsheet, "xls", "xlsx");
-                loFormat = "xlsx";
-            }
-            byte[] pdf = libreOfficeDocumentConverter.convertSpreadsheetToPdf(spreadsheet, loFormat);
-            return new ExportedFile(
-                    pdf,
-                    ReportService.reportIdFromPath(path) + ".pdf",
-                    ReportExportFormat.PDF.contentType()
-            );
-        } catch (IllegalArgumentException ex) {
-            if (LibreOfficeSupport.isLibreOfficeRequiredError(ex.getMessage())) {
-                throw ex;
-            }
+            bytes = libreOfficeDocumentConverter.convertSpreadsheetToPdf(bytes, "xlsx");
+        } else if (target != nativeFormat) {
+            bytes = libreOfficeDocumentConverter.convertSpreadsheet(bytes, format, target.fileExtension());
         }
-        return pdfFromTable(path, parameters);
+        return file(report.path(), target, bytes, false);
+    }
+
+    private static ExportedFile file(String path, ReportExportFormat format, byte[] bytes, boolean fallback) {
+        return new ExportedFile(bytes, ReportService.reportIdFromPath(path) + "." + format.fileExtension(),
+                format.contentType(), fallback);
     }
 
     private IllegalArgumentException docxTemplateUnsupported() {
@@ -191,16 +128,9 @@ public class ReportExportService {
         );
     }
 
-    private ExportedFile pdfFromTable(String path, Map<String, Object> parameters) {
-        byte[] xlsx = reportService.exportXlsxTable(path, parameters);
-        byte[] pdf = libreOfficeDocumentConverter.convertSpreadsheetToPdf(xlsx, "xlsx");
-        return new ExportedFile(
-                pdf,
-                ReportService.reportIdFromPath(path) + ".pdf",
-                ReportExportFormat.PDF.contentType()
-        );
-    }
-
-    public record ExportedFile(byte[] content, String filename, String contentType) {
+    public record ExportedFile(byte[] content, String filename, String contentType, boolean templateFallback) {
+        public ExportedFile(byte[] content, String filename, String contentType) {
+            this(content, filename, contentType, false);
+        }
     }
 }

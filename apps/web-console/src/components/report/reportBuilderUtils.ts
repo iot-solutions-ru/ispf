@@ -67,16 +67,22 @@ export function validateColumns(columns: ReportColumn[]): string | null {
 
 export function buildDefaultParameters(
   parameters: string[],
-  values: Record<string, string>
+  values: Record<string, string>,
+  previous?: Record<string, unknown>
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const name of parameters) {
     const raw = values[name];
+    if (previous?.[name] != null && String(previous[name]) === raw) {
+      result[name] = previous[name];
+      continue;
+    }
     if (raw == null || !String(raw).trim()) {
       continue;
     }
     const trimmed = String(raw).trim();
-    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    if (/^-?\d+(\.\d+)?$/.test(trimmed) && String(Number(trimmed)) === trimmed &&
+        Math.abs(Number(trimmed)) <= Number.MAX_SAFE_INTEGER) {
       result[name] = Number(trimmed);
     } else if (trimmed === "true" || trimmed === "false") {
       result[name] = trimmed === "true";
@@ -116,14 +122,14 @@ export function inferTemplateFormat(filename: string, fallback = "xls"): string 
       return "xlsx";
     case "xls":
       return "xls";
-    case "docx":
-      return "docx";
-    case "doc":
-      return "doc";
-    case "html":
-    case "htm":
-      return "html";
     default:
       return fallback;
   }
+}
+
+export function reconcileParameters(
+  values: Record<string, string>, defaults: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(defaults).map(([name, value]) =>
+    [name, Object.hasOwn(values, name) ? values[name] : value]));
 }

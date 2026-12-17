@@ -56,7 +56,7 @@ Inventory source: `packages/**/build.gradle.kts`, `:packages:ispf-server:runtime
 | Flyway (`flyway-core` and database modules, including `flyway-database-oracle`) | via BOM | Apache-2.0 | Runtime migrations; the Oracle module brings no JDBC driver |
 | Oracle JDBC driver (`ojdbc*`) | — | Oracle license terms | **Not shipped.** An Oracle `ISPF_DB` needs the operator to add it to the runtime classpath ([ADR-0080](decisions/0080-oracle-metadata-certification.md)); ISPF makes no redistribution claim |
 | H2 Database | via BOM | MPL-2.0 / EPL-1.0 dual | Local/test runtime |
-| Apache POI | 5.5.1 | Apache-2.0 | Spreadsheet Band1 Template Filler + table export |
+| Apache POI | 6.0.0 | Apache-2.0 | Spreadsheet Band1 Template Filler + table export |
 | Micrometer / OpenTelemetry | via BOM | Apache-2.0 | Observability |
 | JNATS | 2.26.0 | Apache-2.0 | NATS |
 | `dev.cel:cel` | 0.14.0 | Apache-2.0 | CEL compiler and runtime, package `ispf-expression`. Copyright Google LLC. |

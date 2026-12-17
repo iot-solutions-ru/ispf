@@ -64,6 +64,7 @@ class ReportApiTest {
     }
 
     @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "admin")
     void createSaveRunReportByPath() throws Exception {
         mockMvc.perform(post("/api/v1/objects")
                         .header("X-ISPF-Role", "admin")
@@ -98,11 +99,44 @@ class ReportApiTest {
                 .andExpect(jsonPath("$.path").value(REPORT_PATH))
                 .andExpect(jsonPath("$.dataSourcePath").value(DATA_SOURCE_PATH));
 
+        mockMvc.perform(post("/api/v1/reports/by-path/preview")
+                        .header("X-ISPF-Role", "admin")
+                        .param("path", REPORT_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sql":{"title":"Draft",
+                                 "query":"SELECT 1 AS reading FROM SYSTEM_RANGE(1, 125)",
+                                 "parameters":[],"columns":[{"field":"reading","label":"Reading"}],"maxRows":200}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Draft"))
+                .andExpect(jsonPath("$.rowCount").value(100))
+                .andExpect(jsonPath("$.truncated").value(true));
+
+        mockMvc.perform(post("/api/v1/reports/by-path/preview")
+                        .header("X-ISPF-Role", "admin")
+                        .param("path", REPORT_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tree":{"title":"Tree draft","devicePathPattern":"root.devices.*",
+                                 "variableName":"temperature","columns":[{"field":"value","label":"Value"}]}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reportType").value("tree-variables"));
+
         mockMvc.perform(get("/api/v1/reports/by-path")
                         .header("X-ISPF-Role", "admin")
                         .param("path", REPORT_PATH))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Platform Test Report"))
                 .andExpect(jsonPath("$.query").value("SELECT item_code FROM platform_item"));
+
+        mockMvc.perform(post("/api/v1/reports/by-path/preview")
+                        .header("X-ISPF-Role", "admin")
+                        .param("path", REPORT_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/reports/by-path/run")
                         .header("X-ISPF-Role", "operator")
@@ -111,6 +145,28 @@ class ReportApiTest {
                         .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rowCount").exists());
+
+        mockMvc.perform(put("/api/v1/reports/by-path/tree-variables-definition")
+                        .header("X-ISPF-Role", "admin").param("path", REPORT_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Tree","devicePathPattern":"root.devices.*",
+                                 "variableName":"temperature","columns":[{"field":"value","label":"Value"}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reportType").value("tree-variables"));
+        mockMvc.perform(put("/api/v1/reports/by-path/definition")
+                        .header("X-ISPF-Role", "admin").param("path", REPORT_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"SQL","dataSourcePath":"%s","query":"SELECT 7 AS reading",
+                                 "columns":[{"field":"reading","label":"Reading"}]}
+                                """.formatted(DATA_SOURCE_PATH)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/reports/by-path/run")
+                        .header("X-ISPF-Role", "admin").param("path", REPORT_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].reading").value(7));
 
         mockMvc.perform(get("/api/v1/objects")
                         .header("X-ISPF-Role", "admin"))
@@ -198,6 +254,37 @@ class ReportApiTest {
                                 """.formatted(DATA_SOURCE_PATH)))
                 .andExpect(status().isOk());
 
+        var strictFile = new MockMultipartFile("file", "form.xls", "application/vnd.ms-excel",
+                ReportTemplateTestHelper.band("${Band1.ITEM_CODE}"));
+        mockMvc.perform(multipart("/api/v1/reports/by-path/template").file(strictFile)
+                        .param("path", path).param("format", "xls").param("strict", "true")
+                        .header("X-ISPF-Role", "admin"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.strictTemplate").value(true));
+        mockMvc.perform(put("/api/v1/reports/by-path/definition")
+                        .header("X-ISPF-Role", "admin")
+                        .param("path", path)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Incompatible columns",
+                                  "dataSourcePath": "%s",
+                                  "query": "SELECT item_code AS other FROM platform_item",
+                                  "columns": [{ "field": "other", "label": "Other" }]
+                                }
+                                """.formatted(DATA_SOURCE_PATH)))
+                .andExpect(status().isBadRequest())
+                .andExpect(result -> assertTrue(result.getResponse().getContentAsString().contains("ITEM_CODE")));
+        var wrong = new MockMultipartFile("file", "bad.xls", "application/vnd.ms-excel",
+                ReportTemplateTestHelper.band("${Band1.UNKNOWN}"));
+        mockMvc.perform(multipart("/api/v1/reports/by-path/template").file(wrong)
+                        .param("path", path).param("format", "xls").header("X-ISPF-Role", "admin"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/reports/by-path/template")
+                        .param("path", path).header("X-ISPF-Role", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .bytes(strictFile.getBytes()));
+
         byte[] template = ReportTemplateTestHelper.smokeTestTemplate();
         MockMultipartFile file = new MockMultipartFile(
                 "file",
@@ -208,6 +295,7 @@ class ReportApiTest {
 
         mockMvc.perform(multipart("/api/v1/reports/by-path/template")
                         .file(file)
+                        .param("strict", "false")
                         .param("path", path)
                         .param("format", "xls")
                         .header("X-ISPF-Role", "admin"))

@@ -113,6 +113,14 @@ public class SystemObjectStructureService {
         applyIntrinsic("report-v1", path);
     }
 
+    /** Explicit conversion only. Reading a tree report must not install SQL variables. */
+    @Transactional
+    public void ensureSqlReportStructure(String path) {
+        if (objectManager.require(path).getVariable("query").isEmpty()) {
+            applyIntrinsic("report-v1", path);
+        }
+    }
+
     @Transactional
     public void ensureWorkflowStructure(String path) {
         if (objectManager.require(path).getVariable("bpmnXml").isEmpty()) {

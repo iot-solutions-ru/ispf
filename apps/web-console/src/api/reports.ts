@@ -19,11 +19,24 @@ export interface ReportDefinition {
   defaultParameters: Record<string, unknown>;
   maxRows: number;
   refreshIntervalMs: number;
+  layout?: string;
   templateFormat: string;
   hasTemplate: boolean;
+  strictTemplate?: boolean;
+}
+
+export interface ReportSummary {
+  groupLabel: string;
+  label: string;
+  rows: { group: string; value: string }[];
+  totalLabel: string;
+  total: string;
+  decimals: number;
 }
 
 export interface ReportRunResult {
+  page?: import("../components/report/reportPage").PageBlock[];
+  summary?: ReportSummary;
   path?: string;
   reportId: string;
   title: string;
@@ -55,6 +68,7 @@ export interface SaveReportDefinitionPayload {
   defaultParameters?: Record<string, unknown>;
   maxRows?: number;
   refreshIntervalMs?: number;
+  layout?: string;
 }
 
 export interface SaveTreeVariablesReportPayload {
@@ -64,6 +78,7 @@ export interface SaveTreeVariablesReportPayload {
   columns?: ReportColumn[];
   maxRows?: number;
   refreshIntervalMs?: number;
+  layout?: string;
 }
 
 export interface ObjectWriteOptions {
@@ -126,6 +141,18 @@ export function saveReportDefinition(
     }
     return response.json();
   });
+}
+
+export type ReportDraft = { sql: SaveReportDefinitionPayload } | { tree: SaveTreeVariablesReportPayload };
+
+export async function previewReport(path: string, draft: ReportDraft, parameters: Record<string, unknown>): Promise<ReportRunResult> {
+  const response = await fetch(`/api/v1/reports/by-path/preview?${new URLSearchParams({ path })}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ ...draft, parameters }),
+  });
+  if (!response.ok) throw new Error(await parseError(response, `Preview failed: ${response.status}`));
+  return response.json();
 }
 
 export function runReportByPath(
@@ -249,42 +276,94 @@ export function runReportByPathSync(
 
 export type ReportExportFormat = "csv" | "pdf" | "xlsx" | "html";
 
-function triggerBlobDownload(blob: Blob, filename: string): void {
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.style.display = "none";
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  try {
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+
+export interface ArchiveEntry {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+  rowCount: number;
+  truncated: boolean;
+}
+
+export class ArchiveRequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const archiveUrl = "/api/v1/reports/by-path/archive";
+
+async function archiveRequest<T>(path: string, suffix = "", parameters?: Record<string, unknown>): Promise<T> {
+  const response = await fetch(archiveUrl + suffix + "?" + new URLSearchParams({ path }), {
+    method: parameters ? "POST" : "GET",
+    headers: { ...getAuthHeaders(), ...(parameters && { "Content-Type": "application/json" }) },
+    body: parameters ? JSON.stringify({ parameters }) : undefined,
+    cache: "no-store",
+  });
+  if (!response.ok) throw new ArchiveRequestError(response.status, await parseError(response, "Report archive: " + response.status));
+  return response.json();
+}
+
+export const listArchivedReports = (path: string) => archiveRequest<ArchiveEntry[]>(path);
+export const archiveReport = (path: string, parameters: Record<string, unknown>) =>
+  archiveRequest<ArchiveEntry>(path, "", parameters);
+export const readArchivedReport = (path: string, id: string) =>
+  archiveRequest<ReportRunResult>(path, "/" + encodeURIComponent(id));
+
+export function downloadArchivedReport(path: string, id: string, format: ReportExportFormat, fallback: () => void) {
+  const params = new URLSearchParams({ path, format });
+  return downloadExport(archiveUrl + "/" + encodeURIComponent(id) + "/export?" + params, path, format, fallback);
 }
 
 export function downloadReportExportByPath(
   path: string,
   format: ReportExportFormat,
-  parameters?: Record<string, string>
+  parameters?: Record<string, string>,
+  onTemplateFallback?: () => void
 ): Promise<void> {
   const params = new URLSearchParams(parameters ?? {});
   params.set("path", path);
   params.set("format", format);
-  return fetch(`/api/v1/reports/by-path/export?${params.toString()}`, {
+  return downloadExport("/api/v1/reports/by-path/export?" + params, path, format, onTemplateFallback);
+}
+
+function downloadExport(url: string, path: string, format: ReportExportFormat, onTemplateFallback?: () => void) {
+  return fetch(url, {
     headers: getAuthHeaders(),
   }).then(async (response) => {
     if (!response.ok) {
-      throw new Error(await parseError(response, `Report export failed: ${response.status}`));
+      const message = await parseError(response, `Report export failed: ${response.status}`);
+      if (url.startsWith(archiveUrl)) throw new ArchiveRequestError(response.status, message);
+      throw new Error(message);
     }
     const blob = await response.blob();
     triggerBlobDownload(
       blob,
       `${path.split(".").pop() ?? "report"}.${format === "pdf" ? "pdf" : format}`
     );
+    if (response.headers.get("X-ISPF-Template-Fallback") === "true") onTemplateFallback?.();
   });
 }
 
-export function uploadReportTemplate(path: string, format: string, file: File): Promise<ReportDefinition> {
+export function uploadReportTemplate(path: string, format: string, file: File, strict?: boolean): Promise<ReportDefinition> {
   const params = new URLSearchParams({ path, format });
+  if (strict !== undefined) params.set("strict", String(strict));
   const body = new FormData();
   body.append("file", file);
   return fetch(`/api/v1/reports/by-path/template?${params}`, {

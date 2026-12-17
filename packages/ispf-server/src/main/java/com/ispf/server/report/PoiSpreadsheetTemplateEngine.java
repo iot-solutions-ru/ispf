@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -96,6 +98,57 @@ public class PoiSpreadsheetTemplateEngine implements ReportTemplateEngine {
         }
     }
 
+    static void validateFields(byte[] content, List<ReportService.ReportColumn> columns) {
+        try (Workbook workbook = openWorkbook(content)) {
+            requiredFields(workbook, requireBand1(workbook), columns);
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Cannot validate Band1 template", ex);
+        }
+    }
+
+    private static Set<String> requiredFields(Workbook workbook, BandRange band,
+                                               List<ReportService.ReportColumn> columns) {
+        var declared = new LinkedHashSet<String>();
+        for (var column : columns) {
+            if (column.field() != null) declared.add(column.field().toUpperCase(Locale.ROOT));
+        }
+        var required = new LinkedHashSet<String>();
+        var unknown = new LinkedHashSet<String>();
+        var invalid = new LinkedHashSet<String>();
+        for (Sheet sheet : workbook) {
+            for (Row row : sheet) {
+                for (Cell cell : row) {
+                    if (cell.getCellType() != CellType.STRING) continue;
+                    String text = cell.getStringCellValue();
+                    if (!text.contains("${")) continue;
+                    Matcher tokens = PLACEHOLDER.matcher(text);
+                    if (!sheet.getSheetName().equals(band.sheetName())
+                            || row.getRowNum() < band.firstRow() || row.getRowNum() > band.lastRow()
+                            || cell.getColumnIndex() < band.firstCol() || cell.getColumnIndex() > band.lastCol()
+                            || tokens.replaceAll("").contains("${")) {
+                        if (invalid.size() < 20) invalid.add(sheet.getSheetName() + "!" + cell.getAddress());
+                        continue;
+                    }
+                    tokens.reset();
+                    while (tokens.find()) {
+                        String field = tokens.group(1).toUpperCase(Locale.ROOT);
+                        if (declared.contains(field)) required.add(field);
+                        else if (unknown.size() < 20) unknown.add(field);
+                    }
+                }
+            }
+        }
+        if (!unknown.isEmpty() || !invalid.isEmpty() || required.isEmpty()) {
+            throw new IllegalArgumentException("Invalid Band1 template"
+                    + (unknown.isEmpty() ? "" : ". Unknown report fields: " + String.join(", ", unknown))
+                    + (invalid.isEmpty() ? "" : ". Invalid placeholders or cells outside Band1: " + String.join(", ", invalid))
+                    + (required.isEmpty() ? ". At least one report field is required" : ""));
+        }
+        return required;
+    }
+
     @Override
     public TemplateExportResult fill(
             ReportService.ReportView report,
@@ -115,6 +168,17 @@ public class PoiSpreadsheetTemplateEngine implements ReportTemplateEngine {
         try (Workbook workbook = openWorkbook(template.content())) {
             BandRange band = requireBand1(workbook);
             List<Map<String, Object>> prepared = ReportRowPreparation.prepareRows(rows);
+            if (template.strict()) {
+                var fields = requiredFields(workbook, band, report.columns());
+                for (int i = 0; i < prepared.size(); i++) {
+                    var row = prepared.get(i);
+                    if (!row.keySet().containsAll(fields)) {
+                        var missing = fields.stream().filter(field -> !row.containsKey(field)).limit(20).toList();
+                        throw new IllegalArgumentException("Missing Band1 fields in row " + (i + 1)
+                                + ": " + String.join(", ", missing));
+                    }
+                }
+            }
             fillWorkbook(workbook, band, prepared);
             byte[] bytes = writeWorkbook(workbook, templateFormat);
             String filename = safeFileName(report.title()) + "." + templateFormat;

@@ -10,22 +10,18 @@ export const REPORT_EXPORT_OPTIONS: ReportExportOption[] = [
   {
     value: "xlsx",
     label: "XLSX",
-    title: "Таблица Excel; с шаблоном .xls/.xlsx — оформление YARG",
   },
   {
     value: "csv",
     label: "CSV",
-    title: "Текстовая таблица (разделитель — запятая)",
   },
   {
     value: "html",
     label: "HTML",
-    title: "HTML-таблица для просмотра в браузере",
   },
   {
     value: "pdf",
     label: "PDF",
-    title: "PDF через YARG-шаблон (.xls, .docx); на сервере нужен LibreOffice (см. System → Metrics → YARG)",
   },
 ];
 

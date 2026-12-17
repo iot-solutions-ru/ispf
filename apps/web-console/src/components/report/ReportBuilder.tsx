@@ -1,6 +1,7 @@
-import { Button, Space } from "antd";
+import { validPage } from "./reportPage";
+import { Button, Checkbox, Space, Tag } from "antd";
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOptionalUserTimeZone } from "../../context/useUserTimeZone";
 import { enrichReportRunParameters } from "../../utils/report/reportRunParameters";
@@ -10,6 +11,7 @@ import {
   downloadReportExportByPath,
   downloadReportTemplate,
   fetchReport,
+  previewReport,
   runReportByPath,
   saveReportDefinition,
   saveTreeVariablesReportDefinition,
@@ -17,10 +19,15 @@ import {
 } from "../../api/reports";
 import type {
   ReportColumn,
+  ReportDraft,
   ReportExportFormat,
   SaveReportDefinitionPayload,
 } from "../../api/reports";
-import BffDataTable from "../operator/BffDataTable";
+import ReportDesigner from "./ReportDesigner";
+import ReportLayoutEditor from "./ReportLayoutEditor";
+import { readLayout, validRule } from "./reportLayout";
+import ReportArchive from "./ReportArchive";
+import ReportResults from "./ReportResults";
 import ReportExportControls from "./ReportExportControls";
 import PlatformSqlEditorShell from "../platform/PlatformSqlEditorShell";
 import { useDataSourceOptions } from "../platform/useDataSourceOptions";
@@ -29,6 +36,7 @@ import { usePersistentTab } from "../../hooks/usePersistentTab";
 import {
   buildDefaultParameters,
   defaultParameterValues,
+  reconcileParameters,
   inferTemplateFormat,
   isTreeVariablesReport,
   normalizeColumn,
@@ -52,8 +60,7 @@ function effectiveDataSourcePath(
   data?: { dataSourcePath?: string; legacyAppId?: string } | null,
   draftPath?: string
 ): string {
-  const fromDraft = draftPath?.trim();
-  if (fromDraft) return fromDraft;
+  if (draftPath !== undefined) return draftPath.trim();
   const fromReport = data?.dataSourcePath?.trim();
   if (fromReport) return fromReport;
   const legacy = data?.legacyAppId?.trim();
@@ -122,6 +129,7 @@ function ColumnsEditor({
               <td>
                 <input
                   className="mono"
+                  aria-label={t("columns.field") + " " + (index + 1)}
                   value={col.field}
                   onChange={(e) => {
                     const next = [...columns];
@@ -133,6 +141,7 @@ function ColumnsEditor({
               </td>
               <td>
                 <input
+                  aria-label={t("columns.label") + " " + (index + 1)}
                   value={col.label}
                   onChange={(e) => {
                     const next = [...columns];
@@ -143,9 +152,20 @@ function ColumnsEditor({
                 />
               </td>
               <td>
+                {([-1, 1] as const).map(offset => (
+                  <Button key={offset} size="small" disabled={!columns[index + offset]}
+                    aria-label={t(offset < 0 ? "design.up" : "design.down") + " " + (col.label || index + 1)}
+                    onClick={() => {
+                      const next = [...columns];
+                      next.splice(index, 1);
+                      next.splice(index + offset, 0, col);
+                      onChange(next);
+                    }}>{offset < 0 ? "↑" : "↓"}</Button>
+                ))}
                 <Button
                   size="small"
                   danger
+                  aria-label={t("common:action.delete") + " " + (col.field || index + 1)}
                   onClick={() => onChange(columns.filter((_, i) => i !== index))}
                 >
                   ×
@@ -161,17 +181,21 @@ function ColumnsEditor({
 
 function ParametersEditor({
   parameters,
+  values,
+  setValues,
   onChange,
 }: {
   parameters: string[];
-  onChange: (parameters: string[]) => void;
+  values: string[];
+  setValues: (values: string[]) => void;
+  onChange: (parameters: string[], removed?: number) => void;
 }) {
   const { t } = useTranslation("report");
   return (
-    <div className="report-builder-parameters">
+    <div className="report-builder-parameters full">
       <div className="report-builder-columns-head">
         <span>{t("parameters.title")}</span>
-        <Button size="small" onClick={() => onChange([...parameters, ""])}>
+        <Button size="small" onClick={() => { onChange([...parameters, ""]); setValues([...values, ""]); }}>
           {t("parameters.add")}
         </Button>
       </div>
@@ -181,6 +205,7 @@ function ParametersEditor({
           <li key={index}>
             <input
               className="mono"
+              aria-label={t("parameters.title") + " " + (index + 1)}
               value={name}
               onChange={(e) => {
                 const next = [...parameters];
@@ -189,10 +214,20 @@ function ParametersEditor({
               }}
               placeholder="status"
             />
+            <input
+              aria-label={t("defaultParams.label") + " " + (index + 1)}
+              placeholder={t("defaultParams.label")}
+              value={values[index] ?? ""}
+              onChange={e => setValues(values.map((value, i) => i === index ? e.target.value : value))}
+            />
             <Button
               size="small"
               danger
-              onClick={() => onChange(parameters.filter((_, i) => i !== index))}
+              aria-label={t("common:action.delete") + " " + (name || index + 1)}
+              onClick={() => {
+                onChange(parameters.filter((_, i) => i !== index), index);
+                setValues(values.filter((_, i) => i !== index));
+              }}
             >
               ×
             </Button>
@@ -203,7 +238,11 @@ function ParametersEditor({
   );
 }
 
-export default function ReportBuilder({
+export default function ReportBuilder(props: ReportBuilderProps) {
+  return <ReportWorkspace key={props.path} {...props} />;
+}
+
+function ReportWorkspace({
   path,
   onClose,
   onOpenProperties,
@@ -216,21 +255,26 @@ export default function ReportBuilder({
     "data",
     operatorMode ? OPERATOR_REPORT_TABS : REPORT_TABS
   );
-  const [mode, setMode] = useState<"view" | "edit">(operatorMode ? "view" : "view");
+  const [mode, setMode] = useState<"view" | "edit">("view");
   const [sqlDraft, setSqlDraft] = useState<SqlDraft | null>(null);
   const [treeDraft, setTreeDraft] = useState<TreeDraft | null>(null);
   const [editKind, setEditKind] = useState<ReportKind>("sql");
   const [parameters, setParameters] = useState<string[]>([]);
   const [columns, setColumns] = useState<ReportColumn[]>([]);
-  const [defaultParamValues, setDefaultParamValues] = useState<Record<string, string>>({});
+  const [layoutDraft, setLayoutDraft] = useState<string>();
+  const [originalDefaults, setOriginalDefaults] = useState<unknown[]>([]);
+  const [defaults, setDefaults] = useState<string[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [applied, setApplied] = useState<Record<string, string> | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [templateFormat, setTemplateFormat] = useState("xls");
   const [templateError, setTemplateError] = useState<string | null>(null);
+  const exportVersion = useRef(0);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [uploadPolicy, setUploadPolicy] = useState<{ path: string; strict: boolean } | null>(null);
+  const strictUpload = uploadPolicy?.path === path ? uploadPolicy.strict : undefined;
   const [templateBusy, setTemplateBusy] = useState(false);
-  const [previewRequested, setPreviewRequested] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const userTimeZone = useOptionalUserTimeZone();
 
   const reportQuery = useQuery({
@@ -238,27 +282,48 @@ export default function ReportBuilder({
     queryFn: () => fetchReport(path),
   });
 
-  const dataSourcesQuery = useDataSourceOptions();
+  const dataSourcesQuery = useDataSourceOptions(!operatorMode && mode === "edit" && editKind === "sql");
   const reportKind: ReportKind = isTreeVariablesReport(reportQuery.data?.reportType)
     ? "tree-variables"
     : "sql";
   const activeKind = mode === "edit" ? editKind : reportKind;
 
+  const saved = reportQuery.data;
+  const layout = layoutDraft ?? saved?.layout ?? "";
+  const savedNames = saved?.parameters ?? [];
+  const schema = JSON.stringify(savedNames);
+  const [runtimeSchema, setRuntimeSchema] = useState<string>();
+  const savedValues = defaultParameterValues(savedNames, saved?.defaultParameters);
+  const savedColumns = (saved?.columns ?? []).map(normalizeColumn);
+  const isDirty = applied !== null && (
+    layout !== (saved?.layout ?? "") || sqlDraft !== null || treeDraft !== null || editKind !== reportKind ||
+    JSON.stringify(columns) !== JSON.stringify(savedColumns) ||
+    JSON.stringify(parameters) !== JSON.stringify(savedNames) ||
+    JSON.stringify(defaults) !== JSON.stringify(savedNames.map(name => savedValues[name]))
+  );
+
+  function resetDefinition() {
+    setLayoutDraft(undefined);
+    setColumns(savedColumns);
+    setParameters(savedNames);
+    setOriginalDefaults(savedNames.map(name => saved?.defaultParameters?.[name]));
+    setDefaults(savedNames.map(name => savedValues[name]));
+    setEditKind(reportKind);
+    setSqlDraft(null);
+    setTreeDraft(null);
+    setFallback(false);
+    setSaveError(null);
+  }
+
   useEffect(() => {
-    if (!reportQuery.data) return;
-    const data = reportQuery.data;
-    setColumns((data.columns ?? []).map(normalizeColumn));
-    const paramNames = data.parameters ?? [];
-    setParameters(paramNames);
-    const defaults = defaultParameterValues(paramNames, data.defaultParameters);
-    setDefaultParamValues(defaults);
-    setParamValues(defaults);
-    setEditKind(isTreeVariablesReport(data.reportType) ? "tree-variables" : "sql");
-    setPreviewRequested(false);
-    // Reset the editor draft only when a different report is opened or a new fetch lands
-    // (dataUpdatedAt), not on every structurally-equal `data` identity change.
+    if (!saved || runtimeSchema === schema) return;
+    if (mode === "view" || applied === null) resetDefinition();
+    setParamValues(previous => reconcileParameters(previous, savedValues));
+    setApplied(previous => reconcileParameters(previous ?? {}, savedValues));
+    setRuntimeSchema(schema);
+    // Keep unsaved definition edits and distinguish typed inputs from the last run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportQuery.data?.path, reportQuery.dataUpdatedAt]);
+  }, [saved, schema, runtimeSchema, mode, applied]);
 
   const effectiveSql = useMemo(() => {
     const base = reportQuery.data;
@@ -284,70 +349,67 @@ export default function ReportBuilder({
     };
   }, [reportQuery.data, treeDraft]);
 
-  const canRunSql = Boolean(effectiveSql?.query?.trim() && effectiveSql?.dataSourcePath);
-  const canRunTree = Boolean(
-    effectiveTree?.devicePathPattern?.trim() && effectiveTree?.variableName?.trim()
-  );
-  const canRun = activeKind === "tree-variables" ? canRunTree : canRunSql;
-  const hasTemplate = Boolean(reportQuery.data?.hasTemplate);
+  // The by-path run and export endpoints always use the persisted definition.
+  const canRun = runtimeSchema === schema && applied !== null && Boolean(saved && (reportKind === "tree-variables"
+    ? saved.devicePathPattern?.trim() && saved.variableName?.trim()
+    : saved.query?.trim() && effectiveDataSourcePath(saved)));
+  const hasTemplate = Boolean(saved?.hasTemplate);
+  const paramsPending = applied !== null && JSON.stringify(paramValues) !== JSON.stringify(applied);
+  const runParameters = useMemo(() => enrichReportRunParameters(
+    Object.fromEntries(Object.entries(applied ?? {}).filter(([, value]) => value.trim())),
+    userTimeZone?.timeZone
+  ), [applied, userTimeZone?.timeZone]);
 
-  const runParameters = useMemo(() => {
-    const params: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(paramValues)) {
-      if (String(value).trim()) {
-        params[key] = value;
-      }
-    }
-    return enrichReportRunParameters(params, userTimeZone?.timeZone);
-  }, [paramValues, userTimeZone?.timeZone]);
-
-  const exportParams = Object.fromEntries(
-    Object.entries(paramValues).filter(([, value]) => String(value).trim())
-  );
-
-  const runEnabled =
-    canRun &&
-    activeTab === "data" &&
-    (mode === "view" || previewRequested);
-
+  const runEnabled = canRun && activeTab === "data" && mode === "view";
   const runQuery = useQuery({
-    queryKey: [
-      "report-run",
-      path,
-      runParameters,
-      activeKind,
-      effectiveSql?.query,
-      effectiveSql?.dataSourcePath,
-      effectiveTree?.devicePathPattern,
-      effectiveTree?.variableName,
-      previewRequested,
-    ],
+    queryKey: ["report-run", path, schema, runParameters, reportKind, saved?.query, saved?.dataSourcePath,
+      saved?.devicePathPattern, saved?.variableName, saved?.columns, saved?.layout, saved?.maxRows, saved?.defaultParameters],
     queryFn: () => runReportByPath(path, runParameters),
     enabled: runEnabled,
-    refetchInterval:
-      mode === "view" && canRun && activeTab === "data"
-        ? (activeKind === "tree-variables" ? effectiveTree : effectiveSql)?.refreshIntervalMs
-        : false,
+    retry: false,
+    staleTime: 0,
+    refetchInterval: mode === "view" && runEnabled && !paramsPending ? saved?.refreshIntervalMs : false,
   });
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!reportQuery.data) return;
+  function executeSaved() {
+    exportVersion.current++;
+    setExportError(null);
+    setActiveTab("data");
+    setFallback(false);
+    if (paramsPending) setApplied(paramValues);
+    else if (runEnabled) void runQuery.refetch();
+  }
+
+  function draftPayload(): ReportDraft {
+      if (!reportQuery.data) throw new Error(t("report:loading"));
+      const parsed = readLayout(layout);
+      const blocks = parsed?.base.ispfPageV1;
+      if (validPage(blocks) && blocks.some(b => b.kind === "details" && b.condition &&
+          !columns.some(col => col.field.trim() === b.field))) throw new Error(t("report:page.badField"));
+      const rule = parsed?.rule;
+      if (rule && !validRule(rule, columns)) throw new Error(t("report:design.invalid"));
+      const limits = editKind === "tree-variables" ? effectiveTree : effectiveSql;
+      if (!limits?.title.trim()) throw new Error(t("report:ui.titleRequired"));
+      if (!Number.isInteger(limits.maxRows) || limits.maxRows < 1 ||
+          !Number.isInteger(limits.refreshIntervalMs) || limits.refreshIntervalMs < 1) {
+        throw new Error(t("report:ui.limits"));
+      }
       if (editKind === "tree-variables") {
-        const columnError = validateColumns(columns);
+        const columnError = validateColumns(columns.map(normalizeColumn));
         if (columnError) throw new Error(validationErrorMessage(columnError, t));
         const devicePathPattern = (treeDraft?.devicePathPattern ?? reportQuery.data.devicePathPattern ?? "").trim();
         const variableName = (treeDraft?.variableName ?? reportQuery.data.variableName ?? "").trim();
         if (!devicePathPattern) throw new Error(t("report:error.devicePathPattern"));
         if (!variableName) throw new Error(t("report:error.variableName"));
-        return saveTreeVariablesReportDefinition(path, {
+        return { tree: {
           title: treeDraft?.title ?? reportQuery.data.title,
           devicePathPattern,
           variableName,
-          columns,
+          layout: layoutDraft,
+          columns: columns.map(normalizeColumn),
           maxRows: treeDraft?.maxRows ?? reportQuery.data.maxRows,
           refreshIntervalMs: treeDraft?.refreshIntervalMs ?? reportQuery.data.refreshIntervalMs,
-        });
+        } };
       }
 
       const dataSourcePath = effectiveDataSourcePath(reportQuery.data, sqlDraft?.dataSourcePath);
@@ -358,43 +420,85 @@ export default function ReportBuilder({
       if (!query) {
         throw new Error(t("report:error.sqlQuery"));
       }
-      const paramNames = parameters.map((p) => p.trim()).filter(Boolean);
+      const paramNames = parameters.map((p) => p.trim());
       const paramError = validateParameters(paramNames);
       if (paramError) throw new Error(validationErrorMessage(paramError, t));
-      const columnError = validateColumns(columns);
+      const columnError = validateColumns(columns.map(normalizeColumn));
       if (columnError) throw new Error(validationErrorMessage(columnError, t));
 
       const payload: SaveReportDefinitionPayload = {
         title: sqlDraft?.title ?? reportQuery.data.title,
         dataSourcePath,
         query,
+        layout: layoutDraft,
         parameters: paramNames,
         columns: columns.map(normalizeColumn),
-        defaultParameters: buildDefaultParameters(paramNames, defaultParamValues),
+        defaultParameters: buildDefaultParameters(paramNames,
+          Object.fromEntries(paramNames.map((name, i) => [name, defaults[i]])),
+          Object.fromEntries(paramNames.map((name, i) => [name, originalDefaults[i]]))),
         maxRows: sqlDraft?.maxRows ?? reportQuery.data.maxRows,
         refreshIntervalMs: sqlDraft?.refreshIntervalMs ?? reportQuery.data.refreshIntervalMs,
       };
-      return saveReportDefinition(path, payload);
+      return { sql: payload };
+  }
+
+  const previewTarget = useRef<HTMLDivElement>(null);
+  const preview = useMutation({
+    mutationFn: async () => {
+      const draft = draftPayload();
+      const values = "sql" in draft ? draft.sql.defaultParameters ?? {} : {};
+      return previewReport(path, draft, enrichReportRunParameters(values, userTimeZone?.timeZone));
     },
-    onSuccess: async () => {
+  });
+  useEffect(() => {
+    if (preview.data || preview.error) previewTarget.current?.scrollIntoView({ block: "nearest" });
+  }, [preview.data, preview.error]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const draft = draftPayload();
+      return "sql" in draft ? saveReportDefinition(path, draft.sql) : saveTreeVariablesReportDefinition(path, draft.tree);
+    },
+    onSuccess: (definition) => {
+      if (!definition) return;
       setSaveError(null);
+      exportVersion.current++;
+      setExportError(null);
+      preview.reset();
+      const names = definition.parameters ?? [];
+      const values = defaultParameterValues(names, definition.defaultParameters);
+      setParameters(names);
+      setOriginalDefaults(names.map(name => definition.defaultParameters?.[name]));
+      setLayoutDraft(undefined);
+      setColumns((definition.columns ?? []).map(normalizeColumn));
+      setDefaults(names.map(name => values[name]));
+      setEditKind(isTreeVariablesReport(definition.reportType) ? "tree-variables" : "sql");
       setSqlDraft(null);
       setTreeDraft(null);
-      setPreviewRequested(false);
-      await queryClient.invalidateQueries({ queryKey: ["report", path] });
-      await queryClient.invalidateQueries({ queryKey: ["report-run", path] });
+      setParamValues(values);
+      setApplied(values);
+      setRuntimeSchema(JSON.stringify(names));
+      setFallback(false);
+      queryClient.setQueryData(["report", path], definition);
+      void queryClient.invalidateQueries({ queryKey: ["report-run", path], refetchType: "none" });
       setMode("view");
     },
     onError: (error: Error) => setSaveError(error.message),
   });
 
   async function handleExport(format: ReportExportFormat) {
+    exportVersion.current++;
     setExportError(null);
+    setFallback(false);
+    const version = exportVersion.current;
     setExportBusy(true);
     try {
-      await downloadReportExportByPath(path, format, exportParams);
+      const exportParams = Object.fromEntries(Object.entries(runParameters).map(([name, value]) => [name, String(value)]));
+      await downloadReportExportByPath(path, format, exportParams, () => {
+        if (version === exportVersion.current) setFallback(true);
+      });
     } catch (error) {
-      setExportError((error as Error).message);
+      if (version === exportVersion.current) setExportError((error as Error).message);
     } finally {
       setExportBusy(false);
     }
@@ -403,10 +507,16 @@ export default function ReportBuilder({
   async function handleTemplateUpload(file: File) {
     setTemplateBusy(true);
     setTemplateError(null);
-    const inferredFormat = inferTemplateFormat(file.name, templateFormat);
-    setTemplateFormat(inferredFormat);
+    const inferredFormat = inferTemplateFormat(file.name, "");
+    if (inferredFormat !== "xlsx" && inferredFormat !== "xls") {
+      setTemplateBusy(false);
+      setTemplateError(t("report:ui.excelOnly"));
+      return;
+    }
     try {
-      await uploadReportTemplate(path, inferredFormat, file);
+      const updated = await uploadReportTemplate(path, inferredFormat, file, strictUpload);
+      queryClient.setQueryData(["report", path], updated);
+      setUploadPolicy(null);
       await queryClient.invalidateQueries({ queryKey: ["report", path] });
     } catch (error) {
       setTemplateError((error as Error).message);
@@ -416,10 +526,12 @@ export default function ReportBuilder({
   }
 
   async function handleTemplateDelete() {
+    if (!window.confirm(t("report:ui.removeTemplate"))) return;
     setTemplateBusy(true);
     setTemplateError(null);
     try {
       await deleteReportTemplate(path);
+      setUploadPolicy(null);
       await queryClient.invalidateQueries({ queryKey: ["report", path] });
     } catch (error) {
       setTemplateError((error as Error).message);
@@ -428,49 +540,55 @@ export default function ReportBuilder({
     }
   }
 
-  const title =
-    (activeKind === "tree-variables" ? effectiveTree?.title : effectiveSql?.title) ??
-    reportQuery.data?.title ??
-    path.split(".").pop() ??
-    path;
-  const isDirty = sqlDraft != null || treeDraft != null;
+  const title = (mode === "edit" ? (activeKind === "tree-variables" ? effectiveTree : effectiveSql)?.title : saved?.title)
+    ?? path.split(".").pop() ?? path;
 
-  const tableLabels = useMemo(() => {
-    const labels: Record<string, string> = {};
-    for (const col of runQuery.data?.columns ?? []) {
-      labels[col.field] = col.label;
-    }
-    return labels;
-  }, [runQuery.data?.columns]);
-
+  const busy = saveMutation.isPending || preview.isPending;
   const toolbar = (
     <Space wrap>
       {!operatorMode && (
         <Button
+          disabled={!saved || busy}
           type={mode === "edit" ? "primary" : "default"}
           onClick={() => {
             setMode(mode === "edit" ? "view" : "edit");
-            setPreviewRequested(false);
+            setActiveTab("data");
+            preview.reset();
+            exportVersion.current++;
+            setExportError(null);
+            setFallback(false);
           }}
         >
           {mode === "edit" ? t("report:mode.view") : t("report:mode.edit")}
         </Button>
       )}
-      <Button
-        onClick={() => {
-          setPreviewRequested(true);
-          void runQuery.refetch();
+      {mode === "edit" && activeTab === "data" && <ReportDesigner
+        title={title} columns={columns} layout={layout} preview={preview.data} disabled={busy || !saved}
+        onApply={value => {
+          preview.reset();
+          setSaveError(null);
+          setLayoutDraft(value);
         }}
-        disabled={!canRun}
-        loading={runQuery.isFetching}
-      >
-        {runQuery.isFetching ? t("report:running") : t("report:run")}
-      </Button>
-      <ReportExportControls
-        disabled={!canRun}
-        busy={exportBusy}
-        onExport={handleExport}
-      />
+      />}
+      {mode === "edit" ? (
+        <Button type="primary" loading={preview.isPending} disabled={busy || activeTab !== "data"}
+          onClick={() => { setSaveError(null); preview.mutate(); }}>
+          {t("report:ui.preview")}
+        </Button>
+      ) : (
+        <>
+          <Button type="primary" onClick={executeSaved} disabled={!canRun} loading={runQuery.isFetching}
+            aria-label={runQuery.isFetching ? t("report:running") : t("report:run")}
+            aria-busy={runQuery.isFetching}>
+            {runQuery.isFetching ? t("report:running") : t("report:run")}
+          </Button>
+          {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
+          <ReportExportControls disabled={!canRun || paramsPending || runQuery.isFetching || runQuery.isError}
+            busy={exportBusy} onExport={handleExport} />
+          <ReportArchive key={path} path={path} parameters={runParameters}
+            canCreate={canRun && !paramsPending && !runQuery.isFetching && !runQuery.isError} />
+        </>
+      )}
     </Space>
   );
 
@@ -484,15 +602,18 @@ export default function ReportBuilder({
           ? t("report:kind.treeVariables")
           : t("report:subtitle.sql")
       }
-      onClose={onClose}
+      className="report-workspace"
+      onClose={onClose && (() => { if (!isDirty || window.confirm(t("report:ui.discard"))) onClose(); })}
       onOpenProperties={onOpenProperties}
       toolbar={toolbar}
     >
-      {!canRun && !reportQuery.isLoading && (
+      {isDirty && <div role="status" className="banner warning report-builder-banner">{t("report:ui.unsaved")}</div>}
+      {fallback && <div role="alert" className="banner warning">{t("report:ui.fallback")}</div>}
+      {applied !== null && !canRun && saved && mode === "view" && (
         <div className="banner warning report-builder-banner">
           {activeKind === "tree-variables"
             ? t("report:hint.treeVariables")
-            : !effectiveSql?.dataSourcePath
+            : !effectiveDataSourcePath(saved)
               ? t("report:hint.dataSource")
               : t("report:hint.sqlQuery")}
         </div>
@@ -519,7 +640,7 @@ export default function ReportBuilder({
         <div className="banner error report-builder-banner">{exportError}</div>
       )}
 
-      {!hasTemplate && canRun && activeTab === "data" && (
+      {activeTab === "template" && !operatorMode && (
         <div className="banner report-builder-banner">
           {t("report:template.xlsFallback")}
         </div>
@@ -539,21 +660,19 @@ export default function ReportBuilder({
           <p className="hint">
             {t("report:template.bandHint")}
           </p>
-          <label>
-            {t("report:template.formatLabel")}
-            <select value={templateFormat} onChange={(e) => setTemplateFormat(e.target.value)}>
-              <option value="xls">{t("report:format.xls")}</option>
-              <option value="xlsx">{t("report:format.xlsx")}</option>
-              <option value="docx">{t("report:format.docx")}</option>
-              <option value="html">{t("report:format.html")}</option>
-            </select>
-          </label>
+          <p className="hint">{t("report:ui.excelOnly")}</p>
+          {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
+          <Checkbox checked={strictUpload ?? saved?.strictTemplate ?? false} disabled={templateBusy || !saved}
+            onChange={event => setUploadPolicy({ path, strict: event.target.checked })}>
+            {t("report:template.strictUpload")}
+          </Checkbox>
+          <p className="hint">{t("report:template.strictHint")}</p>
           <label className="full">
             {t("report:template.fileLabel")}
             <input
               type="file"
-              accept=".xlsx,.xls,.docx,.doc,.html,.htm"
-              disabled={templateBusy}
+              accept=".xlsx,.xls"
+              disabled={templateBusy || !saved}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void handleTemplateUpload(file);
@@ -566,12 +685,23 @@ export default function ReportBuilder({
               <Space wrap>
                 <Button
                   disabled={templateBusy}
-                  onClick={() => void downloadReportTemplate(path)}
+                  onClick={async () => {
+                    setTemplateBusy(true);
+                    setTemplateError(null);
+                    try {
+                      await downloadReportTemplate(path);
+                    } catch (error) {
+                      setTemplateError((error as Error).message);
+                    } finally {
+                      setTemplateBusy(false);
+                    }
+                  }}
                 >
                   {t("report:template.download")}
                 </Button>
                 <Button
                   disabled={templateBusy}
+                  danger
                   onClick={() => void handleTemplateDelete()}
                 >
                   {t("report:template.delete")}
@@ -584,7 +714,9 @@ export default function ReportBuilder({
       )}
 
       {activeTab === "data" && mode === "edit" && !operatorMode && (
-        <div className="report-editor-form section-body form-grid">
+        <fieldset className="report-editor-form section-body form-grid" disabled={busy}
+          onChange={() => { preview.reset(); setSaveError(null); }}>
+          <p className="hint full">{t("report:ui.previewHint")}</p>
           <label className="full report-builder-kind">
             {t("report:kind.label")}
             <select
@@ -615,7 +747,7 @@ export default function ReportBuilder({
           {editKind === "sql" ? (
             <>
               <label>
-                Data source *
+                {t("report:ui.source")} *
                 <select
                   value={sqlDraft?.dataSourcePath ?? effectiveDataSourcePath(reportQuery.data) ?? ""}
                   onChange={(e) =>
@@ -626,6 +758,8 @@ export default function ReportBuilder({
                   }
                 >
                   <option value="">{t("platform:sqlBinding.selectPlaceholder")}</option>
+                  {effectiveSql?.dataSourcePath && !dataSourcesQuery.data?.some(item => item.path === effectiveSql.dataSourcePath) &&
+                    <option value={effectiveSql.dataSourcePath}>{effectiveSql.dataSourcePath}</option>}
                   {(dataSourcesQuery.data ?? []).map((source) => (
                     <option key={source.path} value={source.path}>
                       {source.displayName} ({source.path})
@@ -633,8 +767,10 @@ export default function ReportBuilder({
                   ))}
                 </select>
               </label>
+              {dataSourcesQuery.isError && <p className="full error" role="alert">{dataSourcesQuery.error.message}
+                <Button onClick={() => void dataSourcesQuery.refetch()}>{t("common:action.refresh")}</Button></p>}
               <p className="hint full">
-                {t("report:sql.hint")}
+                {t("report:ui.sqlHint")}
               </p>
               <label className="full report-builder-sql">
                 SQL (SELECT / WITH)
@@ -644,47 +780,17 @@ export default function ReportBuilder({
                   onChange={(e) => setSqlDraft((prev) => ({ ...prev, query: e.target.value }))}
                 />
               </label>
-              <ParametersEditor
-                parameters={parameters}
-                onChange={(next) => {
-                  setParameters(next);
-                  const names = next.map((p) => p.trim()).filter(Boolean);
-                  setDefaultParamValues((prev) => {
-                    const merged: Record<string, string> = {};
-                    for (const name of names) {
-                      merged[name] = prev[name] ?? "";
-                    }
-                    return merged;
-                  });
-                }}
-              />
-              <div className="report-builder-default-params full">
-                <span className="field-caption">{t("report:defaultParams.label")}</span>
-                {parameters.filter((p) => p.trim()).length === 0 && (
-                  <p className="hint">{t("report:defaultParams.empty")}</p>
-                )}
-                <div className="report-params">
-                  {parameters
-                    .map((p) => p.trim())
-                    .filter(Boolean)
-                    .map((name) => (
-                      <label key={name}>
-                        {name}
-                        <input
-                          value={defaultParamValues[name] ?? ""}
-                          onChange={(e) =>
-                            setDefaultParamValues((prev) => ({ ...prev, [name]: e.target.value }))
-                          }
-                        />
-                      </label>
-                    ))}
-                </div>
-              </div>
+              <ParametersEditor parameters={parameters} onChange={(next, removed) => {
+                preview.reset();
+                setSaveError(null);
+                setParameters(next);
+                if (removed !== undefined) setOriginalDefaults(old => old.filter((_, i) => i !== removed));
+              }} values={defaults} setValues={setDefaults} />
             </>
           ) : (
             <>
               <label className="full">
-                devicePathPattern *
+                {t("report:ui.pattern")} *
                 <input
                   className="mono"
                   value={treeDraft?.devicePathPattern ?? reportQuery.data?.devicePathPattern ?? ""}
@@ -695,7 +801,7 @@ export default function ReportBuilder({
                 />
               </label>
               <label>
-                variableName *
+                {t("report:ui.variable")} *
                 <input
                   className="mono"
                   value={treeDraft?.variableName ?? reportQuery.data?.variableName ?? ""}
@@ -711,12 +817,17 @@ export default function ReportBuilder({
             </>
           )}
 
-          <ColumnsEditor columns={columns} onChange={setColumns} />
+          <ReportLayoutEditor columns={columns} layout={layout} onChange={value => {
+            preview.reset();
+            setSaveError(null);
+            setLayoutDraft(value);
+          }} />
+          <ColumnsEditor columns={columns} onChange={next => { preview.reset(); setSaveError(null); setColumns(next); }} />
 
           <label>
-            maxRows
+            {t("report:ui.rows")}
             <input
-              type="number"
+              type="number" min={1}
               value={
                 editKind === "tree-variables"
                   ? (treeDraft?.maxRows ?? reportQuery.data?.maxRows ?? 1000)
@@ -733,9 +844,9 @@ export default function ReportBuilder({
             />
           </label>
           <label>
-            refreshIntervalMs
+            {t("report:ui.interval")}
             <input
-              type="number"
+              type="number" min={1}
               value={
                 editKind === "tree-variables"
                   ? (treeDraft?.refreshIntervalMs ?? reportQuery.data?.refreshIntervalMs ?? 30000)
@@ -754,94 +865,52 @@ export default function ReportBuilder({
 
           <div className="form-actions full">
             <Space wrap>
-              {mode === "edit" && (
-                <Button
-                  disabled={!canRun}
-                  onClick={() => setPreviewRequested(true)}
-                >
-                  {t("report:preview.saved")}
-                </Button>
-              )}
-              <Button
-                type="primary"
-                loading={saveMutation.isPending}
-                onClick={() => saveMutation.mutate()}
-              >
-                {t("common:action.save")}
-              </Button>
-              {isDirty && (
-                <Button
-                  onClick={() => {
-                    setSqlDraft(null);
-                    setTreeDraft(null);
-                    setPreviewRequested(false);
-                    if (reportQuery.data) {
-                      setColumns((reportQuery.data.columns ?? []).map(normalizeColumn));
-                      setParameters(reportQuery.data.parameters ?? []);
-                      setDefaultParamValues(
-                        defaultParameterValues(
-                          reportQuery.data.parameters ?? [],
-                          reportQuery.data.defaultParameters
-                        )
-                      );
-                      setEditKind(
-                        isTreeVariablesReport(reportQuery.data.reportType) ? "tree-variables" : "sql"
-                      );
-                    }
-                  }}
-                >
-                  {t("common:action.cancel")}
-                </Button>
-              )}
+              <Button type="primary" disabled={busy} loading={saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}>{t("common:action.save")}</Button>
+              {isDirty && <Button disabled={busy} onClick={() => { resetDefinition(); preview.reset(); }}>
+                {t("common:action.cancel")}
+              </Button>}
             </Space>
           </div>
-          {saveError && <div className="banner error full">{saveError}</div>}
-          {saveMutation.isSuccess && <div className="banner success full">{t("common:action.saved")}</div>}
-        </div>
+          {saveError && <div role="alert" className="banner error full">{saveError}</div>}
+        </fieldset>
       )}
 
-      {activeTab === "data" &&
-        activeKind === "sql" &&
-        (reportQuery.data?.parameters ?? []).length > 0 && (
-          <div className="report-params section-body">
-            {(reportQuery.data?.parameters ?? []).map((name) => (
-              <label key={name}>
-                {name}
-                <input
-                  value={paramValues[name] ?? ""}
-                  onChange={(e) => setParamValues((prev) => ({ ...prev, [name]: e.target.value }))}
-                />
-              </label>
-            ))}
-          </div>
-        )}
+      {activeTab === "data" && mode === "view" && reportKind === "sql" && savedNames.length > 0 && (
+        <form className="report-params section-body" onSubmit={event => {
+          event.preventDefault();
+          if (canRun && !runQuery.isFetching) executeSaved();
+        }}>
+          {savedNames.map(name => (
+            <label key={name}>{name}
+              <input value={paramValues[name] ?? ""} onChange={event => {
+                setParamValues({ ...paramValues, [name]: event.target.value });
+                exportVersion.current++;
+                setExportError(null);
+                setFallback(false);
+              }} />
+            </label>
+          ))}
+          <Button onClick={() => {
+            exportVersion.current++;
+            setParamValues(savedValues);
+            setExportError(null);
+            setFallback(false);
+          }}>{t("report:ui.reset")}</Button>
+          {paramsPending && <p role="status" className="hint">{t("report:ui.apply")}</p>}
+        </form>
+      )}
 
       {activeTab === "data" && (
-        <div className="section-body report-builder-results">
+        <div ref={previewTarget} className="section-body report-builder-results">
+          {mode === "edit" && preview.isError && <div role="alert" className="banner error">{preview.error.message}</div>}
           {reportQuery.isLoading && <p className="hint">{t("report:loading")}</p>}
-          {reportQuery.error && (
-            <div className="banner error">{(reportQuery.error as Error).message}</div>
-          )}
-          {mode === "edit" && !previewRequested && !runQuery.data && (
-            <p className="hint">
-              {t("report:editModeHint")}
-            </p>
-          )}
-          {runQuery.error && <div className="banner error">{(runQuery.error as Error).message}</div>}
-          {runQuery.data && (
-            <>
-              {runQuery.data.truncated && (
-                <div className="banner warning">
-                  {t("report:truncatedRows", { count: runQuery.data.rowCount })}
-                </div>
-              )}
-              <BffDataTable
-                rows={runQuery.data.rows}
-                labels={tableLabels}
-                emptyMessage={t("report:emptyRows")}
-              />
-            </>
-          )}
+          {reportQuery.error && <div role="alert" className="banner error">{reportQuery.error.message}
+            <Button onClick={() => void reportQuery.refetch()}>{t("common:action.refresh")}</Button>
+          </div>}
+          {mode === "view" && runQuery.error && <div role="alert" className="banner error">{runQuery.error.message}</div>}
+          {mode === "edit" && preview.data && <ReportResults result={preview.data} draft />}
+          {mode === "view" && canRun && runQuery.data && !runQuery.isError && !paramsPending && <ReportResults result={runQuery.data} receivedAt={runQuery.dataUpdatedAt} />}
         </div>
       )}
     </PlatformSqlEditorShell>

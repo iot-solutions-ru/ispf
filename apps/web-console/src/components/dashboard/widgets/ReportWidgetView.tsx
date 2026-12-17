@@ -67,7 +67,7 @@ export default function ReportWidgetView({
   refreshIntervalMs,
   editable = false,
 }: ReportWidgetViewProps) {
-  const { t } = useTranslation(["widgets", "common"]);
+  const { t } = useTranslation(["widgets", "common", "report"]);
   const {
     params: sessionParams,
     setParams,
@@ -77,6 +77,7 @@ export default function ReportWidgetView({
   } = useDashboardContext();
   const userTimeZone = useOptionalUserTimeZone();
   const styles = useWidgetStyles(widget.stylesJson);
+  const [exportMessage, setExportMessage] = useState<{ text: string; warning: boolean } | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
 
   const statusDotColumns = useMemo(
@@ -260,9 +261,12 @@ export default function ReportWidgetView({
     const params = Object.fromEntries(
       Object.entries(runParameters).map(([key, value]) => [key, String(value)])
     );
+    setExportMessage(null);
     setExportBusy(true);
     try {
-      await downloadReportExportByPath(widget.reportPath, format, params);
+      await downloadReportExportByPath(widget.reportPath, format, params, () => setExportMessage({ text: t("report:ui.fallback"), warning: true }));
+    } catch (error) {
+      setExportMessage({ text: (error as Error).message, warning: false });
     } finally {
       setExportBusy(false);
     }
@@ -290,6 +294,8 @@ export default function ReportWidgetView({
           <p className="hint">{t("view.reportPreview")}</p>
         )}
         {runQuery.isLoading && <p className="hint">{t("common:action.loading")}</p>}
+        {exportMessage && <p className={exportMessage.warning ? "banner warning" : "hint error"}
+          role={exportMessage.warning ? "status" : "alert"}>{exportMessage.text}</p>}
         {runQuery.error && <p className="hint error">{(runQuery.error as Error).message}</p>}
         {runQuery.data && (
           <>

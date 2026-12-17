@@ -45,7 +45,7 @@ class ReportServiceMissingDataSourceTest {
         tree.register(report);
         when(objectManager.require(REPORT)).thenReturn(report);
         when(objectManager.tree()).thenReturn(tree);
-        when(templateStore.exists(REPORT)).thenReturn(false);
+        when(templateStore.strictMode(REPORT)).thenReturn(java.util.Optional.empty());
         when(tenantLocalDataAccessGuard.requireAllowedDataSourceLookupPath(any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         service = new ReportService(

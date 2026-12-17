@@ -5,7 +5,6 @@ import com.ispf.core.model.FieldDefinition;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
-import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.security.acl.VariableAclRequestContext;
@@ -18,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -39,7 +39,15 @@ public class TreeVariablesReportRows {
         this.variableMemberAccessService = variableMemberAccessService;
     }
 
-    public List<Map<String, Object>> collect(String devicePathPattern, String variableName) {
+    record Page(List<Map<String, Object>> rows, boolean truncated) {}
+
+    Page collect(String devicePathPattern, String variableName, int maxRows) {
+        return collect(devicePathPattern, variableName, maxRows, ignored -> {});
+    }
+
+    Page collect(String devicePathPattern, String variableName, int maxRows,
+                 java.util.function.Consumer<String> source) {
+        if (maxRows < 1) throw new IllegalArgumentException("Positive row limit required");
         if (devicePathPattern == null || devicePathPattern.isBlank()) {
             throw new IllegalArgumentException("Report devicePathPattern is required for tree-variables reports");
         }
@@ -47,29 +55,25 @@ public class TreeVariablesReportRows {
             throw new IllegalArgumentException("Report variableName is required for tree-variables reports");
         }
 
-        Authentication memberAuthentication = null;
-        if (VariableAclRequestContext.isMemberEnforced()) {
-            memberAuthentication = VariableAclRequestContext.requireAuthentication();
-        }
-
+        Authentication memberAuthentication = VariableAclRequestContext.isMemberEnforced()
+                ? VariableAclRequestContext.requireAuthentication() : null;
+        Predicate<String> matches = pathMatcher(devicePathPattern);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (PlatformObject node : objectManager.tree().all()) {
-            if (node.type() != ObjectType.DEVICE) {
-                continue;
-            }
-            if (!matchesDevicePathPattern(node.path(), devicePathPattern)) {
-                continue;
-            }
+        objectManager.tree().visitVisibleWhile(node -> {
+            if (node.type() != ObjectType.DEVICE || !matches.test(node.path())) return true;
             if (memberAuthentication != null
                     && !variableMemberAccessService.canRead(node.path(), variableName, memberAuthentication)) {
-                continue;
+                return true;
             }
-            Optional<DataRecord> record = node.getVariable(variableName).flatMap(Variable::value);
-            if (record.isPresent()) {
-                flattenVariableToRows(node.path(), record.get(), rows);
-            }
-        }
-        return rows;
+            int before = rows.size();
+            node.getVariable(variableName).flatMap(Variable::value).ifPresent(record ->
+                    flattenVariableToRows(node.path(), record, rows, maxRows));
+            if (rows.size() > before && before < maxRows) source.accept(node.path());
+            return rows.size() <= maxRows;
+        });
+        boolean truncated = rows.size() > maxRows;
+        if (truncated) rows.removeLast();
+        return new Page(rows, truncated);
     }
 
     /** Exact path, path prefix, or glob with {@code *}. */
@@ -80,28 +84,35 @@ public class TreeVariablesReportRows {
         if (!ObjectTreeTenantContext.isCanonicalVisible(path)) {
             return false;
         }
+        return pathMatcher(pattern).test(path);
+    }
+
+    private static Predicate<String> pathMatcher(String pattern) {
         String canonicalPattern = ObjectTreeTenantContext.canonicalizePattern(pattern);
         if (canonicalPattern.indexOf('/') >= 0
                 || canonicalPattern.indexOf('\\') >= 0
                 || canonicalPattern.indexOf('\0') >= 0) {
-            return false;
+            return ignored -> false;
         }
         for (String segment : canonicalPattern.split("\\.", -1)) {
             if (".".equals(segment) || "..".equals(segment)) {
-                return false;
+                return ignored -> false;
             }
         }
         if (canonicalPattern.contains("*")) {
             String regex = "^" + canonicalPattern.replace(".", "\\.").replace("*", ".*") + "$";
-            return Pattern.compile(regex).matcher(path).matches();
+            // The predicate is local to one synchronous traversal.
+            var matcher = Pattern.compile(regex).matcher("");
+            return path -> matcher.reset(path).matches();
         }
-        return path.equals(canonicalPattern) || path.startsWith(canonicalPattern);
+        return path -> path.startsWith(canonicalPattern);
     }
 
     private static void flattenVariableToRows(
             String devicePath,
             DataRecord record,
-            List<Map<String, Object>> rows
+            List<Map<String, Object>> rows,
+            int maxRows
     ) {
         Optional<String> listField = record.schema().fields().stream()
                 .filter(field -> field.type() == FieldType.RECORD_LIST)
@@ -113,6 +124,7 @@ public class TreeVariablesReportRows {
                 for (Object rowObject : tableRows) {
                     if (rowObject instanceof Map<?, ?> row) {
                         rows.add(treeVariableRow(devicePath, row));
+                        if (rows.size() > maxRows) return;
                     }
                 }
                 return;
@@ -120,6 +132,7 @@ public class TreeVariablesReportRows {
         }
         for (Map<String, Object> row : record.rows()) {
             rows.add(treeVariableRow(devicePath, row));
+            if (rows.size() > maxRows) return;
         }
     }
 

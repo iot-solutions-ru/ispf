@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDefaultParameters,
+  reconcileParameters,
   parseColumnsJson,
   parseParametersText,
   validateColumns,
@@ -34,9 +35,21 @@ describe("reportBuilderUtils", () => {
     expect(validateColumns([{ field: "", label: "X" }])).toBe("error.columnFieldRequired");
   });
 
+  it("preserves identifiers, unsafe integers and unchanged string defaults", () => {
+    const values = { id: "001", large: "9007199254740993", flag: "true", code: "42" };
+    expect(buildDefaultParameters(Object.keys(values), values, { flag: "true", code: "42" })).toEqual(values);
+  });
+
   it("builds default parameters with coercion", () => {
     expect(
       buildDefaultParameters(["n", "flag", "name"], { n: "42", flag: "true", name: "demo" })
     ).toEqual({ n: 42, flag: true, name: "demo" });
   });
+});
+
+it("keeps typed and applied values separate when the parameter list changes", () => {
+  const defaults = { region: "east", status: "new" };
+  expect(reconcileParameters({ status: "", removed: "old" }, defaults)).toEqual({ region: "east", status: "" });
+  expect(reconcileParameters({ status: "ok", removed: "old" }, defaults)).toEqual({ region: "east", status: "ok" });
+  expect(reconcileParameters({ status: "ok" }, {})).toEqual({});
 });
