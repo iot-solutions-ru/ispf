@@ -1,5 +1,6 @@
+import AdminSection from "../ui/AdminSection";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, Button, Popconfirm, Space, Typography } from "antd";
+import { Alert, Button, Popconfirm, Space } from "antd";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { exportPlatformBackup, importPlatformBackup } from "../../api/platformBackup";
@@ -87,11 +88,11 @@ export default function PlatformBackupPanel() {
   });
 
   return (
-    <section className="panel-card platform-backup-panel">
-      <Typography.Title level={5} style={{ marginTop: 0 }}>
-        {t("backup.title")}
-      </Typography.Title>
-      <Typography.Paragraph type="secondary">{t("backup.subtitle")}</Typography.Paragraph>
+    <AdminSection
+      className="platform-backup-panel"
+      title={t("backup.title")}
+      description={t("backup.subtitle")}
+    >
       {feedback && <Alert type="success" showIcon title={feedback} style={{ marginBottom: 12 }} />}
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
       <div role="status">{fileName}</div>
@@ -126,6 +127,6 @@ export default function PlatformBackupPanel() {
           </Popconfirm>
         )}
       </Space>
-    </section>
+    </AdminSection>
   );
 }

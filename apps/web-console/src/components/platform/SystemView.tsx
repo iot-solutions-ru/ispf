@@ -107,7 +107,7 @@ export default function SystemView() {
         </select>
       </nav>
       <div ref={content} className="system-content">
-        {["metrics", "cluster", "settings", "changeSets"].includes(tab) && (
+        {["metrics", "cluster", "settings"].includes(tab) && (
           <h2>{t(`tab.${tab}`)}</h2>
         )}
         {tab === "metrics" && <SystemMetricsView embedded />}
