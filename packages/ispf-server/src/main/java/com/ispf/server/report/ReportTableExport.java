@@ -112,6 +112,9 @@ final class ReportTableExport {
                     var cell = row.createCell(columnIndex);
                     if (value instanceof Boolean flag) {
                         cell.setCellValue(flag);
+                    } else if (value instanceof Float decimal && Float.isFinite(decimal)) {
+                        // Widen the round-trippable decimal representation, not the binary fraction.
+                        cell.setCellValue(Double.parseDouble(decimal.toString()));
                     } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
                             && new java.math.BigDecimal(number.toString()).precision() <= 15
                             && java.math.BigDecimal.valueOf(number.doubleValue())
