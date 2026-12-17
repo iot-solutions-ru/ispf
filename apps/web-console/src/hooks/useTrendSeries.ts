@@ -1,3 +1,4 @@
+import { historyPoints } from "../utils/analytics/historyPoints";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchVariableHistory, fetchVariableHistoryAggregate } from "../api";
@@ -190,9 +191,7 @@ export function useTrendSeries(
     if (!liveSamples?.length) {
       return;
     }
-    let seeded = liveSamples
-      .filter((sample) => sample.value != null && Number.isFinite(sample.value))
-      .map((sample) => sampleToPoint(sample.ts, sample.value as number));
+    let seeded = historyPoints(liveSamples, (ts) => new Date(ts).toLocaleTimeString());
     if (effectiveMode === "coalesce") {
       seeded = coalesceTrendPoints(seeded, coalesceMs);
     }
@@ -235,7 +234,7 @@ export function useTrendSeries(
         return appendCoalescedTrendPoint(prev, next, coalesceMs, maxPoints);
       }
       const last = prev[prev.length - 1];
-      if (last && now - last.t < Math.max(400, refreshIntervalMs / 2)) {
+      if (last && (last.value == null) === (next.value == null) && now - last.t < Math.max(400, refreshIntervalMs / 2)) {
         return prev;
       }
       const merged = [...prev, next];

@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,7 +109,10 @@ public class HistorianRangeCatchUpService {
         return Math.max(0L, System.currentTimeMillis() - from);
     }
 
-    /** On-disk WAL size in bytes (gauge). */
+    public long evictedRows() { return wal.evictedRows(); }
+
+    public long malformedRowsLastRead() { return wal.malformedRowsLastRead(); }
+
     public long walBytes() {
         return walBytes;
     }
@@ -173,38 +177,24 @@ public class HistorianRangeCatchUpService {
             }
             return 0;
         }
-        Set<String> acked = new HashSet<>();
-        for (VariableHistoryWriteRecord record : acknowledged) {
-            acked.add(identity(record));
-        }
+        Set<VariableHistoryWriteRecord> acked = new HashSet<>(acknowledged);
         synchronized (walLock) {
             List<VariableHistoryWriteRecord> staying = new ArrayList<>();
             for (VariableHistoryWriteRecord record : dedupe(wal.readAll())) {
-                if (!acked.contains(identity(record))) {
+                if (!acked.contains(record)) {
                     staying.add(record);
                 }
             }
             wal.rewrite(staying);
             for (HistorianCatchUpRangeStore.Range range : open) {
-                boolean stillOpen = false;
-                for (VariableHistoryWriteRecord record : staying) {
-                    if (inRange(record, range)) {
-                        stillOpen = true;
-                        break;
-                    }
-                }
-                if (stillOpen) {
-                    continue;
-                }
                 Instant[] covered = coveredSpan(pending, range);
                 if (covered == null) {
                     continue;
                 }
-                if (!covered[0].isAfter(range.from()) && !covered[1].isBefore(range.to())) {
-                    ranges.remove(range.seriesKey(), range.from(), range.to());
-                    continue;
-                }
-                retainUncovered(range, covered[0], covered[1]);
+                // Remove only this node's original span, then index the unacknowledged
+                // portion again. Otherwise an interrupted replay leaves a phantom prefix.
+                Instant[] remaining = coveredSpan(staying, range);
+                retainUncovered(range, covered[0], covered[1], remaining);
             }
             refreshSnapshotLocked();
         }
@@ -269,16 +259,9 @@ public class HistorianRangeCatchUpService {
     }
 
     private static List<VariableHistoryWriteRecord> dedupe(List<VariableHistoryWriteRecord> records) {
-        Map<String, VariableHistoryWriteRecord> unique = new LinkedHashMap<>();
-        for (VariableHistoryWriteRecord record : records) {
-            unique.put(identity(record), record);
-        }
-        return new ArrayList<>(unique.values());
-    }
-
-    private static String identity(VariableHistoryWriteRecord record) {
-        long at = record.sampledAt() == null ? 0L : record.sampledAt().toEpochMilli();
-        return seriesKey(record) + "|" + at + "|" + record.valueDouble() + "|" + record.valueText();
+        // Record equality includes observed time and quality, including when a new
+        // sample arrives while a previous batch is being acknowledged.
+        return new ArrayList<>(new LinkedHashSet<>(records));
     }
 
     private static boolean inRange(VariableHistoryWriteRecord record, HistorianCatchUpRangeStore.Range range) {
@@ -289,19 +272,22 @@ public class HistorianRangeCatchUpService {
                 && !at.isAfter(range.to());
     }
 
-    private void retainUncovered(HistorianCatchUpRangeStore.Range range, Instant coveredFrom, Instant coveredTo) {
-        ranges.remove(range.seriesKey(), range.from(), range.to());
-        if (coveredFrom.isAfter(range.from())) {
-            Instant headTo = coveredFrom.minusMillis(1);
-            if (!headTo.isBefore(range.from())) {
-                ranges.putExact(range.seriesKey(), range.from(), headTo);
-            }
+    private void retainUncovered(HistorianCatchUpRangeStore.Range range, Instant from, Instant to, Instant[] remaining) {
+        var parts = new ArrayList<HistorianCatchUpRangeStore.Range>();
+        if (remaining != null) {
+            // Include concurrent arrivals from inside the original range.
+            from = from.isBefore(remaining[0]) ? from : remaining[0];
+            to = to.isAfter(remaining[1]) ? to : remaining[1];
+            parts.add(new HistorianCatchUpRangeStore.Range(range.seriesKey(), remaining[0], remaining[1]));
         }
-        if (coveredTo.isBefore(range.to())) {
-            Instant tailFrom = coveredTo.plusMillis(1);
-            if (!tailFrom.isAfter(range.to())) {
-                ranges.putExact(range.seriesKey(), tailFrom, range.to());
-            }
+        if (from.isAfter(range.from())) {
+            parts.add(new HistorianCatchUpRangeStore.Range(range.seriesKey(), range.from(), from.minusMillis(1)));
+        }
+        if (to.isBefore(range.to())) {
+            parts.add(new HistorianCatchUpRangeStore.Range(range.seriesKey(), to.plusMillis(1), range.to()));
+        }
+        if (!parts.equals(List.of(range))) {
+            ranges.replace(range, parts);
         }
     }
 

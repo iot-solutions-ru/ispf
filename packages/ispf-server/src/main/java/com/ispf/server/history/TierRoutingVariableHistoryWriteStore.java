@@ -108,15 +108,33 @@ class TierRoutingVariableHistoryWriteStore implements VariableHistoryWriteStore 
             }
         }
         if (!warmRecords.isEmpty()) {
-            if (warmStore.isConfigured()) {
-                warmStore.appendBatch(warmRecords);
-            } else {
-                log.warn(
-                        "Warm-tier ClickHouse not configured; falling back to hot JDBC for {} aged samples",
-                        warmRecords.size()
-                );
-                hotStore.appendBatch(warmRecords);
+            try {
+                if (warmStore.isConfigured()) {
+                    warmStore.appendBatch(warmRecords);
+                } else {
+                    log.warn("Warm-tier ClickHouse not configured; falling back to JDBC for {} samples", warmRecords.size());
+                    hotStore.appendBatch(warmRecords);
+                }
+            } catch (RuntimeException failure) {
+                if (hotRecords.isEmpty()) {
+                    throw failure;
+                }
+                // The first JDBC transaction has already committed.
+                throw new PartialWriteException(warmRecords, failure);
             }
+        }
+    }
+
+    static final class PartialWriteException extends RuntimeException {
+        private final List<VariableHistoryWriteRecord> pending;
+
+        PartialWriteException(List<VariableHistoryWriteRecord> pending, RuntimeException cause) {
+            super("Aged samples failed after hot commit", cause);
+            this.pending = List.copyOf(pending);
+        }
+
+        List<VariableHistoryWriteRecord> pending() {
+            return pending;
         }
     }
 

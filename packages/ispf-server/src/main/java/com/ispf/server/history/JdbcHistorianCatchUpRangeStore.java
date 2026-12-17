@@ -89,6 +89,20 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
     }
 
     @Override
+    @Transactional
+    public void replace(Range original, List<Range> remaining) {
+        int deleted = jdbcTemplate.update("""
+                DELETE FROM historian_catchup_ranges
+                WHERE series_key = ? AND from_ts = ? AND to_ts = ?
+                """, original.seriesKey(), Timestamp.from(original.from()), Timestamp.from(original.to()));
+        if (deleted > 0) {
+            for (Range part : remaining) {
+                putExact(part.seriesKey(), part.from(), part.to());
+            }
+        }
+    }
+
+    @Override
     public void remove(String seriesKey, Instant from, Instant to) {
         Instant start = from.isBefore(to) ? from : to;
         Instant end = from.isBefore(to) ? to : from;

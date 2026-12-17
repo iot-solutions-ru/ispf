@@ -309,6 +309,19 @@ public class VariableHistoryAsyncWriter {
         try {
             batchPersister.persistBatch(batch);
             automationMetricsRecorder.recordVariableHistoryFlushed(batch.size());
+        } catch (TierRoutingVariableHistoryWriteStore.PartialWriteException partial) {
+            var pending = partial.pending();
+            automationMetricsRecorder.recordVariableHistoryFlushed(batch.size() - pending.size());
+            log.warn("Retrying only {} unconfirmed aged samples after hot commit", pending.size(), partial);
+            for (var record : pending) {
+                try {
+                    batchPersister.retryRecord(record);
+                    automationMetricsRecorder.recordVariableHistoryFlushed(1);
+                } catch (RuntimeException failure) {
+                    log.error("Aged sample retry failed for {} {}.{} at {}", record.objectPath(),
+                            record.variableName(), record.fieldName(), record.observedAt(), failure);
+                }
+            }
         } catch (Exception ex) {
             if (isSecondaryOnlyFailure(ex)) {
                 log.warn(
