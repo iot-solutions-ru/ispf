@@ -92,7 +92,9 @@ class ReportTableExportTest {
         String html = new String(ReportTableExport.toHtmlTable(result()), StandardCharsets.UTF_8);
         assertTrue(html.contains("<title>Shift &amp; report</title>"));
         assertTrue(html.contains("<td>&lt;tank&gt;</td>"));
-        assertTrue(html.contains("truncated"));
+        assertTrue(html.contains("(результат обрезан)"));
+        assertFalse(html.contains("truncated"));
+        assertTrue(html.indexOf("</h1>") < html.indexOf("class=\"note\""));
         assertFalse(html.contains("<tank>"));
     }
 

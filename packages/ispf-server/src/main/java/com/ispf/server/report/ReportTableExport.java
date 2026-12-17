@@ -64,13 +64,15 @@ final class ReportTableExport {
         html.append(".blue{color:#185aba}.teal{color:#08766d}.small{font-size:0.85em}.large{font-size:1.2em}");
         html.append(".center{text-align:center}.right{text-align:right}section table{font:inherit}section :is(th,td){text-align:inherit}");
         html.append("hr{border:0;border-top:2px solid currentColor}</style></head><body>");
-        if (truncated) {
-            html.append("<p class=\"note\">Показаны первые ");
-            html.append(rowCount);
-            html.append(" строк (truncated).</p>");
-        }
+        String truncatedNote = truncated
+                ? "<p class=\"note\">Показаны первые " + rowCount + " строк (результат обрезан).</p>"
+                : "";
         if (result.get("page") instanceof List<?> blocks) {
-            if (!ReportPage.hasTitle(blocks)) html.append("<h1>").append(escapeHtml(title)).append("</h1>");
+            boolean noteWritten = false;
+            if (!ReportPage.hasTitle(blocks)) {
+                html.append("<h1>").append(escapeHtml(title)).append("</h1>").append(truncatedNote);
+                noteWritten = true;
+            }
             for (Object raw : blocks) {
                 if (!(raw instanceof Map<?, ?> block)) continue;
                 String kind = String.valueOf(block.get("kind"));
@@ -103,9 +105,14 @@ final class ReportTableExport {
                     default -> throw new IllegalArgumentException("Invalid report block");
                 }
                 html.append("</section>");
+                if (!noteWritten && "title".equals(kind)) {
+                    html.append(truncatedNote);
+                    noteWritten = true;
+                }
             }
+            if (!noteWritten) html.append(truncatedNote);
         } else {
-            html.append("<h1>").append(escapeHtml(title)).append("</h1>");
+            html.append("<h1>").append(escapeHtml(title)).append("</h1>").append(truncatedNote);
             appendSummary(html, result);
             appendDetails(html, columns, rows, Map.of());
         }
