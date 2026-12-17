@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { canAcknowledge, acknowledgementResults } from "../utils/operator/alarmAcknowledgement";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchAlertRules,
@@ -115,6 +117,9 @@ export function useOperatorAlarmBar(
   config: OperatorAlarmBarConfig | undefined,
   options: UseOperatorAlarmBarOptions
 ) {
+  const { t } = useTranslation("operator");
+  const acknowledging = useRef(false);
+  const [ackPending, setAckPending] = useState(false);
   const resolved = useMemo(() => resolveAlarmBarConfig(config), [config]);
   const enabled = isAlarmBarEnabled(config);
   const watchPaths = useMemo(() => {
@@ -338,93 +343,38 @@ export function useOperatorAlarmBar(
     [alarms]
   );
 
-  const dismissAlarm = useCallback(
-    async (alarmId: string) => {
-      const alarm = alarms.find((item) => item.id === alarmId);
-      if (!alarm) {
-        return;
+  const acknowledge = useCallback(async (id?: string) => {
+    if (acknowledging.current) return;
+    const targets = sortedAlarms.filter(alarm => (id === undefined || alarm.id === id) && canAcknowledge(alarm));
+    if (!targets.length) return;
+    acknowledging.current = true;
+    setAckPending(true);
+    setActionError(null);
+    const remote = targets.filter((alarm): alarm is typeof alarm & { acknowledgeFunction: string } => Boolean(alarm.acknowledgeFunction));
+    const dismissed = new Set(targets.filter(alarm => !alarm.acknowledgeFunction).map(alarm => alarm.id));
+    try {
+      if (remote.length === 1) {
+        const alarm = remote[0];
+        await invokeFunction(alarm.event.objectPath, alarm.acknowledgeFunction);
+        dismissed.add(alarm.id);
+      } else if (remote.length > 1) {
+        const response = await invokeFunctionsBatch(remote.map(alarm => ({
+          path: alarm.event.objectPath, name: alarm.acknowledgeFunction,
+        })));
+        const { confirmed, failed } = acknowledgementResults(remote, response.results);
+        confirmed.forEach(key => dismissed.add(key));
+        if (failed.length) setActionError(t("alarmBar.failed", { count: failed.length, titles: failed.slice(0, 3).join(", ") }));
       }
-      if (alarm.ackRequired) {
-        if (!alarm.acknowledgeFunction) {
-          return;
-        }
-        try {
-          await invokeFunction(alarm.event.objectPath, alarm.acknowledgeFunction);
-        } catch {
-          return;
-        }
-      } else if (alarm.acknowledgeFunction) {
-        try {
-          await invokeFunction(alarm.event.objectPath, alarm.acknowledgeFunction);
-        } catch {
-          // optional ack when not required — still dismiss UI
-        }
-      }
-      setAlarms((current) => current.filter((item) => item.id !== alarmId));
-    },
-    [alarms]
-  );
-
-  const dismissAllAlarms = useCallback(async () => {
-    if (alarms.length === 0) {
-      return;
+    } catch {
+      setActionError(t("alarmBar.failed", {
+        count: remote.length, titles: remote.slice(0, 3).map(alarm => alarm.title).join(", "),
+      }));
+    } finally {
+      if (dismissed.size) setAlarms(current => current.filter(alarm => !dismissed.has(alarm.id)));
+      acknowledging.current = false;
+      setAckPending(false);
     }
-    const blocked = alarms.filter((alarm) => alarm.ackRequired && !alarm.acknowledgeFunction);
-    if (blocked.length > 0 && blocked.length === alarms.length) {
-      setActionError("Acknowledge function missing for active alarms");
-      return;
-    }
-    const toInvoke = alarms.filter(
-      (alarm) =>
-        !alarm.hideAcknowledge &&
-        Boolean(alarm.acknowledgeFunction) &&
-        !(alarm.ackRequired && !alarm.acknowledgeFunction)
-    );
-    const localOnly = alarms.filter(
-      (alarm) =>
-        !alarm.hideAcknowledge &&
-        !alarm.acknowledgeFunction &&
-        !alarm.ackRequired
-    );
-    const dismissedIds = new Set(localOnly.map((alarm) => alarm.id));
-
-    if (toInvoke.length > 0) {
-      try {
-        const response = await invokeFunctionsBatch(
-          toInvoke.map((alarm) => ({
-            path: alarm.event.objectPath,
-            name: alarm.acknowledgeFunction as string,
-          }))
-        );
-        const failures: string[] = [];
-        response.results.forEach((result, index) => {
-          const alarm = toInvoke[index];
-          if (!alarm) {
-            return;
-          }
-          if (result.ok) {
-            dismissedIds.add(alarm.id);
-          } else {
-            failures.push(
-              `${alarm.title}: ${result.error ?? `status ${result.status ?? "error"}`}`
-            );
-          }
-        });
-        if (failures.length > 0) {
-          setActionError(failures.slice(0, 3).join("; "));
-        } else {
-          setActionError(null);
-        }
-      } catch (error) {
-        setActionError(error instanceof Error ? error.message : "Failed to acknowledge alarms");
-        return;
-      }
-    }
-
-    if (dismissedIds.size > 0) {
-      setAlarms((current) => current.filter((item) => !dismissedIds.has(item.id)));
-    }
-  }, [alarms]);
+  }, [sortedAlarms, t]);
 
   const toggleMute = useCallback(() => {
     setMuted((current) => {
@@ -457,6 +407,7 @@ export function useOperatorAlarmBar(
         return;
       }
       openDashboardFor(alarm);
+      if (alarm.ackRequired) return;
       setAlarms((current) => current.filter((item) => item.id !== alarm.id));
     },
     [openDashboardFor]
@@ -495,8 +446,9 @@ export function useOperatorAlarmBar(
     shelves,
     muted,
     toggleMute,
-    onDismiss: dismissAlarm,
-    onDismissAll: dismissAllAlarms,
+    ackPending,
+    onDismiss: (id: string) => acknowledge(id),
+    onDismissAll: () => acknowledge(),
     onShelve: shelveAlarmFor,
     onUnshelveShelf: unshelveShelf,
     onOpenDashboard: openDashboardFor,

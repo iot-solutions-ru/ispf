@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { historyStateFromVariable } from "./variableHistoryModel";
-import { carryEdits, comparisonBase, PropertyDrafts } from "./propertyDrafts";
+import { editorAfterDeletion, carryEdits, comparisonBase, PropertyDrafts } from "./propertyDrafts";
 
 describe("property drafts", () => {
   it("isolates sessions and only publishes path changes", () => {
@@ -74,4 +74,49 @@ it("conflicts only when a deleted variable had local value or history edits", ()
   expect(carryEdits({ ...base, variables: { v: { ...reading, rows: [{ value: 2 }] } } }, base, next)).toBeNull();
   const changed = { ...history, historyEnabled: !history.historyEnabled };
   expect(carryEdits({ ...base, variableHistory: { v: changed } }, base, next)).toBeNull();
+});
+
+it("clears only a confirmed variable deletion in a reopened draft", () => {
+  const store = new PropertyDrafts();
+  const reading = (value: number) => ({
+    schema: { name: "v", fields: [{ name: "value", type: "DOUBLE" as const }] }, rows: [{ value }],
+  });
+  const baseline = { displayName: "A", description: "", iconId: null, variableHistory: {},
+    variables: { old: reading(1), kept: reading(2) } };
+  const state = { ...baseline, variables: { old: reading(3), kept: reading(4) } };
+  const refreshed = vi.fn();
+  store.onRefresh(refreshed);
+  store.update("root.a", { baseline, state, revision: 1 });
+  store.removeVariable("root.a", "old");
+  expect(store.get("root.a")?.state.variables).toEqual({ kept: reading(4) });
+  expect(store.get("root.a")?.baseline.variables).toEqual({ kept: reading(2) });
+  const fresh = { ...baseline, variables: { kept: reading(2) }, description: "after deletion" };
+  store.reconcileDeletion("root.a", fresh, 2);
+  store.reconcileDeletion("root.a", baseline, 1);
+  expect(store.get("root.a")).toEqual({
+    revision: 2, baseline: fresh, state: { ...fresh, variables: { kept: reading(4) } },
+  });
+  store.reconcileDeletion("root.a", { ...fresh, variables: { kept: reading(7) } }, 3);
+  expect(store.get("root.a")?.revision).toBe(2);
+  store.removeVariable("root.a", "kept");
+  expect(store.snapshot()).toEqual([]);
+  expect(refreshed).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the newest revision without restoring a deletion from a stale replica or cache", () => {
+  const old = { object: { revision: 3 }, variables: [{ name: "deleted" }] };
+  const newer = { object: { revision: 5 }, variables: [...old.variables, { name: "kept" }] };
+  for (const [fetched, cached] of [[old, newer], [newer, old]]) {
+    expect(editorAfterDeletion(fetched, cached, "deleted", 5)).toEqual({
+      object: { revision: 5 }, variables: [{ name: "kept" }],
+    });
+  }
+  const recreated = { ...newer, object: { revision: 7 } };
+  const absent = { object: { revision: 6 }, variables: [{ name: "kept" }] };
+  for (const [fetched, cached] of [[recreated, newer], [old, recreated]]) {
+    expect(editorAfterDeletion(fetched, cached, "deleted", 5).variables).toEqual(absent.variables);
+  }
+  expect(editorAfterDeletion(recreated, absent, "deleted", 5)).toBe(recreated);
+  expect(editorAfterDeletion(absent, recreated, "deleted", 5)).toBe(recreated);
+  expect(newer.variables).toHaveLength(2);
 });

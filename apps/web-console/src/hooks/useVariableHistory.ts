@@ -1,4 +1,4 @@
-import { historyPoints } from "../utils/analytics/historyPoints";
+import { historyPoints } from "../utils/analytics/historyPlot";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchVariableHistory, fetchVariableHistoryAggregate } from "../api";
@@ -60,14 +60,11 @@ export function historyBucketForRangeChart(range: HistoryRange): string {
   }
 }
 
-function sampleToPoint(ts: string, value: number, formatDate?: (v: string) => string): TrendPoint {
-  const t = Date.parse(ts);
-  const date = new Date(Number.isFinite(t) ? t : Date.now());
-  return {
-    t: date.getTime(),
-    time: formatDate ? formatDate(ts) : date.toLocaleString(),
-    value,
-  };
+export function historyWindow(range: HistoryRange, timeZone?: string) {
+  if (isCalendarHistoryRange(range)) return { calendarRange: range, timeZone: timeZone ?? "UTC" };
+  if (range === "all") return {};
+  const now = Date.now();
+  return { from: new Date(now - RANGE_MS[range]).toISOString(), to: new Date(now).toISOString() };
 }
 
 export function useVariableHistory(
@@ -89,7 +86,6 @@ export function useVariableHistory(
   const enabled = options?.enabled !== false && Boolean(objectPath && variableName);
   const tz = useOptionalUserTimeZone();
   const formatDate = tz?.formatDate;
-  const calendarRange = isCalendarHistoryRange(range) ? range : undefined;
   const isRecordSnapshot = field === RECORD_SNAPSHOT_FIELD;
   const bucket =
     isRecordSnapshot
@@ -112,27 +108,19 @@ export function useVariableHistory(
     ],
     queryFn: (): Promise<VariableHistoryQueryData> => {
       // Compute window inside queryFn so refetchInterval advances the sliding range.
-      const from = calendarRange ? undefined : historyRangeFrom(range);
-      const to = calendarRange || range === "all" ? undefined : new Date().toISOString();
-      const calendarOpts = calendarRange
-        ? { calendarRange, timeZone: tz?.timeZone ?? "UTC" }
-        : {};
+      const windowOptions = historyWindow(range, tz?.timeZone);
       if (aggregated && bucket) {
         return fetchVariableHistoryAggregate(objectPath, variableName, {
           field,
           bucket,
-          from,
-          to,
           limit,
-          ...calendarOpts,
+          ...windowOptions,
         });
       }
       return fetchVariableHistory(objectPath, variableName, {
         field,
-        from,
-        to,
         limit,
-        ...calendarOpts,
+        ...windowOptions,
       });
     },
     enabled,
@@ -144,15 +132,9 @@ export function useVariableHistory(
     if (!query.data) {
       return [] as TrendPoint[];
     }
-    if (isAggregateResponse(query.data) && query.data.buckets.length > 0) {
-      return query.data.buckets
-        .filter((item) => item.avg != null && Number.isFinite(item.avg))
-        .map((item) => sampleToPoint(item.ts, item.avg as number, formatDate));
-    }
-    if (!isAggregateResponse(query.data) && query.data.samples.length > 0) {
-      return historyPoints(query.data.samples, formatDate ?? ((ts) => new Date(ts).toLocaleString()));
-    }
-    return [] as TrendPoint[];
+    return historyPoints(isAggregateResponse(query.data)
+      ? query.data.buckets.map(item => ({ ts: item.ts, value: item.count > 0 ? item.avg : null, text: null }))
+      : query.data.samples, formatDate);
   }, [query.data, formatDate]);
 
   const textSamples = useMemo(() => {
@@ -160,10 +142,10 @@ export function useVariableHistory(
       return [] as { ts: string; text: string; time: string }[];
     }
     return query.data.samples
-      .filter((sample) => sample.text != null && sample.text.length > 0)
+      .filter((sample) => sample.text != null && sample.text.length > 0 && Number.isFinite(Date.parse(sample.ts)))
       .map((sample) => {
         const t = Date.parse(sample.ts);
-        const date = new Date(Number.isFinite(t) ? t : Date.now());
+        const date = new Date(t);
         return {
           ts: sample.ts,
           text: sample.text as string,
@@ -177,13 +159,14 @@ export function useVariableHistory(
       return { min: null, max: null, latest: null };
     }
     if (isAggregateResponse(query.data) && query.data.buckets.length > 0) {
-      const mins = query.data.buckets
+      const buckets = query.data.buckets.filter(item => item.count > 0 && Number.isFinite(Date.parse(item.ts)));
+      const mins = buckets
         .map((item) => item.min)
         .filter((value): value is number => value != null && Number.isFinite(value));
-      const maxs = query.data.buckets
+      const maxs = buckets
         .map((item) => item.max)
         .filter((value): value is number => value != null && Number.isFinite(value));
-      const avgs = query.data.buckets
+      const avgs = buckets
         .map((item) => item.avg)
         .filter((value): value is number => value != null && Number.isFinite(value));
       if (avgs.length === 0) {
@@ -192,7 +175,7 @@ export function useVariableHistory(
       return {
         min: mins.length ? Math.min(...mins) : null,
         max: maxs.length ? Math.max(...maxs) : null,
-        latest: avgs[avgs.length - 1],
+        latest: points.at(-1)?.value ?? null,
       };
     }
     if (points.length === 0) {
@@ -207,7 +190,7 @@ export function useVariableHistory(
     return {
       min: Math.min(...values),
       max: Math.max(...values),
-      latest: values[values.length - 1],
+      latest: points.at(-1)?.value ?? null,
     };
   }, [points, query.data]);
 

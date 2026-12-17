@@ -81,7 +81,7 @@ function flattenMockTree(): ReturnType<typeof mockObject>[] {
 
 const FLAT_MOCK_TREE = flattenMockTree();
 
-const MOCK_DEVICE_EDITOR = {
+export const MOCK_DEVICE_EDITOR = {
   object: mockObject(MOCK_DEVICE_PATH, "DEVICE", "Lab sensor", {
     variableNames: ["temperature"],
     revision: 1,

@@ -1,3 +1,4 @@
+import { canAcknowledge, acknowledgementResults } from "./alarmAcknowledgement";
 import { describe, expect, it } from "vitest";
 import type { ObjectEvent } from "../../types/event";
 import type { OperatorAlarmRule } from "../../types/operatorAlarmBar";
@@ -156,5 +157,29 @@ describe("shouldResurfaceAlarmFromFeed", () => {
       objectPath: baseRule.id,
     });
     expect(shouldResurfaceAlarmFromFeed(evt, operatorRule, [baseRule])).toBe(true);
+  });
+});
+
+describe("operator acknowledgement", () => {
+  const rule = { id: "alarm" };
+  const alarm = buildActiveAlarm(
+    event({ eventName: "overheat", level: "WARNING" }), rule,
+    resolveAlarmBarConfig({ enabled: true, rules: [rule] })
+  );
+
+  it("excludes hidden actions and required acknowledgements without a function", () => {
+    expect(canAcknowledge(alarm)).toBe(true);
+    expect(canAcknowledge({ ...alarm, hideAcknowledge: true })).toBe(false);
+    expect(canAcknowledge({ ...alarm, ackRequired: true })).toBe(false);
+  });
+
+  it("retains failures, mismatched responses and missing results", () => {
+    const alarms = ["a", "b", "c", "d"].map(id => ({
+      ...alarm, id, title: id, acknowledgeFunction: "ack",
+    }));
+    const response = { path: alarm.event.objectPath, name: "ack", ok: true };
+    expect(acknowledgementResults(alarms, [
+      response, { ...response, ok: false }, { ...response, path: "other" },
+    ])).toEqual({ confirmed: new Set(["a"]), failed: ["b", "c", "d"] });
   });
 });

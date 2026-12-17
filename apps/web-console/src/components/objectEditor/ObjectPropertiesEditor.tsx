@@ -1,5 +1,5 @@
 import { HttpResponseError } from "../../api/httpClient";
-import { carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { editorAfterDeletion, withoutVariable, carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,7 +73,7 @@ import ObjectSimulationPanel from "./ObjectSimulationPanel";
 import FunctionInvokeJournalPanel from "../runtime/FunctionInvokeJournalPanel";
 import ObjectChangeHistoryPanel from "../journal/ObjectChangeHistoryPanel";
 import VariableHistoryPanel from "./VariableHistoryPanel";
-import { historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
+import { comparisonSignals, historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
 import { historianTagOwnedByObject } from "../../utils/analytics/analyticsPath";
 import { resolveApplicationAppId } from "../../utils/platform/applicationPath";
 import EditLeaseBanner from "./EditLeaseBanner";
@@ -408,6 +408,8 @@ export default function ObjectPropertiesEditor({
   }, [variablesQuery.data, path]);
 
   const latestReload = useRef<symbol | null>(null);
+  const committedRevision = useRef(revision);
+  useLayoutEffect(() => { committedRevision.current = revision; }, [revision]);
   const discardAt = useRef<number | null>(null);
   const mountedPath = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -604,26 +606,45 @@ export default function ObjectPropertiesEditor({
     },
   });
 
-  function withoutVariable(current: EditorState | null, name: string) {
-    if (!current) return null;
-    const variables = { ...current.variables };
-    const variableHistory = { ...current.variableHistory };
-    delete variables[name];
-    delete variableHistory[name];
-    return { ...current, variables, variableHistory };
+  async function onVariableDeleted(name: string) {
+    const request = Symbol();
+    if (mountedPath.current === path) latestReload.current = request;
+    const superseded = () => mountedPath.current === path && latestReload.current !== request;
+    drafts?.removeVariable(path, name);
+    if (mountedPath.current === path) {
+      setSettingsVariable(null);
+      setState(current => current && withoutVariable(current, name));
+      setBaseline(current => current && withoutVariable(current, name));
+    }
+    const queryKey = ["object-editor", path];
+    const beforeRefresh = Math.max(
+      queryClient.getQueryData<ObjectEditorDto>(queryKey)?.object.revision ?? 0,
+      mountedPath.current === path ? committedRevision.current : 0,
+      drafts?.get(path)?.revision ?? 0,
+    );
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["variables", path] }),
+      queryClient.invalidateQueries({ queryKey, refetchType: "none" }),
+    ]);
+    if (superseded()) return;
+    // Keep this response outside the query cache until both request order and revision are checked.
+    const fetched = resolveInspectorEditor(path, await fetchObjectEditor(path));
+    if (!fetched || superseded()) return;
+    const cached = resolveInspectorEditor(path, queryClient.getQueryData<ObjectEditorDto>(queryKey));
+    const data = editorAfterDeletion(fetched, cached, name, beforeRefresh);
+    const rev = data.object.revision ?? 0;
+    if (rev < (drafts?.get(path)?.revision ?? 0)
+        || (mountedPath.current === path && rev < committedRevision.current)) return;
+    if (latestReload.current === request) latestReload.current = null;
+    if (data !== cached) queryClient.setQueryData(queryKey, data);
+    const next = buildState(data);
+    if (drafts?.get(path)) drafts.reconcileDeletion(path, next, rev);
+    else if (mountedPath.current === path) refreshEditor(next, rev);
   }
 
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
-    onSuccess: async (_, name) => {
-      latestReload.current = null;
-      setSettingsVariable(null);
-      setState(current => withoutVariable(current, name));
-      setBaseline(current => withoutVariable(current, name));
-      await queryClient.invalidateQueries({ queryKey: ["variables", path] });
-      await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
-      await reloadFromEditor();
-    },
+    onSuccess: (_, name) => onVariableDeleted(name),
   });
 
   const requestReload = () => {
@@ -1212,6 +1233,7 @@ export default function ObjectPropertiesEditor({
                 {historyVariable === variable.name && variable.historyEnabled && (
                   <div className="binding-panel">
                     <VariableHistoryPanel
+                      signals={comparisonSignals(editorData.variables)}
                       objectPath={path}
                       variableName={variable.name}
                       fields={historizableFieldsFromVariable(variable)}
@@ -1439,12 +1461,7 @@ export default function ObjectPropertiesEditor({
           }}
           onDeleted={
             canManage && !ctx.federated && canDeleteVariable(settingsVariable.name)
-              ? async () => {
-                  setSettingsVariable(null);
-                  await queryClient.invalidateQueries({ queryKey: ["variables", path] });
-                  await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
-                  await reloadFromEditor();
-                }
+              ? () => onVariableDeleted(settingsVariable.name)
               : undefined
           }
         />
