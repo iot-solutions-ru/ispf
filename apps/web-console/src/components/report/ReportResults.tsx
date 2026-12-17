@@ -21,7 +21,10 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
   const columns = result.columns ?? [];
   const labels = Object.fromEntries(columns.map(col => [col.field, col.label || col.field]));
   const fields = columns.length ? columns.map(col => col.field) : Object.keys(result.rows[0] ?? {});
-  const missing = fields.filter(field => result.rows.length && !Object.hasOwn(result.rows[0], resultKey(result.rows[0], field)));
+  const missing = useMemo(() => {
+    const keys = result.columns?.length ? result.columns.map(col => col.field) : Object.keys(result.rows[0] ?? {});
+    return keys.filter(field => result.rows.some(row => !Object.hasOwn(row, resultKey(row, field))));
+  }, [result]);
   const needle = search.trim().toLowerCase();
   const rows = useMemo(() => {
     const data = result.columns?.length

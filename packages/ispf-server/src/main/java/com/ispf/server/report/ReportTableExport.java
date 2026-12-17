@@ -1,6 +1,7 @@
 package com.ispf.server.report;
 
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -146,6 +147,10 @@ final class ReportTableExport {
 
     private static void checkSheetLimits(Map<String, Object> result, SpreadsheetVersion version, String format) {
         int maxDataRows = version.getMaxRows() - 1; // Reserve the header.
+        if (result.get("page") instanceof List<?> blocks) {
+            ReportWorkbookPage.checkLimits(result, blocks, version, format);
+            return;
+        }
         if ((result.get("summary") instanceof Map<?, ?> summary && rows(summary).size() >= maxDataRows)
                 || rows(result).size() > maxDataRows || columns(result).size() > version.getMaxColumns()) {
             throw new IllegalArgumentException(format + " table exceeds " + maxDataRows
@@ -160,6 +165,11 @@ final class ReportTableExport {
 
         try (Workbook workbook = workbookFactory.get(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Report");
+            if (result.get("page") instanceof List<?> blocks) {
+                new ReportWorkbookPage(sheet, result).write(blocks);
+                workbook.write(out);
+                return out.toByteArray();
+            }
             // Flushed SXSSF rows cannot be revisited for font-based column sizing.
             int[] widths = workbook instanceof SXSSFWorkbook ? new int[columns.size()] : null;
             Row header = sheet.createRow(0);
@@ -175,21 +185,7 @@ final class ReportTableExport {
                 for (int columnIndex = 0; columnIndex < fields.size(); columnIndex++) {
                     Object value = cellValue(values, fields.get(columnIndex));
                     var cell = row.createCell(columnIndex);
-                    if (value instanceof Boolean flag) {
-                        cell.setCellValue(flag);
-                    } else if (value instanceof Double decimal && Double.isFinite(decimal)) {
-                        cell.setCellValue(decimal);
-                    } else if (value instanceof Float decimal && Float.isFinite(decimal)) {
-                        // Widen the round-trippable decimal representation, not the binary fraction.
-                        cell.setCellValue(Double.parseDouble(decimal.toString()));
-                    } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
-                            && new java.math.BigDecimal(number.toString()).precision() <= 15
-                            && java.math.BigDecimal.valueOf(number.doubleValue())
-                                    .compareTo(new java.math.BigDecimal(number.toString())) == 0) {
-                        cell.setCellValue(number.doubleValue());
-                    } else {
-                        cell.setCellValue(value == null ? "" : String.valueOf(value));
-                    }
+                    setValue(cell, value);
                     if (widths != null && value != null && widths[columnIndex] < 60) {
                         widths[columnIndex] = Math.max(widths[columnIndex], value.toString().length());
                     }
@@ -206,6 +202,24 @@ final class ReportTableExport {
             throw cancelled;
         } catch (Exception ex) {
             throw new IllegalStateException(label + " table export failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    static void setValue(Cell cell, Object value) {
+        if (value instanceof Boolean flag) {
+            cell.setCellValue(flag);
+        } else if (value instanceof Double decimal && Double.isFinite(decimal)) {
+            cell.setCellValue(decimal);
+        } else if (value instanceof Float decimal && Float.isFinite(decimal)) {
+            // Widen the round-trippable decimal representation, not the binary fraction.
+            cell.setCellValue(Double.parseDouble(decimal.toString()));
+        } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
+                && new java.math.BigDecimal(number.toString()).precision() <= 15
+                && java.math.BigDecimal.valueOf(number.doubleValue())
+                        .compareTo(new java.math.BigDecimal(number.toString())) == 0) {
+            cell.setCellValue(number.doubleValue());
+        } else {
+            cell.setCellValue(value == null ? "" : String.valueOf(value));
         }
     }
 
@@ -231,29 +245,21 @@ final class ReportTableExport {
         row.createCell(0).setCellValue(label.toString());
         var cell = row.createCell(1);
         String text = value.toString();
-        if (!"—".equals(text)) {
-            var number = new java.math.BigDecimal(text);
-            if (number.precision() <= 15 && Double.isFinite(number.doubleValue())
-                    && java.math.BigDecimal.valueOf(number.doubleValue()).compareTo(number) == 0) {
-                cell.setCellValue(number.doubleValue());
-                cell.setCellStyle(style);
-                return;
-            }
-        }
-        cell.setCellValue(text);
+        setValue(cell, "—".equals(text) ? text : new java.math.BigDecimal(text));
+        cell.setCellStyle(style);
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, String>> columns(Map<String, Object> result) {
+    static List<Map<String, String>> columns(Map<String, Object> result) {
         return (List<Map<String, String>>) result.get("columns");
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> rows(Map<?, ?> result) {
+    static List<Map<String, Object>> rows(Map<?, ?> result) {
         return (List<Map<String, Object>>) result.get("rows");
     }
 
-    private static Object cellValue(Map<String, Object> row, String field) {
+    static Object cellValue(Map<String, Object> row, String field) {
         return row.containsKey(field) ? row.get(field) : row.get(field.toLowerCase(java.util.Locale.ROOT));
     }
 

@@ -2,6 +2,7 @@ package com.ispf.server.report;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTreeTenantContext;
@@ -435,15 +436,19 @@ public class ReportService {
     @Transactional
     public ReportView saveLayout(String path, String layoutJson) {
         String stored = layoutJson != null ? layoutJson : "";
+        JsonNode parsed = null;
         if (!stored.isBlank()) {
             try {
-                ReportPage.validate(objectMapper.readTree(stored));
+                parsed = objectMapper.readTree(stored);
+                ReportPage.validate(parsed);
             } catch (JacksonException ex) {
                 throw new IllegalArgumentException("Invalid layout JSON", ex);
             }
         }
         String resolved = resolvePath(path);
-        String canonical = getReport(resolved).path();
+        var current = getReport(resolved);
+        ReportSummary.validate(objectMapper, parsed, current.columns());
+        String canonical = current.path();
         setString(canonical, "layout", stored);
         return getReport(canonical);
     }
@@ -590,7 +595,12 @@ public class ReportService {
             return text;
         }
         try {
-            ReportPage.validate(objectMapper.readTree(text));
+            var parsed = objectMapper.readTree(text);
+            ReportPage.validate(parsed);
+            if (parsed.has("ispfSummaryV1")) {
+                ReportSummary.validate(objectMapper, parsed,
+                        deserializeReportColumns(readString(node, "columns").orElse("[]")));
+            }
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Invalid layout JSON", ex);
         }

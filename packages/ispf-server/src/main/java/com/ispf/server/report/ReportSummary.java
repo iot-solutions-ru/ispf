@@ -1,5 +1,6 @@
 package com.ispf.server.report;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -19,16 +20,29 @@ final class ReportSummary {
     static Rule rule(ObjectMapper mapper, ReportService.ReportView report) {
         String layout = report.layout();
         if (layout == null || !layout.contains("ispfSummaryV1")) return null;
-        var node = mapper.readTree(layout).get("ispfSummaryV1");
+        return validate(mapper, mapper.readTree(layout), report.columns());
+    }
+
+    static Rule validate(ObjectMapper mapper, JsonNode layout, List<ReportService.ReportColumn> columns) {
+        if (layout == null) return null;
+        var node = layout.get("ispfSummaryV1");
         if (node == null) return null;
-        Rule rule = mapper.treeToValue(node, Rule.class);
+        if (!node.isObject() || !node.path("decimals").isIntegralNumber()) {
+            throw new IllegalArgumentException("Invalid report summary settings");
+        }
+        Rule rule;
+        try {
+            rule = mapper.treeToValue(node, Rule.class);
+        } catch (tools.jackson.core.JacksonException ex) {
+            throw new IllegalArgumentException("Invalid report summary settings", ex);
+        }
         if (rule == null || rule.operation() == null ||
                 !Set.of("sum", "avg", "min", "max", "count").contains(rule.operation())
                 || rule.decimals() < 0 || rule.decimals() > 6 || rule.label() == null || rule.label().isBlank()
                 || rule.totalLabel() == null || rule.totalLabel().isBlank() || rule.group() == null) {
             throw new IllegalArgumentException("Invalid report summary settings");
         }
-        var fields = report.columns().stream().map(ReportService.ReportColumn::field).toList();
+        var fields = columns.stream().map(ReportService.ReportColumn::field).toList();
         if ((!rule.group().isEmpty() && !fields.contains(rule.group()))
                 || (!"count".equals(rule.operation()) && (rule.field() == null || !fields.contains(rule.field())))) {
             throw new IllegalArgumentException("Select an existing report column for the summary");
