@@ -36,3 +36,10 @@ export function defaultHistorizableField(variable: VariableDto): string {
   const fields = historizableFieldsFromVariable(variable);
   return fields.includes("value") ? "value" : fields[0];
 }
+
+export function comparisonSignals(variables: VariableDto[]) {
+  return variables.filter(variable => variable.historyEnabled && variable.readable !== false)
+    .flatMap(variable => (variable.value?.schema?.fields ?? [])
+      .filter(field => NUMERIC_FIELD_TYPES.has(field.type.toUpperCase()))
+      .map(field => ({ variable: variable.name, field: field.name })));
+}

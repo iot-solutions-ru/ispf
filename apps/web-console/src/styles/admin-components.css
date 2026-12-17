@@ -357,3 +357,35 @@
 :root[data-theme="light"] .driver-maturity-badge:is(.stub, .beta) {
   color: #874006;
 }
+
+.variable-history-panel .history-tools,
+.variable-history-panel .history-quality {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.variable-history-panel .history-compare {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.variable-history-panel .history-quality {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.variable-history-panel .variable-history-controls,
+.variable-history-panel .ant-segmented {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.variable-history-panel .ant-segmented-group {
+  flex-wrap: wrap;
+}

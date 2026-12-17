@@ -1,4 +1,7 @@
 {
+  "alarmBar.failed": "Quittierung fehlgeschlagen ({{count}}) — {{titles}}",
+  "alarmBar.confirmBatch": "Alle verfügbaren Alarme quittieren ({{count}})?",
+  "eventJournal.resetFilters": "Filter zurücksetzen",
   "agent.cancel": "Stopp",
   "agent.close": "Enger Assistent",
   "agent.newChat": "Neuer Chat",

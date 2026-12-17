@@ -72,7 +72,7 @@ import ObjectSimulationPanel from "./ObjectSimulationPanel";
 import FunctionInvokeJournalPanel from "../runtime/FunctionInvokeJournalPanel";
 import ObjectChangeHistoryPanel from "../journal/ObjectChangeHistoryPanel";
 import VariableHistoryPanel from "./VariableHistoryPanel";
-import { historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
+import { comparisonSignals, historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
 import { historianTagOwnedByObject } from "../../utils/analytics/analyticsPath";
 import { resolveApplicationAppId } from "../../utils/platform/applicationPath";
 import EditLeaseBanner from "./EditLeaseBanner";
@@ -1138,6 +1138,7 @@ export default function ObjectPropertiesEditor({
                 {historyVariable === variable.name && variable.historyEnabled && (
                   <div className="binding-panel">
                     <VariableHistoryPanel
+                      signals={comparisonSignals(editorData.variables)}
                       objectPath={path}
                       variableName={variable.name}
                       fields={historizableFieldsFromVariable(variable)}

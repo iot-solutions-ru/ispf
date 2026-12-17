@@ -1,3 +1,4 @@
+import { canAcknowledge } from "../../utils/operator/alarmAcknowledgement";
 import { Alert, Button, Space } from "antd";
 import { useTranslation } from "react-i18next";
 import type { ActiveOperatorAlarm } from "../../types/operatorAlarmBar";
@@ -10,6 +11,7 @@ export interface AlarmBarOverlayProps {
   toggleMute: () => void;
   onDismiss: (alarmId: string) => void;
   onDismissAll?: () => void;
+  ackPending?: boolean;
   onShelve: (alarmId: string, durationMinutes?: number) => void;
   onOpenDashboard: (alarm: ActiveOperatorAlarm) => void;
   onOpenReport: (alarm: ActiveOperatorAlarm) => void;
@@ -24,6 +26,7 @@ function AlarmBarItem({
   showMute,
   muted,
   toggleMute,
+  ackPending = false,
   onDismiss,
   onShelve,
   onOpenDashboard,
@@ -35,6 +38,7 @@ function AlarmBarItem({
   showMute: boolean;
   muted: boolean;
   toggleMute: () => void;
+  ackPending?: boolean;
   onDismiss: () => void;
   onShelve: () => void;
   onOpenDashboard: () => void;
@@ -111,13 +115,13 @@ function AlarmBarItem({
             type="primary"
             className="btn primary operator-alarm-bar-btn"
             onClick={onDismiss}
-            disabled={ackBlocked}
+            disabled={ackBlocked || ackPending}
             title={ackBlocked ? t("alarmBar.ackRequiredMissingFunction") : undefined}
           >
             {t("alarmBar.acknowledge")}
           </Button>
         )}
-        <Button className="operator-alarm-bar-btn" onClick={onShelve}>
+        <Button className="operator-alarm-bar-btn" disabled={ackPending} onClick={onShelve}>
           {t("alarmBar.shelve")}
         </Button>
       </Space>
@@ -131,6 +135,7 @@ export default function AlarmBarOverlay({
   alarms,
   muted,
   toggleMute,
+  ackPending = false,
   onDismiss,
   onDismissAll,
   onShelve,
@@ -146,10 +151,8 @@ export default function AlarmBarOverlay({
     return null;
   }
 
-  const canAckAll =
-    Boolean(onDismissAll) &&
-    alarms.some((alarm) => !alarm.hideAcknowledge) &&
-    alarms.length > 1;
+  const eligible = alarms.filter(canAcknowledge);
+  const canAckAll = Boolean(onDismissAll) && eligible.length > 1;
 
   return (
     <div
@@ -168,8 +171,10 @@ export default function AlarmBarOverlay({
       )}
       {canAckAll && (
         <div className="operator-alarm-bar-batch">
-          <Button type="primary" size="small" onClick={onDismissAll} data-testid="operator-alarm-ack-all">
-            {t("alarmBar.acknowledgeAll")}
+          <Button type="primary" size="small" loading={ackPending} onClick={() => {
+            if (window.confirm(t("alarmBar.confirmBatch", { count: eligible.length }))) onDismissAll?.();
+          }} data-testid="operator-alarm-ack-all">
+            {t("alarmBar.acknowledgeAll")} ({eligible.length})
           </Button>
         </div>
       )}
@@ -177,6 +182,7 @@ export default function AlarmBarOverlay({
         <AlarmBarItem
           key={alarm.id}
           alarm={alarm}
+          ackPending={ackPending}
           showMute={index === 0}
           muted={muted}
           toggleMute={toggleMute}
