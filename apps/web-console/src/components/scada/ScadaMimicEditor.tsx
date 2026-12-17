@@ -854,8 +854,8 @@ export default function ScadaMimicEditor({
               size="small"
               aria-label={t("tools.gridStep")}
               title={t("tools.gridStep")}
-              value={document.grid?.size && document.grid.size > 1 ? document.grid.size : 10}
-              options={[5, 10, 20, 25, 50].map(value => ({ value, label: value + " px" }))}
+              value={document.grid?.size ?? 10}
+              options={Array.from(new Set([document.grid?.size ?? 10, 5, 10, 20, 25, 50])).sort((a, b) => a - b).map(value => ({ value, disabled: value <= 1, label: value + " px" }))}
               onChange={size => updateDocument(doc => ({
                 ...doc, grid: { size, snap: doc.grid?.snap ?? false, visible: true },
               }))}
