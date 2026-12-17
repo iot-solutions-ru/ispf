@@ -1,5 +1,5 @@
 import { HttpResponseError } from "../../api/httpClient";
-import { withoutVariable, carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { editorAfterDeletion, withoutVariable, carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -626,12 +626,12 @@ export default function ObjectPropertiesEditor({
     const fetched = resolveInspectorEditor(path, await fetchObjectEditor(path));
     if (!fetched || superseded()) return;
     const cached = resolveInspectorEditor(path, queryClient.getQueryData<ObjectEditorDto>(queryKey));
-    const data = cached && (cached.object.revision ?? 0) > (fetched.object.revision ?? 0) ? cached : fetched;
+    const data = editorAfterDeletion(fetched, cached, name);
     const rev = data.object.revision ?? 0;
     if (rev < (drafts?.get(path)?.revision ?? 0)
         || (mountedPath.current === path && rev < committedRevision.current)) return;
     if (latestReload.current === request) latestReload.current = null;
-    if (data === fetched) queryClient.setQueryData(queryKey, data);
+    if (data !== cached) queryClient.setQueryData(queryKey, data);
     const next = buildState(data);
     if (drafts?.get(path)) drafts.reconcileDeletion(path, next, rev);
     else if (mountedPath.current === path) refreshEditor(next, rev);
