@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0-e1",
+  "version": "0.1.0",
   "displayName": "NMTP metals export — ISPF Sim DES (Э1)",
   "tablePrefix": "nm_",
   "schemaName": "app_nmtp_sim",
@@ -58,42 +58,58 @@
             "range": [
               2,
               12
-            ]
+            ],
+            "source": "SYNTHETIC",
+            "sourceRationale": "Demo unload/berth crane pool size; not a customer fleet register"
           },
           {
             "name": "tractorCount",
             "type": "int",
-            "default": 6
+            "default": 6,
+            "source": "SYNTHETIC",
+            "sourceRationale": "PTO/mega-haul tractor pool for teaching util; calendar-bound"
           },
           {
             "name": "loaderCount",
             "type": "int",
-            "default": 4
+            "default": 4,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Loader pool for megaHaul; scenario moreCrews may bump"
           },
           {
             "name": "crewCount",
             "type": "int",
-            "default": 8
+            "default": 8,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Crew pool shared by handoff/unload/berth/pre-shift fiction"
           },
           {
             "name": "arrivalMeanMin",
             "type": "double",
-            "default": 45
+            "default": 45,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback Source IA mean; flow uses literal 45 on wagonSrc"
           },
           {
             "name": "serviceMeanMin",
             "type": "double",
-            "default": 35
+            "default": 35,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback Service delay mean; NMTP uses dist.* instead"
           },
           {
             "name": "truckArrivalMeanMin",
             "type": "double",
-            "default": 20
+            "default": 20,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Intended truck IA mean; currently unwired (literal 20 on truckSrc)"
           },
           {
             "name": "defaultTons",
             "type": "double",
-            "default": 70
+            "default": 70,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Typical gondola payload fiction when entity lacks tons"
           },
           {
             "name": "berthCount",
@@ -131,7 +147,7 @@
           },
           "preShift": {
             "type": "constant",
-            "value": 20
+            "value": 2
           },
           "craneCycle": {
             "type": "triangular",
@@ -143,6 +159,45 @@
             "type": "uniform",
             "min": 30,
             "max": 120
+          },
+          "handoff": {
+            "type": "constant",
+            "value": 2
+          },
+          "medical": {
+            "type": "triangular",
+            "min": 5,
+            "mode": 8,
+            "max": 12
+          },
+          "briefing": {
+            "type": "triangular",
+            "min": 8,
+            "mode": 12,
+            "max": 18
+          },
+          "acceptGear": {
+            "type": "uniform",
+            "min": 5,
+            "max": 10
+          },
+          "fuel": {
+            "type": "triangular",
+            "min": 10,
+            "mode": 15,
+            "max": 25
+          },
+          "unloadGondola": {
+            "type": "triangular",
+            "min": 25,
+            "mode": 35,
+            "max": 55
+          },
+          "unloadHopper": {
+            "type": "triangular",
+            "min": 30,
+            "mode": 40,
+            "max": 65
           }
         },
         "resources": [
@@ -367,7 +422,6 @@
               "tons": "double"
             },
             "defaults": {
-              "kind": "gondola",
               "tons": 70
             }
           },
@@ -402,6 +456,15 @@
               "tons": 0,
               "agentRole": "pto"
             }
+          },
+          {
+            "id": "CrewShift",
+            "attrs": {
+              "shift": "string"
+            },
+            "defaults": {
+              "shift": "day"
+            }
           }
         ],
         "flow": [
@@ -410,6 +473,38 @@
             "block": "Source",
             "agent": "Wagon",
             "interarrival": 45,
+            "zone": "rail",
+            "next": "kindAssign"
+          },
+          {
+            "id": "kindAssign",
+            "block": "SelectOutput",
+            "nextCandidates": [
+              "setGondola",
+              "setHopper"
+            ],
+            "probabilities": [
+              0.55,
+              0.45
+            ],
+            "zone": "rail",
+            "comment": "Random wagon type so not all gondola"
+          },
+          {
+            "id": "setGondola",
+            "block": "Custom",
+            "set": {
+              "kind": "gondola"
+            },
+            "zone": "rail",
+            "next": "shuntHold"
+          },
+          {
+            "id": "setHopper",
+            "block": "Custom",
+            "set": {
+              "kind": "hopper"
+            },
             "zone": "rail",
             "next": "shuntHold"
           },
@@ -427,35 +522,73 @@
             "from": "railIn",
             "to": "unload",
             "zone": "rail",
-            "next": "crewPre"
+            "next": "crewShiftGate"
           },
           {
-            "id": "crewPre",
+            "id": "crewShiftGate",
+            "block": "Hold",
+            "calendar": "shifts-2x12",
+            "zone": "crew",
+            "next": "crewHandoff",
+            "comment": "Belt-and-suspenders shift gate (resources also declare calendar)"
+          },
+          {
+            "id": "crewHandoff",
             "block": "Service",
             "seize": [
               "crews"
             ],
-            "delay": "dist.preShift",
+            "delay": "dist.handoff",
             "zone": "crew",
-            "next": "weatherGateUnload"
+            "next": "wagonKindSelect",
+            "comment": "Short per-wagon handoff (2 min); full pre-shift is CrewShift source"
           },
           {
-            "id": "weatherGateUnload",
+            "id": "wagonKindSelect",
+            "block": "SelectOutput",
+            "condition": "kind == \"gondola\"",
+            "nextCandidates": [
+              "gondolaUnloadGate",
+              "hopperUnloadGate"
+            ],
+            "zone": "unload"
+          },
+          {
+            "id": "gondolaUnloadGate",
             "block": "Hold",
             "weather": "clear",
-            "zone": "unload",
-            "next": "unload"
+            "zone": "unload-gondola",
+            "next": "gondolaUnload"
           },
           {
-            "id": "unload",
+            "id": "gondolaUnload",
             "block": "Service",
             "seize": [
               "crews",
               "cranes"
             ],
             "seizeUnits": 1,
-            "delay": "dist.unloadWagon",
-            "zone": "unload",
+            "delay": "dist.unloadGondola",
+            "zone": "unload-gondola",
+            "next": "toStack"
+          },
+          {
+            "id": "hopperUnloadGate",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "unload-hopper",
+            "next": "hopperUnload"
+          },
+          {
+            "id": "hopperUnload",
+            "block": "Service",
+            "seize": [
+              "crews",
+              "cranes"
+            ],
+            "seizeUnits": 1,
+            "delay": "dist.unloadHopper",
+            "zone": "unload-hopper",
             "next": "toStack"
           },
           {
@@ -466,7 +599,8 @@
             "to": "stackW",
             "trailerCapacity": 3,
             "zone": "pto",
-            "next": "stackStore"
+            "next": "stackStore",
+            "comment": "trailerCapacity:3 — Transporter batches up to 3 entities and sums tons onto the lead"
           },
           {
             "id": "stackStore",
@@ -480,6 +614,61 @@
             "id": "wagonSink",
             "block": "Sink",
             "zone": "rail"
+          },
+          {
+            "id": "crewShiftSrc",
+            "block": "Source",
+            "agent": "CrewShift",
+            "interarrival": 720,
+            "zone": "crew",
+            "next": "shiftOpen"
+          },
+          {
+            "id": "shiftOpen",
+            "block": "Hold",
+            "calendar": "shifts-2x12",
+            "zone": "crew",
+            "next": "medical"
+          },
+          {
+            "id": "medical",
+            "block": "Delay",
+            "delay": "dist.medical",
+            "zone": "crew",
+            "next": "briefing"
+          },
+          {
+            "id": "briefing",
+            "block": "Delay",
+            "delay": "dist.briefing",
+            "zone": "crew",
+            "next": "acceptGear"
+          },
+          {
+            "id": "acceptGear",
+            "block": "Service",
+            "seize": [
+              "crews"
+            ],
+            "delay": "dist.acceptGear",
+            "zone": "crew",
+            "next": "fuel"
+          },
+          {
+            "id": "fuel",
+            "block": "Service",
+            "seize": [
+              "crews",
+              "tractors"
+            ],
+            "delay": "dist.fuel",
+            "zone": "crew",
+            "next": "crewShiftSink"
+          },
+          {
+            "id": "crewShiftSink",
+            "block": "Sink",
+            "zone": "crew"
           },
           {
             "id": "truckSrc",
@@ -658,8 +847,34 @@
             "util.cranes",
             "util.tractors"
           ],
-          "step": "1min"
+          "step": "1min",
+          "poseTrace": true
         },
+        "scenarios": [
+          {
+            "id": "base",
+            "name": "base",
+            "params": {},
+            "seed": 1
+          },
+          {
+            "id": "moreCranes",
+            "name": "moreCranes",
+            "params": {
+              "craneCount": 8
+            },
+            "seed": 1
+          },
+          {
+            "id": "moreCrews",
+            "name": "moreCrews",
+            "params": {
+              "crewCount": 12,
+              "loaderCount": 6
+            },
+            "seed": 2
+          }
+        ],
         "population": [
           {
             "resourceId": "cranes",

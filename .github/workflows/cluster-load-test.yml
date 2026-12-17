@@ -32,6 +32,8 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - uses: ./.github/actions/gradle-user-home-cache
+
       - name: Driver ownership + failover tests
         run: |
           set -o pipefail
@@ -62,6 +64,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Single-node API throughput baseline
         env:
@@ -98,14 +102,22 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - uses: ./.github/actions/gradle-user-home-cache
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: Build ispf-server JAR
         run: ./gradlew :packages:ispf-server:bootJar -x test --no-daemon
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
 
       - name: Build web-console
         run: |

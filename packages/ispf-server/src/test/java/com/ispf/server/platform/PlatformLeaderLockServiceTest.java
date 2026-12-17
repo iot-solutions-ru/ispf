@@ -52,6 +52,21 @@ class PlatformLeaderLockServiceTest {
         replicaB = newReplica();
     }
 
+    @Test
+    void skipsOverlapButReleasesLocalGuardAfterFailure() {
+        var repeated = new AtomicBoolean();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                replicaA.runExclusiveIfLeader(LOCK, TTL, () -> {
+                    assertThat(replicaA.runExclusiveIfLeader(LOCK, TTL, () -> repeated.set(true))).isFalse();
+                    assertThat(replicaB.runExclusiveIfLeader(LOCK, TTL, () -> repeated.set(true))).isFalse();
+                    assertThat(replicaA.runExclusiveIfLeader("other", TTL, () -> {})).isTrue();
+                    throw new IllegalStateException("calculation failed");
+                })).hasMessage("calculation failed");
+        assertThat(repeated).isFalse();
+        assertThat(replicaA.runExclusiveIfLeader(LOCK, TTL, () -> repeated.set(true))).isTrue();
+        assertThat(repeated).isTrue();
+    }
+
     @AfterEach
     void tearDown() {
         jdbcTemplate.execute("SHUTDOWN");
