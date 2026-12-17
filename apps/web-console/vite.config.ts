@@ -16,6 +16,7 @@ function normalizeBase(value: string): string {
 const operatorStartUrl = base === "/" ? "/?mode=operator" : `${base}?mode=operator`;
 
 export default defineConfig({
+  resolve: { dedupe: ["three"] },
   base,
   plugins: [
     react(),

@@ -60,8 +60,8 @@ export default function SemanticExportPanel() {
           onChange={setRootPath}
           placeholder="root.platform.devices"
         />
-        <Form.Item label={t("semanticExport.includePoints")}>
-          <Select
+        <Form.Item htmlFor="SemanticExportPanel-1" label={t("semanticExport.includePoints")}>
+          <Select id="SemanticExportPanel-1"
             value={includePoints ? "true" : "false"}
             onChange={(value) => setIncludePoints(value === "true")}
             options={[

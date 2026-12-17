@@ -1,4 +1,9 @@
 {
+  "appSchedules.invalidInterval": "Ganze Zahl ab 1 ms eingeben.",
+  "backup.invalidJson": "Ungültiges JSON. Datei prüfen und erneut auswählen.",
+  "backup.previewFailed": "Vorschau fehlgeschlagen. Sicherung und Verbindung prüfen.",
+  "backup.confirm": "Änderungen aus „{{fileName}}“ anwenden?",
+  "discardDraft": "Ungespeicherte Änderungen verwerfen und schließen?",
   "appSchedules.cancel": "Abbrechen",
   "appSchedules.column.action": "Aktion",
   "appSchedules.column.app": "App",
