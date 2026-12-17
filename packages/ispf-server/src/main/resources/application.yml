@@ -515,6 +515,7 @@ ispf:
       flush-interval-ms: ${ISPF_ALERT_RULE_RUNTIME_FLUSH_INTERVAL_MS:30000}
   event-journal:
     enabled: ${ISPF_EVENT_JOURNAL_ENABLED:false}
+    durable-directory: ${ISPF_EVENT_JOURNAL_DURABLE_DIRECTORY:}
     async-enabled: ${ISPF_EVENT_JOURNAL_ASYNC_ENABLED:true}
     queue-capacity: ${ISPF_EVENT_JOURNAL_QUEUE_CAPACITY:10000}
     batch-size: ${ISPF_EVENT_JOURNAL_BATCH_SIZE:200}

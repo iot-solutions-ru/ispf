@@ -380,10 +380,10 @@ public class EventService implements WorkflowEventPublish {
                 resolvedPayload,
                 resolvedOccurredAt
         );
-        recentEventCache.append(event);
         if (shouldPersistJournal(objectPath)) {
             eventJournalAsyncWriter.enqueue(event, mapper.writeDataRecord(event.payload()));
         }
+        recentEventCache.append(event);
         automationMetricsRecorder.recordEventFired(source);
         publicationService.publishEventFired(objectPath, eventName);
         return event;
