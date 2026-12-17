@@ -36,7 +36,6 @@ import { filterLoadedObjectsForQuery, OBJECT_SEARCH_MIN_CHARS } from "./utils/tr
 import { type TreeRowSelection } from "./utils/tree/treeRowKey";
 import { readSelectedPath, writeSelectedPath } from "./utils/tree/treeExpanded";
 import {
-  clearInvalidAdminPathFromUrl,
   resolveInitialAdminPath,
   syncAdminPathToUrl,
 } from "./utils/platform/adminRouting";
@@ -365,23 +364,7 @@ function AppShell() {
           ? t("admin.matches", { count: objectSearch.data.matchCount })
           : null;
 
-  useEffect(() => {
-    if (!selectedPath || !objectList.length || objectSearch.data?.objects.some(obj => obj.path === selectedPath)) {
-      return;
-    }
-    if (objectList.some((obj) => obj.path === selectedPath)) {
-      return;
-    }
-    // Lazy tree refresh can briefly drop rows; don't jump to root during that window.
-    const timer = window.setTimeout(() => {
-      if (!objectList.some((obj) => obj.path === selectedPath)) {
-        setSelectedPath("root");
-        writeSelectedPath("root");
-        clearInvalidAdminPathFromUrl();
-      }
-    }, 2000);
-    return () => window.clearTimeout(timer);
-  }, [objectList, selectedPath, objectSearch.data, setSelectedPath]);
+  // Search results can remain selected outside the loaded subtree. Deletion resets selection explicitly.
 
   const reorderMutation = useMutation({
     mutationFn: ({ parentPath, orderedPaths }: { parentPath: string; orderedPaths: string[] }) =>
