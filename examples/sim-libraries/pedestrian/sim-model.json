@@ -1,0 +1,124 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-pedestrian-choke-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "4h",
+    "tickResolutionMs": 1000
+  },
+  "networks": {
+    "walkway": {
+      "nodes": [
+        {
+          "id": "entry",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "merge",
+          "x": 80,
+          "y": 0
+        },
+        {
+          "id": "exit",
+          "x": 160,
+          "y": 0
+        }
+      ],
+      "segments": [
+        {
+          "id": "approach",
+          "from": "entry",
+          "to": "merge",
+          "lengthM": 60,
+          "speedMps": 1.4,
+          "capacity": 8
+        },
+        {
+          "id": "egress",
+          "from": "merge",
+          "to": "exit",
+          "lengthM": 60,
+          "speedMps": 1.4,
+          "capacity": 8
+        }
+      ]
+    }
+  },
+  "distributions": [
+    {
+      "id": "walkIa",
+      "type": "exponential",
+      "mean": 0.5
+    },
+    {
+      "id": "scan",
+      "type": "uniform",
+      "min": 0.1,
+      "max": 0.3
+    }
+  ],
+  "flow": [
+    {
+      "id": "entryA",
+      "block": "Source",
+      "agent": "Walker",
+      "interarrival": "dist.walkIa",
+      "zone": "walk",
+      "next": "walkIn"
+    },
+    {
+      "id": "entryB",
+      "block": "Source",
+      "agent": "Walker",
+      "interarrival": "dist.walkIa",
+      "zone": "walk",
+      "next": "walkIn"
+    },
+    {
+      "id": "walkIn",
+      "block": "MoveTo",
+      "network": "walkway",
+      "from": "entry",
+      "to": "merge",
+      "zone": "walk",
+      "next": "chokeMerge"
+    },
+    {
+      "id": "chokeMerge",
+      "block": "Match",
+      "batchSize": 2,
+      "zone": "choke",
+      "comment": "Pair walkers at turnstile (count-based batch, not typed A+B)",
+      "next": "turnstile"
+    },
+    {
+      "id": "turnstile",
+      "block": "Service",
+      "delay": "dist.scan",
+      "zone": "choke",
+      "next": "walkOut"
+    },
+    {
+      "id": "walkOut",
+      "block": "MoveTo",
+      "network": "walkway",
+      "from": "merge",
+      "to": "exit",
+      "zone": "walk",
+      "next": "walkerSink"
+    },
+    {
+      "id": "walkerSink",
+      "block": "Sink",
+      "zone": "walk"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures"
+    ]
+  }
+}

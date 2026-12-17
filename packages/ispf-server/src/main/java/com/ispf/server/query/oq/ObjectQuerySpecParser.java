@@ -80,6 +80,9 @@ public final class ObjectQuerySpecParser {
             if (fromSpec.filter() != null) {
                 from.put("filter", fromSpec.filter());
             }
+            if (fromSpec.templateId() != null && !fromSpec.templateId().isBlank()) {
+                from.put("templateId", fromSpec.templateId());
+            }
             if (fromSpec.expand() != null) {
                 Map<String, Object> expand = new LinkedHashMap<>();
                 expand.put("variable", fromSpec.expand().variable());
@@ -127,7 +130,8 @@ public final class ObjectQuerySpecParser {
                     textOrNull(fromNode.get("sourcePathPattern")),
                     parseObjectTypes(fromNode.get("objectTypes")),
                     textOrNull(fromNode.get("filter")),
-                    parseExpand(fromNode.get("expand"))
+                    parseExpand(fromNode.get("expand")),
+                    textOrNull(fromNode.get("templateId"))
             );
         }
         String pattern = textOrNull(root.get("sourcePathPattern"));
@@ -139,7 +143,8 @@ public final class ObjectQuerySpecParser {
                 pattern,
                 parseObjectTypes(root.get("objectTypes")),
                 textOrNull(root.get("filter")),
-                null
+                null,
+                textOrNull(root.get("templateId"))
         );
     }
 

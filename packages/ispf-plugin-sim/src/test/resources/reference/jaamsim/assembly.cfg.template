@@ -1,0 +1,44 @@
+RecordEdits
+Define ExponentialDistribution { ArrA ArrB }
+Define EntityGenerator { SrcA SrcB }
+Define EntitySink { Sink }
+Define Queue { Q }
+Define Combine { Join }
+Define SimEntity { Part }
+Define EntityLogger { Logger }
+Define Statistics { Stats }
+
+ArrA UnitType { TimeUnit }
+ArrB UnitType { TimeUnit }
+Stats UnitType { TimeUnit }
+
+Simulation Description { 'assembly' }
+Simulation RunDuration { 8000 s }
+Simulation PrintReport { TRUE }
+Simulation GlobalSubstreamSeed { SEED }
+
+ArrA RandomSeed { 1 }
+ArrA Mean { 2 s }
+ArrB RandomSeed { 2 }
+ArrB Mean { 2 s }
+
+SrcA NextComponent { Q }
+SrcA InterArrivalTime { ArrA }
+SrcA PrototypeEntity { Part }
+SrcA BaseName { PartA }
+SrcB NextComponent { Q }
+SrcB InterArrivalTime { ArrB }
+SrcB PrototypeEntity { Part }
+SrcB BaseName { PartB }
+
+Join NextComponent { Logger }
+Join WaitQueueList { Q }
+Join NumberRequired { 2 }
+Join MatchRequired { FALSE }
+Join ServiceTime { 0 s }
+
+Logger NextComponent { Stats }
+Logger DataSource { { this.obj.TotalTime/1[s] } }
+
+Stats NextComponent { Sink }
+Stats SampleValue { this.obj.TotalTime }

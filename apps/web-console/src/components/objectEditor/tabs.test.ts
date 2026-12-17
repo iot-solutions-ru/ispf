@@ -40,5 +40,24 @@ describe("visibleObjectEditorTabs", () => {
     expect(tabs).toContain("computations");
     expect(tabs).toContain("events");
     expect(tabs).toContain("functions");
+    expect(tabs).toContain("simulation");
+  });
+
+  it("shows simulation on SIM_MODEL objects", () => {
+    const tabs = visibleObjectEditorTabs({
+      ...base,
+      path: "root.platform.sim-models.demo",
+      objectType: "SIM_MODEL",
+    });
+    expect(tabs).toContain("simulation");
+  });
+
+  it("hides simulation on DEVICE objects", () => {
+    const tabs = visibleObjectEditorTabs({
+      ...base,
+      path: "root.platform.devices.demo-sensor-01",
+      objectType: "DEVICE",
+    });
+    expect(tabs).not.toContain("simulation");
   });
 });

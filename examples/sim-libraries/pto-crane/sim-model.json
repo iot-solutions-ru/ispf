@@ -1,0 +1,113 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-pto-crane-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "12h",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "craneCount",
+      "type": "int",
+      "default": 3
+    }
+  ],
+  "resources": [
+    {
+      "id": "cranes",
+      "kind": "pool",
+      "capacity": "param.craneCount"
+    }
+  ],
+  "networks": {
+    "yard": {
+      "nodes": [
+        {
+          "id": "unload",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "stack",
+          "x": 200,
+          "y": 40
+        }
+      ],
+      "segments": [
+        {
+          "id": "haul",
+          "from": "unload",
+          "to": "stack",
+          "lengthM": 250,
+          "speedMps": 4,
+          "capacity": 2
+        }
+      ]
+    }
+  },
+  "distributions": [
+    {
+      "id": "batchIa",
+      "type": "exponential",
+      "mean": 18
+    },
+    {
+      "id": "lift",
+      "type": "triangular",
+      "min": 6,
+      "mode": 10,
+      "max": 16
+    }
+  ],
+  "flow": [
+    {
+      "id": "cargoSrc",
+      "block": "Source",
+      "agent": "Batch",
+      "interarrival": "dist.batchIa",
+      "zone": "unload",
+      "next": "craneLift"
+    },
+    {
+      "id": "craneLift",
+      "block": "Service",
+      "seize": [
+        "cranes"
+      ],
+      "delay": "dist.lift",
+      "zone": "pto",
+      "next": "ptoHaul"
+    },
+    {
+      "id": "ptoHaul",
+      "block": "Transporter",
+      "network": "yard",
+      "from": "unload",
+      "to": "stack",
+      "trailerCapacity": 2,
+      "zone": "pto",
+      "next": "stackPut"
+    },
+    {
+      "id": "stackPut",
+      "block": "Store",
+      "storeId": "openStack",
+      "capacityTons": 20000,
+      "zone": "stack",
+      "next": "cargoSink"
+    },
+    {
+      "id": "cargoSink",
+      "block": "Sink",
+      "zone": "stack"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "departures",
+      "sojourn.mean"
+    ]
+  }
+}

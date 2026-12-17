@@ -38,6 +38,11 @@ class AgentToolPackCatalogTest {
                 .contains(AgentToolPackCatalog.BUNDLES);
         assertThat(AgentToolPackCatalog.hintPacks("SCADA mimic panel"))
                 .contains(AgentToolPackCatalog.SCADA);
+        assertThat(AgentToolPackCatalog.hintPacks("run simulation twin rolling horizon"))
+                .contains(AgentToolPackCatalog.ANALYTICS);
+        // "sim" alone used to match "simple"/"similar" — require simulation/twin keywords.
+        assertThat(AgentToolPackCatalog.hintPacks("simple similar"))
+                .doesNotContain(AgentToolPackCatalog.ANALYTICS);
     }
 
     @Test

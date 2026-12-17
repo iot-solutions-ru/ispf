@@ -43,6 +43,7 @@ public class PlatformBootstrap {
         register(tree, "root.platform.reports", ObjectType.REPORTS, null);
         register(tree, "root.platform.correlators", ObjectType.CORRELATORS, null);
         register(tree, "root.platform.workflows", ObjectType.WORKFLOWS, null);
+        register(tree, "root.platform.sim-models", ObjectType.SIM_MODELS, null);
         register(tree, "root.platform.queries", ObjectType.QUERIES, null);
         register(tree, "root.platform.event-filters", ObjectType.EVENT_FILTERS, null);
         register(tree, ProcessProgramPaths.PROCESS_PROGRAMS_ROOT, ObjectType.PROCESS_PROGRAMS, null);

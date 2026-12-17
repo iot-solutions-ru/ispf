@@ -1,15 +1,15 @@
 package com.ispf.server.platform;
 
-import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.driver.ingress.ElasticWorkerScaler;
 import com.ispf.server.config.ClusterProperties;
-import com.ispf.server.report.ReportService;
+import com.ispf.server.spi.PlatformJobExecutor;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Polls {@link PlatformJobService} and executes jobs on worker-capable replicas (ADR-0031).
+ * Job types are handled by {@link PlatformJobExecutor} beans (extension point).
  */
 @Component
 public class PlatformJobWorkerScheduler {
@@ -26,7 +27,7 @@ public class PlatformJobWorkerScheduler {
 
     private final ClusterProperties clusterProperties;
     private final PlatformJobService jobService;
-    private final ReportService reportService;
+    private final List<PlatformJobExecutor> executors;
     private final AtomicInteger activeJobs = new AtomicInteger();
     private final ExecutorService executor;
     private ElasticWorkerScaler scaler;
@@ -34,11 +35,11 @@ public class PlatformJobWorkerScheduler {
     public PlatformJobWorkerScheduler(
             ClusterProperties clusterProperties,
             PlatformJobService jobService,
-            ReportService reportService
+            List<PlatformJobExecutor> executors
     ) {
         this.clusterProperties = clusterProperties;
         this.jobService = jobService;
-        this.reportService = reportService;
+        this.executors = List.copyOf(executors);
         this.executor = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "platform-job-worker");
             thread.setDaemon(true);
@@ -101,20 +102,16 @@ public class PlatformJobWorkerScheduler {
     }
 
     private Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
-        if (PlatformJobService.TYPE_REPORT_RUN.equals(job.jobType())) {
-            String path = stringPayload(job.payload(), "path");
-            @SuppressWarnings("unchecked")
-            Map<String, Object> parameters = (Map<String, Object>) job.payload().getOrDefault("parameters", Map.of());
-            return ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
+        PlatformJobExecutor.JobRequest request = new PlatformJobExecutor.JobRequest(
+                job.jobId(),
+                job.jobType(),
+                job.payload()
+        );
+        for (PlatformJobExecutor candidate : executors) {
+            if (candidate.supports(job.jobType())) {
+                return candidate.execute(request);
+            }
         }
         throw new IllegalArgumentException("Unsupported job type: " + job.jobType());
-    }
-
-    private static String stringPayload(Map<String, Object> payload, String key) {
-        Object value = payload.get(key);
-        if (value == null || String.valueOf(value).isBlank()) {
-            throw new IllegalArgumentException("Job payload missing " + key);
-        }
-        return String.valueOf(value);
     }
 }

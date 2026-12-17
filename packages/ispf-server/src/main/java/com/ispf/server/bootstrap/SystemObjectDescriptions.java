@@ -100,7 +100,12 @@ public final class SystemObjectDescriptions {
                 device functions, timers, and user tasks. Activate workflows from the Workflow editor; \
                 link an Operator App so user tasks appear in the operator sidebar Work queue. \
                 Correlators can start workflows when event patterns match."""));
+        map.put("root.platform.sim-models", new Entry("Simulation Models", """
+                Discrete-event simulation model catalog (ISPF Sim). SIM_MODEL children store sim-model-v1 JSON documents. \
+                Compile and run replications via /api/v1/sim/** and platform_jobs (sim_run). \
+                Industry models ship as application bundles (ADR-0001); the DES engine is a platform mechanism."""));
         map.put(MesPaths.MES_ROOT, new Entry("MES", """
+
                 Manufacturing execution (ISA-95 Level 3) catalog. Contains work orders, operations, lots, shifts, \
                 quality records, and optional site/area/line instance hierarchy. \
                 Use with application bundles (mes-platform, mes-oee-reference) and BFF functions for OEE and dispatch."""));

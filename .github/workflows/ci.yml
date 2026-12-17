@@ -5,7 +5,10 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-pr-${{ github.event.pull_request.number || github.ref }}
+  # One active pr-fast run per PR so cancel-in-progress works across pushes.
+  # Prefixed name (ispf-ci-pr-*) escapes any hung legacy ci-pr-N run that ignored
+  # cancel; long jobs also set timeout-minutes so a stuck runner cannot pin the group.
+  group: ispf-ci-pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -73,6 +76,7 @@ jobs:
               - 'settings.gradle.kts'
             web_console:
               - 'apps/web-console/**'
+              - 'packages/ispf-sim-viz/**'
               - 'tools/symbol-pack-isa/**'
             tools:
               - 'tools/ai-pack/**'
@@ -83,6 +87,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.drivers == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -137,12 +142,16 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
+
+      - name: Install SimPy/Salabim for §5 DES cross-check (test-only)
+        run: python3 -m pip install --user 'simpy>=4.1,<5' 'salabim>=24.0,<27' greenlet
 
       - name: Build AI context pack from this branch
         # Proves the generator runs, including embeddings. Does not write the
@@ -184,6 +193,8 @@ jobs:
           ISPF_DRIVER_PACKS_PREBUILT: ${{ steps.driver-packs-cache.outputs.cache-hit }}
           # Soften SpringBootTest JVM churn vs forkEvery=1 (~1h); raise to 1 if flakes return.
           ISPF_TEST_FORK_EVERY: "5"
+          # Require SimPy/Salabim DES cross-check (installed above); local runs skip without this.
+          ISPF_DES_CROSSCHECK: "1"
         run: >
           bash tools/ci/gradlew-retry.sh
           testPrFast
@@ -224,6 +235,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web_console == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -244,6 +256,13 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      - name: "@ispf/sim-viz unit tests"
+        if: needs.changes.outputs.web_console == 'true'
+        working-directory: packages/ispf-sim-viz
+        run: |
+          npm ci
+          npm test
 
       - name: Lint, unit tests, i18n gate, build
         working-directory: apps/web-console
@@ -325,6 +344,7 @@ jobs:
 
   agent-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

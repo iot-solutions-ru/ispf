@@ -1,0 +1,50 @@
+RecordEdits
+Define ExponentialDistribution { ArrDist UnloadDist }
+Define EntityGenerator { Generator }
+Define EntitySink { Sink }
+Define Queue { Queue1 }
+Define Seize { Seize1 }
+Define Release { Release1 }
+Define EntityDelay { Unload }
+Define SimEntity { Ship }
+Define EntityLogger { Logger }
+Define Statistics { Stats }
+Define Resource { Berths Cranes }
+
+ArrDist UnitType { TimeUnit }
+UnloadDist UnitType { TimeUnit }
+Stats UnitType { TimeUnit }
+
+Simulation Description { 'berth' }
+Simulation RunDuration { 8000 s }
+Simulation PrintReport { TRUE }
+Simulation GlobalSubstreamSeed { SEED }
+
+ArrDist RandomSeed { 1 }
+ArrDist Mean { 6.666666666666667 s }
+UnloadDist RandomSeed { 2 }
+UnloadDist Mean { 5 s }
+
+Berths Capacity { 2 }
+Cranes Capacity { 3 }
+
+Generator NextComponent { Queue1 }
+Generator InterArrivalTime { ArrDist }
+Generator PrototypeEntity { Ship }
+Generator BaseName { Ship }
+
+Seize1 NextComponent { Unload }
+Seize1 WaitQueue { Queue1 }
+Seize1 ResourceList { Berths  Cranes }
+
+Unload NextComponent { Release1 }
+Unload Duration { UnloadDist }
+
+Release1 NextComponent { Logger }
+Release1 ResourceList { Berths  Cranes }
+
+Logger NextComponent { Stats }
+Logger DataSource { { this.obj.TotalTime/1[s] } }
+
+Stats NextComponent { Sink }
+Stats SampleValue { this.obj.TotalTime }

@@ -23,7 +23,8 @@ public final class SystemIntrinsicBlueprints {
             "dashboard-v1",
             "mimic-v1",
             "report-v1",
-            "workflow-v1"
+            "workflow-v1",
+            "sim-model-v1"
     );
 
     private static final Map<ObjectType, String> BY_OBJECT_TYPE = Map.ofEntries(
@@ -37,6 +38,7 @@ public final class SystemIntrinsicBlueprints {
             Map.entry(ObjectType.MIMIC, "mimic-v1"),
             Map.entry(ObjectType.REPORT, "report-v1"),
             Map.entry(ObjectType.WORKFLOW, "workflow-v1"),
+            Map.entry(ObjectType.SIM_MODEL, "sim-model-v1"),
             Map.entry(ObjectType.EVENT_FILTER, "event-filter-v1"),
             Map.entry(ObjectType.PROCESS_PROGRAM, "process-program-v1"),
             Map.entry(ObjectType.ANALYTICS_TEMPLATE, "analytics-template-v1")

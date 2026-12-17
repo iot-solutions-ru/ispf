@@ -45,11 +45,15 @@ class BundleWorkflowOperatorAppInstallTest {
             assertThat(OperatorAppInstallScope.accepts("mes-platform")).isTrue();
             return null;
         });
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.ispf.server.sim.SimModelService> simModels =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         ApplicationBundleMetadataService metadata = new ApplicationBundleMetadataService(
                 objectManager,
                 objectTemplateService,
                 dashboardService,
-                workflowService
+                workflowService,
+                simModels
         );
 
         metadata.deployWorkflow(new BundleWorkflow(

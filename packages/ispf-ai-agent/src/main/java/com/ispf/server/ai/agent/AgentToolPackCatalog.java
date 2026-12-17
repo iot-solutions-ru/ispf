@@ -115,7 +115,8 @@ public final class AgentToolPackCatalog {
             packs.add(SCADA);
         }
         if (containsAny(text,
-                "analytics", "anomal", "trend", "haystack", "аналит", "period")) {
+                "analytics", "anomal", "trend", "haystack", "аналит", "period",
+                "simulat", "simulation", "twin", "rolling horizon", "plan/fact", "план/факт", "двойник")) {
             packs.add(ANALYTICS);
         }
         if (containsAny(text,
@@ -290,6 +291,10 @@ public final class AgentToolPackCatalog {
         map.put("query_analytics_tags", ANALYTICS);
         map.put("get_analytics_tag", ANALYTICS);
         map.put("list_analytics_catalog", ANALYTICS);
+        map.put("sim_map_live_state", ANALYTICS);
+        map.put("sim_run_rolling_horizon", ANALYTICS);
+        map.put("sim_compare_plan_fact", ANALYTICS);
+        map.put("sim_bind_preview", ANALYTICS);
 
         // security
         map.put("remember_app_memory", SECURITY);

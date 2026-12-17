@@ -739,5 +739,15 @@
   "visualGroup.removeSelected": "Auswahl entfernen",
   "visualGroup.searchPlaceholder": "Suche nach Name oder Pfad…",
   "blueprint.reevaluationLegend": "Neubewertung (opt-in)",
-  "blueprint.reevaluationEnable": "Eignung beobachten; owned Beiträge trennen wenn CEL falsch"
+  "blueprint.reevaluationEnable": "Eignung beobachten; owned Beiträge trennen wenn CEL falsch",
+  "tab.simulation": "Simulation",
+  "simulation.title": "Simulation",
+  "simulation.hint": "Twin- und Simulationskontext für dieses Objekt. DEVICE-Telemetrie nutzt diesen Tab nicht.",
+  "simulation.objectPath": "Objektpfad",
+  "simulation.objectType": "Objekttyp",
+  "simulation.templateId": "Template-ID",
+  "simulation.modelEditorHint": "Öffnen Sie den Sim-Model-Editor für JSON, Flow, Twin-Bindings und Population.",
+  "simulation.openModelEditor": "Modelleditor öffnen",
+  "simulation.openEditorUnavailable": "Modelleditor in dieser Ansicht nicht verfügbar.",
+  "simulation.twinHostHint": "Nutzen Sie diesen Hub als Digital-Twin-Host. Live-Variablen kommen aus bindings / population im SIM_MODEL-Dokument."
 }

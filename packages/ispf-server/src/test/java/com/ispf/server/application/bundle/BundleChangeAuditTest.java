@@ -209,7 +209,8 @@ class BundleChangeAuditTest {
         String after = json(new ApplicationBundleDeployService.BundleManifest(
                 "1.1.0", "Renamed", null, null, List.of(object("a")),
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null
+                null, null, null, null,
+                List.of(), null
         ));
 
         Map<String, Object> diff = audit.diffSummary(before, after);
@@ -260,7 +261,8 @@ class BundleChangeAuditTest {
         return new ApplicationBundleDeployService.BundleManifest(
                 version, "Demo", null, null, objects,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null
+                null, null, null, null,
+                List.of(), null
         );
     }
 

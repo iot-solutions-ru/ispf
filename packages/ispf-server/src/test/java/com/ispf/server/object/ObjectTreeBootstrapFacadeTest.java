@@ -4,6 +4,7 @@ import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.server.application.reference.mes.MesBlueprintBootstrap;
 import com.ispf.server.bootstrap.DemoFixtureBootstrap;
 import com.ispf.server.bootstrap.PlatformReferenceBlueprintBootstrap;
+import com.ispf.server.bootstrap.SimForecastMixinBootstrap;
 import com.ispf.server.config.BootstrapProperties;
 import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
@@ -46,6 +47,8 @@ class ObjectTreeBootstrapFacadeTest {
     @Mock
     private ObjectProvider<PlatformReferenceBlueprintBootstrap> platformReferenceBlueprintBootstrap;
     @Mock
+    private ObjectProvider<SimForecastMixinBootstrap> simForecastMixinBootstrap;
+    @Mock
     private ObjectProvider<MesBlueprintBootstrap> mesBlueprintBootstrap;
     @Mock
     private ObjectProvider<ClusterPlatformBootstrapService> clusterBootstrapService;
@@ -77,6 +80,7 @@ class ObjectTreeBootstrapFacadeTest {
                 intrinsicBlueprintMigration,
                 demoFixtureBootstrap,
                 platformReferenceBlueprintBootstrap,
+                simForecastMixinBootstrap,
                 mesBlueprintBootstrap,
                 clusterBootstrapService,
                 watchMixinIndex,
