@@ -97,45 +97,56 @@ final class ReplicationTraceSupport {
     entity.set("pose.node", nodeId);
 }
 
+    /**
+     * Frames contain changes since the previous frame. Sampling individual ticks loses a moving
+     * entity's last update when it falls between two sample boundaries. Fold every tick in the
+     * interval, retaining the newest row for each entity and the original tick for drill-down.
+     */
     static List<Map<String, Object>> buildAnimationFrames(
-        List<Map<String, Object>> poseTrace, int maxFrames
-) {
-    if (poseTrace.isEmpty() || maxFrames <= 0) {
-        return List.of();
-    }
-    Map<Long, Map<Integer, Map<String, Object>>> byTick = new LinkedHashMap<>();
-    for (Map<String, Object> row : poseTrace) {
-        long t = row.get("t") instanceof Number n ? n.longValue() : 0L;
-        int eid = row.get("entityId") instanceof Number n ? n.intValue() : -1;
-        byTick.computeIfAbsent(t, k -> new LinkedHashMap<>()).put(eid, row);
-    }
-    List<Long> ticks = new ArrayList<>(byTick.keySet());
-    if (ticks.size() > maxFrames) {
-        List<Long> sampled = new ArrayList<>(maxFrames);
-        double step = (double) (ticks.size() - 1) / (maxFrames - 1);
-        for (int i = 0; i < maxFrames; i++) {
-            sampled.add(ticks.get((int) Math.round(i * step)));
+            List<Map<String, Object>> poseTrace, int maxFrames
+    ) {
+        if (poseTrace.isEmpty() || maxFrames <= 0) {
+            return List.of();
         }
-        ticks = sampled;
-    }
-    List<Map<String, Object>> frames = new ArrayList<>(ticks.size());
-    for (Long t : ticks) {
-        Map<String, Object> frame = new LinkedHashMap<>();
-        frame.put("t", t);
-        List<Map<String, Object>> entities = new ArrayList<>();
-        for (Map<String, Object> row : byTick.get(t).values()) {
-            Map<String, Object> e = new LinkedHashMap<>();
-            e.put("id", row.get("entityId"));
-            e.put("x", row.get("x"));
-            e.put("y", row.get("y"));
-            e.put("type", row.get("type"));
-            entities.add(e);
+        Map<Long, Map<Integer, Map<String, Object>>> byTick = new LinkedHashMap<>();
+        for (Map<String, Object> row : poseTrace) {
+            long t = row.get("t") instanceof Number n ? n.longValue() : 0L;
+            int eid = row.get("entityId") instanceof Number n ? n.intValue() : -1;
+            byTick.computeIfAbsent(t, k -> new LinkedHashMap<>()).put(eid, row);
         }
-        frame.put("entities", entities);
-        frames.add(frame);
+        List<Long> ticks = new ArrayList<>(byTick.keySet());
+        int count = Math.min(maxFrames, ticks.size());
+        List<Map<String, Object>> frames = new ArrayList<>(count);
+        int next = 0;
+        for (int i = 0; i < count; i++) {
+            int end = count == 1 ? ticks.size() - 1
+                    : (int) Math.round((double) i * (ticks.size() - 1) / (count - 1));
+            Map<Integer, Map<String, Object>> latest = new LinkedHashMap<>();
+            while (next <= end) {
+                latest.putAll(byTick.get(ticks.get(next++)));
+            }
+            List<Map<String, Object>> entities = new ArrayList<>(latest.size());
+            for (Map<String, Object> row : latest.values()) {
+                Map<String, Object> e = new LinkedHashMap<>();
+                e.put("id", row.get("entityId"));
+                e.put("x", row.get("x"));
+                e.put("y", row.get("y"));
+                e.put("type", row.get("type"));
+                e.put("poseTick", row.get("t"));
+                for (String field : List.of("node", "action", "segment", "unitIds")) {
+                    if (row.get(field) != null) {
+                        e.put(field, row.get(field));
+                    }
+                }
+                entities.add(e);
+            }
+            Map<String, Object> frame = new LinkedHashMap<>();
+            frame.put("t", ticks.get(end));
+            frame.put("entities", entities);
+            frames.add(frame);
+        }
+        return frames;
     }
-    return frames;
-}
 
     void publishLiveControl(ReplicationContext ctx, long now, RunControl runControl) {
     List<Map<String, Object>> entities = new ArrayList<>();
