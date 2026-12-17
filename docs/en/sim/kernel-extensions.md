@@ -8,7 +8,7 @@ These behaviours are generic. Industry models opt in through `sim-model-v1` data
 
 A unit with a `shift` label is eligible only while the resource calendar's open window carries the same `shift`. An open window with no label does not admit a labeled unit. Unlabeled units stay eligible whenever the pool calendar is open.
 
-`seizeUnits` is the count taken from every listed pool. `seizeUnitsParam` names a run parameter used instead. `seizeUnitsByResource` overrides one pool with a number or `param.<name>`. A count of 0 skips that pool, so one block can take 3 cranes and 1 tractor. The passport keeps `name` and `factHours` when the entity has them. A pose recorded at seize includes `unitIds`, and animation frames copy that field.
+`seizeUnits` is the count taken from every listed pool. `seizeUnitsParam` names a run parameter used instead. If that parameter is missing, the block uses `seizeUnits`. `seizeUnitsByResource` overrides one pool with a number or `param.<name>`. A missing `param.<name>` in that map also falls back to `seizeUnits`. A count of 0 skips that pool, so one block can take 3 cranes and 1 tractor. The passport keeps `name` and `factHours` when the entity has them. A pose recorded at seize includes `unitIds`, and animation frames copy that field.
 
 ## Event wakes
 

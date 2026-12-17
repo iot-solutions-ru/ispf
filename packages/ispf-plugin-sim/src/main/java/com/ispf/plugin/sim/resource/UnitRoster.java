@@ -200,10 +200,13 @@ public final class UnitRoster {
 
     public void resetBusyBaseline(long now) {
         advance(now);
-        for (int i = 0; i < busy.size(); i++) {
-            Slot slot = busy.get(i);
-            slot.busyTicks = 0;
-            slot.lastTick = now;
+        // Every slot, not only those still busy. A unit released during warmup must not keep
+        // those ticks: snapshot divides them by the time since this reset.
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                slot.busyTicks = 0;
+                slot.lastTick = now;
+            }
         }
         baselineTick = now;
     }
