@@ -633,12 +633,15 @@ export default function ScadaMimicEditor({
         aspectLock,
         grid: documentRef.current.grid?.snap ? documentRef.current.grid : undefined,
       });
-      const current = documentRef.current.elements.find(el => el.id === id);
-      if (!current) return;
-      const dimensions = getElementSize(current, documentRef.current.customSymbols);
-      if (!gestureRecorded.current && current.x === size.x && current.y === size.y
-          && dimensions.width === size.width && dimensions.height === size.height) return;
+      // Only skip a no-op before the first move. A later return to the origin
+      // must still replace any intermediate resize queued in the same frame.
+      if (!gestureRecorded.current) {
+        const dimensions = getElementSize(base, documentRef.current.customSymbols);
+        if (base.x === size.x && base.y === size.y
+            && dimensions.width === size.width && dimensions.height === size.height) return;
+      }
       updateGesture((doc) => {
+        if (!doc.elements.some(el => el.id === id)) return doc;
         const updated = setElementSize({ ...base, x: size.x, y: size.y }, size.width, size.height, doc.customSymbols);
         const elements = doc.elements.map((el) => (el.id === id ? updated : el));
         const connections = rerouteConnectionsForElement(id, doc.connections, elements, doc.customSymbols);
