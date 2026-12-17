@@ -92,18 +92,28 @@ public class PlatformJobWorkerScheduler {
         AtomicBoolean cancellation = new AtomicBoolean();
         Thread monitor = null;
         try {
-            if (!jobService.heartbeat(job)) return;
-            if (jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            try {
+                if (!jobService.heartbeat(job)) return;
+                if (jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            } catch (RuntimeException unavailable) {
+                // No work has started. Leave the claim for lease recovery instead of failing the task.
+                log.warn("Cannot confirm startup lease for job {}", job.jobId(), unavailable);
+                return;
+            }
             monitor = Thread.ofVirtual().name("platform-job-lease-" + job.jobId())
                     .start(() -> renew(job, cancellation));
             var request = new PlatformJobExecutor.JobRequest(job.jobId(), job.jobType(), job.payload(), cancellation);
             Map<String, Object> result = execute(request);
-            jobService.completeJob(job, result);
+            if (!jobService.completeJob(job, result)) {
+                log.warn("Lost lease before completing job {} attempt {}", job.jobId(), job.attemptId());
+            }
         } catch (java.util.concurrent.CancellationException cancelled) {
             jobService.cancelJob(job.jobId(), cancelled.getMessage());
         } catch (Exception ex) {
             log.warn("Platform job {} ({}) failed: {}", job.jobId(), job.jobType(), ex.getMessage());
-            jobService.failJob(job, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+            if (!jobService.failJob(job, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName())) {
+                log.warn("Lost lease before failing job {} attempt {}", job.jobId(), job.attemptId());
+            }
         } finally {
             if (monitor != null) monitor.interrupt();
             activeJobs.decrementAndGet();

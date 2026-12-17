@@ -297,7 +297,7 @@ public class SimExperimentDesignService {
                 "QUEUED",
                 "RUNNING"
         ));
-        if (jobId != null && updated > 0) {
+        if (updated > 0) {
             jobService.updateProgress(jobId, 0, "cancelled");
         }
     }
@@ -393,25 +393,27 @@ public class SimExperimentDesignService {
                     Timestamp.from(Instant.now()),
                     experimentId
             ));
-            if (jobId != null && jobService != null) {
-                jobService.updateProgress(jobId, 100, terminalStatus.toLowerCase(Locale.ROOT));
-            }
+            jobService.updateProgress(jobId, 100, terminalStatus.toLowerCase(Locale.ROOT));
             resultsPayload.put("status", terminalStatus);
             return resultsPayload;
         } catch (Exception ex) {
             // Never overwrite an already-terminal COMPLETED/TRUNCATED row (e.g. late updateProgress failure).
             String status = effectiveCancel.get() ? "CANCELLED" : "FAILED";
-            jobService.writeOwned(jobId, () -> jdbcTemplate.update(
-                    """
-                            UPDATE sim_experiments SET status = ?, updated_at = ?
-                            WHERE experiment_id = ? AND status IN (?, ?)
-                            """,
-                    status,
-                    Timestamp.from(Instant.now()),
-                    experimentId,
-                    "QUEUED",
-                    "RUNNING"
-            ));
+            try {
+                jobService.writeOwned(jobId, () -> jdbcTemplate.update(
+                        """
+                                UPDATE sim_experiments SET status = ?, updated_at = ?
+                                WHERE experiment_id = ? AND status IN (?, ?)
+                                """,
+                        status,
+                        Timestamp.from(Instant.now()),
+                        experimentId,
+                        "QUEUED",
+                        "RUNNING"
+                ));
+            } catch (RuntimeException statusFailure) {
+                if (statusFailure != ex) ex.addSuppressed(statusFailure);
+            }
             throw ex;
         }
     }
