@@ -1,5 +1,5 @@
 import { HttpResponseError } from "../../api/httpClient";
-import { carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { withoutVariable, carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -604,26 +604,22 @@ export default function ObjectPropertiesEditor({
     },
   });
 
-  function withoutVariable(current: EditorState | null, name: string) {
-    if (!current) return null;
-    const variables = { ...current.variables };
-    const variableHistory = { ...current.variableHistory };
-    delete variables[name];
-    delete variableHistory[name];
-    return { ...current, variables, variableHistory };
+  async function onVariableDeleted(name: string) {
+    latestReload.current = null;
+    drafts?.removeVariable(path, name);
+    if (mountedPath.current === path) {
+      setSettingsVariable(null);
+      setState(current => current && withoutVariable(current, name));
+      setBaseline(current => current && withoutVariable(current, name));
+    }
+    await queryClient.invalidateQueries({ queryKey: ["variables", path] });
+    await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
+    await reloadFromEditor();
   }
 
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
-    onSuccess: async (_, name) => {
-      latestReload.current = null;
-      setSettingsVariable(null);
-      setState(current => withoutVariable(current, name));
-      setBaseline(current => withoutVariable(current, name));
-      await queryClient.invalidateQueries({ queryKey: ["variables", path] });
-      await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
-      await reloadFromEditor();
-    },
+    onSuccess: (_, name) => onVariableDeleted(name),
   });
 
   const requestReload = () => {
@@ -1440,12 +1436,7 @@ export default function ObjectPropertiesEditor({
           }}
           onDeleted={
             canManage && !ctx.federated && canDeleteVariable(settingsVariable.name)
-              ? async () => {
-                  setSettingsVariable(null);
-                  await queryClient.invalidateQueries({ queryKey: ["variables", path] });
-                  await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
-                  await reloadFromEditor();
-                }
+              ? () => onVariableDeleted(settingsVariable.name)
               : undefined
           }
         />
