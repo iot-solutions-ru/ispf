@@ -617,6 +617,11 @@ export default function ObjectPropertiesEditor({
       setBaseline(current => current && withoutVariable(current, name));
     }
     const queryKey = ["object-editor", path];
+    const beforeRefresh = Math.max(
+      queryClient.getQueryData<ObjectEditorDto>(queryKey)?.object.revision ?? 0,
+      mountedPath.current === path ? committedRevision.current : 0,
+      drafts?.get(path)?.revision ?? 0,
+    );
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["variables", path] }),
       queryClient.invalidateQueries({ queryKey, refetchType: "none" }),
@@ -626,7 +631,7 @@ export default function ObjectPropertiesEditor({
     const fetched = resolveInspectorEditor(path, await fetchObjectEditor(path));
     if (!fetched || superseded()) return;
     const cached = resolveInspectorEditor(path, queryClient.getQueryData<ObjectEditorDto>(queryKey));
-    const data = editorAfterDeletion(fetched, cached, name);
+    const data = editorAfterDeletion(fetched, cached, name, beforeRefresh);
     const rev = data.object.revision ?? 0;
     if (rev < (drafts?.get(path)?.revision ?? 0)
         || (mountedPath.current === path && rev < committedRevision.current)) return;

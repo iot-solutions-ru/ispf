@@ -107,9 +107,12 @@ it("keeps the newest revision without restoring a deletion from a stale replica 
   const old = { object: { revision: 3 }, variables: [{ name: "deleted" }] };
   const newer = { object: { revision: 5 }, variables: [...old.variables, { name: "kept" }] };
   for (const [fetched, cached] of [[old, newer], [newer, old]]) {
-    expect(editorAfterDeletion(fetched, cached, "deleted")).toEqual({
+    expect(editorAfterDeletion(fetched, cached, "deleted", 5)).toEqual({
       object: { revision: 5 }, variables: [{ name: "kept" }],
     });
   }
+  const recreated = { ...newer, object: { revision: 7 } };
+  expect(editorAfterDeletion(recreated, newer, "deleted", 5)).toBe(recreated);
+  expect(editorAfterDeletion(old, recreated, "deleted", 5)).toBe(recreated);
   expect(newer.variables).toHaveLength(2);
 });
