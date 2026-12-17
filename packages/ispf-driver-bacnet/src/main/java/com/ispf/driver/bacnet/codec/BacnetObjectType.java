@@ -9,8 +9,10 @@ public enum BacnetObjectType {
     ANALOG_INPUT(0, "analog-input"),
     ANALOG_VALUE(2, "analog-value"),
     BINARY_INPUT(3, "binary-input"),
+    BINARY_OUTPUT(4, "binary-output"),
     BINARY_VALUE(5, "binary-value"),
-    DEVICE(8, "device");
+    DEVICE(8, "device"),
+    MULTI_STATE_VALUE(19, "multi-state-value");
 
     private final int id;
     private final String protocolName;
@@ -33,7 +35,11 @@ public enum BacnetObjectType {
     }
 
     public boolean isBinary() {
-        return this == BINARY_INPUT || this == BINARY_VALUE;
+        return this == BINARY_INPUT || this == BINARY_OUTPUT || this == BINARY_VALUE;
+    }
+
+    public boolean isMultiState() {
+        return this == MULTI_STATE_VALUE;
     }
 
     public boolean isWritable() {

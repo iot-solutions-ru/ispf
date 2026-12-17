@@ -190,7 +190,6 @@ export default function PlatformCourseTutor({
       data-testid="course-chip"
       data-ispf-drag="1"
       aria-expanded={expanded}
-      aria-label={`${chipLabel}. ${titles.drag}`}
       title={`${chipLabel}. ${titles.drag}`}
       onPointerDown={drag.onPointerDown}
       onPointerMove={drag.onPointerMove}
@@ -208,7 +207,7 @@ export default function PlatformCourseTutor({
       }}
     >
       <span className="first-run-tutor-chip-grip" aria-hidden>
-        ⠿
+        <span className="course-grip-dots" />
       </span>
       <span className="first-run-tutor-chip-label">{titles.book}</span>
       <span className="first-run-tutor-chip-step">

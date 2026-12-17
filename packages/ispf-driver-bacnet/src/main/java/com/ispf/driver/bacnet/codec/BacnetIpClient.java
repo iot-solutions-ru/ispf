@@ -7,6 +7,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -19,7 +21,8 @@ public final class BacnetIpClient implements AutoCloseable {
     private final int timeoutMs;
     private final AtomicInteger invokeIds = new AtomicInteger(1);
     private InetSocketAddress remote;
-    private int remoteDeviceId;
+    private Integer remoteDeviceId;
+    private InetSocketAddress lastSender;
 
     public BacnetIpClient(String bindAddress, int bindPort, String host, int port, int timeoutMs)
             throws IOException {
@@ -48,6 +51,45 @@ public final class BacnetIpClient implements AutoCloseable {
         throw new BacnetException("Who-Is did not discover BACnet device " + remoteDeviceId);
     }
 
+    /**
+     * Who-Is to the configured host and port. One I-Am supplies the device instance.
+     * Several distinct instances fail the connect and name every instance that answered.
+     */
+    public int discoverAnyRemoteDevice() throws BacnetException {
+        send(BacnetPacketCodec.encodeWhoIs(), configuredRemote);
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        Map<Integer, InetSocketAddress> found = new LinkedHashMap<>();
+        while (System.currentTimeMillis() < deadline) {
+            long slice = found.isEmpty() ? deadline : Math.min(deadline, System.currentTimeMillis() + 400);
+            BacnetPacketCodec.Message message;
+            try {
+                message = receive(slice);
+            } catch (BacnetException e) {
+                if (e.getCause() instanceof SocketTimeoutException) {
+                    break;
+                }
+                throw e;
+            }
+            if (message == null) {
+                continue;
+            }
+            if (message instanceof BacnetPacketCodec.IAmMessage iAm) {
+                InetSocketAddress from = lastSender != null ? lastSender : configuredRemote;
+                found.putIfAbsent(iAm.deviceId(), from);
+            }
+        }
+        if (found.isEmpty()) {
+            throw new BacnetException("Who-Is did not discover a BACnet device at " + configuredRemote);
+        }
+        if (found.size() > 1) {
+            throw new BacnetException("Who-Is discovered multiple BACnet devices " + found.keySet());
+        }
+        Map.Entry<Integer, InetSocketAddress> only = found.entrySet().iterator().next();
+        this.remoteDeviceId = only.getKey();
+        this.remote = only.getValue();
+        return only.getKey();
+    }
+
     public boolean isConnected() {
         return remote != null;
     }
@@ -60,6 +102,15 @@ public final class BacnetIpClient implements AutoCloseable {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             BacnetPacketCodec.Message message = receive(deadline);
+            if (message == null) {
+                continue;
+            }
+            rejectUndecodedReply(
+                    message,
+                    invokeId,
+                    BacnetPacketCodec.SERVICE_READ_PROPERTY,
+                    "BACnet ReadProperty rejected for " + objectId + ":" + property
+            );
             if (message instanceof BacnetPacketCodec.ReadPropertyAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.request().objectId().equals(objectId)
@@ -81,6 +132,15 @@ public final class BacnetIpClient implements AutoCloseable {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             BacnetPacketCodec.Message message = receive(deadline);
+            if (message == null) {
+                continue;
+            }
+            rejectUndecodedReply(
+                    message,
+                    invokeId,
+                    BacnetPacketCodec.SERVICE_WRITE_PROPERTY,
+                    "BACnet WriteProperty rejected for " + objectId + ":" + property
+            );
             if (message instanceof BacnetPacketCodec.SimpleAckMessage ack
                     && ack.invokeId() == invokeId
                     && ack.serviceChoice() == BacnetPacketCodec.SERVICE_WRITE_PROPERTY) {
@@ -97,17 +157,59 @@ public final class BacnetIpClient implements AutoCloseable {
         try {
             socket.setSoTimeout(remainingMs);
             socket.receive(packet);
-            BacnetPacketCodec.Message message = BacnetPacketCodec.decode(packet.getData(), packet.getLength());
+            BacnetPacketCodec.Message message = decodeOrSkip(packet.getData(), packet.getLength());
+            if (message == null) {
+                return null;
+            }
+            if (packet.getSocketAddress() instanceof InetSocketAddress address) {
+                lastSender = address;
+            }
             if (message instanceof BacnetPacketCodec.IAmMessage iAm
+                    && remoteDeviceId != null
                     && remoteDeviceId == iAm.deviceId()
-                    && packet.getSocketAddress() instanceof InetSocketAddress address) {
-                remote = address;
+                    && lastSender != null) {
+                remote = lastSender;
             }
             return message;
         } catch (SocketTimeoutException e) {
             throw new BacnetException("BACnet UDP receive timed out", e);
         } catch (IOException e) {
             throw new BacnetException("BACnet UDP receive failed", e);
+        }
+    }
+
+    /**
+     * Decode one datagram. A reply this codec cannot parse becomes an
+     * {@link BacnetPacketCodec.UnparsedMessage} when its invoke id is readable, so the waiting
+     * request fails at once. A foreign datagram, with no such invoke id, is skipped.
+     */
+    private static BacnetPacketCodec.Message decodeOrSkip(byte[] packet, int length) {
+        try {
+            return BacnetPacketCodec.decode(packet, length);
+        } catch (IllegalArgumentException | BacnetException e) {
+            Integer invokeId = BacnetPacketCodec.replyInvokeId(packet, length);
+            if (invokeId == null) {
+                return null;
+            }
+            return new BacnetPacketCodec.UnparsedMessage(invokeId);
+        }
+    }
+
+    private static void rejectUndecodedReply(
+            BacnetPacketCodec.Message message,
+            int invokeId,
+            int service,
+            String failure
+    ) throws BacnetException {
+        if (message instanceof BacnetPacketCodec.ErrorMessage error
+                && error.invokeId() == invokeId
+                && error.serviceChoice() == service) {
+            throw new BacnetException(failure);
+        }
+        if (message instanceof BacnetPacketCodec.UnparsedMessage unparsed
+                && unparsed.invokeId() != null
+                && unparsed.invokeId() == invokeId) {
+            throw new BacnetException(failure);
         }
     }
 

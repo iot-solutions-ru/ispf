@@ -47,3 +47,13 @@ describe("editorObject application SQL leaves", () => {
     expect(isSpecializedEditorObject(path, "BINDING")).toBe(true);
   });
 });
+
+describe("editorObject SIM_MODEL", () => {
+  it("opens the specialized sim-model editor for SIM_MODEL nodes", () => {
+    const path = "root.platform.sim-models.demo";
+    expect(isSpecializedEditorObject(path, "SIM_MODEL")).toBe(true);
+    expect(resolveEditorObjectType(path, "SIM_MODEL")).toBe("SIM_MODEL");
+    expect(isSpecializedEditorObject(path, undefined, "sim-model-v1")).toBe(true);
+    expect(resolveEditorObjectType(path, undefined)).toBe("SIM_MODEL");
+  });
+});

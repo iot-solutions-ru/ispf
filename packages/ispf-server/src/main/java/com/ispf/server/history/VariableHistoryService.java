@@ -632,6 +632,21 @@ public class VariableHistoryService {
             String bucketSpec,
             int maxBuckets
     ) {
+        return aggregateWindow(objectPath, variableName, fieldName, from, to, bucketSpec, maxBuckets, true);
+    }
+
+    /** Bindings need partial edge buckets computed from the actual requested timestamps. */
+    public VariableHistoryAggregateResponse aggregateRawWindow(
+            String objectPath, String variableName, String fieldName, Instant from, Instant to,
+            String bucketSpec, int maxBuckets
+    ) {
+        return aggregateWindow(objectPath, variableName, fieldName, from, to, bucketSpec, maxBuckets, false);
+    }
+
+    private VariableHistoryAggregateResponse aggregateWindow(
+            String objectPath, String variableName, String fieldName, Instant from, Instant to,
+            String bucketSpec, int maxBuckets, boolean allowRollups
+    ) {
         PlatformObject object = objectManager.require(objectPath);
         String canonicalPath = object.path() != null ? object.path() : objectPath;
         String field = fieldName == null || fieldName.isBlank() ? "value" : fieldName;
@@ -688,7 +703,7 @@ public class VariableHistoryService {
         List<VariableHistoryBucket> result;
         String dataSource = "raw";
         try {
-            HistorianRollupQueryService rollupSvc = rollupQueryService.getIfAvailable();
+            HistorianRollupQueryService rollupSvc = allowRollups ? rollupQueryService.getIfAvailable() : null;
             Optional<HistorianRollupQueryService.RollupQueryResult> rollup = rollupSvc != null
                     ? rollupSvc.tryRollupQuery(
                             canonicalPath,
@@ -911,7 +926,7 @@ public class VariableHistoryService {
         if (!clusterProperties.isSchedulerActive()) {
             return;
         }
-        leaderLockService.runIfLeader(RETENTION_LOCK, Duration.ofHours(1), this::purgeExpiredSamplesInternal);
+        leaderLockService.runExclusiveIfLeader(RETENTION_LOCK, Duration.ofHours(1), this::purgeExpiredSamplesInternal);
     }
 
     void purgeExpiredSamplesInternal() {

@@ -1,0 +1,1083 @@
+{
+  "version": "0.1.0",
+  "displayName": "NMTP metals export — ISPF Sim DES (Э1)",
+  "tablePrefix": "nm_",
+  "schemaName": "app_nmtp_sim",
+  "metadata": {
+    "purpose": "Declarative DES model for NMTP metals export (ADR-0001: industry logic as data). Replaces aggregate PL/pgSQL nm_simulate approach with sim-model-v1 on SIM_MODEL.",
+    "ui": "Web Console SimModelEditorPanel + REST /api/v1/sim/**. Legacy nmtp-sim SPA sources were not found in this repository or owner GitHub repos.",
+    "simModelPath": "root.platform.sim-models.nmtp-metals-export",
+    "simModelSource": "sim-model.json (inlined into simModels[].document for deploy)"
+  },
+  "migrations": [
+    {
+      "id": "nm_e1_results",
+      "sql": "CREATE TABLE IF NOT EXISTS nm_scenario (id VARCHAR(64) PRIMARY KEY, name VARCHAR(256), params_json TEXT, created_at TIMESTAMPTZ DEFAULT NOW());\nCREATE TABLE IF NOT EXISTS nm_run_ref (id VARCHAR(64) PRIMARY KEY, scenario_id VARCHAR(64), sim_run_id VARCHAR(64), note VARCHAR(512), created_at TIMESTAMPTZ DEFAULT NOW());"
+    }
+  ],
+  "blueprints": [
+    {
+      "name": "nmtp-sim-hub-v1",
+      "description": "NMTP sim orchestration hub (SINGLETON, not DEVICE)",
+      "type": "SINGLETON",
+      "targetObjectType": "CUSTOM",
+      "variables": []
+    }
+  ],
+  "objects": [
+    {
+      "parentPath": "root.platform.sim-models",
+      "name": "nmtp-metals-export",
+      "type": "SIM_MODEL",
+      "displayName": "NMTP metals export DES",
+      "description": "Э1 DES model — see examples/nmtp-sim/sim-model.json",
+      "templateId": "sim-model-v1"
+    }
+  ],
+  "simModels": [
+    {
+      "name": "nmtp-metals-export",
+      "displayName": "NMTP metals export DES",
+      "parentPath": "root.platform.sim-models",
+      "document": {
+        "format": "sim-model-v1",
+        "id": "nmtp-metals-export",
+        "version": "1.0.0-e1",
+        "time": {
+          "unit": "min",
+          "start": "2026-03-01T08:00:00+03:00",
+          "horizon": "1d",
+          "warmup": "0",
+          "tickResolutionMs": 60000
+        },
+        "parameters": [
+          {
+            "name": "craneCount",
+            "type": "int",
+            "default": 4,
+            "range": [
+              2,
+              12
+            ],
+            "source": "SYNTHETIC",
+            "sourceRationale": "Demo unload/berth crane pool size; not a customer fleet register"
+          },
+          {
+            "name": "tractorCount",
+            "type": "int",
+            "default": 6,
+            "source": "SYNTHETIC",
+            "sourceRationale": "PTO/mega-haul tractor pool for teaching util; calendar-bound"
+          },
+          {
+            "name": "loaderCount",
+            "type": "int",
+            "default": 4,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Loader pool for megaHaul; scenario moreCrews may bump"
+          },
+          {
+            "name": "crewCount",
+            "type": "int",
+            "default": 8,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Crew pool shared by handoff/unload/berth/pre-shift fiction"
+          },
+          {
+            "name": "arrivalMeanMin",
+            "type": "double",
+            "default": 45,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback Source IA mean; flow uses literal 45 on wagonSrc"
+          },
+          {
+            "name": "serviceMeanMin",
+            "type": "double",
+            "default": 35,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback Service delay mean; NMTP uses dist.* instead"
+          },
+          {
+            "name": "truckArrivalMeanMin",
+            "type": "double",
+            "default": 20,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Intended truck IA mean; currently unwired (literal 20 on truckSrc)"
+          },
+          {
+            "name": "defaultTons",
+            "type": "double",
+            "default": 70,
+            "source": "SYNTHETIC",
+            "sourceRationale": "Typical gondola payload fiction when entity lacks tons"
+          },
+          {
+            "name": "berthCount",
+            "type": "int",
+            "default": 2,
+            "range": [
+              1,
+              40
+            ],
+            "source": "SYNTHETIC",
+            "sourceRationale": "Berth pool size; demo uses 2; ~300 fleet profile scales via overlay"
+          }
+        ],
+        "distributions": {
+          "unloadWagon": {
+            "type": "triangular",
+            "min": 25,
+            "mode": 35,
+            "max": 60
+          },
+          "gateDelay": {
+            "type": "uniform",
+            "min": 5,
+            "max": 15
+          },
+          "weighDelay": {
+            "type": "pert",
+            "min": 3,
+            "mode": 5,
+            "max": 10
+          },
+          "crossingDelay": {
+            "type": "exponential",
+            "mean": 4
+          },
+          "preShift": {
+            "type": "constant",
+            "value": 2
+          },
+          "craneCycle": {
+            "type": "triangular",
+            "min": 8,
+            "mode": 12,
+            "max": 18
+          },
+          "weatherHold": {
+            "type": "uniform",
+            "min": 30,
+            "max": 120
+          },
+          "handoff": {
+            "type": "constant",
+            "value": 2
+          },
+          "medical": {
+            "type": "triangular",
+            "min": 5,
+            "mode": 8,
+            "max": 12
+          },
+          "briefing": {
+            "type": "triangular",
+            "min": 8,
+            "mode": 12,
+            "max": 18
+          },
+          "acceptGear": {
+            "type": "uniform",
+            "min": 5,
+            "max": 10
+          },
+          "fuel": {
+            "type": "triangular",
+            "min": 10,
+            "mode": 15,
+            "max": 25
+          },
+          "unloadGondola": {
+            "type": "triangular",
+            "min": 25,
+            "mode": 35,
+            "max": 55
+          },
+          "unloadHopper": {
+            "type": "triangular",
+            "min": 30,
+            "mode": 40,
+            "max": 65
+          }
+        },
+        "resources": [
+          {
+            "id": "cranes",
+            "kind": "pool",
+            "capacity": "param.craneCount",
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback when root population is not resolved"
+          },
+          {
+            "id": "tractors",
+            "kind": "pool",
+            "capacity": "param.tractorCount",
+            "calendar": "shifts-2x12",
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback tractor pool"
+          },
+          {
+            "id": "loaders",
+            "kind": "pool",
+            "capacity": "param.loaderCount",
+            "calendar": "shifts-2x12",
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback; population adds loaders+RS+FL counts"
+          },
+          {
+            "id": "crews",
+            "kind": "pool",
+            "capacity": "param.crewCount",
+            "calendar": "shifts-2x12",
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback; population binds all personnel templates"
+          },
+          {
+            "id": "berths",
+            "kind": "pool",
+            "capacity": "param.berthCount",
+            "source": "SYNTHETIC",
+            "sourceRationale": "Fallback berth pool"
+          }
+        ],
+        "calendars": {
+          "shifts-2x12": {
+            "periodMinutes": 1440,
+            "windows": [
+              {
+                "start": "0m",
+                "end": "720m"
+              },
+              {
+                "start": "720m",
+                "end": "1440m"
+              }
+            ]
+          },
+          "shuntWindows": {
+            "periodMinutes": 1440,
+            "windows": [
+              {
+                "start": "60m",
+                "end": "180m"
+              },
+              {
+                "start": "360m",
+                "end": "480m"
+              },
+              {
+                "start": "600m",
+                "end": "720m"
+              }
+            ]
+          },
+          "laycanWindows": {
+            "periodMinutes": 10080,
+            "windows": [
+              {
+                "start": "0m",
+                "end": "2880m"
+              },
+              {
+                "start": "5760m",
+                "end": "8640m"
+              }
+            ]
+          }
+        },
+        "networks": {
+          "yard": {
+            "nodes": [
+              {
+                "id": "railIn",
+                "x": 0,
+                "y": 0
+              },
+              {
+                "id": "unload",
+                "x": 200,
+                "y": 0
+              },
+              {
+                "id": "stackW",
+                "x": 400,
+                "y": 50
+              },
+              {
+                "id": "mega",
+                "x": 400,
+                "y": 200
+              },
+              {
+                "id": "berth",
+                "x": 700,
+                "y": 100
+              },
+              {
+                "id": "gate",
+                "x": 0,
+                "y": 300
+              },
+              {
+                "id": "weigh",
+                "x": 150,
+                "y": 300
+              },
+              {
+                "id": "crossing",
+                "x": 300,
+                "y": 300
+              }
+            ],
+            "segments": [
+              {
+                "id": "r1",
+                "from": "railIn",
+                "to": "unload",
+                "lengthM": 400,
+                "speedMps": 2,
+                "capacity": 2
+              },
+              {
+                "id": "r2",
+                "from": "unload",
+                "to": "stackW",
+                "lengthM": 300,
+                "speedMps": 3,
+                "capacity": 3
+              },
+              {
+                "id": "r3",
+                "from": "stackW",
+                "to": "mega",
+                "lengthM": 250,
+                "speedMps": 3,
+                "capacity": 2
+              },
+              {
+                "id": "r4",
+                "from": "mega",
+                "to": "berth",
+                "lengthM": 500,
+                "speedMps": 4,
+                "capacity": 2
+              },
+              {
+                "id": "a1",
+                "from": "gate",
+                "to": "weigh",
+                "lengthM": 200,
+                "speedMps": 5,
+                "capacity": 2
+              },
+              {
+                "id": "a2",
+                "from": "weigh",
+                "to": "crossing",
+                "lengthM": 200,
+                "speedMps": 5,
+                "capacity": 1
+              },
+              {
+                "id": "a3",
+                "from": "crossing",
+                "to": "stackW",
+                "lengthM": 300,
+                "speedMps": 4,
+                "capacity": 2
+              }
+            ]
+          }
+        },
+        "weather": {
+          "states": [
+            "clear",
+            "wind",
+            "storm"
+          ],
+          "start": "clear",
+          "transition": [
+            [
+              0.9,
+              0.08,
+              0.02
+            ],
+            [
+              0.3,
+              0.6,
+              0.1
+            ],
+            [
+              0.2,
+              0.3,
+              0.5
+            ]
+          ]
+        },
+        "agents": [
+          {
+            "id": "Wagon",
+            "attrs": {
+              "kind": "string",
+              "tons": "double"
+            },
+            "defaults": {
+              "tons": 70
+            }
+          },
+          {
+            "id": "Truck",
+            "attrs": {
+              "tons": "double"
+            },
+            "defaults": {
+              "tons": 25
+            }
+          },
+          {
+            "id": "Ship",
+            "attrs": {
+              "laycanOpen": "double",
+              "tons": "double"
+            },
+            "defaults": {
+              "tons": 5000,
+              "laycanOpen": 1
+            }
+          },
+          {
+            "id": "PtoTractor",
+            "attrs": {
+              "trailers": "int",
+              "tons": "double"
+            },
+            "defaults": {
+              "trailers": 0,
+              "tons": 0,
+              "agentRole": "pto"
+            }
+          },
+          {
+            "id": "CrewShift",
+            "attrs": {
+              "shift": "string"
+            },
+            "defaults": {
+              "shift": "day"
+            }
+          }
+        ],
+        "flow": [
+          {
+            "id": "wagonSrc",
+            "block": "Source",
+            "agent": "Wagon",
+            "interarrival": 45,
+            "zone": "rail",
+            "next": "kindAssign"
+          },
+          {
+            "id": "kindAssign",
+            "block": "SelectOutput",
+            "nextCandidates": [
+              "setGondola",
+              "setHopper"
+            ],
+            "probabilities": [
+              0.55,
+              0.45
+            ],
+            "zone": "rail",
+            "comment": "Random wagon type so not all gondola"
+          },
+          {
+            "id": "setGondola",
+            "block": "Custom",
+            "set": {
+              "kind": "gondola"
+            },
+            "zone": "rail",
+            "next": "shuntHold"
+          },
+          {
+            "id": "setHopper",
+            "block": "Custom",
+            "set": {
+              "kind": "hopper"
+            },
+            "zone": "rail",
+            "next": "shuntHold"
+          },
+          {
+            "id": "shuntHold",
+            "block": "Hold",
+            "calendar": "shuntWindows",
+            "zone": "rail",
+            "next": "railMove"
+          },
+          {
+            "id": "railMove",
+            "block": "MoveTo",
+            "network": "yard",
+            "from": "railIn",
+            "to": "unload",
+            "zone": "rail",
+            "next": "crewShiftGate"
+          },
+          {
+            "id": "crewShiftGate",
+            "block": "Hold",
+            "calendar": "shifts-2x12",
+            "zone": "crew",
+            "next": "crewHandoff",
+            "comment": "Belt-and-suspenders shift gate (resources also declare calendar)"
+          },
+          {
+            "id": "crewHandoff",
+            "block": "Service",
+            "seize": [
+              "crews"
+            ],
+            "delay": "dist.handoff",
+            "zone": "crew",
+            "next": "wagonKindSelect",
+            "comment": "Short per-wagon handoff (2 min); full pre-shift is CrewShift source"
+          },
+          {
+            "id": "wagonKindSelect",
+            "block": "SelectOutput",
+            "condition": "kind == \"gondola\"",
+            "nextCandidates": [
+              "gondolaUnloadGate",
+              "hopperUnloadGate"
+            ],
+            "zone": "unload"
+          },
+          {
+            "id": "gondolaUnloadGate",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "unload-gondola",
+            "next": "gondolaUnload"
+          },
+          {
+            "id": "gondolaUnload",
+            "block": "Service",
+            "seize": [
+              "crews",
+              "cranes"
+            ],
+            "seizeUnits": 1,
+            "delay": "dist.unloadGondola",
+            "zone": "unload-gondola",
+            "next": "toStack"
+          },
+          {
+            "id": "hopperUnloadGate",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "unload-hopper",
+            "next": "hopperUnload"
+          },
+          {
+            "id": "hopperUnload",
+            "block": "Service",
+            "seize": [
+              "crews",
+              "cranes"
+            ],
+            "seizeUnits": 1,
+            "delay": "dist.unloadHopper",
+            "zone": "unload-hopper",
+            "next": "toStack"
+          },
+          {
+            "id": "toStack",
+            "block": "Transporter",
+            "network": "yard",
+            "from": "unload",
+            "to": "stackW",
+            "trailerCapacity": 3,
+            "zone": "pto",
+            "next": "stackStore",
+            "comment": "trailerCapacity:3 — Transporter batches up to 3 entities and sums tons onto the lead"
+          },
+          {
+            "id": "stackStore",
+            "block": "Store",
+            "storage": "stackW1",
+            "capacityTons": 50000,
+            "zone": "stack",
+            "next": "wagonSink"
+          },
+          {
+            "id": "wagonSink",
+            "block": "Sink",
+            "zone": "rail"
+          },
+          {
+            "id": "crewShiftSrc",
+            "block": "Source",
+            "agent": "CrewShift",
+            "interarrival": 720,
+            "zone": "crew",
+            "next": "shiftOpen"
+          },
+          {
+            "id": "shiftOpen",
+            "block": "Hold",
+            "calendar": "shifts-2x12",
+            "zone": "crew",
+            "next": "medical"
+          },
+          {
+            "id": "medical",
+            "block": "Delay",
+            "delay": "dist.medical",
+            "zone": "crew",
+            "next": "briefing"
+          },
+          {
+            "id": "briefing",
+            "block": "Delay",
+            "delay": "dist.briefing",
+            "zone": "crew",
+            "next": "acceptGear"
+          },
+          {
+            "id": "acceptGear",
+            "block": "Service",
+            "seize": [
+              "crews"
+            ],
+            "delay": "dist.acceptGear",
+            "zone": "crew",
+            "next": "fuel"
+          },
+          {
+            "id": "fuel",
+            "block": "Service",
+            "seize": [
+              "crews",
+              "tractors"
+            ],
+            "delay": "dist.fuel",
+            "zone": "crew",
+            "next": "crewShiftSink"
+          },
+          {
+            "id": "crewShiftSink",
+            "block": "Sink",
+            "zone": "crew"
+          },
+          {
+            "id": "truckSrc",
+            "block": "Source",
+            "agent": "Truck",
+            "interarrival": 20,
+            "zone": "auto",
+            "next": "kpp"
+          },
+          {
+            "id": "kpp",
+            "block": "Service",
+            "delay": "dist.gateDelay",
+            "zone": "kpp",
+            "next": "weigh"
+          },
+          {
+            "id": "weigh",
+            "block": "Service",
+            "delay": "dist.weighDelay",
+            "zone": "weigh",
+            "next": "cross"
+          },
+          {
+            "id": "cross",
+            "block": "Delay",
+            "delay": "dist.crossingDelay",
+            "zone": "crossing",
+            "next": "truckMove"
+          },
+          {
+            "id": "truckMove",
+            "block": "MoveTo",
+            "network": "yard",
+            "from": "gate",
+            "to": "stackW",
+            "zone": "auto",
+            "next": "truckStore"
+          },
+          {
+            "id": "truckStore",
+            "block": "Store",
+            "storage": "stackW1",
+            "capacityTons": 50000,
+            "zone": "stack",
+            "next": "truckSink"
+          },
+          {
+            "id": "truckSink",
+            "block": "Sink",
+            "zone": "auto"
+          },
+          {
+            "id": "shipSrc",
+            "block": "Source",
+            "agent": "Ship",
+            "interarrival": 360,
+            "zone": "roadstead",
+            "next": "laycan"
+          },
+          {
+            "id": "laycan",
+            "block": "Hold",
+            "calendar": "laycanWindows",
+            "zone": "roadstead",
+            "next": "weatherGateBerth"
+          },
+          {
+            "id": "weatherGateBerth",
+            "block": "Hold",
+            "weather": "clear",
+            "zone": "berth",
+            "next": "berthSvc"
+          },
+          {
+            "id": "berthSvc",
+            "block": "Service",
+            "seize": [
+              "berths",
+              "cranes",
+              "crews"
+            ],
+            "delay": "dist.craneCycle",
+            "zone": "berth",
+            "next": "loadFromMega"
+          },
+          {
+            "id": "loadFromMega",
+            "block": "Retrieve",
+            "storage": "mega",
+            "zone": "mega",
+            "next": "shipSink"
+          },
+          {
+            "id": "shipSink",
+            "block": "Sink",
+            "zone": "berth"
+          },
+          {
+            "id": "megaSrc",
+            "block": "Source",
+            "agent": "PtoTractor",
+            "interarrival": 90,
+            "zone": "mega",
+            "next": "ptoDispatch"
+          },
+          {
+            "id": "ptoDispatch",
+            "block": "Custom",
+            "set": {
+              "ptoMission": true,
+              "agentRole": "pto"
+            },
+            "onEnter": "true",
+            "priority": "trailers > 0 ? 10 : 1",
+            "zone": "pto",
+            "next": "megaHaul"
+          },
+          {
+            "id": "megaHaul",
+            "block": "ResourceTask",
+            "seize": [
+              "tractors",
+              "loaders"
+            ],
+            "delay": 12,
+            "priority": "ptoMission == true ? 5 : 1",
+            "zone": "pto",
+            "next": "megaMove"
+          },
+          {
+            "id": "megaMove",
+            "block": "Transporter",
+            "network": "yard",
+            "from": "stackW",
+            "to": "mega",
+            "trailerCapacity": 3,
+            "seize": [
+              "tractors"
+            ],
+            "zone": "pto",
+            "next": "megaStore"
+          },
+          {
+            "id": "megaStore",
+            "block": "Store",
+            "storage": "mega",
+            "capacityTons": 80000,
+            "zone": "mega",
+            "next": "megaSink"
+          },
+          {
+            "id": "megaSink",
+            "block": "Sink",
+            "zone": "mega"
+          }
+        ],
+        "init": {
+          "from": "params",
+          "map": [
+            {
+              "target": "stackW1.tons",
+              "value": 5000
+            },
+            {
+              "target": "mega.tons",
+              "value": 2000
+            }
+          ]
+        },
+        "outputs": {
+          "kpi": [
+            "departures",
+            "arrivals",
+            "sojourn.mean",
+            "util.cranes",
+            "util.tractors"
+          ],
+          "step": "1min",
+          "poseTrace": true
+        },
+        "scenarios": [
+          {
+            "id": "base",
+            "name": "base",
+            "params": {},
+            "seed": 1
+          },
+          {
+            "id": "moreCranes",
+            "name": "moreCranes",
+            "params": {
+              "craneCount": 8
+            },
+            "seed": 1
+          },
+          {
+            "id": "moreCrews",
+            "name": "moreCrews",
+            "params": {
+              "crewCount": 12,
+              "loaderCount": 6
+            },
+            "seed": 2
+          }
+        ],
+        "population": [
+          {
+            "resourceId": "cranes",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.cranes.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-crane-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "tractors",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.tractors.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-tractor-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "loaders",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.loaders.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-loader-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "loaders",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.reachstackers.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-reachstacker-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "loaders",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.forklifts.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-forklift-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "berths",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.equipment.berths.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-berth-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "crews",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.personnel.gruzchiki.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-personnel-gruzchik-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "crews",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.personnel.docker-mehanizatory.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-personnel-docker-meh-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "crews",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.personnel.stividory.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-personnel-stevedore-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          },
+          {
+            "resourceId": "crews",
+            "from": {
+              "sourcePathPattern": "root.apps.nmtp.personnel.talmany.*",
+              "objectTypes": [
+                "CUSTOM"
+              ],
+              "templateId": "nmtp-personnel-talman-v1"
+            },
+            "attrsFromVariables": {
+              "source": "source"
+            },
+            "capacityPerObject": 1
+          }
+        ]
+      }
+    }
+  ],
+  "functions": [
+    {
+      "objectPath": "root.platform.singleton-blueprints.nmtp-sim-hub-v1",
+      "functionName": "simRun",
+      "version": "e1",
+      "descriptor": {
+        "invokeRoles": [
+          "admin",
+          "developer",
+          "operator"
+        ],
+        "inputSchema": {
+          "name": "in",
+          "fields": [
+            {
+              "name": "modelPath",
+              "type": "STRING"
+            },
+            {
+              "name": "async",
+              "type": "BOOLEAN"
+            },
+            {
+              "name": "seed",
+              "type": "INTEGER"
+            }
+          ]
+        },
+        "outputSchema": {
+          "name": "out",
+          "fields": [
+            {
+              "name": "error_code",
+              "type": "STRING"
+            },
+            {
+              "name": "error_message",
+              "type": "STRING"
+            },
+            {
+              "name": "runId",
+              "type": "STRING"
+            },
+            {
+              "name": "jobId",
+              "type": "STRING"
+            },
+            {
+              "name": "status",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "source": {
+        "type": "script",
+        "body": "{\"steps\":[{\"type\":\"return\",\"fields\":{\"error_code\":\"USE_BUILTIN\",\"error_message\":\"Prefer built-in SimRunFunctionHandler / POST /api/v1/sim/experiments\",\"runId\":\"\",\"jobId\":\"\",\"status\":\"\"}}]}"
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useId, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
@@ -84,6 +84,7 @@ export default function CreateObjectDialog({
   onClose,
   onCreated,
 }: CreateObjectDialogProps) {
+  const formId = useId();
   const { t } = useTranslation(["explorer", "common", "platform", "scada"]);
   const mode = resolveCreateDialogMode(parentPath);
   const blueprintKind = blueprintKindForCatalog(parentPath);
@@ -528,19 +529,24 @@ export default function CreateObjectDialog({
     }
   };
 
+  const [edited, setEdited] = useState(false);
+  const requestClose = () => {
+    if (!edited || window.confirm(t("system:discardDraft"))) onClose();
+  };
+
   const showVirtClusterPreset = mode === "object" && parentPath === "root.platform.devices";
 
   return (
     <Modal
       title={dialogTitle}
       open
-      onCancel={onClose}
+      onCancel={requestClose}
       destroyOnHidden
       width={820}
       className="modal-create-object"
       footer={null}
     >
-      <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+      <Space onChangeCapture={() => setEdited(true)} orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {t("dialog.parent")} <Typography.Text code>{parentPath}</Typography.Text>
           </Typography.Paragraph>
@@ -567,8 +573,8 @@ export default function CreateObjectDialog({
             <>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("dialog.deployAppHint")}</Typography.Paragraph>
               <Form layout="vertical">
-                <Form.Item label="PostgreSQL schema" style={{ marginBottom: 0 }}>
-                <Input
+                <Form.Item htmlFor={`${formId}-1`} label="PostgreSQL schema" style={{ marginBottom: 0 }}>
+                <Input id={`${formId}-1`}
                   value={schemaName}
                   onChange={(e) => setSchemaName(e.target.value)}
                   placeholder={`app_${name || "myapp"}`}
@@ -587,10 +593,10 @@ export default function CreateObjectDialog({
             <>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("dialog.reportHint", { path: parentPath })}</Typography.Paragraph>
               <Form layout="vertical">
-                <Form.Item label="Data source *" required style={{ marginBottom: 0 }}>
-                <Select
+                <Form.Item htmlFor={`${formId}-2`} label="Data source *" required style={{ marginBottom: 0 }}>
+                <Select id={`${formId}-2`}
                   value={reportDataSourcePath}
-                  onChange={setReportDataSourcePath}
+                  onChange={(value) => { setEdited(true); setReportDataSourcePath(value); }}
                   options={dataSourceSelectOptions}
                   loading={dataSourcesQuery.isLoading}
                 />
@@ -629,13 +635,14 @@ export default function CreateObjectDialog({
               mutation.mutate();
             }}
           >
-            <Form.Item
+            <Form.Item htmlFor={`${formId}-3`}
               label={mode === "object" || mode === "blueprint" ? t("dialog.namePathSegment") : t("dialog.nameOrId")}
               validateStatus={name && !nameValid ? "error" : undefined}
               help={name && !nameValid ? t("common:error.invalidPathSegment") : undefined}
               required
             >
-              <Input
+              <Input id={`${formId}-3`}
+                autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -644,15 +651,15 @@ export default function CreateObjectDialog({
               />
             </Form.Item>
             {mode !== "blueprint" && (
-              <Form.Item label={t("common:field.displayName")}>
-                <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              <Form.Item htmlFor={`${formId}-4`} label={t("common:field.displayName")}>
+                <Input id={`${formId}-4`} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </Form.Item>
             )}
             {mode === "blueprint" && blueprintKind && blueprintKind !== "SINGLETON" && (
-              <Form.Item label={t("dialog.blueprintTarget")}>
-                <Select
+              <Form.Item htmlFor={`${formId}-5`} label={t("dialog.blueprintTarget")}>
+                <Select id={`${formId}-5`}
                   value={blueprintTarget}
-                  onChange={(next) => setBlueprintTarget(next as ObjectType)}
+                  onChange={(next) => { setEdited(true); setBlueprintTarget(next as ObjectType); }}
                   options={BLUEPRINT_TARGET_OBJECT_TYPES.map((objectType) => ({
                     value: objectType,
                     label: objectType,
@@ -682,27 +689,27 @@ export default function CreateObjectDialog({
 
             {mode === "migration" && (
               <>
-                <Form.Item label="Script ID">
-                  <Input
+                <Form.Item htmlFor={`${formId}-6`} label="Script ID">
+                  <Input id={`${formId}-6`}
                     value={scriptId}
                     onChange={(e) => setScriptId(e.target.value)}
                     placeholder={t("dialog.scriptIdPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label="Version">
-                  <Input value={migrationVersion} onChange={(e) => setMigrationVersion(e.target.value)} />
+                <Form.Item htmlFor={`${formId}-7`} label="Version">
+                  <Input id={`${formId}-7`} value={migrationVersion} onChange={(e) => setMigrationVersion(e.target.value)} />
                 </Form.Item>
-                <Form.Item label="Data source path" required>
-                  <Select
+                <Form.Item htmlFor={`${formId}-8`} label="Data source path" required>
+                  <Select id={`${formId}-8`}
                     value={migrationDataSourcePath}
-                    onChange={setMigrationDataSourcePath}
+                    onChange={(value) => { setEdited(true); setMigrationDataSourcePath(value); }}
                     options={dataSourceSelectOptions}
                     loading={dataSourcesQuery.isLoading}
                     placeholder={t("platform:sqlBinding.selectPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlOptional")} className="full">
-                  <Input.TextArea
+                <Form.Item htmlFor={`${formId}-9`} label={t("dialog.sqlOptional")} className="full">
+                  <Input.TextArea id={`${formId}-9`}
                     className="mono"
                     rows={4}
                     value={migrationSql}
@@ -720,10 +727,10 @@ export default function CreateObjectDialog({
                   label={t("dialog.sqlBindingTargetPath")}
                   pickerTitle={t("dialog.sqlBindingPickTarget")}
                   value={bindingTargetPath}
-                  onChange={setBindingTargetPath}
+                  onChange={(value) => { setEdited(true); setBindingTargetPath(value); }}
                   placeholder="root.platform.devices.demo-sensor-01"
                 />
-                <Form.Item
+                <Form.Item htmlFor={`${formId}-10`}
                   label={t("dialog.sqlBindingVariable")}
                   required
                   validateStatus={
@@ -746,9 +753,9 @@ export default function CreateObjectDialog({
                           : undefined
                   }
                 >
-                  <Select
+                  <Select id={`${formId}-10`}
                     value={bindingVariable || undefined}
-                    onChange={setBindingVariable}
+                    onChange={(value) => { setEdited(true); setBindingVariable(value); }}
                     options={bindingVariableSelectOptions}
                     disabled={!bindingTargetPathTrimmed}
                     loading={bindingTargetVariablesQuery.isLoading}
@@ -761,17 +768,17 @@ export default function CreateObjectDialog({
                     optionFilterProp="label"
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlBindingDataSourcePath")} required>
-                  <Select
+                <Form.Item htmlFor={`${formId}-11`} label={t("dialog.sqlBindingDataSourcePath")} required>
+                  <Select id={`${formId}-11`}
                     value={bindingDataSourcePath}
-                    onChange={setBindingDataSourcePath}
+                    onChange={(value) => { setEdited(true); setBindingDataSourcePath(value); }}
                     options={dataSourceSelectOptions}
                     loading={dataSourcesQuery.isLoading}
                     placeholder={t("platform:sqlBinding.selectPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlBindingQuery")} className="full">
-                  <Input.TextArea
+                <Form.Item htmlFor={`${formId}-12`} label={t("dialog.sqlBindingQuery")} className="full">
+                  <Input.TextArea id={`${formId}-12`}
                     className="mono"
                     rows={3}
                     value={bindingQuery}
@@ -784,12 +791,12 @@ export default function CreateObjectDialog({
 
             {mode === "schedule" && (
               <>
-                <Form.Item label={t("platform:schedule.intervalMs")}>
-                  <InputNumber
+                <Form.Item htmlFor={`${formId}-13`} label={t("platform:schedule.intervalMs")}>
+                  <InputNumber id={`${formId}-13`}
                     min={1000}
                     step={1000}
                     value={scheduleIntervalMs}
-                    onChange={(value) => setScheduleIntervalMs(Number(value) || 60_000)}
+                    onChange={(value) => { setEdited(true); setScheduleIntervalMs(Number(value) || 60_000); }}
                     required
                     style={{ width: "100%" }}
                   />
@@ -799,6 +806,7 @@ export default function CreateObjectDialog({
                   label={t("platform:schedule.objectPath")}
                   value={scheduleObjectPath}
                   onChange={(next) => {
+                    setEdited(true);
                     if (next.trim() !== scheduleObjectPath.trim()) {
                       setScheduleFunctionName("");
                     }
@@ -811,7 +819,7 @@ export default function CreateObjectDialog({
                   label={t("platform:schedule.functionName")}
                   objectPath={scheduleObjectPath}
                   value={scheduleFunctionName}
-                  onChange={setScheduleFunctionName}
+                  onChange={(value) => { setEdited(true); setScheduleFunctionName(value); }}
                 />
               </>
             )}
@@ -821,10 +829,11 @@ export default function CreateObjectDialog({
               instanceModelCount: instanceModels.length,
               instanceTypesLoading: instanceTypesQuery.isLoading,
             }) && (
-              <Form.Item label={t("dialog.type")}>
-                <Select
+              <Form.Item htmlFor={`${formId}-14`} label={t("dialog.type")}>
+                <Select id={`${formId}-14`}
                   value={typeSelection}
                   onChange={(next) => {
+                    setEdited(true);
                     setTypeSelection(next);
                     if (!next.startsWith(INSTANCE_TYPE_PREFIX)) {
                       setType(next as ObjectType);
@@ -860,14 +869,14 @@ export default function CreateObjectDialog({
             )}
 
             {mode === "object" && type === "DASHBOARD" && (
-              <Form.Item
+              <Form.Item htmlFor={`${formId}-15`}
                 label={t("dialog.dashboardLayoutTemplate")}
                 className="full"
                 extra={t("dialog.dashboardLayoutTemplateHint")}
               >
-                <Select
+                <Select id={`${formId}-15`}
                   value={dashboardLayoutTemplate}
-                  onChange={setDashboardLayoutTemplate}
+                  onChange={(value) => { setEdited(true); setDashboardLayoutTemplate(value); }}
                   disabled={dashboardTemplatesQuery.isLoading}
                   options={[
                     { value: "", label: t("dialog.dashboardLayoutTemplateNone") },
@@ -887,7 +896,7 @@ export default function CreateObjectDialog({
                     <Select
                       style={{ flex: "1 1 12rem", minWidth: "10rem" }}
                       value={driverId}
-                      onChange={handleDriverChange}
+                      onChange={(value) => { setEdited(true); handleDriverChange(value); }}
                       disabled={driversQuery.isLoading}
                       options={(driversQuery.data ?? []).map((driver) => ({
                         value: driver.id,
@@ -897,19 +906,20 @@ export default function CreateObjectDialog({
                     {selectedDriver && <DriverHonestyBadges driver={selectedDriver} />}
                   </div>
                 </Form.Item>
-                <Form.Item label={t("dialog.pollIntervalMs")}>
-                  <InputNumber
+                <Form.Item htmlFor={`${formId}-16`} label={t("dialog.pollIntervalMs")}>
+                  <InputNumber id={`${formId}-16`}
                     min={driverId === "websocket" ? 1 : 500}
                     step={driverId === "websocket" ? 1 : 500}
                     value={pollIntervalMs}
-                    onChange={(value) =>
-                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS)
-                    }
+                    onChange={(value) => {
+                      setEdited(true);
+                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS);
+                    }}
                     style={{ width: "100%" }}
                   />
                 </Form.Item>
                 {driverId === "virtual" && (
-                  <Form.Item
+                  <Form.Item htmlFor={`${formId}-17`}
                     label={t("dialog.virtualDeviceMixinTemplate")}
                     className="full"
                     extra={
@@ -917,9 +927,9 @@ export default function CreateObjectDialog({
                         || t("dialog.virtualDeviceMixinTemplateHint")
                     }
                   >
-                    <Select
+                    <Select id={`${formId}-17`}
                       value={virtualMixinTemplateName}
-                      onChange={setVirtualMixinTemplateName}
+                      onChange={(value) => { setEdited(true); setVirtualMixinTemplateName(value); }}
                       disabled={mixinBlueprintsQuery.isLoading}
                       options={[
                         { value: "", label: t("dialog.virtualDeviceMixinNone") },
@@ -938,8 +948,8 @@ export default function CreateObjectDialog({
                 {selectedDriver?.description && (
                   <Typography.Paragraph type="secondary" className="full">{selectedDriver.description}</Typography.Paragraph>
                 )}
-                <Form.Item label={t("dialog.defaultDriverConfig")} className="full">
-                  <Input.TextArea
+                <Form.Item htmlFor={`${formId}-18`} label={t("dialog.defaultDriverConfig")} className="full">
+                  <Input.TextArea id={`${formId}-18`}
                     className="mono"
                     rows={8}
                     value={configPreview}
@@ -955,8 +965,8 @@ export default function CreateObjectDialog({
 
             {(mode === "object" || mode === "blueprint" || mode === "data-source" || mode === "migration" || mode === "sql-binding"
               || mode === "query" || mode === "event-filter" || mode === "process-program") && (
-              <Form.Item label={t("common:field.description")} className="full">
-                <Input.TextArea
+              <Form.Item htmlFor={`${formId}-19`} label={t("common:field.description")} className="full">
+                <Input.TextArea id={`${formId}-19`}
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -967,7 +977,7 @@ export default function CreateObjectDialog({
               <Alert className="full" type="error" showIcon title={(mutation.error as Error).message} />
             )}
             <Space className="full">
-              <Button onClick={onClose}>
+              <Button onClick={requestClose}>
                 {t("common:action.cancel")}
               </Button>
               <Button

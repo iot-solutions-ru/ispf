@@ -1,0 +1,26 @@
+{
+  "name": "@ispf/sim-viz",
+  "version": "0.1.0",
+  "description": "Shared ISPF Sim flow diagram + 2D/3D visualization helpers (web-console, future ui-packs). Not JaamSim.",
+  "type": "module",
+  "license": "AGPL-3.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./flow": "./src/flow/types.ts",
+    "./canvas2d": "./src/canvas2d/SimCanvas2D.ts",
+    "./canvas3d": "./src/canvas3d/SimViewer3D.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "jsdom": "^31.2.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}

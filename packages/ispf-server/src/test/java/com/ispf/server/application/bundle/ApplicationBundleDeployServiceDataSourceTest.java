@@ -142,6 +142,7 @@ class ApplicationBundleDeployServiceDataSourceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
     }

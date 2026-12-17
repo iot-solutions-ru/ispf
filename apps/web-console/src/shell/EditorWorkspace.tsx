@@ -11,6 +11,9 @@ const MigrationEditor = lazy(() => import("../components/platform/MigrationEdito
 const SqlBindingEditor = lazy(() => import("../components/platform/SqlBindingEditor"));
 const ScheduleEditor = lazy(() => import("../components/platform/ScheduleEditor"));
 const MimicEditorPanel = lazy(() => import("../components/scada/MimicEditorPanel"));
+const SimModelEditorPanel = lazy(() =>
+  import("../components/sim/SimModelEditorPanel").then((m) => ({ default: m.SimModelEditorPanel })),
+);
 const BlueprintEditorPanel = lazy(() => import("../components/platform/BlueprintEditorPanel"));
 const ApplicationEditorPanel = lazy(() => import("../components/platform/ApplicationEditorPanel"));
 
@@ -78,6 +81,15 @@ export default function EditorWorkspace({
         return <ReportBuilder path={editor.path} onClose={close} onOpenProperties={openProperties} />;
       case "WORKFLOW":
         return <WorkflowBuilder path={editor.path} onClose={close} onOpenProperties={openProperties} />;
+      case "SIM_MODEL":
+        return (
+          <SimModelEditorPanel
+            path={editor.path}
+            title={editor.title}
+            onClose={close}
+            onOpenProperties={openProperties}
+          />
+        );
       default:
         break;
     }

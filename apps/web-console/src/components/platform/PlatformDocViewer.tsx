@@ -151,7 +151,6 @@ export default function PlatformDocViewer({
       data-testid="platform-doc-chip"
       data-ispf-drag="1"
       aria-expanded={expanded}
-      aria-label={`${chipLabel}. ${titles.drag}`}
       title={`${chipLabel}. ${titles.drag}`}
       onPointerDown={drag.onPointerDown}
       onPointerMove={drag.onPointerMove}
@@ -169,7 +168,7 @@ export default function PlatformDocViewer({
       }}
     >
       <span className="first-run-tutor-chip-grip" aria-hidden>
-        ⠿
+        <span className="course-grip-dots" />
       </span>
       <span className="first-run-tutor-chip-label">{titles.chip}</span>
       <span className="first-run-tutor-chip-step">{slug}</span>

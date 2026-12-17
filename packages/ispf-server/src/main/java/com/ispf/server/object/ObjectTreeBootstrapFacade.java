@@ -6,6 +6,7 @@ import com.ispf.plugin.blueprint.BlueprintEngine;
 import com.ispf.server.application.reference.mes.MesBlueprintBootstrap;
 import com.ispf.server.bootstrap.DemoFixtureBootstrap;
 import com.ispf.server.bootstrap.PlatformReferenceBlueprintBootstrap;
+import com.ispf.server.bootstrap.SimForecastMixinBootstrap;
 import com.ispf.server.config.BootstrapProperties;
 import com.ispf.server.persistence.ObjectNodeRepository;
 import com.ispf.server.persistence.ObjectVariableRepository;
@@ -37,6 +38,7 @@ public class ObjectTreeBootstrapFacade {
     private final ObjectProvider<SystemIntrinsicBlueprintMigration> intrinsicBlueprintMigration;
     private final ObjectProvider<DemoFixtureBootstrap> demoFixtureBootstrap;
     private final ObjectProvider<PlatformReferenceBlueprintBootstrap> platformReferenceBlueprintBootstrap;
+    private final ObjectProvider<SimForecastMixinBootstrap> simForecastMixinBootstrap;
     private final ObjectProvider<MesBlueprintBootstrap> mesBlueprintBootstrap;
     private final ObjectProvider<ClusterPlatformBootstrapService> clusterBootstrapService;
     private final ObjectProvider<WatchMixinIndex> watchMixinIndex;
@@ -53,6 +55,7 @@ public class ObjectTreeBootstrapFacade {
             ObjectProvider<SystemIntrinsicBlueprintMigration> intrinsicBlueprintMigration,
             ObjectProvider<DemoFixtureBootstrap> demoFixtureBootstrap,
             ObjectProvider<PlatformReferenceBlueprintBootstrap> platformReferenceBlueprintBootstrap,
+            ObjectProvider<SimForecastMixinBootstrap> simForecastMixinBootstrap,
             ObjectProvider<MesBlueprintBootstrap> mesBlueprintBootstrap,
             ObjectProvider<ClusterPlatformBootstrapService> clusterBootstrapService,
             ObjectProvider<WatchMixinIndex> watchMixinIndex,
@@ -68,6 +71,7 @@ public class ObjectTreeBootstrapFacade {
         this.intrinsicBlueprintMigration = intrinsicBlueprintMigration;
         this.demoFixtureBootstrap = demoFixtureBootstrap;
         this.platformReferenceBlueprintBootstrap = platformReferenceBlueprintBootstrap;
+        this.simForecastMixinBootstrap = simForecastMixinBootstrap;
         this.mesBlueprintBootstrap = mesBlueprintBootstrap;
         this.clusterBootstrapService = clusterBootstrapService;
         this.watchMixinIndex = watchMixinIndex;
@@ -88,6 +92,7 @@ public class ObjectTreeBootstrapFacade {
         blueprintPersistence.ifAvailable(BlueprintPersistenceService::restoreCustomBlueprints);
         intrinsicBlueprintMigration.ifAvailable(SystemIntrinsicBlueprintMigration::migrate);
         platformReferenceBlueprintBootstrap.ifAvailable(PlatformReferenceBlueprintBootstrap::ensureReferenceModels);
+        simForecastMixinBootstrap.ifAvailable(SimForecastMixinBootstrap::ensureForecastMixin);
         if (bootstrapProperties.isMesCatalogEnabled()) {
             mesBlueprintBootstrap.ifAvailable(MesBlueprintBootstrap::ensureMesModels);
         }

@@ -49,38 +49,26 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
             return hotStore.query(objectPath, variableName, fieldName, from, to, limit);
         }
 
-        Instant hotCutoff = hotCutoff();
-        Instant resolvedTo = to != null ? to : Instant.now();
-
-        if (from != null && to != null) {
-            if (!from.isBefore(hotCutoff)) {
-                return hotStore.query(objectPath, variableName, fieldName, from, to, limit);
-            }
-            if (resolvedTo.isBefore(hotCutoff)) {
-                return warmStore.query(objectPath, variableName, fieldName, from, to, limit);
-            }
-            List<VariableHistoryService.VariableHistorySample> merged = new ArrayList<>();
-            merged.addAll(warmStore.query(objectPath, variableName, fieldName, from, hotCutoff, limit));
-            int remaining = Math.max(0, limit - merged.size());
-            if (remaining > 0) {
-                merged.addAll(hotStore.query(objectPath, variableName, fieldName, hotCutoff, resolvedTo, remaining));
-            }
-            return capSamples(merged, limit);
+        // Both stores include their endpoints. ClickHouse timestamps have millisecond precision.
+        Instant boundary = hotCutoff();
+        // When mirrored, the entire boundary millisecond belongs to ClickHouse.
+        // Without dual writes JDBC remains authoritative from the exact cutoff.
+        Instant cutoff = tierProperties.hotTier().isDualWriteEnabled()
+                ? warmEnd(boundary).plusMillis(1) : boundary;
+        if (from != null && !from.isBefore(cutoff)) {
+            return hotStore.query(objectPath, variableName, fieldName, from, to, limit);
+        }
+        if (to != null && to.isBefore(cutoff)) {
+            return warmStore.query(objectPath, variableName, fieldName, from, to, limit);
         }
 
-        List<VariableHistoryService.VariableHistorySample> hotSamples =
-                hotStore.query(objectPath, variableName, fieldName, hotCutoff, resolvedTo, limit);
+        // Each store returns its newest N points in chronological order.
+        var hotSamples = hotStore.query(objectPath, variableName, fieldName, cutoff, to, limit);
         if (hotSamples.size() >= limit) {
             return hotSamples;
         }
-        int remaining = limit - hotSamples.size();
-        List<VariableHistoryService.VariableHistorySample> warmSamples = warmStore.query(
-                objectPath,
-                variableName,
-                fieldName,
-                null,
-                hotCutoff.minus(1, ChronoUnit.MILLIS),
-                remaining
+        var warmSamples = warmStore.query(
+                objectPath, variableName, fieldName, from, warmEnd(cutoff), limit - hotSamples.size()
         );
         List<VariableHistoryService.VariableHistorySample> merged = new ArrayList<>(warmSamples.size() + hotSamples.size());
         merged.addAll(warmSamples);
@@ -151,7 +139,12 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
         return tierProperties.warmTier().isEnabled() && warmStore.isConfigured();
     }
 
-    private Instant hotCutoff() {
+    static Instant warmEnd(Instant cutoff) {
+        // Keep the millisecond containing a fractional cutoff when it can contain warm points.
+        return cutoff.minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    Instant hotCutoff() {
         int hotRetentionDays = Math.max(tierProperties.hotTier().getRetentionDays(), 1);
         return Instant.now().minus(hotRetentionDays, ChronoUnit.DAYS);
     }

@@ -10,6 +10,7 @@ import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleO
 import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleReport;
 import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleSchedule;
 import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleSqlBinding;
+import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleSimModel;
 import com.ispf.server.application.bundle.ApplicationBundleDeployService.BundleWorkflow;
 import com.ispf.server.application.catalog.ApplicationEventCatalogService;
 import com.ispf.server.application.data.ApplicationSchemaSupport;
@@ -186,6 +187,26 @@ public class BundleTreeArtifactsApplier {
                     applied.add("workflow:" + workflow.path());
                 } catch (Exception ex) {
                     errors.add("workflow:" + workflow.path() + ": " + ex.getMessage());
+                }
+            }
+        }
+
+        if (manifest.simModels() != null) {
+            for (BundleSimModel simModel : manifest.simModels()) {
+                String key = "simModel:" + (simModel.name() != null ? simModel.name() : "?");
+                try {
+                    String parent = simModel.parentPath() != null && !simModel.parentPath().isBlank()
+                            ? simModel.parentPath()
+                            : "root.platform.sim-models";
+                    String path = parent + "." + simModel.name();
+                    if (createMissingOnly && treePathExists(path)) {
+                        skipped.add(key);
+                        continue;
+                    }
+                    metadataService.deploySimModel(simModel);
+                    applied.add(key);
+                } catch (Exception ex) {
+                    errors.add(key + ": " + ex.getMessage());
                 }
             }
         }

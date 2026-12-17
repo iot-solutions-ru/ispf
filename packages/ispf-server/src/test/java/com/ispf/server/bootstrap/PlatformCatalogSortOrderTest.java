@@ -24,6 +24,7 @@ class PlatformCatalogSortOrderTest {
                         "root.platform.reports",
                         "root.platform.correlators",
                         "root.platform.workflows",
+                        "root.platform.sim-models",
                         "root.platform.queries",
                         "root.platform.event-filters",
                         "root.platform.process-programs",

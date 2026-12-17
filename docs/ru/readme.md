@@ -33,6 +33,7 @@
 | **Настроить аварии, уведомления и процессы BPMN** | [События, тревоги и корреляторы](automation.md) · [Процессы BPMN](workflows.md) |
 | **Хранить историю сигналов и считать агрегаты за смену/час** | [История переменных](variable-history.md) · [Хранилища истории (PostgreSQL / ClickHouse / архив)](historian-tiers.md) · [Примеры аналитических расчётов](analytics-historian-cookbook.md) |
 | **Собрать и перенести готовое прикладное решение** | [Руководство разработчика решений](solution-developer-guide.md) · [Архитектурные правила решений](application-principles.md) · [API приложений](applications.md) |
+| **Запустить дискретно-событийную симуляцию / цифровой двойник на дереве объектов** | [Указатель ISPF Sim](sim/README.md) · [Руководство аналитика](sim/analyst-guide.md) · [Интеграция с платформой](sim/platform-integration.md) |
 | **Написать отдельный веб-интерфейс оператора на React** | [Внешний React-интерфейс (IDE и UI-пакеты)](external-ide.md) |
 | **Развернуть сервер в продакшене или закрытом контуре** | [Развёртывание и настройка](deployment.md) · [Установка без интернета (air-gap)](air-gap-deployment.md) · [Безопасность и права](security.md) · [Мониторинг и диагностика](observability.md) |
 | **Разрабатывать саму платформу ISPF** | [Участие в разработке](contributing.md) · [Локальная сборка и проверка](getting-started.md#контрибут-локальный-dev--qa) · [Тестирование](testing.md) · [Архитектура сервера](architecture.md) · [Архитектурные решения (ADR)](decisions/readme.md) |
@@ -138,6 +139,11 @@
 | [Эталонное решение MES](reference-mes-platform.md) | Beta | Устройство демонстрационного пакета `mes-platform` |
 | [Сквозной сценарий MES](reference-mes-walkthrough.md) | Lab | Пошаговое прохождение производственного заказа |
 | [Паттерны производственных решений](manufacturing-patterns.md) | Charter | Как строить рецептуры, контроль качества и обмен с учётными системами |
+| [ISPF Sim — указатель документации](sim/README.md) | Beta | Дискретно-событийная симуляция на дереве объектов платформы (Э1–Э6) |
+| [ISPF Sim — интеграция с платформой](sim/platform-integration.md) | Stable | `SimObjectAccess`, bindings/population, live-state из дерева, write-back, jobs, события, аудит обходов |
+| [ISPF Sim — руководство аналитика](sim/analyst-guide.md) | Beta | Вкладка «Симуляция», редактор модели, прогоны, KPI |
+| [ISPF Sim — руководство автора бандла](sim/bundle-author-guide.md) | Beta | Поставка решений на ядре sim (`simModels[]`) |
+| [ISPF Sim — справочник API / событий](sim/api-reference.md) | Beta | REST, BFF/функции, automation-события |
 | [ИИ-студия и протокол MCP](ai-development.md) | Beta | Встроенный помощник в веб-консоли и подключение Cursor / VS Code по MCP |
 | [API ИИ-агента](ai-agent.md) | Beta | Вызов агента по HTTP, подтверждение изменений и контроль прав |
 | [Внутренняя карта для ИИ-агента](agent-knowledge.md) | Internal | Справочный файл для контекста встроенного агента |

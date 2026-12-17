@@ -1,0 +1,292 @@
+{
+  "format": "sim-model-v1",
+  "id": "nmtp-metals-export-population",
+  "version": "1.0.0-population",
+  "time": {
+    "unit": "min",
+    "start": "2026-03-01T08:00:00+03:00",
+    "horizon": "2h",
+    "warmup": "0",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "craneCount",
+      "type": "int",
+      "default": 4,
+      "source": "SYNTHETIC",
+      "sourceRationale": "CI fallback when population unresolved"
+    },
+    {
+      "name": "tractorCount",
+      "type": "int",
+      "default": 6,
+      "source": "SYNTHETIC",
+      "sourceRationale": "CI fallback"
+    },
+    {
+      "name": "loaderCount",
+      "type": "int",
+      "default": 4,
+      "source": "SYNTHETIC",
+      "sourceRationale": "CI fallback"
+    },
+    {
+      "name": "crewCount",
+      "type": "int",
+      "default": 8,
+      "source": "SYNTHETIC",
+      "sourceRationale": "CI fallback"
+    },
+    {
+      "name": "berthCount",
+      "type": "int",
+      "default": 2,
+      "source": "SYNTHETIC",
+      "sourceRationale": "CI fallback"
+    },
+    {
+      "name": "arrivalMeanMin",
+      "type": "double",
+      "default": 45,
+      "source": "SYNTHETIC",
+      "sourceRationale": "Demo IA"
+    }
+  ],
+  "distributions": {
+    "svc": {
+      "type": "constant",
+      "value": 35
+    }
+  },
+  "resources": [
+    {
+      "id": "cranes",
+      "kind": "pool",
+      "capacity": "param.craneCount",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback when root population is not resolved"
+    },
+    {
+      "id": "tractors",
+      "kind": "pool",
+      "capacity": "param.tractorCount",
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback tractor pool"
+    },
+    {
+      "id": "loaders",
+      "kind": "pool",
+      "capacity": "param.loaderCount",
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback; population adds loaders+RS+FL counts"
+    },
+    {
+      "id": "crews",
+      "kind": "pool",
+      "capacity": "param.crewCount",
+      "calendar": "shifts-2x12",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback; population binds all personnel templates"
+    },
+    {
+      "id": "berths",
+      "kind": "pool",
+      "capacity": "param.berthCount",
+      "source": "SYNTHETIC",
+      "sourceRationale": "Fallback berth pool"
+    }
+  ],
+  "population": [
+    {
+      "resourceId": "cranes",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.cranes.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-crane-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "tractors",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.tractors.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-tractor-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.loaders.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-loader-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.reachstackers.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-reachstacker-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "loaders",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.forklifts.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-forklift-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "berths",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.equipment.berths.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-berth-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.gruzchiki.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-gruzchik-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.docker-mehanizatory.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-docker-meh-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.stividory.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-stevedore-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    },
+    {
+      "resourceId": "crews",
+      "from": {
+        "sourcePathPattern": "root.apps.nmtp.personnel.talmany.*",
+        "objectTypes": [
+          "CUSTOM"
+        ],
+        "templateId": "nmtp-personnel-talman-v1"
+      },
+      "attrsFromVariables": {
+        "source": "source"
+      },
+      "capacityPerObject": 1
+    }
+  ],
+  "calendars": {
+    "shifts-2x12": {
+      "periodMinutes": 1440,
+      "windows": [
+        {
+          "start": "0m",
+          "end": "720m"
+        },
+        {
+          "start": "720m",
+          "end": "1440m"
+        }
+      ]
+    }
+  },
+  "flow": [
+    {
+      "id": "src",
+      "block": "Source",
+      "interarrival": 45,
+      "entity": "wagon",
+      "next": "svc"
+    },
+    {
+      "id": "svc",
+      "block": "Service",
+      "seize": [
+        "cranes",
+        "crews"
+      ],
+      "delay": "dist.svc",
+      "next": "sink"
+    },
+    {
+      "id": "sink",
+      "block": "Sink"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "departures",
+      "util.cranes",
+      "util.tractors",
+      "util.loaders",
+      "util.crews",
+      "util.berths"
+    ]
+  }
+}
