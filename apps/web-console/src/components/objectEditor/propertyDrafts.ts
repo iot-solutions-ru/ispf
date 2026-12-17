@@ -66,6 +66,14 @@ export function carryEdits(current: EditorState, base: EditorState, next: Editor
   return changed ? merged : next;
 }
 
+export function withoutVariable(current: EditorState, name: string): EditorState {
+  const variables = { ...current.variables };
+  const variableHistory = { ...current.variableHistory };
+  delete variables[name];
+  delete variableHistory[name];
+  return { ...current, variables, variableHistory };
+}
+
 /** One store per signed-in session. Only the path list is published to the sidebar. */
 export class PropertyDrafts {
   private entries = new Map<string, Draft>();
@@ -92,6 +100,15 @@ export class PropertyDrafts {
 
   get(path: string) {
     return this.entries.get(path);
+  }
+
+  removeVariable(path: string, name: string) {
+    const draft = this.entries.get(path);
+    if (!draft) return;
+    const baseline = withoutVariable(draft.baseline, name);
+    const state = withoutVariable(draft.state, name);
+    // Notify a reopened editor too, even if the original dialog has unmounted.
+    this.refresh(path, { ...draft, state: carryEdits(state, baseline, baseline) ?? state, baseline });
   }
 
   removeSubtrees(roots: string[]) {

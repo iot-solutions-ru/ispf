@@ -17,21 +17,84 @@ public final class ShiftCalendar {
     public String id() { return id; }
 
     public ShiftCalendar addWindow(long startInclusive, long endExclusive) {
-        windows.add(new Window(startInclusive, endExclusive));
+        return addWindow(startInclusive, endExclusive, null);
+    }
+
+    public ShiftCalendar addWindow(long startInclusive, long endExclusive, String shift) {
+        windows.add(new Window(startInclusive, endExclusive, shift == null || shift.isBlank() ? null : shift));
         return this;
     }
 
-    public boolean isOpen(long tick) {
-        long t = tick;
-        if (periodTicks > 0) {
-            t = Math.floorMod(tick, periodTicks);
+    public boolean hasShiftLabels() {
+        for (Window w : windows) {
+            if (w.shift != null) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    /** Shift label of the window containing {@code tick}, or null when the tick is closed or unlabeled. */
+    public String shiftAt(long tick) {
+        long t = normalize(tick);
+        for (Window w : windows) {
+            if (t >= w.start && t < w.end) {
+                return w.shift;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Next window start strictly after {@code now}. Used to wake shift-filtered units without polling.
+     * Returns {@link Long#MAX_VALUE} when there is no later boundary.
+     */
+    public long nextBoundary(long now) {
+        if (windows.isEmpty()) {
+            return Long.MAX_VALUE;
+        }
+        if (periodTicks <= 0) {
+            long best = Long.MAX_VALUE;
+            for (Window w : windows) {
+                if (w.start > now && w.start < best) {
+                    best = w.start;
+                }
+            }
+            return best;
+        }
+        long tMod = Math.floorMod(now, periodTicks);
+        long periodStart = now - tMod;
+        long best = Long.MAX_VALUE;
+        for (Window w : windows) {
+            if (w.start > tMod) {
+                best = Math.min(best, periodStart + w.start);
+            }
+        }
+        if (best != Long.MAX_VALUE) {
+            return best;
+        }
+        long first = Long.MAX_VALUE;
+        for (Window w : windows) {
+            first = Math.min(first, w.start);
+        }
+        return periodStart + periodTicks + first;
+    }
+
+    public boolean isOpen(long tick) {
+        long t = normalize(tick);
         for (Window w : windows) {
             if (t >= w.start && t < w.end) {
                 return true;
             }
         }
         return windows.isEmpty(); // empty calendar = always open
+    }
+
+    private long normalize(long tick) {
+        if (periodTicks > 0) {
+            return Math.floorMod(tick, periodTicks);
+        }
+        return tick;
     }
 
     /**
@@ -73,5 +136,5 @@ public final class ShiftCalendar {
         return periodStart + periodTicks + firstStart;
     }
 
-    private record Window(long start, long end) {}
+    private record Window(long start, long end, String shift) {}
 }
