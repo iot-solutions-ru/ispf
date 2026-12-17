@@ -105,8 +105,8 @@ export default function ScadaMimicEditor({
     present: document,
     setPresent: setDocumentState,
     reset: resetDocumentHistory,
-    undo,
-    redo,
+    undo: undoHistory,
+    redo: redoHistory,
     canUndo,
     canRedo,
   } = useMimicHistory<ScadaMimicDocument>(parseMimicDocument(diagramJson));
@@ -125,6 +125,13 @@ export default function ScadaMimicEditor({
   const dragOriginsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const resizeOriginRef = useRef<MimicElement | null>(null);
   documentRef.current = document;
+  // Do not move the history cursor while pointer moves still update a single entry.
+  const undo = useCallback(() => {
+    if (!dragOriginsRef.current.size && !resizeOriginRef.current) undoHistory();
+  }, [undoHistory]);
+  const redo = useCallback(() => {
+    if (!dragOriginsRef.current.size && !resizeOriginRef.current) redoHistory();
+  }, [redoHistory]);
 
   useEffect(() => {
     void ensurePackLoaded();
