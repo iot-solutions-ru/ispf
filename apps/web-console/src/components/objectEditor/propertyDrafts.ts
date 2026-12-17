@@ -144,8 +144,12 @@ export function editorAfterDeletion<T extends { object: { revision?: number | nu
   fetched: T, cached: T | null, name: string, beforeRefresh: number,
 ): T {
   const newest = cached && (cached.object.revision ?? 0) > (fetched.object.revision ?? 0) ? cached : fetched;
-  // A later revision may legitimately recreate the same name.
-  if ((newest.object.revision ?? 0) > beforeRefresh) return newest;
+  // A higher revision alone may still predate the deletion. Only accept a
+  // recreation after observing an intervening snapshot without the name.
+  const other = newest === fetched ? cached : fetched;
+  if (other && (other.object.revision ?? 0) > beforeRefresh &&
+      (newest.object.revision ?? 0) > (other.object.revision ?? 0) &&
+      !other.variables.some(variable => variable.name === name)) return newest;
   if (!newest.variables.some(variable => variable.name === name)) return newest;
   return { ...newest, variables: newest.variables.filter(variable => variable.name !== name) };
 }
