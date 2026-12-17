@@ -182,7 +182,13 @@ public class PlatformSchedulerService {
     }
 
     void tickSchedules() {
-        tickTreeSchedules();
+        try {
+            tickTreeSchedules();
+        } catch (RuntimeException ex) {
+            // One bad tree pass must not skip legacy rows. Message only: a stack trace here
+            // is written on every poll and flooded the server log.
+            log.warn("Platform tree schedule pass failed: {}", ex.getMessage());
+        }
         tickLegacySchedules();
     }
 
@@ -205,7 +211,17 @@ public class PlatformSchedulerService {
                     scheduleObjectService.recordTick(schedule.path(), now, null);
                 } catch (Exception ex) {
                     log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
-                    scheduleObjectService.recordError(schedule.path(), ex.getMessage());
+                    try {
+                        scheduleObjectService.recordError(schedule.path(), ex.getMessage());
+                    } catch (RuntimeException recordFailure) {
+                        // A catalog copy has no lastError variable. Recording that must not
+                        // escape the poll and skip every later schedule, including legacy rows.
+                        log.warn(
+                                "Platform tree schedule {} could not store lastError: {}",
+                                schedule.path(),
+                                recordFailure.getMessage()
+                        );
+                    }
                 }
             });
         }

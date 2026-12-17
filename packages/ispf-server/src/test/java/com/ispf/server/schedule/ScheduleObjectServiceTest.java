@@ -25,7 +25,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,6 +79,49 @@ class ScheduleObjectServiceTest {
         assertTrue(schedules.isEmpty());
         verify(objectManager, never()).ensureSystemCatalogFolder(any(), any(), any());
         verify(objectManager, never()).create(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void listEnabledSkipsApplicationCatalogCopiesAndKeepsRealSchedules() {
+        ObjectTree tree = new ObjectTree();
+        tree.register(new PlatformObject(
+                "schedules", "root.platform.schedules", ObjectType.SCHEDULES, "schedules", "", null));
+        tree.register(executableSchedule("root.platform.schedules.real", true));
+        tree.register(executableSchedule("root.platform.schedules.paused", false));
+        tree.register(new PlatformObject(
+                "bare", "root.platform.schedules.bare", ObjectType.SCHEDULE, "bare", "", null));
+        tree.register(executableSchedule("root.tenant.acme.platform.schedules.tenant-job", true));
+        tree.register(executableSchedule("root.platform.applications.nmtp.schedules.real-job", true));
+        tree.register(new PlatformObject(
+                "nightly",
+                "root.platform.applications.nmtp.schedules.nightly",
+                ObjectType.SCHEDULE,
+                "nightly",
+                "intervalMs=60000, action=invoke_function",
+                "application-schedule-v1"
+        ));
+        tree.register(new PlatformObject(
+                "legacy-copy",
+                "root.tenant.acme.platform.applications.demo.schedules.legacy-copy",
+                ObjectType.SCHEDULE,
+                "legacy-copy",
+                "",
+                null
+        ));
+        when(objectManager.tree()).thenReturn(tree);
+
+        Set<String> paths = service.listEnabled().stream()
+                .map(ScheduleObjectService.ScheduleDefinition::path)
+                .collect(Collectors.toSet());
+
+        assertEquals(
+                Set.of(
+                        "root.platform.schedules.real",
+                        "root.tenant.acme.platform.schedules.tenant-job",
+                        "root.platform.applications.nmtp.schedules.real-job"
+                ),
+                paths
+        );
     }
 
     @Test
@@ -751,6 +796,18 @@ class ScheduleObjectServiceTest {
 
     private static Object storedValue(PlatformObject node, String name) {
         return node.getVariable(name).orElseThrow().value().orElseThrow().firstRow().get("value");
+    }
+
+    private static PlatformObject executableSchedule(String path, boolean enabled) {
+        String id = path.substring(path.lastIndexOf('.') + 1);
+        PlatformObject node = new PlatformObject(id, path, ObjectType.SCHEDULE, id, "", "schedule-v1");
+        node.addVariable(variable("scheduleId", id));
+        node.addVariable(variable("enabled", Boolean.toString(enabled)));
+        node.addVariable(variable("intervalMs", "60000"));
+        node.addVariable(variable("actionJson", "{}"));
+        node.addVariable(variable("lastTickAt", ""));
+        node.addVariable(variable("lastError", ""));
+        return node;
     }
 
     private static PlatformObject scheduleNode() {
