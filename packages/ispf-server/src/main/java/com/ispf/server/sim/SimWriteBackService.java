@@ -116,7 +116,7 @@ public class SimWriteBackService {
                             ? String.valueOf(target.get("variableName"))
                             : SimForecastMixinBootstrap.VAR_FORECAST_VALUE;
                     Double kpiVal = results.kpi().get(kpiKey);
-                    if (kpiVal != null) {
+                    if (kpiVal != null && Double.isFinite(kpiVal)) {
                         access.setAuthorizedVariableValue(
                                 objectPath,
                                 variableName,
