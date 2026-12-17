@@ -56,7 +56,7 @@ class EventJournalAsyncWriterTest {
         properties.setAsyncEnabled(true);
         properties.setQueueCapacity(4);
         properties.setBatchSize(2);
-        properties.setFlushIntervalMs(60_000);
+        properties.setFlushIntervalMs(100);
         properties.setWriterThreads(1);
         properties.setRecentCacheSize(10);
         recentEventCache = new RecentEventCache(properties);
@@ -69,6 +69,62 @@ class EventJournalAsyncWriterTest {
         if (writer != null) {
             writer.shutdown();
         }
+    }
+
+    @Test
+    void recordsFinalFailureAfterBothWritesFail() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("batch")).when(batchPersister).persistBatch(anyList());
+        org.mockito.Mockito.doThrow(new IllegalStateException("single")).when(batchPersister).persistOne(any());
+        writer.enqueue(sampleEvent("both-failed"), "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFailure();
+    }
+
+    @Test
+    void invalidSpoolFileDoesNotBlockJdbcQueue(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        writer.shutdown();
+        properties.setEnabled(true);
+        properties.setStore("JDBC");
+        properties.setDurableDirectory(dir.toString());
+        java.nio.file.Files.createDirectories(dir.resolve("rejected"));
+        java.nio.file.Files.writeString(dir.resolve("rejected/bad.event"), "earlier");
+        java.nio.file.Files.writeString(dir.resolve("bad.event"), "{");
+        java.nio.file.Files.writeString(dir.resolve("incomplete.event"), """
+                {"id":"1","objectPath":"root","eventName":"e","level":"INFO","payloadJson":"{}"}
+                """);
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000).times(2)).recordEventJournalFailure();
+        assertTrue(java.nio.file.Files.exists(dir.resolve("rejected/incomplete.event")));
+        assertTrue("earlier".equals(java.nio.file.Files.readString(dir.resolve("rejected/bad.event"))));
+        try (var files = java.nio.file.Files.list(dir.resolve("rejected"))) {
+            org.junit.jupiter.api.Assertions.assertEquals(3L, files.count());
+        }
+        writer.enqueue(sampleEvent("next"), "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFlushed(1);
+    }
+
+    @Test
+    void durableQueueRetainsRejectedWriteAcrossRestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        writer.shutdown();
+        properties.setEnabled(true);
+        properties.setQueueCapacity(1);
+        properties.setDurableDirectory(dir.toString());
+        org.mockito.Mockito.doThrow(new IllegalStateException("offline")).when(batchPersister).replay(any());
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        ObjectEvent event = sampleEvent("original-id");
+        writer.enqueue(event, "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalRetry();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> writer.enqueue(sampleEvent("overflow"), "{}"));
+        verify(automationMetricsRecorder).recordEventJournalFailure();
+        writer.shutdown();
+        reset(batchPersister, automationMetricsRecorder);
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFlushed(1);
+        verify(batchPersister).replay(EventJournalRecord.fromEntity(
+                new EventJournalAsyncWriter.PendingEntry(event, "{}").toEntity()));
     }
 
     @Test
@@ -117,7 +173,7 @@ class EventJournalAsyncWriterTest {
         writer.shutdown();
         reset(batchPersister, automationMetricsRecorder);
         properties.setQueueCapacity(1);
-        properties.setFlushIntervalMs(60_000);
+        properties.setFlushIntervalMs(100);
         properties.setBatchSize(100);
         properties.setWriterThreads(1);
         properties.setElasticWriterEnabled(false);

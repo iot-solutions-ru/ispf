@@ -41,6 +41,14 @@ public class JdbcEventJournalStore implements EventJournalStore {
     private final String insertSql;
     private final String selectColumns;
 
+    boolean alreadyPersisted(EventJournalRecord record) {
+        List<EventJournalRecord> rows = jdbcTemplate.query(
+                "SELECT " + selectColumns + " FROM event_history WHERE id = ? AND object_path = ? AND event_name = ?",
+                ROW_MAPPER, record.id(), record.objectPath(), record.eventName());
+        return rows.stream().anyMatch(row -> java.util.Objects.equals(row.payloadJson(), record.payloadJson())
+                && java.util.Objects.equals(row.level(), record.level()));
+    }
+
     public JdbcEventJournalStore(
             JdbcTemplate jdbcTemplate,
             EventHistoryRecordCounter recordCounter,
