@@ -66,6 +66,17 @@ public class AutomationMetricsRecorder implements WorkflowMetrics {
     private volatile BlockingQueue<?> correlatorActionQueue;
     private final AtomicLong objectChangeDroppedCount = new AtomicLong();
     private final AtomicLong eventJournalSyncFallbackCount = new AtomicLong();
+    private final AtomicLong eventJournalFailures = new AtomicLong();
+    private final AtomicLong eventJournalRetries = new AtomicLong();
+
+    public void recordEventJournalFailure() {
+        eventJournalFailures.incrementAndGet();
+    }
+
+    public void recordEventJournalRetry() {
+        eventJournalRetries.incrementAndGet();
+    }
+
     private final AtomicLong eventJournalFlushedCount = new AtomicLong();
     private final AtomicLong variableHistorySyncFallbackCount = new AtomicLong();
     private final AtomicLong variableHistoryOverflowCoalescedCount = new AtomicLong();
@@ -168,6 +179,8 @@ public class AutomationMetricsRecorder implements WorkflowMetrics {
     public void bindEventJournalQueue(BlockingQueue<?> queue) {
         this.eventJournalQueue = queue;
         meterRegistry.ifPresent(registry -> {
+            io.micrometer.core.instrument.FunctionCounter.builder("ispf.event_journal.failures.total", eventJournalFailures, AtomicLong::doubleValue).register(registry);
+            io.micrometer.core.instrument.FunctionCounter.builder("ispf.event_journal.retries.total", eventJournalRetries, AtomicLong::doubleValue).register(registry);
             registry.gauge("ispf.event_journal.queue.size", Tags.empty(), queue, BlockingQueue::size);
             registry.gauge(
                     "ispf.event_journal.flushed.total",
@@ -403,6 +416,8 @@ public class AutomationMetricsRecorder implements WorkflowMetrics {
         Map<String, Integer> laneWorkers = new LinkedHashMap<>();
         objectChangeWorkersByLane.forEach((lane, workers) -> laneWorkers.put(lane, workers.get()));
         section.put("objectChangeWorkersByLane", laneWorkers);
+        section.put("eventJournalFailuresTotal", eventJournalFailures.get());
+        section.put("eventJournalRetriesTotal", eventJournalRetries.get());
         section.put("eventJournalQueueSize", eventJournalQueueSize());
         section.put("eventJournalFlushedTotal", eventJournalFlushedCount.get());
         section.put("eventJournalSyncFallbackTotal", eventJournalSyncFallbackCount.get());

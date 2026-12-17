@@ -333,13 +333,29 @@ class ObjectWebSocketHandlerInterestTest {
 
         RecordingSession again = openSession("s-replay-again");
         again.sendSubscribe("""
-                {"type":"subscribe","paths":["root.devices.pump"],"lastSeq":%d}
-                """.formatted(seen));
+                {"type":"subscribe","paths":["root.devices.pump"],"lastSeq":%d,"streamId":"%s"}
+                """.formatted(seen, new ObjectMapper().readTree(live.getFirst()).get("streamId").asString()));
 
         List<String> replayed = awaitMessages(again, 1, 2000);
         assertThat(replayed).hasSize(1);
         assertThat(replayed.getFirst()).contains("\"variableName\":\"temp\"");
         assertThat(replayed.getFirst()).contains("\"seq\":" + seqOf(live.get(1)));
+    }
+
+    @Test
+    void overlappingCursorFromAnotherProcessOrLegacyClientRequiresSnapshot() throws Exception {
+        handler.onObjectChange(ObjectChangeEvent.variableUpdated("root.devices.pump", "speed"));
+        handler.onObjectChange(ObjectChangeEvent.variableUpdated("root.devices.pump", "temp"));
+        for (String extra : List.of("", ",\"streamId\":\"old-process\"")) {
+            RecordingSession session = openSession("s-switch-" + extra.length());
+            session.sendSubscribe("""
+                    {"type":"subscribe","paths":["root.devices.pump"],"lastSeq":1%s}
+                    """.formatted(extra));
+            var gap = new ObjectMapper().readTree(awaitMessages(session, 1, 2000).getFirst());
+            assertThat(gap.get("type").asString()).isEqualTo("replay_gap");
+            assertThat(gap.get("streamId").asString()).isNotBlank().isNotEqualTo("old-process");
+            assertThat(gap.get("lastSeq").asLong()).isEqualTo(2);
+        }
     }
 
     @Test
