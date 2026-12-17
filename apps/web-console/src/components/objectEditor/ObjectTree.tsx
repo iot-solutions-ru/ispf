@@ -37,7 +37,7 @@ interface ObjectTreeProps {
   selectedPath: string | null;
   selectedKeys: Set<string>;
   onRowSelect: (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => void;
-  onOpenEditor?: (path: string) => void;
+  onOpenEditor?: (path: string, rowKey: string) => void;
   onOpenOperatorApp?: (path: string) => void;
   canReorder?: boolean;
   onReorder?: (parentPath: string, orderedPaths: string[]) => void;
@@ -119,7 +119,7 @@ interface TreeRowProps {
   siblingSignature: string;
   onRowSelect: (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => void;
   onRowContextMenu?: (row: TreeRowSelection, event: React.MouseEvent) => void;
-  onOpenEditor?: (path: string) => void;
+  onOpenEditor?: (path: string, rowKey: string) => void;
   onOpenOperatorApp?: (path: string) => void;
   onLoadChildren?: (path: string, forceRefresh?: boolean) => void;
   liveUpdatesPaused?: boolean;
@@ -220,7 +220,7 @@ const TreeRow = memo(function TreeRow({
           return;
         }
         if (isSpecializedEditorObject(path, node.object.type, node.object.templateId)) {
-          onOpenEditor?.(path);
+          onOpenEditor?.(path, rowKey);
         }
       }}
       onContextMenu={(event) => {
@@ -316,6 +316,7 @@ const TreeRow = memo(function TreeRow({
   prev.rowKey === next.rowKey
   && prev.index === next.index
   && prev.tabStop === next.tabStop
+  && prev.onOpenEditor === next.onOpenEditor
   && prev.onRowSelect === next.onRowSelect
   && prev.onRowContextMenu === next.onRowContextMenu
   && prev.node.object.displayName === next.node.object.displayName
