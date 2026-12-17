@@ -31,7 +31,7 @@ import java.util.Map;
  */
 @Service
 @ConditionalOnExpression("'${ispf.variable-history.store:jdbc}' == 'cassandra' || '${ispf.variable-history.store:jdbc}' == 'scylla'")
-public class CassandraVariableHistoryStore implements VariableHistoryWriteStore, VariableHistoryQueryStore {
+public class CassandraVariableHistoryStore implements VariableHistoryWriteStore, VariableHistoryQueryStore.IngestionPaging {
 
     private static final Logger log = LoggerFactory.getLogger(CassandraVariableHistoryStore.class);
     private static final int MAX_AGGREGATE_SAMPLE_ROWS = 100_000;
@@ -44,6 +44,7 @@ public class CassandraVariableHistoryStore implements VariableHistoryWriteStore,
     private final String tableQualified;
 
     private PreparedStatement insertSample;
+    private PreparedStatement selectArchive;
     private PreparedStatement selectRange;
     private PreparedStatement selectRecent;
 
@@ -86,6 +87,11 @@ public class CassandraVariableHistoryStore implements VariableHistoryWriteStore,
                 "INSERT INTO " + tableQualified
                         + " (object_path, variable_name, field_name, sampled_at, observed_at, value_double, value_text)"
                         + " VALUES (?, ?, ?, ?, ?, ?, ?) USING TTL ?"
+        );
+        selectArchive = client.prepare(
+                "SELECT sampled_at, observed_at, value_double, value_text FROM " + tableQualified
+                        + " WHERE object_path = ? AND variable_name = ? AND field_name = ?"
+                        + " AND sampled_at >= ? AND sampled_at <= ? ORDER BY sampled_at DESC LIMIT ?"
         );
         selectRange = client.prepare(
                 "SELECT sampled_at, observed_at, value_double, value_text FROM " + tableQualified
@@ -248,6 +254,13 @@ public class CassandraVariableHistoryStore implements VariableHistoryWriteStore,
     @PreDestroy
     void closeClient() {
         client.close();
+    }
+
+    @Override
+    public List<VariableHistoryService.VariableHistorySample> byIngestion(
+            String path, String variable, String field, Instant start, Instant until, int limit) {
+        return client.queryRows(selectArchive.bind(path, variable, field, start, until, limit))
+                .stream().map(this::toSample).toList().reversed();
     }
 
     private VariableHistoryService.VariableHistorySample toSample(Row row) {
