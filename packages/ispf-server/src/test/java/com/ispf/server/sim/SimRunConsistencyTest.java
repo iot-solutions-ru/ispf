@@ -15,7 +15,18 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyBoolean;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 class SimRunConsistencyTest {
     @Test
@@ -42,7 +53,7 @@ class SimRunConsistencyTest {
         var models = mock(SimModelService.class);
         var compiled = mock(CompiledSimModel.class);
         when(models.compileDocument(snapshot.document())).thenReturn(compiled);
-        when(compiled.run(anyLong(), eq(snapshot.params()), eq(snapshot.initState()), any(), any()))
+        when(compiled.run(anyLong(), eq(snapshot.params()), any(), any(), any(), isNull(), isNull()))
                 .thenReturn(new SimResults(1, 10, 5, Map.of("W", 1.25), Map.of(), Map.of(), List.of(), "demo"));
         var service = new SimExperimentService(db, mapper, jobs, models,
                 mock(SimObjectAccess.class), mock(SimTwinBindingService.class));
@@ -60,7 +71,7 @@ class SimRunConsistencyTest {
         assertThat(out.get("status")).isEqualTo("CANCELLED");
         assertThat(db.queryForObject("SELECT status FROM sim_experiments", String.class)).isEqualTo("CANCELLED");
         verify(models, never()).getModelDocument(anyString());
-        verify(compiled).run(anyLong(), eq(snapshot.params()), eq(snapshot.initState()), any(), any());
+        verify(compiled).run(anyLong(), eq(snapshot.params()), any(), any(), any(), isNull(), isNull());
         verify(mirror).mirrorCancelled(path, run);
         verifyNoMoreInteractions(mirror);
         verifyNoInteractions(writes, events);

@@ -4,10 +4,13 @@ import com.ispf.expression.ExpressionEngine;
 import com.ispf.plugin.sim.abm.Statechart;
 import com.ispf.plugin.sim.distribution.Distribution;
 import com.ispf.plugin.sim.distribution.Distributions;
+import com.ispf.plugin.sim.distribution.WeatherField;
 import com.ispf.plugin.sim.distribution.WeatherMarkov;
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.network.SimNetwork;
+import com.ispf.plugin.sim.resource.ResourceUnit;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
+import com.ispf.plugin.sim.resource.ShiftCalendars;
 import com.ispf.plugin.sim.sd.CompiledSystemDynamics;
 import com.ispf.plugin.sim.sd.SdModel;
 import com.ispf.plugin.sim.spi.SimBlockExpansionPass;
@@ -136,6 +139,7 @@ public final class SimModelCompiler {
         Map<String, String> resourceCapacityParams = new LinkedHashMap<>();
         Map<String, String> storeCapacityParams = new LinkedHashMap<>();
         Map<String, String> resourceCalendars = new LinkedHashMap<>();
+        Map<String, List<ResourceUnit>> resourceUnits = new LinkedHashMap<>();
         Object resourcesObj = doc.get("resources");
         if (resourcesObj instanceof List<?> list) {
             for (Object r : list) {
@@ -143,12 +147,31 @@ public final class SimModelCompiler {
                 String rid = String.valueOf(rm.get("id"));
                 int cap = 1;
                 Object capacity = rm.get("capacity");
+                boolean capacitySet = false;
                 if (capacity instanceof Number n) {
                     cap = n.intValue();
+                    capacitySet = true;
                 } else if (capacity instanceof String s && s.startsWith("param.")) {
                     String pn = s.substring("param.".length());
                     resourceCapacityParams.put(rid, pn);
                     cap = defaultParams.getOrDefault(pn, 1.0).intValue();
+                    capacitySet = true;
+                }
+                if (rm.get("units") instanceof List<?> ul) {
+                    List<ResourceUnit> parsed = new ArrayList<>();
+                    for (Object item : ul) {
+                        Map<String, Object> um = map(item);
+                        if (um.get("id") == null || String.valueOf(um.get("id")).isBlank()) {
+                            continue;
+                        }
+                        parsed.add(ResourceUnit.fromMap(um));
+                    }
+                    if (!parsed.isEmpty()) {
+                        resourceUnits.put(rid, List.copyOf(parsed));
+                        if (!capacitySet) {
+                            cap = parsed.size();
+                        }
+                    }
                 }
                 resourceCapacities.put(rid, cap);
                 if (rm.get("calendar") instanceof String calId && !calId.isBlank()) {
@@ -157,28 +180,14 @@ public final class SimModelCompiler {
             }
         }
 
-        Map<String, ShiftCalendar> calendars = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> calendarSpecs = new LinkedHashMap<>();
         Object calObj = doc.get("calendars");
         if (calObj instanceof Map<?, ?> cm) {
             for (var e : cm.entrySet()) {
-                Map<String, Object> c = map(e.getValue());
-                long period = c.get("periodTicks") instanceof Number n ? n.longValue() : 0L;
-                if (c.get("periodMinutes") instanceof Number n) {
-                    period = Math.round(n.doubleValue() * ticksPerMinute);
-                }
-                ShiftCalendar cal = new ShiftCalendar(String.valueOf(e.getKey()), period);
-                Object windows = c.get("windows");
-                if (windows instanceof List<?> wl) {
-                    for (Object w : wl) {
-                        Map<String, Object> wm = map(w);
-                        long start = toTicks(wm.get("start"), ticksPerMinute);
-                        long end = toTicks(wm.get("end"), ticksPerMinute);
-                        cal.addWindow(start, end);
-                    }
-                }
-                calendars.put(String.valueOf(e.getKey()), cal);
+                calendarSpecs.put(String.valueOf(e.getKey()), map(e.getValue()));
             }
         }
+        Map<String, ShiftCalendar> calendars = ShiftCalendars.buildAll(calendarSpecs, defaultParams, ticksPerMinute);
 
         Map<String, SimNetwork> networks = new LinkedHashMap<>();
         Object netObj = doc.get("networks");
@@ -397,6 +406,11 @@ public final class SimModelCompiler {
                     : (b.get("count") instanceof Number n2 ? n2.intValue() : 2);
             int batchSize = b.get("batchSize") instanceof Number n ? n.intValue()
                     : (b.get("size") instanceof Number n2 ? n2.intValue() : 0);
+            double batchTimeout = b.get("batchTimeoutMinutes") instanceof Number n ? n.doubleValue()
+                    : (b.get("batchTimeout") instanceof Number n2 ? n2.doubleValue() : 0);
+            String weatherZone = b.get("weatherZone") instanceof String wz ? wz
+                    : (b.get("weatherArea") instanceof String wa ? wa : null);
+            boolean batchPerUnit = Boolean.TRUE.equals(b.get("batchPerUnit"));
 
             // Warm CEL for route/delay/priority/Custom onEnter (compiled once, cached in ExpressionEngine).
             if (conditionCel != null) {
@@ -429,53 +443,37 @@ public final class SimModelCompiler {
                     bid, type, agent, next, candidates, probs, List.copyOf(seizeResources), seizeUnits,
                     delayDist, delayConst, untilCal, storeId, storeCap, networkId, fromNode, toNode,
                     transporterCap, zone, conditionCel, weatherGate, signalName, splitCount, batchSize,
-                    Map.copyOf(b)
+                    batchTimeout, weatherZone, batchPerUnit, Map.copyOf(b)
             ));
         }
 
         Map<String, Object> outputs = map(doc.get("outputs"));
 
         Map<String, Double> initStoreTons = new LinkedHashMap<>();
+        Map<String, String> initStoreParams = new LinkedHashMap<>();
         Map<String, Object> init = map(doc.get("init"));
         Object initMap = init.get("map");
         if (initMap instanceof List<?> rows) {
             for (Object row : rows) {
                 Map<String, Object> m = map(row);
                 String target = m.get("target") != null ? String.valueOf(m.get("target")) : "";
-                if (target.endsWith(".tons") && m.get("value") instanceof Number n) {
-                    String storeId = target.substring(0, target.length() - ".tons".length());
+                String storeId = target.endsWith(".tons")
+                        ? target.substring(0, target.length() - ".tons".length())
+                        : target;
+                if (storeId.isBlank()) {
+                    continue;
+                }
+                if (m.get("value") instanceof Number n) {
                     initStoreTons.put(storeId, n.doubleValue());
-                } else if (!target.isBlank() && m.get("value") instanceof Number n) {
-                    initStoreTons.put(target, n.doubleValue());
+                } else if (m.get("value") instanceof String s && s.startsWith("param.")) {
+                    String pn = s.substring("param.".length());
+                    initStoreParams.put(storeId, pn);
+                    initStoreTons.put(storeId, defaultParams.getOrDefault(pn, 0.0));
                 }
             }
         }
 
-        java.util.function.Supplier<WeatherMarkov> weatherFactory = null;
-        Map<String, Object> weather = map(doc.get("weather"));
-        if (!weather.isEmpty() && weather.get("states") instanceof List<?> statesRaw) {
-            String[] states = statesRaw.stream().map(String::valueOf).toArray(String[]::new);
-            double[][] transition = new double[states.length][states.length];
-            if (weather.get("transition") instanceof List<?> rows) {
-                for (int i = 0; i < rows.size() && i < states.length; i++) {
-                    if (rows.get(i) instanceof List<?> row) {
-                        for (int j = 0; j < row.size() && j < states.length; j++) {
-                            transition[i][j] = ((Number) row.get(j)).doubleValue();
-                        }
-                    }
-                }
-            }
-            String start = String.valueOf(weather.getOrDefault("start", states[0]));
-            int startIdx = 0;
-            for (int i = 0; i < states.length; i++) {
-                if (states[i].equals(start)) {
-                    startIdx = i;
-                    break;
-                }
-            }
-            final int startIndex = startIdx;
-            weatherFactory = () -> new WeatherMarkov(states, transition, startIndex);
-        }
+        java.util.function.Supplier<WeatherField> weatherFactory = compileWeather(weatherOf(doc));
 
         CompiledSystemDynamics systemDynamics = null;
         if (doc.get("systemDynamics") instanceof Map<?, ?>) {
@@ -488,8 +486,8 @@ public final class SimModelCompiler {
         return new CompiledSimModel(
                 id, version, sha, horizonTicks, warmupTicks, ticksPerMinute, blocks,
                 distributions, resourceCapacities, resourceCapacityParams, storeCapacityParams, resourceCalendars,
-                calendars, networks, defaultParams, agentDefaults, agentStatecharts, statecharts, initStoreTons,
-                outputs, weatherFactory, expressionEngine, systemDynamics
+                resourceUnits, calendars, calendarSpecs, networks, defaultParams, agentDefaults, agentStatecharts,
+                statecharts, initStoreTons, initStoreParams, outputs, weatherFactory, expressionEngine, systemDynamics
         );
     }
 
@@ -667,6 +665,68 @@ public final class SimModelCompiler {
             throw new IllegalStateException("SD CEL '" + expr + "' did not return a number");
         }
         return n.doubleValue();
+    }
+
+    private static Map<String, Object> weatherOf(Map<String, Object> doc) {
+        return map(doc.get("weather"));
+    }
+
+    private static java.util.function.Supplier<WeatherField> compileWeather(Map<String, Object> weather) {
+        if (weather.isEmpty()) {
+            return null;
+        }
+        if (weather.get("zones") instanceof Map<?, ?> zones) {
+            Map<String, Map<String, Object>> specs = new LinkedHashMap<>();
+            for (var e : zones.entrySet()) {
+                Map<String, Object> spec = map(e.getValue());
+                if (markov(spec) != null) {
+                    specs.put(String.valueOf(e.getKey()), spec);
+                }
+            }
+            if (specs.isEmpty()) {
+                return null;
+            }
+            return () -> {
+                Map<String, WeatherMarkov> built = new LinkedHashMap<>();
+                for (var e : specs.entrySet()) {
+                    built.put(e.getKey(), markov(e.getValue()));
+                }
+                return new WeatherField(built, false);
+            };
+        }
+        if (markov(weather) == null) {
+            return null;
+        }
+        Map<String, Object> spec = weather;
+        return () -> new WeatherField(Map.of(WeatherField.DEFAULT_ZONE, markov(spec)), true);
+    }
+
+    private static WeatherMarkov markov(Map<String, Object> weather) {
+        if (!(weather.get("states") instanceof List<?> statesRaw) || statesRaw.isEmpty()) {
+            return null;
+        }
+        String[] states = statesRaw.stream().map(String::valueOf).toArray(String[]::new);
+        double[][] transition = new double[states.length][states.length];
+        if (weather.get("transition") instanceof List<?> rows) {
+            for (int i = 0; i < rows.size() && i < states.length; i++) {
+                if (rows.get(i) instanceof List<?> row) {
+                    for (int j = 0; j < row.size() && j < states.length; j++) {
+                        if (row.get(j) instanceof Number n) {
+                            transition[i][j] = n.doubleValue();
+                        }
+                    }
+                }
+            }
+        }
+        String start = String.valueOf(weather.getOrDefault("start", states[0]));
+        int startIdx = 0;
+        for (int i = 0; i < states.length; i++) {
+            if (states[i].equals(start)) {
+                startIdx = i;
+                break;
+            }
+        }
+        return new WeatherMarkov(states, transition, startIdx);
     }
 
     private static long parseHorizon(Object raw, double ticksPerMinute) {

@@ -50,6 +50,33 @@ class TierRoutingVariableHistoryWriteStoreTest {
     }
 
     @Test
+    void asyncRetryDoesNotRepeatCommittedHotPartition() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                        "jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""));
+        jdbc.execute("""
+                CREATE TABLE variable_samples (
+                    object_path VARCHAR, variable_name VARCHAR, field_name VARCHAR,
+                    sampled_at TIMESTAMP, observed_at TIMESTAMP, value_double DOUBLE, value_text VARCHAR, quality VARCHAR)
+                """);
+        var metrics = mock(AutomationMetricsRecorder.class);
+        var jdbcRouter = new TierRoutingVariableHistoryWriteStore(
+                tierProperties, new JdbcVariableHistoryWriteStore(jdbc), warmStore, metrics);
+        var writer = new VariableHistoryAsyncWriter(new com.ispf.server.config.VariableHistoryProperties(),
+                new VariableHistoryBatchPersister(jdbcRouter), metrics);
+        var recent = new com.ispf.server.persistence.entity.VariableSampleEntity();
+        recent.setSampledAt(Instant.now());
+        recent.setValueDouble(42d);
+        var aged = new com.ispf.server.persistence.entity.VariableSampleEntity();
+        aged.setSampledAt(Instant.now().minus(10, ChronoUnit.DAYS));
+        doThrow(new IllegalStateException("temporary")).doNothing().when(warmStore).appendBatch(anyList());
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(writer, "flushBatch", List.of(recent, aged));
+        assertThat(jdbc.queryForList("SELECT value_double FROM variable_samples", Double.class)).containsExactly(42d);
+        verify(warmStore, times(2)).appendBatch(List.of(VariableHistoryWriteRecord.fromEntity(aged)));
+        verify(metrics, times(2)).recordVariableHistoryFlushed(1);
+    }
+
+    @Test
     void routesRecentSamplesToHotStoreOnly() {
         Instant now = Instant.now();
         VariableHistoryWriteRecord recent = record(now.minus(1, ChronoUnit.HOURS), now);

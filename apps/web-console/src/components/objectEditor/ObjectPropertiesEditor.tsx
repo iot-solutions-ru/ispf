@@ -1,4 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HttpResponseError } from "../../api/httpClient";
+import { carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Switch, Tag } from "antd";
@@ -101,13 +103,6 @@ interface ObjectPropertiesEditorProps {
 
 type Tab = ObjectEditorTab;
 
-interface EditorState {
-  displayName: string;
-  description: string;
-  iconId: string | null;
-  variables: Record<string, DataRecord>;
-  variableHistory: Record<string, VariableHistoryState>;
-}
 
 function historyFromVariable(v: VariableDto): VariableHistoryState {
   return historyStateFromVariable(v);
@@ -326,7 +321,7 @@ export default function ObjectPropertiesEditor({
   const [revision, setRevision] = useState<number>(0);
   const [remoteRevision, setRemoteRevision] = useState<number | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
-  const [forceNextSave, setForceNextSave] = useState(false);
+  const drafts = useContext(PropertyDraftContext);
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -384,14 +379,15 @@ export default function ObjectPropertiesEditor({
     if (!data || syncedEditorPathRef.current === path) {
       return;
     }
+    const draft = drafts?.get(path);
     const next = buildState(data);
-    setState(next);
-    setBaseline(next);
-    setRevision(data.object.revision ?? 0);
-    setRemoteRevision(null);
+    setState(draft?.state ?? next);
+    setBaseline(draft?.baseline ?? next);
+    setRevision(draft?.revision ?? data.object.revision ?? 0);
+    setRemoteRevision(draft ? data.object.revision ?? null : null);
     setConflictMessage(null);
     syncedEditorPathRef.current = path;
-  }, [editorQuery.data, path]);
+  }, [editorQuery.data, path, drafts]);
 
   useEffect(() => {
     const remote = variablesQuery.data;
@@ -411,21 +407,73 @@ export default function ObjectPropertiesEditor({
     setBaseline(merged.baseline);
   }, [variablesQuery.data, path]);
 
-  const reloadFromEditor = useCallback(async () => {
-    syncedEditorPathRef.current = null;
-    const { data } = await editorQuery.refetch();
+  const latestReload = useRef<symbol | null>(null);
+  const discardAt = useRef<number | null>(null);
+  const mountedPath = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    mountedPath.current = path;
+    return () => {
+      mountedPath.current = null;
+      latestReload.current = null;
+      discardAt.current = null;
+    };
+  }, [path]);
+
+  const editVersion = useRef(0);
+  const editState: typeof setState = (change) => {
+    editVersion.current++;
+    setState(change);
+  };
+
+  const refreshEditor = useCallback((next: EditorState, rev: number, submitted?: Submission, discard = false) => {
+    const pending = drafts?.get(path);
+    const merged = pending && !discard ? carryEdits(pending.state, comparisonBase(pending, submitted), next) : next;
+    if (!merged) {
+      setRemoteRevision(rev);
+      return;
+    }
+    if (drafts) drafts.refresh(path, { state: merged, baseline: next, revision: rev });
+    else {
+      setState(merged);
+      setBaseline(next);
+      setRevision(rev);
+      setRemoteRevision(null);
+      setConflictMessage(null);
+    }
+  }, [path, drafts]);
+
+  useLayoutEffect(() => drafts?.onRefresh((target, value) => {
+    if (target !== path) return;
+    setState(value.state);
+    setBaseline(value.baseline);
+    setRevision(value.revision);
+    setRemoteRevision(null);
+    setConflictMessage(null);
+    syncedEditorPathRef.current = path;
+  }), [path, drafts]);
+
+  const reloadFromEditor = useCallback(async (discard = false) => {
+    if (mountedPath.current !== path) {
+      // A dialog can finish after navigation. Refresh active observers or invalidate cached details.
+      await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
+      return;
+    }
+    // A replacement request inherits the user's decision, but never discards later edits.
+    if (discard) discardAt.current = editVersion.current;
+    const request = Symbol();
+    latestReload.current = request;
+    const { data, isError } = await editorQuery.refetch();
+    if (request !== latestReload.current) return;
+    const discardConfirmed = discardAt.current === editVersion.current;
+    discardAt.current = null;
+    latestReload.current = null;
+    if (isError) return;
     const resolved = resolveInspectorEditor(path, data);
     if (!resolved) {
       return;
     }
-    const next = buildState(resolved);
-    setState(next);
-    setBaseline(next);
-    setRevision(resolved.object.revision ?? 0);
-    setRemoteRevision(null);
-    setConflictMessage(null);
-    syncedEditorPathRef.current = path;
-  }, [editorQuery, path]);
+    refreshEditor(buildState(resolved), resolved.object.revision ?? 0, undefined, discardConfirmed);
+  }, [editorQuery, path, refreshEditor, queryClient]);
 
   const isDirty = useMemo(() => {
     if (!state || !baseline) return false;
@@ -465,12 +513,18 @@ export default function ObjectPropertiesEditor({
     return () => window.removeEventListener(OBJECT_WS_EVENT, handler);
   }, [path, revision]);
 
-  const staleRemote = remoteRevision != null && remoteRevision > revision && isDirty;
+  useLayoutEffect(() => {
+    if (!state || !baseline || syncedEditorPathRef.current !== path) return;
+    drafts?.update(path, isDirty ? { state, baseline, revision } : undefined);
+  }, [path, drafts, isDirty, state, baseline, revision]);
+
+  const latestRevision = Math.max(remoteRevision ?? 0, editorQuery.data?.object.revision ?? 0);
+  const staleRemote = latestRevision > revision && isDirty;
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (force: boolean) => {
       if (!state || !baseline || !editorQuery.data) return;
-      const writeOpts = { revision, force: forceNextSave };
+      const writeOpts = { revision, force };
       await updateObject(path, {
         displayName: state.displayName,
         description: state.description,
@@ -512,19 +566,18 @@ export default function ObjectPropertiesEditor({
           }, writeOpts);
         }
       }
+      return { state, baseline };
     },
-    onSuccess: async () => {
-      setForceNextSave(false);
+    onSuccess: async (submitted) => {
+      if (!submitted) return;
+      latestReload.current = null;
+      discardAt.current = null;
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
       await queryClient.invalidateQueries({ queryKey: ["object-audit", path] });
       const fresh = await fetchObjectEditor(path);
-      const next = buildState(fresh);
-      setState(next);
-      setBaseline(next);
-      setRevision(fresh.object.revision ?? 0);
-      setRemoteRevision(null);
+      refreshEditor(buildState(fresh), fresh.object.revision ?? 0, submitted);
     },
     onError: (error: Error) => {
       if (error.message.startsWith("REVISION_CONFLICT:")) {
@@ -537,6 +590,7 @@ export default function ObjectPropertiesEditor({
     mutationFn: () => deleteObject(path),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["objects"] });
+      drafts?.removeSubtrees([path]);
       onDeleted();
       onClose?.();
     },
@@ -550,15 +604,35 @@ export default function ObjectPropertiesEditor({
     },
   });
 
+  function withoutVariable(current: EditorState | null, name: string) {
+    if (!current) return null;
+    const variables = { ...current.variables };
+    const variableHistory = { ...current.variableHistory };
+    delete variables[name];
+    delete variableHistory[name];
+    return { ...current, variables, variableHistory };
+  }
+
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
-    onSuccess: async () => {
+    onSuccess: async (_, name) => {
+      latestReload.current = null;
       setSettingsVariable(null);
+      setState(current => withoutVariable(current, name));
+      setBaseline(current => withoutVariable(current, name));
       await queryClient.invalidateQueries({ queryKey: ["variables", path] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
       await reloadFromEditor();
     },
   });
+
+  const requestReload = () => {
+    if (saveMutation.isPending) return;
+    if (!isDirty || window.confirm(t("shell:admin.discardDrafts"))) {
+      saveMutation.reset();
+      void reloadFromEditor(true);
+    }
+  };
 
   const revert = useCallback(() => {
     if (baseline) {
@@ -660,8 +734,23 @@ export default function ObjectPropertiesEditor({
   }, [ctxPreview, editorQuery.data, path, tab, tabs]);
   usePublishAdminFocus(`object-properties:${path}`, propertiesFocus, Boolean(path));
 
+  const hasDraft = Boolean(drafts?.get(path));
+  const missing = editorQuery.error instanceof HttpResponseError && editorQuery.error.status === 404;
+  useEffect(() => {
+    // A partial tree, network error or denied read does not prove that the path is missing.
+    if (missing && !editorData && path !== "root" && !hasDraft) onSelectPath?.("root");
+  }, [missing, editorData, path, hasDraft, onSelectPath]);
+
   if (editorQuery.error && !editorData) {
-    return <div className="editor-loading error">{t("objectEditor.loadError")}</div>;
+    return <div className="editor-loading error">{t("objectEditor.loadError")}
+      {drafts?.get(path) && <Button onClick={() => {
+        if (!window.confirm(t("shell:admin.discardDrafts"))) return;
+        drafts.update(path);
+        setState(null);
+        setBaseline(null);
+        syncedEditorPathRef.current = null;
+      }}>{t("common:action.revert")}</Button>}
+    </div>;
   }
 
   if (!editorData && inspectorQueryLoading(editorQuery)) {
@@ -731,7 +820,7 @@ export default function ObjectPropertiesEditor({
 
   return (
     <div className={`properties-editor inspector${embedded ? " properties-editor-embedded" : ""}`}>
-      <div className="properties-editor-scroll">
+      <div className="properties-editor-scroll" inert={saveMutation.isPending} aria-busy={saveMutation.isPending}>
       <header className="inspector-header">
         <div className="inspector-title-row">
           <ObjectTreeIcon
@@ -765,7 +854,7 @@ export default function ObjectPropertiesEditor({
             )}
           </div>
         </div>
-        {isDirty && <span className="dirty-pill">{t("common:dirty.changed")}</span>}
+        {isDirty && <span role="status" className="dirty-pill">{t("common:dirty.changed")}</span>}
       </header>
 
       <EditLeaseBanner
@@ -775,23 +864,22 @@ export default function ObjectPropertiesEditor({
         isEditing={isDirty}
       />
 
-      {saveMutation.isSuccess && <Alert type="success" title={t("common:changes.saved")} showIcon />}
+      {saveMutation.isSuccess && !isDirty && <Alert type="success" title={t("common:changes.saved")} showIcon />}
       {staleRemote && (
         <Alert
           type="warning"
           showIcon
-          title={t("objectEditor.staleRemote", { revision: remoteRevision })}
+          title={t("objectEditor.staleRemote", { revision: latestRevision })}
           action={
             <>
-          <Button size="small" onClick={() => void reloadFromEditor()}>
+          <Button size="small" onClick={requestReload}>
             {t("common:action.reload")}
           </Button>
           {canManage && (
             <Button
               size="small"
               onClick={() => {
-                setForceNextSave(true);
-                saveMutation.mutate();
+                if (window.confirm(t("shell:admin.confirmOverwrite"))) saveMutation.mutate(true);
               }}
             >
               {t("common:action.overwrite")}
@@ -816,23 +904,31 @@ export default function ObjectPropertiesEditor({
             )}
             <Button
               aria-label={t("common:action.refresh")}
-              onClick={() => void reloadFromEditor()}
+              disabled={saveMutation.isPending}
+              onClick={requestReload}
             >
               {t("common:action.refresh")}
             </Button>
             <Button
               disabled={!isDirty}
               aria-label={t("common:action.revert")}
-              onClick={revert}
+              onClick={() => {
+                if (window.confirm(t("shell:admin.discardDrafts"))) {
+                  saveMutation.reset();
+                  setConflictMessage(null);
+                  if (staleRemote) void reloadFromEditor(true);
+                  else revert();
+                }
+              }}
             >
               {t("common:action.revert")}
             </Button>
             <Button
               type="primary"
               loading={saveMutation.isPending}
-              disabled={!isDirty || (staleRemote && !forceNextSave)}
+              disabled={!isDirty || staleRemote}
               aria-label={t("common:action.save")}
-              onClick={() => saveMutation.mutate()}
+              onClick={() => saveMutation.mutate(false)}
             >
               {t("common:action.save")}
             </Button>
@@ -884,7 +980,7 @@ export default function ObjectPropertiesEditor({
                 {t("common:field.displayName")}
                 <Input
                   value={state.displayName}
-                  onChange={(e) => setState((s) => s && { ...s, displayName: e.target.value })}
+                  onChange={(e) => editState((s) => s && { ...s, displayName: e.target.value })}
                 />
               </label>
               <label className="full">
@@ -892,7 +988,7 @@ export default function ObjectPropertiesEditor({
                 <Input.TextArea
                   rows={3}
                   value={state.description}
-                  onChange={(e) => setState((s) => s && { ...s, description: e.target.value })}
+                  onChange={(e) => editState((s) => s && { ...s, description: e.target.value })}
                 />
               </label>
               <label className="full">
@@ -902,7 +998,7 @@ export default function ObjectPropertiesEditor({
                   type={ctx.type}
                   value={state.iconId}
                   disabled={isRoot}
-                  onChange={(iconId) => setState((s) => s && { ...s, iconId })}
+                  onChange={(iconId) => editState((s) => s && { ...s, iconId })}
                 />
               </label>
             </div>
@@ -1093,7 +1189,7 @@ export default function ObjectPropertiesEditor({
                     deleteVariableMutation.variables === variable.name
                   }
                   onChange={(next) =>
-                    setState((s) =>
+                    editState((s) =>
                       s ? { ...s, variables: { ...s.variables, [variable.name]: next } } : s
                     )
                   }
