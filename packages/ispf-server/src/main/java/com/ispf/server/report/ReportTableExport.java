@@ -10,6 +10,7 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.ss.SpreadsheetVersion;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -64,13 +65,15 @@ final class ReportTableExport {
         html.append(".blue{color:#185aba}.teal{color:#08766d}.small{font-size:0.85em}.large{font-size:1.2em}");
         html.append(".center{text-align:center}.right{text-align:right}section table{font:inherit}section :is(th,td){text-align:inherit}");
         html.append("hr{border:0;border-top:2px solid currentColor}</style></head><body>");
-        if (truncated) {
-            html.append("<p class=\"note\">Показаны первые ");
-            html.append(rowCount);
-            html.append(" строк (truncated).</p>");
-        }
+        String truncatedNote = truncated
+                ? "<p class=\"note\">Показаны первые " + rowCount + " строк (результат обрезан).</p>"
+                : "";
         if (result.get("page") instanceof List<?> blocks) {
-            if (!ReportPage.hasTitle(blocks)) html.append("<h1>").append(escapeHtml(title)).append("</h1>");
+            boolean noteWritten = false;
+            if (!ReportPage.hasTitle(blocks)) {
+                html.append("<h1>").append(escapeHtml(title)).append("</h1>").append(truncatedNote);
+                noteWritten = true;
+            }
             for (Object raw : blocks) {
                 if (!(raw instanceof Map<?, ?> block)) continue;
                 String kind = String.valueOf(block.get("kind"));
@@ -103,9 +106,14 @@ final class ReportTableExport {
                     default -> throw new IllegalArgumentException("Invalid report block");
                 }
                 html.append("</section>");
+                if (!noteWritten && "title".equals(kind)) {
+                    html.append(truncatedNote);
+                    noteWritten = true;
+                }
             }
+            if (!noteWritten) html.append(truncatedNote);
         } else {
-            html.append("<h1>").append(escapeHtml(title)).append("</h1>");
+            html.append("<h1>").append(escapeHtml(title)).append("</h1>").append(truncatedNote);
             appendSummary(html, result);
             appendDetails(html, columns, rows, Map.of());
         }
@@ -222,6 +230,14 @@ final class ReportTableExport {
         }
     }
 
+    private static boolean fitsExcelNumber(Number number) {
+        double value = number.doubleValue();
+        if (!Double.isFinite(value)) return false;
+        BigDecimal decimal = number instanceof BigDecimal bd ? bd : new BigDecimal(number.toString());
+        // Fixed-scale padding does not consume Excel's 15 significant digits.
+        return decimal.stripTrailingZeros().precision() <= 15 && BigDecimal.valueOf(value).compareTo(decimal) == 0;
+    }
+
     static void setValue(Cell cell, Object value) {
         if (value instanceof Boolean flag) {
             cell.setCellValue(flag);
@@ -230,10 +246,7 @@ final class ReportTableExport {
         } else if (value instanceof Float decimal && Float.isFinite(decimal)) {
             // Widen the round-trippable decimal representation, not the binary fraction.
             cell.setCellValue(Double.parseDouble(decimal.toString()));
-        } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
-                && new java.math.BigDecimal(number.toString()).precision() <= 15
-                && java.math.BigDecimal.valueOf(number.doubleValue())
-                        .compareTo(new java.math.BigDecimal(number.toString())) == 0) {
+        } else if (value instanceof Number number && fitsExcelNumber(number)) {
             cell.setCellValue(number.doubleValue());
         } else {
             cell.setCellValue(value == null ? "" : String.valueOf(value));
@@ -262,7 +275,7 @@ final class ReportTableExport {
         row.createCell(0).setCellValue(label.toString());
         var cell = row.createCell(1);
         String text = value.toString();
-        setValue(cell, "—".equals(text) ? text : new java.math.BigDecimal(text));
+        setValue(cell, "—".equals(text) ? text : new BigDecimal(text));
         cell.setCellStyle(style);
     }
 

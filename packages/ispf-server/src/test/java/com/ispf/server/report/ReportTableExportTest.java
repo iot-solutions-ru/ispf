@@ -7,6 +7,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +33,28 @@ class ReportTableExportTest {
                 "rowCount", 2,
                 "truncated", true
         );
+    }
+
+    @Test
+    void decimalPaddingDoesNotChangeTheExcelCellType() throws Exception {
+        var data = new LinkedHashMap<>(result());
+        var precise = new BigDecimal("1234567890123456.0000");
+        data.put("rows", List.of(
+                Map.of("device", new BigDecimal("12.50"), "note", new BigDecimal("12.500000000000000000")),
+                Map.of("device", new BigDecimal("123456789012345.000"), "note", precise),
+                Map.of("device", BigDecimal.ZERO.setScale(20), "note", new BigDecimal("1E-400"))));
+        try (Workbook xlsx = new XSSFWorkbook(new ByteArrayInputStream(ReportTableExport.toXlsxTable(data)));
+             Workbook xls = new HSSFWorkbook(new ByteArrayInputStream(ReportTableExport.toXlsTable(data)))) {
+            for (var book : List.of(xlsx, xls)) {
+                var sheet = book.getSheetAt(0);
+                assertEquals(12.5, sheet.getRow(1).getCell(0).getNumericCellValue());
+                assertEquals(12.5, sheet.getRow(1).getCell(1).getNumericCellValue());
+                assertEquals(123456789012345d, sheet.getRow(2).getCell(0).getNumericCellValue());
+                assertEquals(precise.toString(), sheet.getRow(2).getCell(1).getStringCellValue());
+                assertEquals(0d, sheet.getRow(3).getCell(0).getNumericCellValue());
+                assertEquals("1E-400", sheet.getRow(3).getCell(1).getStringCellValue());
+            }
+        }
     }
 
     @Test
@@ -92,7 +115,9 @@ class ReportTableExportTest {
         String html = new String(ReportTableExport.toHtmlTable(result()), StandardCharsets.UTF_8);
         assertTrue(html.contains("<title>Shift &amp; report</title>"));
         assertTrue(html.contains("<td>&lt;tank&gt;</td>"));
-        assertTrue(html.contains("truncated"));
+        assertTrue(html.contains("(результат обрезан)"));
+        assertFalse(html.contains("truncated"));
+        assertTrue(html.indexOf("</h1>") < html.indexOf("class=\"note\""));
         assertFalse(html.contains("<tank>"));
     }
 
