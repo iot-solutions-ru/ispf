@@ -54,7 +54,7 @@ describe("backup preview", () => {
     vi.mocked(importPlatformBackup).mockRejectedValue(new Error("Bad backup"));
     choose("slow.json", () => slow);
     choose("rejected.json", async () => "{}");
-    await screen.findByText("backup.previewFailed");
+    await screen.findByText("backup.previewFailed Bad backup");
     await act(async () => resolve("{}"));
     expect(importPlatformBackup).toHaveBeenCalledExactlyOnceWith("{}", true);
     expect(screen.queryByText("backup.importApply")).toBeNull();
