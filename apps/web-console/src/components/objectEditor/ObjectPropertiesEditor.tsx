@@ -1,5 +1,5 @@
 import { HttpResponseError } from "../../api/httpClient";
-import { comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { carryEdits, comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -113,33 +113,6 @@ function historyEqual(
   b: VariableHistoryState | null | undefined,
 ): boolean {
   return historyStateEqual(a, b);
-}
-
-function carryEdits(current: EditorState, base: EditorState, next: EditorState) {
-  const merged = { ...next, variables: { ...next.variables }, variableHistory: { ...next.variableHistory } };
-  let changed = false;
-  for (const key of ["displayName", "description", "iconId"] as const) {
-    if (current[key] === base[key] || current[key] === next[key]) continue;
-    if (next[key] !== base[key]) return null;
-    Object.assign(merged, { [key]: current[key] });
-    changed = true;
-  }
-  for (const key of Object.keys(next.variables)) {
-    if (!current.variables[key] || !base.variables[key]) continue;
-    const value = current.variables[key];
-    if (!recordsEqual(value, base.variables[key]) && !recordsEqual(value, next.variables[key])) {
-      if (!recordsEqual(next.variables[key], base.variables[key])) return null;
-      merged.variables[key] = value;
-      changed = true;
-    }
-    const history = current.variableHistory[key];
-    if (!historyEqual(history, base.variableHistory[key]) && !historyEqual(history, next.variableHistory[key])) {
-      if (!historyEqual(next.variableHistory[key], base.variableHistory[key])) return null;
-      merged.variableHistory[key] = history;
-      changed = true;
-    }
-  }
-  return changed ? merged : next;
 }
 
 function buildState(data: ObjectEditorDto): EditorState {
@@ -469,7 +442,7 @@ export default function ObjectPropertiesEditor({
     }
   }, [path, drafts]);
 
-  useEffect(() => drafts?.onRefresh((target, value) => {
+  useLayoutEffect(() => drafts?.onRefresh((target, value) => {
     if (target !== path) return;
     setState(value.state);
     setBaseline(value.baseline);
@@ -540,7 +513,7 @@ export default function ObjectPropertiesEditor({
     return () => window.removeEventListener(OBJECT_WS_EVENT, handler);
   }, [path, revision]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!state || !baseline || syncedEditorPathRef.current !== path) return;
     drafts?.update(path, isDirty ? { state, baseline, revision } : undefined);
   }, [path, drafts, isDirty, state, baseline, revision]);
