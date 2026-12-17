@@ -629,7 +629,7 @@ export default function ScadaMimicEditor({
       const current = documentRef.current.elements.find(el => el.id === id);
       if (!current) return;
       const dimensions = getElementSize(current, documentRef.current.customSymbols);
-      if (current.x === size.x && current.y === size.y
+      if (!gestureRecorded.current && current.x === size.x && current.y === size.y
           && dimensions.width === size.width && dimensions.height === size.height) return;
       updateGesture((doc) => {
         const updated = setElementSize({ ...base, x: size.x, y: size.y }, size.width, size.height, doc.customSymbols);

@@ -160,7 +160,10 @@ export default function DashboardGrid({
     (widgetId: string, patch: Partial<Pick<DashboardWidget, "x" | "y" | "w" | "h">>) => {
       if (!onLayoutChange) return;
       const current = layout.widgets.find(widget => widget.id === widgetId);
-      if (!current || Object.entries(patch).every(([key, value]) => current[key as keyof typeof patch] === value)) return;
+      if (!current) return;
+      // After the first movement a pending layout may be newer than the rendered one.
+      if (!dragRef.current?.recorded && Object.entries(patch).every(([key, value]) =>
+        current[key as keyof typeof patch] === value)) return;
       const positions = layout.widgets.map((w) =>
         w.id === widgetId ? { id: w.id, x: w.x, y: w.y, w: w.w, h: w.h, ...patch } : {
           id: w.id,
