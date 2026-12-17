@@ -119,8 +119,8 @@ function buildTheme(mode: ResolvedTheme): ThemeConfig {
         primaryColor: c.accentFg,
       },
       Tooltip: {
-        colorBgSpotlight: "#1f2937",
-        colorTextLightSolid: "#ffffff",
+        colorBgSpotlight: c.text,
+        colorTextLightSolid: c.surface,
       },
       Modal: {
         contentBg: c.surfaceElevated,

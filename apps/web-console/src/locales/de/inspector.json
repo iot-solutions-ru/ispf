@@ -6,6 +6,7 @@
   "trend.gaps": "Lücken {{count}}",
   "trend.uncertain": "Unsicher {{count}}",
   "trend.unknown": "Ohne Qualitätsangabe {{count}}",
+  "trend.compareLimited": "Vergleich wegen Punktelimit ausgeblendet. Zeitraum verkürzen.",
   "trend.limited": "Grenze von 1.000 Punkten erreicht. Zeitraum verkürzen.",
   "trend.exportSingle": "Export enthält nur {{name}} · {{field}}",
   "trend.compareError": "Vergleichssignal konnte nicht geladen werden",

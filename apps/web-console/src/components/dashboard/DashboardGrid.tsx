@@ -195,7 +195,7 @@ export default function DashboardGrid({
       const currentSlotKey =
         nested && slotRefRef.current ? slotRefKey(slotRefRef.current) : "root";
       if (slot && slotKey && slotKey !== currentSlotKey) {
-        editorNow.reparentToSlot(drag.widgetId, slot);
+        editorNow.reparentToSlot(drag.widgetId, slot, !drag.recorded);
       }
     }
     dragRef.current = null;
