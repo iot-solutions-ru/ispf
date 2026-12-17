@@ -132,6 +132,7 @@ export async function fetchVariablesBatch(paths: string[]): Promise<Record<strin
 }
 
 export interface VariableHistorySample {
+  quality?: string | null;
   ts: string;
   value: number | null;
   text: string | null;
