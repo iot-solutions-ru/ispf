@@ -56,5 +56,6 @@ test("a conflicting preview cannot be reused for another change set", async ({ p
   ]);
   await panel.getByRole("button", { name: "First" }).click();
   await expect(panel.getByText("Change set applied", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: /Preview$/ })).toBeDisabled();
+  await expect(preview).toBeDisabled();
+  await expect(preview).toHaveAttribute("aria-busy", "false");
 });
