@@ -84,7 +84,11 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             SimInputs inputs = experimentService.inputsForRun(runId, modelPath, params);
             var document = inputs.document();
             CompiledSimModel compiled = modelService.compileDocument(inputs.expandedDocument());
-            SimResults results = compiled.run(seed, inputs.params(), new LinkedHashMap<>(inputs.initState()), cancel, runControl);
+            Double horizonMinutes = optionalMinutes(job.payload().get("horizonMinutes"));
+            Double timeOriginMinutes = optionalMinutes(job.payload().get("timeOriginMinutes"));
+            SimResults results = compiled.run(
+                    seed, inputs.params(), new LinkedHashMap<>(inputs.initState()), cancel, runControl,
+                    horizonMinutes, timeOriginMinutes);
             if (cancel.get() || jobService.isCancelRequested(job.jobId())
                     || !experimentService.completeRun(runId, job.jobId(), results, null)) {
                 return terminalResult(job, modelPath, runId);
@@ -137,6 +141,17 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
             runControl.setPaused(false);
             sessionRegistry.unregister(runId, runControl);
         }
+    }
+
+    private static Double optionalMinutes(Object raw) {
+        if (!(raw instanceof Number n)) {
+            return null;
+        }
+        double value = n.doubleValue();
+        if (!Double.isFinite(value) || value < 0) {
+            return null;
+        }
+        return value;
     }
 
     private Map<String, Object> terminalResult(JobRequest job, String path, UUID id) {
