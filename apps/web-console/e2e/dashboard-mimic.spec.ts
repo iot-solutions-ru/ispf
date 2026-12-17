@@ -35,7 +35,11 @@ test("grid visibility, selection, one-step undo and draft preview", async ({ pag
   if (!box) throw new Error("Missing widget");
   await page.mouse.move(box.x + 12, box.y + 12);
   await page.mouse.down();
-  await page.mouse.move(box.x + 12, box.y + 108, { steps: 6 });
+  await page.mouse.move(box.x + 12, box.y + 60, { steps: 3 });
+  await expect(tools).toContainText("Y 4");
+  await page.keyboard.press("Control+z");
+  await expect(tools).toContainText("Y 4");
+  await page.mouse.move(box.x + 12, box.y + 108, { steps: 3 });
   await page.mouse.up();
   await expect(tools).toContainText("Y 8");
   await toggle.click();
@@ -78,7 +82,12 @@ test("mimic editing keeps dashboard shortcuts isolated and preserves group offse
   if (!box) throw new Error("Missing element");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 44, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.move(box.x + box.width / 2 + 22, box.y + box.height / 2, { steps: 3 });
+  await expect.poll(() => position(a)).not.toBe(x);
+  const midDrag = await position(a);
+  await page.keyboard.press("Control+z");
+  expect(await position(a)).toBe(midDrag);
+  await page.mouse.move(box.x + box.width / 2 + 44, box.y + box.height / 2, { steps: 3 });
   await page.mouse.up();
   expect(await position(a)).not.toBe(x);
   expect((await position(b)) - (await position(a))).toBeCloseTo(distance);
