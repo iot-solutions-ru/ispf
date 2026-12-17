@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./flow": "./src/flow/types.ts",
     "./canvas2d": "./src/canvas2d/SimCanvas2D.ts",
-    "./canvas3d": "./src/canvas3d/SimViewer3D.ts"
+    "./canvas3d": "./src/canvas3d/SimViewer3D.ts",
+    "./kit": "./src/kit/index.ts"
   },
   "scripts": {
     "test": "vitest run",

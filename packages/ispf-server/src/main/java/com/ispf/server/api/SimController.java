@@ -2,6 +2,8 @@ package com.ispf.server.api;
 
 import com.ispf.plugin.sim.engine.CompiledSimModel;
 import com.ispf.plugin.sim.engine.RunControl;
+import com.ispf.plugin.sim.io.TabularSources;
+import com.ispf.plugin.sim.io.TabularTable;
 import com.ispf.server.security.acl.ObjectAccessService;
 import com.ispf.server.security.acl.VariableAclRequestContext;
 import com.ispf.plugin.sim.experiment.CalibrationApi;
@@ -29,6 +31,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -446,6 +451,67 @@ public class SimController {
         }
     }
 
+    /**
+     * Parse a CSV or XLSX workbook into rows. Column rename is caller-supplied; this endpoint
+     * does not apply an industry schema.
+     */
+    @PostMapping("/import/tabular")
+    public Map<String, Object> importTabular(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication
+    ) {
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+        if (body == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "body is required");
+        }
+        String filename = body.get("filename") == null ? "table.csv" : String.valueOf(body.get("filename"));
+        String sheet = body.get("sheet") == null ? null : String.valueOf(body.get("sheet"));
+        byte[] bytes;
+        if (body.get("base64") instanceof String b64 && !b64.isBlank()) {
+            try {
+                bytes = Base64.getDecoder().decode(b64);
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "base64 is not valid");
+            }
+        } else if (body.get("text") instanceof String text) {
+            bytes = text.getBytes(StandardCharsets.UTF_8);
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "text or base64 is required");
+        }
+        if (bytes.length > 2_000_000) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "table exceeds 2000000 bytes");
+        }
+        Map<String, String> rename = new LinkedHashMap<>();
+        if (body.get("rename") instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    rename.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+                }
+            }
+        }
+        try {
+            TabularTable table = TabularSources.read(filename, bytes, sheet, rename);
+            int cap = 5_000;
+            List<Map<String, String>> rows = table.rows().size() > cap
+                    ? table.rows().subList(0, cap)
+                    : table.rows();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("name", table.name());
+            out.put("columns", table.columns());
+            out.put("rows", rows);
+            out.put("rowCount", table.rows().size());
+            out.put("truncated", table.rows().size() > cap);
+            out.put("errors", table.errors());
+            return out;
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        }
+    }
+
     @PostMapping("/experiments")
     public Map<String, Object> startExperiment(
             @RequestBody StartExperimentRequest request,
@@ -464,6 +530,14 @@ public class SimController {
                     "async=false is not supported on REST; queue a sim_run job (omit async or set async=true)"
             );
         }
+        if (request.horizonMinutes() != null
+                && (!Double.isFinite(request.horizonMinutes()) || request.horizonMinutes() <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "horizonMinutes must be a positive finite number");
+        }
+        if (request.timeOriginMinutes() != null
+                && (!Double.isFinite(request.timeOriginMinutes()) || request.timeOriginMinutes() < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "timeOriginMinutes must be a finite number >= 0");
+        }
         String user = authentication != null ? authentication.getName() : "anonymous";
         try {
             return experimentService.createAndQueueRun(
@@ -471,7 +545,9 @@ public class SimController {
                     request.params(),
                     request.seed(),
                     user,
-                    true
+                    true,
+                    request.horizonMinutes(),
+                    request.timeOriginMinutes()
             );
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
@@ -645,8 +721,13 @@ public class SimController {
             String modelPath,
             Map<String, Double> params,
             Long seed,
-            Boolean async
+            Boolean async,
+            Double horizonMinutes,
+            Double timeOriginMinutes
     ) {
+        public StartExperimentRequest(String modelPath, Map<String, Double> params, Long seed, Boolean async) {
+            this(modelPath, params, seed, async, null, null);
+        }
     }
 
     public record SpeedRequest(Double speed) {

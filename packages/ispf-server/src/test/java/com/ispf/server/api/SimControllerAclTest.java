@@ -110,7 +110,7 @@ class SimControllerAclTest {
 
     @Test
     void startExperimentMapsBadParamsTo400() {
-        when(experimentService.createAndQueueRun(eq(MODEL), any(), any(), any(), eq(true)))
+        when(experimentService.createAndQueueRun(eq(MODEL), any(), any(), any(), eq(true), any(), any()))
                 .thenThrow(new IllegalArgumentException("Parameter 'bad' must be numeric, got: x"));
         assertThatThrownBy(() -> controller.startExperiment(
                 new SimController.StartExperimentRequest(MODEL, Map.of(), 1L, true), operator))

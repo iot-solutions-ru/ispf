@@ -1,0 +1,226 @@
+package com.ispf.plugin.sim.resource;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Assigns named {@link ResourceUnit}s when a pool is seized. Pools without a catalog are ignored
+ * and keep anonymous capacity semantics. The active set is the first {@code capacity} units
+ * (scenario overrides shrink or grow the set up to the catalog size).
+ */
+public final class UnitRoster {
+
+    private final Map<String, List<Slot>> byPool;
+    private final Map<String, ShiftCalendar> calendars;
+    private final Map<String, String> poolCalendars;
+    private final double ticksPerMinute;
+    private long baselineTick;
+
+    public UnitRoster(
+            Map<String, List<ResourceUnit>> catalogs,
+            Map<String, Integer> activeCounts,
+            Map<String, ShiftCalendar> calendars,
+            Map<String, String> poolCalendars,
+            double ticksPerMinute
+    ) {
+        this.calendars = calendars == null ? Map.of() : calendars;
+        this.poolCalendars = poolCalendars == null ? Map.of() : poolCalendars;
+        this.ticksPerMinute = ticksPerMinute <= 0 ? 1 : ticksPerMinute;
+        Map<String, List<Slot>> built = new LinkedHashMap<>();
+        if (catalogs != null) {
+            for (var e : catalogs.entrySet()) {
+                List<ResourceUnit> catalog = e.getValue();
+                if (catalog == null || catalog.isEmpty()) {
+                    continue;
+                }
+                int active = activeCounts != null && activeCounts.get(e.getKey()) != null
+                        ? activeCounts.get(e.getKey())
+                        : catalog.size();
+                active = Math.max(0, Math.min(active, catalog.size()));
+                List<Slot> slots = new ArrayList<>(catalog.size());
+                for (int i = 0; i < catalog.size(); i++) {
+                    slots.add(new Slot(catalog.get(i), i < active));
+                }
+                built.put(e.getKey(), slots);
+            }
+        }
+        this.byPool = built;
+    }
+
+    public static UnitRoster empty() {
+        return new UnitRoster(Map.of(), Map.of(), Map.of(), Map.of(), 1);
+    }
+
+    public boolean hasUnits(String poolId) {
+        return byPool.containsKey(poolId);
+    }
+
+    public void alignClock(long tick) {
+        baselineTick = tick;
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                slot.lastTick = tick;
+            }
+        }
+    }
+
+    public void advance(long now) {
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                if (now > slot.lastTick) {
+                    if (slot.busy) {
+                        slot.busyTicks += now - slot.lastTick;
+                    }
+                    slot.lastTick = now;
+                }
+            }
+        }
+    }
+
+    public boolean canAssign(String poolId, int count, long now) {
+        if (!hasUnits(poolId) || count <= 0) {
+            return true;
+        }
+        return freeEligible(poolId, now) >= count;
+    }
+
+    /**
+     * Marks {@code count} free units busy for {@code entityId}. Rolls back if fewer are free.
+     */
+    public List<ResourceUnit> assign(String poolId, int entityId, int count, long now) {
+        if (!hasUnits(poolId) || count <= 0) {
+            return List.of();
+        }
+        advance(now);
+        String shift = activeShift(poolId, now);
+        List<Slot> slots = byPool.get(poolId);
+        List<Slot> taken = new ArrayList<>();
+        for (Slot slot : slots) {
+            if (taken.size() >= count) {
+                break;
+            }
+            if (slot.assignable && !slot.busy && eligible(slot, shift)) {
+                slot.busy = true;
+                slot.entityId = entityId;
+                slot.lastTick = now;
+                taken.add(slot);
+            }
+        }
+        if (taken.size() < count) {
+            for (Slot slot : taken) {
+                slot.busy = false;
+                slot.entityId = -1;
+            }
+            return List.of();
+        }
+        List<ResourceUnit> units = new ArrayList<>(taken.size());
+        for (Slot slot : taken) {
+            units.add(slot.unit);
+        }
+        return List.copyOf(units);
+    }
+
+    public void release(String poolId, int entityId, long now) {
+        List<Slot> slots = byPool.get(poolId);
+        if (slots == null) {
+            return;
+        }
+        advance(now);
+        for (Slot slot : slots) {
+            if (slot.busy && slot.entityId == entityId) {
+                slot.busy = false;
+                slot.entityId = -1;
+            }
+        }
+    }
+
+    /** Attachment capacity of a unit this entity currently holds on {@code poolId}, else 0. */
+    public int attachmentCapacity(String poolId, int entityId) {
+        List<Slot> slots = byPool.get(poolId);
+        if (slots == null) {
+            return 0;
+        }
+        int best = 0;
+        for (Slot slot : slots) {
+            if (slot.busy && slot.entityId == entityId) {
+                best = Math.max(best, slot.unit.attachmentCapacity());
+            }
+        }
+        return best;
+    }
+
+    public List<Map<String, Object>> snapshot(long now) {
+        advance(now);
+        long span = Math.max(1L, now - baselineTick);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (var e : byPool.entrySet()) {
+            for (Slot slot : e.getValue()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                ResourceUnit unit = slot.unit;
+                row.put("pool", e.getKey());
+                row.put("id", unit.id());
+                row.put("model", unit.model());
+                row.put("type", unit.type());
+                row.put("x", unit.x());
+                row.put("y", unit.y());
+                row.put("node", unit.node());
+                row.put("shift", unit.shift());
+                row.put("crew", unit.crew());
+                row.put("attachmentCapacity", unit.attachmentCapacity());
+                row.put("attachments", unit.attachments());
+                row.put("assignable", slot.assignable);
+                row.put("busy", slot.busy);
+                row.put("entityId", slot.busy ? slot.entityId : null);
+                row.put("busyTicks", slot.busyTicks);
+                double util = slot.busyTicks / (double) span;
+                row.put("utilisation", util);
+                row.put("motorHours", slot.busyTicks / ticksPerMinute / 60.0);
+                rows.add(row);
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    private int freeEligible(String poolId, long now) {
+        String shift = activeShift(poolId, now);
+        int free = 0;
+        for (Slot slot : byPool.get(poolId)) {
+            if (slot.assignable && !slot.busy && eligible(slot, shift)) {
+                free++;
+            }
+        }
+        return free;
+    }
+
+    private String activeShift(String poolId, long now) {
+        String calId = poolCalendars.get(poolId);
+        if (calId == null) {
+            return null;
+        }
+        ShiftCalendar cal = calendars.get(calId);
+        return cal == null ? null : cal.shiftAt(now);
+    }
+
+    private static boolean eligible(Slot slot, String activeShift) {
+        if (slot.unit.shift() == null || slot.unit.shift().isBlank() || activeShift == null || activeShift.isBlank()) {
+            return true;
+        }
+        return slot.unit.shift().equals(activeShift);
+    }
+
+    private static final class Slot {
+        final ResourceUnit unit;
+        final boolean assignable;
+        boolean busy;
+        int entityId = -1;
+        long busyTicks;
+        long lastTick;
+
+        Slot(ResourceUnit unit, boolean assignable) {
+            this.unit = unit;
+            this.assignable = assignable;
+        }
+    }
+}

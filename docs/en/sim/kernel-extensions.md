@@ -1,0 +1,51 @@
+# Sim kernel extensions (reusable)
+
+These behaviours are generic. Industry models opt in through `sim-model-v1` data.
+
+## Named units
+
+`resources[].units[]` names the members of a pool: `id`, `model`, `type`, position (`x`, `y`, `node`), `shift`, `crew`, `attachmentCapacity`, `attachments`. The run activates the first `capacity` units (a parameter override included). Seize records `unitIds` and `crewIds` on the entity passport. `entityStats.resourceUnits` has utilisation and motor-hours per unit. A pool with no `units` array is unchanged.
+
+A unit with a `shift` label is eligible only while the resource calendar's open window carries the same `shift`. Unlabeled units stay eligible whenever the pool calendar is open.
+
+## Event wakes
+
+Hold/Gate on a closed calendar schedules one wake at `nextOpenTick` instead of a check every minute. Weather Hold/Gate waits on the zone chain and wakes when a weather step enters the required state. Store waiters wake when Retrieve frees tons. A MoveTo/Transporter that finds a segment full waits on that segment and is released in `leave`, not on a fixed poll. Custom blocks that return `false` still recheck on a one-minute timer because the condition is arbitrary CEL.
+
+Weather itself is a `WEATHER_STEP` every 60 model minutes, including stretches with no other events.
+
+## Partial batches
+
+`batchTimeoutMinutes` on Transporter or Batch departs with whatever is queued when the timer fires. Followers are absorbed onto the lead, listed in `batchMembers`, and kept on their own passport with disposition `transporter_batched`. Omit the timeout to keep the previous “wait until full” behaviour.
+
+`batchPerUnit: true` seizes one unit first and fills up to that unit's `attachmentCapacity` (capped by `trailerCapacity`).
+
+## Weather zones
+
+`weather.zones.{id}` is its own Markov chain (`states`, `transition`, `start`), stepped on stream `weather.<id>`. A model that only has top-level `states` still uses the single `weather` stream. A block sets `weather` (required state) and `weatherZone`.
+
+## Calendars and rolling horizon
+
+`repeat.count` / `repeat.length` build evenly spaced windows. `count` may be `param.<name>`. A window may use `startParam` / `endParam` (minutes) plus `startOffset` / `endOffset`.
+
+Each rolling-horizon window starts at `startOffsetMinutes`, so shift windows do not restart at t = 0. Warm-start copies store levels, resource capacities, and `inProcess` entities (type, attributes, block, remaining delay/service/move). The list is capped at 5 000 entities.
+
+## Two-way route from a parameter
+
+On a block with exactly two `next` candidates, `probabilityParam` names a run parameter. Values greater than 1 are treated as percents. The first candidate is taken with that probability.
+
+## Arrival mean from a parameter
+
+`Source.interarrival: "param.meanMin"` reads that run parameter as the exponential mean in minutes when no distribution is set.
+
+## Tabular import
+
+`com.ispf.plugin.sim.io.TabularSource` reads CSV and a simple XLSX (shared strings, inline strings, numbers, optional sheet name). `TabularTable.rename` applies a caller-supplied header map. `POST /api/v1/sim/import/tabular` exposes the same parser. There is no built-in ERP driver.
+
+## Run length
+
+`POST /api/v1/sim/experiments` accepts `horizonMinutes` and `timeOriginMinutes`. They are stored on the `sim_run` job and passed to the replication.
+
+## Utilisation at capacity 0
+
+`ResourcePool.utilization` is `0` when capacity is `0` (not NaN). `resultsHash` already formats KPI numbers with `Locale.ROOT`.

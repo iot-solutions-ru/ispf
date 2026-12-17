@@ -61,6 +61,22 @@ public class SimExperimentService {
             String createdBy,
             boolean async
     ) {
+        return createAndQueueRun(modelPath, params, seed, createdBy, async, null, null);
+    }
+
+    /**
+     * @param horizonMinutes optional run length in model minutes (overrides the compiled horizon)
+     * @param timeOriginMinutes optional model-time origin so rolling windows keep calendar alignment
+     */
+    public Map<String, Object> createAndQueueRun(
+            String modelPath,
+            Map<String, Double> params,
+            Long seed,
+            String createdBy,
+            boolean async,
+            Double horizonMinutes,
+            Double timeOriginMinutes
+    ) {
         SimInputs inputs = SimInputs.capture(modelPath, modelService, bindingService, params);
         UUID experimentId = UUID.randomUUID();
         UUID runId = UUID.randomUUID();
@@ -111,6 +127,12 @@ public class SimExperimentService {
         payload.put("experimentId", experimentId.toString());
         payload.put("seed", masterSeed);
         payload.put("params", params != null ? params : Map.of());
+        if (horizonMinutes != null) {
+            payload.put("horizonMinutes", horizonMinutes);
+        }
+        if (timeOriginMinutes != null) {
+            payload.put("timeOriginMinutes", timeOriginMinutes);
+        }
         UUID jobId = jobService.submit(PlatformJobService.TYPE_SIM_RUN, payload, createdBy);
         jdbcTemplate.update("UPDATE sim_runs SET job_id = ? WHERE run_id = ?", jobId, runId);
         jdbcTemplate.update("UPDATE sim_runs SET input_snapshot_json = ? WHERE run_id = ?", writeJson(inputs), runId);
