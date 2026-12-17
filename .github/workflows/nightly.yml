@@ -153,7 +153,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -164,6 +166,10 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
 
       - name: Unit, e2e, preview, build
         working-directory: apps/web-console
