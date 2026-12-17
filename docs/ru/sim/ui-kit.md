@@ -2,7 +2,7 @@
 
 Общие React-компоненты для любого имитационного приложения. Код: `@ispf/sim-viz/kit` (`packages/ispf-sim-viz/src/kit`). Оформление берёт переменные веб-консоли (`--bg`, `--text`, `--accent`, `--success`, `--warn`, `--danger`, `--border`, `--radius-md`). Светлая и тёмная темы — атрибут `data-theme` на документе. Строки — в `i18n.ts` (`en` и `ru`).
 
-Галерея на условной линии (не отраслевая модель): `packages/ispf-sim-viz/gallery` (`npm install && npm run dev`, порт 5176).
+Галерея на условной линии (не отраслевая модель): `packages/ispf-sim-viz/gallery` (`npm install && npm run dev`, порт 5176). Это локальная демонстрация: CI её не собирает, Dependabot её не отслеживает.
 
 ## Компоненты
 

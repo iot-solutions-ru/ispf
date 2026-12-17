@@ -2,8 +2,10 @@ package com.ispf.plugin.sim.io;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Rectangular table read from CSV or XLSX. Cell values are strings; callers coerce types. */
 public record TabularTable(
@@ -35,14 +37,32 @@ public record TabularTable(
         for (String column : columns) {
             nextCols.add(sourceToCanonical.getOrDefault(column, column));
         }
+        List<String> nextErrors = new ArrayList<>(errors);
+        nextErrors.addAll(duplicateColumnErrors(nextCols));
         List<Map<String, String>> nextRows = new ArrayList<>(rows.size());
         for (Map<String, String> row : rows) {
             Map<String, String> copy = new LinkedHashMap<>();
             for (var entry : row.entrySet()) {
-                copy.put(sourceToCanonical.getOrDefault(entry.getKey(), entry.getKey()), entry.getValue());
+                String key = sourceToCanonical.getOrDefault(entry.getKey(), entry.getKey());
+                copy.put(key, entry.getValue());
             }
             nextRows.add(copy);
         }
-        return new TabularTable(name, nextCols, nextRows, errors);
+        return new TabularTable(name, nextCols, nextRows, nextErrors);
+    }
+
+    /** Names that occur more than once. Callers keep the row map but surface the collision. */
+    public static List<String> duplicateColumnErrors(List<String> columns) {
+        if (columns == null || columns.isEmpty()) {
+            return List.of();
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> errors = new ArrayList<>();
+        for (String column : columns) {
+            if (column != null && !seen.add(column)) {
+                errors.add("duplicate column '" + column + "'");
+            }
+        }
+        return errors;
     }
 }

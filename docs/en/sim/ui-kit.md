@@ -2,7 +2,7 @@
 
 Shared React components for any simulation application. They live in `@ispf/sim-viz/kit` (`packages/ispf-sim-viz/src/kit`) and use the web console CSS variables (`--bg`, `--text`, `--accent`, `--success`, `--warn`, `--danger`, `--border`, `--radius-md`). Light and dark follow `data-theme` on the document element. Strings are in `i18n.ts` (`en` and `ru`).
 
-A gallery with sample packing-line data (not an industry model) is `packages/ispf-sim-viz/gallery` (`npm install && npm run dev`, port 5176).
+A gallery with sample packing-line data (not an industry model) is `packages/ispf-sim-viz/gallery` (`npm install && npm run dev`, port 5176). That folder is a local demonstration: CI does not build it, and Dependabot does not track it.
 
 ## Components
 

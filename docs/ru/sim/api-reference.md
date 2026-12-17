@@ -17,7 +17,7 @@
 
 | Метод | Путь | ACL | Заметки |
 |-------|------|-----|---------|
-| POST | `/api/v1/sim/experiments` | **write** | Очередь `sim_run`. Необязательные `horizonMinutes` (>0) и `timeOriginMinutes` (>=0). `async=false` → 400 |
+| POST | `/api/v1/sim/experiments` | **write** | Очередь `sim_run`. Необязательные `horizonMinutes` (0 < n ≤ 366 суток) и `timeOriginMinutes` (>=0). `async=false` → 400 |
 | POST | `/api/v1/sim/import/tabular` | authenticated | CSV (`text`) или XLSX (`base64`). Необязательные `filename`, `sheet`, `rename` вызывающего. Отраслевой схемы нет |
 | GET | `/api/v1/sim/runs/{runId}` | read на модель | Статус, KPI, метаданные снимка |
 | POST | `/api/v1/sim/runs/{runId}/cancel` | write | Cooperative cancel |

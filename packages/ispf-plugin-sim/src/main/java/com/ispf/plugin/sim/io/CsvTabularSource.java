@@ -52,7 +52,7 @@ public final class CsvTabularSource implements TabularSource {
             }
         }
         List<Map<String, String>> rows = new ArrayList<>();
-        List<String> errors = new ArrayList<>();
+        List<String> errors = new ArrayList<>(TabularTable.duplicateColumnErrors(columns));
         for (int r = 1; r < grid.size(); r++) {
             List<String> cells = grid.get(r);
             boolean blank = true;

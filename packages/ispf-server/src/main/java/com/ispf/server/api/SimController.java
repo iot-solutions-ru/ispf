@@ -43,6 +43,9 @@ import java.util.UUID;
 @RequestMapping("/api/v1/sim")
 public class SimController {
 
+    /** One calendar year. Longer single replications are rejected so one request cannot pin a worker. */
+    static final double MAX_HORIZON_MINUTES = 366d * 24d * 60d;
+
     private final SimModelService modelService;
     private final SimExperimentService experimentService;
     private final SimExperimentDesignService experimentDesignService;
@@ -531,8 +534,13 @@ public class SimController {
             );
         }
         if (request.horizonMinutes() != null
-                && (!Double.isFinite(request.horizonMinutes()) || request.horizonMinutes() <= 0)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "horizonMinutes must be a positive finite number");
+                && (!Double.isFinite(request.horizonMinutes())
+                || request.horizonMinutes() <= 0
+                || request.horizonMinutes() > MAX_HORIZON_MINUTES)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "horizonMinutes must be a positive finite number up to " + (long) MAX_HORIZON_MINUTES
+            );
         }
         if (request.timeOriginMinutes() != null
                 && (!Double.isFinite(request.timeOriginMinutes()) || request.timeOriginMinutes() < 0)) {

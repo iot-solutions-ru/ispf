@@ -17,10 +17,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -381,6 +386,55 @@ class SimControllerAclTest {
         assertThat(out.get("path")).isEqualTo(MODEL);
         verify(objectAccessService).requireRead(MODEL, operator);
         verify(modelService).getModelDocument(MODEL);
+    }
+
+    @Test
+    void importRejectsZipBombWith400() throws Exception {
+        byte[] xlsx = zipOf("xl/sharedStrings.xml", new byte[16 * 1024 * 1024]);
+        assertThat(xlsx.length).isLessThan(2_000_000);
+        assertThatThrownBy(() -> controller.importTabular(Map.of(
+                "filename", "bomb.xlsx",
+                "base64", Base64.getEncoder().encodeToString(xlsx)
+        ), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void importRejectsColumnPastSheetWidthWith400() throws Exception {
+        byte[] xlsx = zipOf("xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData><row r=\"1\"><c r=\"ZZZZZZZ1\"><v>1</v></c></row></sheetData></worksheet>"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> controller.importTabular(Map.of(
+                "filename", "wide.xlsx",
+                "base64", Base64.getEncoder().encodeToString(xlsx)
+        ), operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void horizonLongerThanAYearIs400() {
+        assertThatThrownBy(() -> controller.startExperiment(
+                new SimController.StartExperimentRequest(MODEL, Map.of(), 1L, true, 366d * 24d * 60d + 1, null),
+                operator))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(experimentService, never()).createAndQueueRun(any(), any(), any(), any(), any(Boolean.class), any(), any());
+    }
+
+    private static byte[] zipOf(String name, byte[] body) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bos)) {
+            zip.setLevel(9);
+            zip.putNextEntry(new ZipEntry(name));
+            zip.write(body);
+            zip.closeEntry();
+        }
+        return bos.toByteArray();
     }
 
     private void denyRead(String path) {
