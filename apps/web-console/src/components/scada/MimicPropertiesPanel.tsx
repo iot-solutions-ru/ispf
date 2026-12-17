@@ -19,6 +19,7 @@ import { ObjectPathField } from "../../ui";
 interface MimicPropertiesPanelProps {
   document: ScadaMimicDocument;
   selectedElement: MimicElement | null;
+  groupSelected?: boolean;
   selectedConnection: MimicConnection | null;
   onUpdateElement: (element: MimicElement) => void;
   onUpdateConnection: (connection: MimicConnection) => void;
@@ -213,6 +214,7 @@ function MimicActionFields({
 export default function MimicPropertiesPanel({
   document,
   selectedElement,
+  groupSelected,
   selectedConnection,
   onUpdateElement,
   onUpdateConnection,
@@ -271,7 +273,7 @@ export default function MimicPropertiesPanel({
           <h2 className="scada-panel-title">{t("props.title")}</h2>
         </div>
         {canvasSection}
-        <Alert className="scada-props-hint" type="info" showIcon={false} title={t("props.selectHint")} />
+        <Alert className="scada-props-hint" type="info" showIcon={false} title={groupSelected ? t("editor.groupHint") : t("props.selectHint")} />
       </div>
     );
   }

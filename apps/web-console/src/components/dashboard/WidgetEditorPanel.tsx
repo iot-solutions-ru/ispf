@@ -116,6 +116,7 @@ function OptionalZIndexInput({
 interface WidgetEditorPanelProps {
   widget: DashboardWidget | null;
   widgets: DashboardWidget[];
+  layerWidgets?: DashboardWidget[];
   objects: Array<{ path: string; displayName: string; variableNames: string[] }>;
   dashboards?: Array<{ path: string; displayName: string }>;
   reports?: Array<{ path: string; displayName: string }>;
@@ -129,6 +130,7 @@ interface WidgetEditorPanelProps {
 export default function WidgetEditorPanel({
   widget,
   widgets,
+  layerWidgets = widgets,
   objects,
   dashboards = [],
   reports = [],
@@ -240,7 +242,7 @@ export default function WidgetEditorPanel({
             />
           </label>
           <label>
-            <span className="field-caption">w</span>
+            <span className="field-caption">{t("canvas.width")}</span>
             <LayoutGridInput
               syncKey={widget.id}
               value={widget.w}
@@ -250,7 +252,7 @@ export default function WidgetEditorPanel({
             />
           </label>
           <label>
-            <span className="field-caption">h</span>
+            <span className="field-caption">{t("canvas.height")}</span>
             <LayoutGridInput
               syncKey={widget.id}
               value={widget.h}
@@ -268,14 +270,14 @@ export default function WidgetEditorPanel({
               {t("editor.layerTitle")}
             </HintCaption>
           </h5>
-          <label className="widget-layer-visible">
+          <div className="widget-layer-visible">
             <Checkbox
               checked={widget.visible !== false}
               onChange={(e) => update({ visible: e.target.checked })}
             >
               {t("editor.layerVisible")}
             </Checkbox>
-          </label>
+          </div>
           <label>
             <HintCaption hint={t("editor.layerZIndexAuto")}>{t("editor.layerZIndex")}</HintCaption>
             <OptionalZIndexInput
@@ -287,25 +289,25 @@ export default function WidgetEditorPanel({
           <Space className="widget-layer-actions full" wrap>
             <Button
               size="small"
-              onClick={() => onWidgetsChange(sendWidgetBackward(widgets, widget.id))}
+              onClick={() => onWidgetsChange(sendWidgetBackward(layerWidgets, widget.id))}
             >
               {t("editor.layerBackward")}
             </Button>
             <Button
               size="small"
-              onClick={() => onWidgetsChange(bringWidgetForward(widgets, widget.id))}
+              onClick={() => onWidgetsChange(bringWidgetForward(layerWidgets, widget.id))}
             >
               {t("editor.layerForward")}
             </Button>
             <Button
               size="small"
-              onClick={() => onWidgetsChange(sendWidgetToBack(widgets, widget.id))}
+              onClick={() => onWidgetsChange(sendWidgetToBack(layerWidgets, widget.id))}
             >
               {t("editor.layerToBack")}
             </Button>
             <Button
               size="small"
-              onClick={() => onWidgetsChange(bringWidgetToFront(widgets, widget.id))}
+              onClick={() => onWidgetsChange(bringWidgetToFront(layerWidgets, widget.id))}
             >
               {t("editor.layerToFront")}
             </Button>

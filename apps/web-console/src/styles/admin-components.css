@@ -389,3 +389,78 @@
 .variable-history-panel .ant-segmented-group {
   flex-wrap: wrap;
 }
+
+.dashboard-shell > .dashboard-toolbar {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  align-items: center;
+}
+
+.dashboard-shell > .dashboard-toolbar > div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-toolbar .dashboard-toolbar-actions {
+  max-width: 100%;
+  align-items: center;
+}
+
+.dashboard-preview-width {
+  min-width: 132px;
+}
+
+.dashboard-dirty {
+  color: var(--warn);
+  font-size: 0.82rem;
+}
+
+.dashboard-canvas-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.dashboard-widget-picker {
+  flex: 1 1 185px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-selection-size {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.dashboard-canvas-controls button[aria-pressed="true"],
+.dashboard-toolbar button[aria-pressed="true"]:not(.ant-btn-primary) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
+}
+
+.dashboard-canvas--editor {
+  --dashboard-grid-dot: color-mix(in srgb, var(--text-muted) 35%, transparent);
+}
+
+.scada-mimic-editor-toolbar .ant-select {
+  min-width: 84px;
+}
+
+.dashboard-editor-workspace .dashboard-sidebar {
+  width: 100%;
+  min-width: 0;
+}
+
+.widget-editor-form .widget-layer-visible {
+  align-self: center;
+}
+
+.dashboard-sidebar-head .ant-typography {
+  margin: 0;
+}

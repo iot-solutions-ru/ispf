@@ -1,4 +1,7 @@
 {
+  "editor.groupHint": "Move or align the group. Select one element to edit its properties.",
+  "tools.gridStep": "Grid spacing",
+  "editor.selectionCount": "Selected elements {{count}}",
   "categories.process": "Process",
   "categories.electrical": "Electrical",
   "categories.common": "Common",

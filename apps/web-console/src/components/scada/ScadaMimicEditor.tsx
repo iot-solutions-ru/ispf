@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Alert, Button, ConfigProvider, Input, Segmented, Space, Tooltip } from "antd";
+import { Alert, Button, ConfigProvider, Input, Segmented, Select, Space, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import type { MimicConnection, MimicCustomSymbol, MimicElement, MimicLayer, ScadaMimicDocument } from "../../types/scadaMimic";
 import { useMimicHistory } from "../../hooks/useMimicHistory";
@@ -26,6 +26,7 @@ import {
   distributeElements,
   flipElement,
   getElementBounds,
+  getElementSize,
   rotateElement,
   setElementSize,
 } from "../../scada/layoutOps";
@@ -104,8 +105,8 @@ export default function ScadaMimicEditor({
     present: document,
     setPresent: setDocumentState,
     reset: resetDocumentHistory,
-    undo,
-    redo,
+    undo: undoHistory,
+    redo: redoHistory,
     canUndo,
     canRedo,
   } = useMimicHistory<ScadaMimicDocument>(parseMimicDocument(diagramJson));
@@ -120,9 +121,17 @@ export default function ScadaMimicEditor({
   const [activeLayerId, setActiveLayerId] = useState(DEFAULT_LAYER_ID);
   const documentRef = useRef(document);
   const editorRef = useRef<HTMLDivElement>(null);
+  const gestureRecorded = useRef(false);
   const dragOriginsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const resizeOriginRef = useRef<MimicElement | null>(null);
   documentRef.current = document;
+  // Do not move the history cursor while pointer moves still update a single entry.
+  const undo = useCallback(() => {
+    if (!dragOriginsRef.current.size && !resizeOriginRef.current) undoHistory();
+  }, [undoHistory]);
+  const redo = useCallback(() => {
+    if (!dragOriginsRef.current.size && !resizeOriginRef.current) redoHistory();
+  }, [redoHistory]);
 
   useEffect(() => {
     void ensurePackLoaded();
@@ -140,6 +149,12 @@ export default function ScadaMimicEditor({
     },
     [setDocumentState]
   );
+
+  // Record the pre-gesture document once. Later pointer moves replace the current frame.
+  const updateGesture = useCallback((updater: (doc: ScadaMimicDocument) => ScadaMimicDocument) => {
+    updateDocument(updater, !gestureRecorded.current);
+    gestureRecorded.current = true;
+  }, [updateDocument]);
 
   const selectedElement = useMemo(
     () => document.elements.find((el) => selectedIds.has(el.id)) ?? null,
@@ -243,8 +258,8 @@ export default function ScadaMimicEditor({
   const handleElementDragEnd = useCallback(() => {
     dragOriginsRef.current = new Map();
     setSnapGuides([]);
-    setDocumentState(documentRef.current, true);
-  }, [setDocumentState]);
+    gestureRecorded.current = false;
+  }, []);
 
   const rerouteElements = useCallback(
     (connections: MimicConnection[], elements: MimicElement[], ids: Iterable<string>, customSymbols?: MimicCustomSymbol[]) => {
@@ -359,7 +374,7 @@ export default function ScadaMimicEditor({
     updateDocument((doc) => ({
       ...doc,
       grid: {
-        size: doc.grid?.size ?? 10,
+        size: doc.grid?.size && doc.grid.size > 1 ? doc.grid.size : 10,
         snap: doc.grid?.snap ?? false,
         visible: !(doc.grid?.visible === true),
       },
@@ -557,6 +572,7 @@ export default function ScadaMimicEditor({
   };
 
   const handleElementDragStart = useCallback((id: string, origins: Map<string, { x: number; y: number }>) => {
+    gestureRecorded.current = false;
     dragOriginsRef.current = origins;
     if (!origins.has(id)) {
       const el = documentRef.current.elements.find((e) => e.id === id);
@@ -586,24 +602,26 @@ export default function ScadaMimicEditor({
     setSnapGuides(snapped.guides);
     const dx = snapped.x - leaderOrig.x;
     const dy = snapped.y - leaderOrig.y;
+    if (!gestureRecorded.current && dx === 0 && dy === 0) return;
 
-    updateDocument((doc) => {
+    updateGesture((doc) => {
       const elements = doc.elements.map((el) => {
         const orig = origins.get(el.id);
         if (!orig) return el;
         return {
           ...el,
-          x: snapCanvasCoordinate(orig.x + dx, doc.grid),
-          y: snapCanvasCoordinate(orig.y + dy, doc.grid),
+          x: orig.x + dx,
+          y: orig.y + dy,
         };
       });
       const connections = rerouteElements(doc.connections, elements, origins.keys(), doc.customSymbols);
       return { ...doc, elements, connections };
-    }, false);
-  }, [rerouteElements, updateDocument]);
+    });
+  }, [rerouteElements, updateGesture]);
 
   const handleElementResizeStart = useCallback((id: string) => {
     const el = documentRef.current.elements.find((e) => e.id === id);
+    gestureRecorded.current = false;
     resizeOriginRef.current = el ? { ...el, props: el.props ? { ...el.props } : {} } : null;
   }, []);
 
@@ -615,20 +633,28 @@ export default function ScadaMimicEditor({
         aspectLock,
         grid: documentRef.current.grid?.snap ? documentRef.current.grid : undefined,
       });
-      updateDocument((doc) => {
+      // Only skip a no-op before the first move. A later return to the origin
+      // must still replace any intermediate resize queued in the same frame.
+      if (!gestureRecorded.current) {
+        const dimensions = getElementSize(base, documentRef.current.customSymbols);
+        if (base.x === size.x && base.y === size.y
+            && dimensions.width === size.width && dimensions.height === size.height) return;
+      }
+      updateGesture((doc) => {
+        if (!doc.elements.some(el => el.id === id)) return doc;
         const updated = setElementSize({ ...base, x: size.x, y: size.y }, size.width, size.height, doc.customSymbols);
         const elements = doc.elements.map((el) => (el.id === id ? updated : el));
         const connections = rerouteConnectionsForElement(id, doc.connections, elements, doc.customSymbols);
         return { ...doc, elements, connections };
-      }, false);
+      });
     },
-    [updateDocument]
+    [updateGesture]
   );
 
   const handleElementResizeEnd = useCallback(() => {
     resizeOriginRef.current = null;
-    setDocumentState(documentRef.current, true);
-  }, [setDocumentState]);
+    gestureRecorded.current = false;
+  }, []);
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedConnectionId) {
@@ -660,13 +686,18 @@ export default function ScadaMimicEditor({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if ((e.target as HTMLElement | null)?.isContentEditable) return;
 
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        if (tool !== "select") setTool("select");
+        else if (selectedIds.size || selectedConnectionId) {
+          setSelectedIds(new Set());
+          setSelectedConnectionId(null);
+        } else onClose();
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
@@ -674,14 +705,15 @@ export default function ScadaMimicEditor({
         handleDeleteSelected();
         return;
       }
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key === "z" && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && !(e.shiftKey && directionFromArrowKey(e.key))) {
+        const key = e.key.toLowerCase();
+        if (key === "z" && !e.shiftKey) {
           e.preventDefault();
           undo();
-        } else if (e.key === "y" || (e.key === "z" && e.shiftKey)) {
+        } else if (key === "y" || (key === "z" && e.shiftKey)) {
           e.preventDefault();
           redo();
-        } else if (e.key === "s") {
+        } else if (key === "s") {
           e.preventDefault();
           onSave(mimicDocumentToJson(document));
         }
@@ -720,6 +752,7 @@ export default function ScadaMimicEditor({
     onSave,
     redo,
     selectedIds.size,
+    selectedConnectionId,
     tool,
     undo,
   ]);
@@ -827,6 +860,16 @@ export default function ScadaMimicEditor({
           <span className="scada-toolbar-divider" aria-hidden />
 
           <Space className="scada-toolbar-segment scada-toolbar-group" size={2} role="toolbar" aria-label={t("tools.grid")}>
+            <Select
+              size="small"
+              aria-label={t("tools.gridStep")}
+              title={t("tools.gridStep")}
+              value={document.grid?.size ?? 10}
+              options={Array.from(new Set([document.grid?.size ?? 10, 5, 10, 20, 25, 50])).sort((a, b) => a - b).map(value => ({ value, disabled: value <= 1, label: value + " px" }))}
+              onChange={size => updateDocument(doc => ({
+                ...doc, grid: { size, snap: doc.grid?.snap ?? false, visible: true },
+              }))}
+            />
             <Tooltip title={t("tools.gridVisible")}>
               <Button
                 type={document.grid?.visible ? "primary" : "text"}
@@ -857,7 +900,7 @@ export default function ScadaMimicEditor({
               <Button type="text" className="scada-icon-btn" onClick={redo} disabled={!canRedo} aria-label={t("tools.redo")} icon={<IconRedo className="scada-tool-icon" />} />
             </Tooltip>
             <Tooltip title={`${t("tools.delete")} (Del)`}>
-              <Button type="text" danger className="scada-icon-btn scada-icon-btn-danger" onClick={handleDeleteSelected} aria-label={t("tools.delete")} icon={<IconTrash className="scada-tool-icon" />} />
+              <Button type="text" danger className="scada-icon-btn scada-icon-btn-danger" disabled={!selectedIds.size && !selectedConnectionId} onClick={handleDeleteSelected} aria-label={t("tools.delete")} icon={<IconTrash className="scada-tool-icon" />} />
             </Tooltip>
           </Space>
 
@@ -926,6 +969,7 @@ export default function ScadaMimicEditor({
             <div className="scada-canvas-stage">
               <div className="scada-canvas-stage-header">
                 <span>{t("editor.canvas")}</span>
+                {selectedIds.size > 0 && <output>{t("editor.selectionCount", { count: selectedIds.size })}</output>}
                 <span className="scada-canvas-stage-meta">{document.width} × {document.height}</span>
               </div>
               <div className="scada-canvas-viewport">
@@ -972,7 +1016,8 @@ export default function ScadaMimicEditor({
           <aside className="scada-mimic-editor-props scada-editor-panel">
             <MimicPropertiesPanel
               document={document}
-              selectedElement={selectedElement}
+              groupSelected={selectedIds.size > 1}
+              selectedElement={selectedIds.size === 1 ? selectedElement : null}
               selectedConnection={selectedConnection}
               onUpdateElement={(el) =>
                 updateDocument((doc) => {

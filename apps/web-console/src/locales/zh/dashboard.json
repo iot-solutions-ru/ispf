@@ -1,4 +1,11 @@
 {
+  "canvas.width": "宽度",
+  "canvas.height": "高度",
+  "canvas.preview": "预览宽度",
+  "canvas.fit": "适应宽度",
+  "canvas.unsaved": "未保存的更改",
+  "canvas.pick": "选择组件",
+  "canvas.grid": "网格",
   "editor.advanced": "高级",
   "editor.containerDropHint": "选择此容器时，将小部件拖放到此处或从调色板添加。",
   "editor.demoPreviewLabel": "可选演示 JSON，仅在编辑器中使用。没有实时数据时显示“演示预览”标牌。",

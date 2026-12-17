@@ -1,4 +1,11 @@
 {
+  "canvas.width": "Ширина",
+  "canvas.height": "Высота",
+  "canvas.preview": "Ширина предпросмотра",
+  "canvas.fit": "По ширине",
+  "canvas.unsaved": "Несохранённые изменения",
+  "canvas.pick": "Выбрать виджет",
+  "canvas.grid": "Сетка",
   "editor.advanced": "Расширенное",
   "editor.containerDropHint": "Перетащите виджет сюда или добавьте из палитры, когда контейнер выбран.",
   "editor.demoPreviewLabel": "Необязательный демо-JSON, только редактор. Пока нет живых данных, видна плашка ДЕМО-ПРОСМОТР.",

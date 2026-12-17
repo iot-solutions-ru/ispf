@@ -1,4 +1,7 @@
 {
+  "editor.groupHint": "可移动或对齐所选元素。请选择单个元素以编辑其属性。",
+  "tools.gridStep": "网格间距",
+  "editor.selectionCount": "已选择 {{count}} 个元素",
   "behaviorTypes.blink": "眨眼",
   "behaviorTypes.fill": "填充颜色",
   "behaviorTypes.fillLevel": "填充水平",

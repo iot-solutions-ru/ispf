@@ -37,12 +37,15 @@ interface DashboardGridProps {
   layout: DashboardLayout;
   refreshIntervalMs: number;
   editable?: boolean;
+  showGrid?: boolean;
+  onClearSelection?: () => void;
+  previewWidth?: number;
   nested?: boolean;
   slotRef?: WidgetSlotRef;
   embeddedModal?: boolean;
   selectedWidgetId?: string | null;
   onSelectWidget?: (id: string) => void;
-  onLayoutChange?: (widgets: DashboardWidget[]) => void;
+  onLayoutChange?: (widgets: DashboardWidget[], recordHistory?: boolean) => void;
   subDashboardDepth?: number;
   contextWidgets?: ContextWidgets;
 }
@@ -55,7 +58,9 @@ interface GridMetrics {
 }
 
 function computeMetrics(containerWidth: number, columns: number, rowHeight: number): GridMetrics {
-  const [marginX, marginY] = GRID_MARGIN;
+  const [defaultMarginX, marginY] = GRID_MARGIN;
+  // Leave room for individual cells even on narrow, high-column canvases.
+  const marginX = Math.min(defaultMarginX, Math.max(0, (containerWidth - columns) / (columns + 1)));
   const colWidth = (containerWidth - marginX * (columns + 1)) / columns;
   return { colWidth, rowHeight, marginX, marginY };
 }
@@ -109,6 +114,9 @@ export default function DashboardGrid({
   layout,
   refreshIntervalMs,
   editable = false,
+  showGrid = false,
+  onClearSelection,
+  previewWidth,
   nested = false,
   slotRef,
   embeddedModal = false,
@@ -125,6 +133,7 @@ export default function DashboardGrid({
   const dragRef = useRef<{
     widgetId: string;
     mode: "move" | "resize";
+    recorded?: boolean;
     startClientX: number;
     startClientY: number;
     originX: number;
@@ -140,7 +149,9 @@ export default function DashboardGrid({
 
   const applyLayout = useCallback(
     (nextWidgets: DashboardWidget[]) => {
-      onLayoutChange?.(nextWidgets);
+      const drag = dragRef.current;
+      onLayoutChange?.(nextWidgets, !drag?.recorded);
+      if (drag) drag.recorded = true;
     },
     [onLayoutChange]
   );
@@ -148,6 +159,11 @@ export default function DashboardGrid({
   const updateWidget = useCallback(
     (widgetId: string, patch: Partial<Pick<DashboardWidget, "x" | "y" | "w" | "h">>) => {
       if (!onLayoutChange) return;
+      const current = layout.widgets.find(widget => widget.id === widgetId);
+      if (!current) return;
+      // After the first movement a pending layout may be newer than the rendered one.
+      if (!dragRef.current?.recorded && Object.entries(patch).every(([key, value]) =>
+        current[key as keyof typeof patch] === value)) return;
       const positions = layout.widgets.map((w) =>
         w.id === widgetId ? { id: w.id, x: w.x, y: w.y, w: w.w, h: w.h, ...patch } : {
           id: w.id,
@@ -182,7 +198,7 @@ export default function DashboardGrid({
       const currentSlotKey =
         nested && slotRefRef.current ? slotRefKey(slotRefRef.current) : "root";
       if (slot && slotKey && slotKey !== currentSlotKey) {
-        editorNow.reparentToSlot(drag.widgetId, slot);
+        editorNow.reparentToSlot(drag.widgetId, slot, !drag.recorded);
       }
     }
     dragRef.current = null;
@@ -280,13 +296,24 @@ export default function DashboardGrid({
   return (
     <div
       ref={containerRef}
+      style={previewWidth ? { width: previewWidth, marginInline: "auto" } : undefined}
       className={`dashboard-grid-host${layout.theme ? ` dashboard-theme-${layout.theme}` : ""}${editable ? " editable" : ""}${nested ? " dashboard-grid-host--nested" : ""}${embeddedModal ? " dashboard-grid-host--modal" : ""}${editor?.draggingWidgetId ? " dashboard-grid-dragging" : ""}`}
       {...(!nested ? { "data-slot-key": "root" } : {})}
     >
       <div
         ref={canvasRef}
         className="dashboard-grid-canvas"
-        style={{ height }}
+        onPointerDown={event => {
+          if (editable && event.button === 0 && event.target === event.currentTarget) onClearSelection?.();
+        }}
+        style={{
+          height,
+          ...(editable && showGrid && {
+            backgroundImage: "radial-gradient(circle at 1px 1px, var(--dashboard-grid-dot) 1px, transparent 1.2px)",
+            backgroundSize: `${metrics.colWidth + metrics.marginX}px ${metrics.rowHeight + metrics.marginY}px`,
+            backgroundPosition: `${metrics.marginX - 1}px ${metrics.marginY - 1}px`,
+          }),
+        }}
       >
         {renderWidgets.map((widget) => {
           const widgetIndex = layout.widgets.findIndex((item) => item.id === widget.id);

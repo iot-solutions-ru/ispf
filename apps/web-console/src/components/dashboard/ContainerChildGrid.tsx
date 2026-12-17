@@ -56,11 +56,13 @@ export default function ContainerChildGrid({
         }}
         refreshIntervalMs={editor.refreshIntervalMs}
         editable
+        showGrid={editor.showGrid}
+        onClearSelection={() => editor.selectWidget(null)}
         nested
         slotRef={slotRef}
         selectedWidgetId={editor.selectedWidgetId}
         onSelectWidget={editor.selectWidget}
-        onLayoutChange={(widgets) => editor.setChildrenAtSlot(slotRef, widgets)}
+        onLayoutChange={(widgets, record) => editor.setChildrenAtSlot(slotRef, widgets, record)}
       />
     </div>
   );
