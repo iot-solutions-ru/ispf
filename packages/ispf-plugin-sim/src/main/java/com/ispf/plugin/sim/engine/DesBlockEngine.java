@@ -404,6 +404,7 @@ final class DesBlockEngine {
     copyAttr(entity, row, "crewIds");
     copyAttr(entity, row, "name");
     copyAttr(entity, row, "factHours");
+    copyAttr(entity, row, "loaded0");
     copyAttr(entity, row, "batchMembers");
     copyAttr(entity, row, "batchSize");
     ctx.entityPassports.add(row);
