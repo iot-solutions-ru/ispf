@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { comparisonBase, PropertyDrafts } from "./propertyDrafts";
+import { historyStateFromVariable } from "./variableHistoryModel";
+import { carryEdits, comparisonBase, PropertyDrafts } from "./propertyDrafts";
 
 describe("property drafts", () => {
   it("isolates sessions and only publishes path changes", () => {
@@ -62,4 +63,15 @@ it("removes a whole deleted subtree without selecting similarly named siblings",
   expect(store.snapshot()).toEqual(["root.ab"]);
   expect(store.get("root.a.b.c")).toBeUndefined();
   expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it("conflicts only when a deleted variable had local value or history edits", () => {
+  const next = { displayName: "A", description: "", iconId: null, variableHistory: {}, variables: {} };
+  const reading = { schema: { name: "v", fields: [{ name: "value", type: "DOUBLE" as const }] }, rows: [{ value: 1 }] };
+  const history = historyStateFromVariable({});
+  const base = { ...next, variables: { v: reading }, variableHistory: { v: history } };
+  expect(carryEdits(base, base, next)).toBe(next);
+  expect(carryEdits({ ...base, variables: { v: { ...reading, rows: [{ value: 2 }] } } }, base, next)).toBeNull();
+  const changed = { ...history, historyEnabled: !history.historyEnabled };
+  expect(carryEdits({ ...base, variableHistory: { v: changed } }, base, next)).toBeNull();
 });

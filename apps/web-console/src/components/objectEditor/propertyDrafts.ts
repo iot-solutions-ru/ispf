@@ -1,7 +1,7 @@
 import { recordsEqual } from "../../utils/ui/record";
 import { createContext } from "react";
 import type { DataRecord } from "../../types";
-import type { VariableHistoryState } from "./variableHistoryModel";
+import { historyStateEqual, type VariableHistoryState } from "./variableHistoryModel";
 
 export interface EditorState {
   displayName: string;
@@ -32,6 +32,38 @@ export function comparisonBase(pending: Draft, submitted?: Submission): EditorSt
     if (original && !recordsEqual(value, original)) variables[name] = value;
   }
   return { ...submitted.state, variables };
+}
+
+export function carryEdits(current: EditorState, base: EditorState, next: EditorState) {
+  const merged = { ...next, variables: { ...next.variables }, variableHistory: { ...next.variableHistory } };
+  let changed = false;
+  for (const key of ["displayName", "description", "iconId"] as const) {
+    if (current[key] === base[key] || current[key] === next[key]) continue;
+    if (next[key] !== base[key]) return null;
+    Object.assign(merged, { [key]: current[key] });
+    changed = true;
+  }
+  for (const key of Object.keys(base.variables)) {
+    if (!current.variables[key] || !base.variables[key]) continue;
+    const value = current.variables[key];
+    if (!Object.hasOwn(next.variables, key)) {
+      if (!recordsEqual(value, base.variables[key]) ||
+          !historyStateEqual(current.variableHistory[key], base.variableHistory[key])) return null;
+      continue;
+    }
+    if (!recordsEqual(value, base.variables[key]) && !recordsEqual(value, next.variables[key])) {
+      if (!recordsEqual(next.variables[key], base.variables[key])) return null;
+      merged.variables[key] = value;
+      changed = true;
+    }
+    const history = current.variableHistory[key];
+    if (!historyStateEqual(history, base.variableHistory[key]) && !historyStateEqual(history, next.variableHistory[key])) {
+      if (!historyStateEqual(next.variableHistory[key], base.variableHistory[key])) return null;
+      merged.variableHistory[key] = history;
+      changed = true;
+    }
+  }
+  return changed ? merged : next;
 }
 
 /** One store per signed-in session. Only the path list is published to the sidebar. */

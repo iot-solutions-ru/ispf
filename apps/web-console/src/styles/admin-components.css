@@ -244,3 +244,116 @@
   outline-offset: -2px;
   background: var(--bg-hover);
 }
+
+.modal-create-object .device-steps {
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.device-configuration,
+.device-review {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.device-config-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.device-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 16px;
+  align-items: end;
+}
+
+.device-config-grid > div > label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.device-config-grid > .ant-checkbox-wrapper {
+  padding-bottom: 6px;
+}
+
+.device-review dl {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px 20px;
+  overflow-wrap: anywhere;
+}
+
+.device-review dt {
+  color: var(--text-muted);
+}
+
+.device-review dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.device-result {
+  width: 100%;
+}
+
+.modal-create-object:has(.device-steps) .ant-modal-body {
+  max-height: 70dvh;
+  overflow-y: auto;
+  padding: 2px 6px;
+}
+
+@media (max-width: 600px) {
+  .modal-create-object .device-steps {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .device-review dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .device-review dd {
+    margin-bottom: 8px;
+  }
+}
+
+.modal-create-object .device-step-actions {
+  position: sticky;
+  bottom: -2px;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0 4px;
+  background: var(--surface-elevated);
+  border-top: 1px solid var(--border);
+}
+
+.modal-create-object:has(.device-steps) .ant-modal-body {
+  scroll-padding-bottom: 72px;
+}
+
+:root[data-theme="light"] .driver-maturity-badge.production,
+:root[data-theme="light"] .driver-maturity-badge.field {
+  color: #145c35;
+}
+
+:root[data-theme="light"] .driver-maturity-badge.loopback {
+  color: #075884;
+}
+
+:root[data-theme="light"] .driver-maturity-badge:is(.stub, .beta) {
+  color: #874006;
+}
