@@ -111,6 +111,13 @@ export class PropertyDrafts {
     this.refresh(path, { ...draft, state: carryEdits(state, baseline, baseline) ?? state, baseline });
   }
 
+  reconcileDeletion(path: string, baseline: EditorState, revision: number) {
+    const draft = this.entries.get(path);
+    if (!draft || revision <= draft.revision) return;
+    const state = carryEdits(draft.state, draft.baseline, baseline);
+    if (state) this.refresh(path, { state, baseline, revision });
+  }
+
   removeSubtrees(roots: string[]) {
     if (!roots.length) return;
     const removed = this.paths.filter(path => roots.some(root => path === root || path.startsWith(root + ".")));

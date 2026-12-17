@@ -36,7 +36,7 @@ final class ReportTableExport {
                 if (i > 0) {
                     csv.append(',');
                 }
-                Object value = row.get(fields.get(i));
+                Object value = cellValue(row, fields.get(i));
                 csv.append(escapeCsv(value == null ? "" : value.toString()));
             }
             csv.append('\n');
@@ -86,7 +86,7 @@ final class ReportTableExport {
         for (Map<String, Object> row : rows) {
             html.append("<tr>");
             for (String field : fields) {
-                Object value = row.get(field);
+                Object value = cellValue(row, field);
                 html.append("<td>").append(escapeHtml(value == null ? "" : value.toString())).append("</td>");
             }
             html.append("</tr>");
@@ -141,7 +141,7 @@ final class ReportTableExport {
                 Row row = sheet.createRow(rowIndex + 1);
                 Map<String, Object> values = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < fields.size(); columnIndex++) {
-                    Object value = values.get(fields.get(columnIndex));
+                    Object value = cellValue(values, fields.get(columnIndex));
                     var cell = row.createCell(columnIndex);
                     if (value instanceof Boolean flag) {
                         cell.setCellValue(flag);
@@ -219,6 +219,10 @@ final class ReportTableExport {
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> rows(Map<?, ?> result) {
         return (List<Map<String, Object>>) result.get("rows");
+    }
+
+    private static Object cellValue(Map<String, Object> row, String field) {
+        return row.containsKey(field) ? row.get(field) : row.get(field.toLowerCase(java.util.Locale.ROOT));
     }
 
     static String escapeHtml(String value) {

@@ -90,7 +90,15 @@ it("clears only a confirmed variable deletion in a reopened draft", () => {
   store.removeVariable("root.a", "old");
   expect(store.get("root.a")?.state.variables).toEqual({ kept: reading(4) });
   expect(store.get("root.a")?.baseline.variables).toEqual({ kept: reading(2) });
+  const fresh = { ...baseline, variables: { kept: reading(2) }, description: "after deletion" };
+  store.reconcileDeletion("root.a", fresh, 2);
+  store.reconcileDeletion("root.a", baseline, 1);
+  expect(store.get("root.a")).toEqual({
+    revision: 2, baseline: fresh, state: { ...fresh, variables: { kept: reading(4) } },
+  });
+  store.reconcileDeletion("root.a", { ...fresh, variables: { kept: reading(7) } }, 3);
+  expect(store.get("root.a")?.revision).toBe(2);
   store.removeVariable("root.a", "kept");
   expect(store.snapshot()).toEqual([]);
-  expect(refreshed).toHaveBeenCalledTimes(2);
+  expect(refreshed).toHaveBeenCalledTimes(3);
 });
