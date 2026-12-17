@@ -4,3 +4,4 @@
 - Tree reports visit visible devices in path order and stop after the first extra row, including nested table rows.
 - Plain XLSX exports above 1,000 data rows use compressed temporary files. XLS and XLSX dimensions are checked before creating the workbook.
 - Strict templates validate Band1 fields on upload, definition save and export. Excel and PDF errors stop export without table fallback. Migration V108 preserves normal mode for existing templates.
+- Save filtered rows across all pages as offline HTML without another query. Refreshed parameter lists now stay in sync with report runs.

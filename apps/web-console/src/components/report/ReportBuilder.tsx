@@ -31,6 +31,7 @@ import { usePersistentTab } from "../../hooks/usePersistentTab";
 import {
   buildDefaultParameters,
   defaultParameterValues,
+  reconcileParameters,
   inferTemplateFormat,
   isTreeVariablesReport,
   normalizeColumn,
@@ -273,6 +274,8 @@ function ReportWorkspace({
 
   const saved = reportQuery.data;
   const savedNames = saved?.parameters ?? [];
+  const schema = JSON.stringify(savedNames);
+  const [runtimeSchema, setRuntimeSchema] = useState<string>();
   const savedValues = defaultParameterValues(savedNames, saved?.defaultParameters);
   const savedColumns = (saved?.columns ?? []).map(normalizeColumn);
   const isDirty = applied !== null && (
@@ -295,13 +298,14 @@ function ReportWorkspace({
   }
 
   useEffect(() => {
-    if (!saved || applied !== null) return;
-    resetDefinition();
-    setParamValues(savedValues);
-    setApplied(savedValues);
-    // Hydrate once per open/save. Refreshing template metadata must preserve the draft.
+    if (!saved || runtimeSchema === schema) return;
+    if (mode === "view" || applied === null) resetDefinition();
+    setParamValues(previous => reconcileParameters(previous, savedValues));
+    setApplied(previous => reconcileParameters(previous ?? {}, savedValues));
+    setRuntimeSchema(schema);
+    // Keep unsaved definition edits and distinguish typed inputs from the last run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved, applied]);
+  }, [saved, schema, runtimeSchema, mode, applied]);
 
   const effectiveSql = useMemo(() => {
     const base = reportQuery.data;
@@ -328,7 +332,7 @@ function ReportWorkspace({
   }, [reportQuery.data, treeDraft]);
 
   // The by-path run and export endpoints always use the persisted definition.
-  const canRun = applied !== null && Boolean(saved && (reportKind === "tree-variables"
+  const canRun = runtimeSchema === schema && applied !== null && Boolean(saved && (reportKind === "tree-variables"
     ? saved.devicePathPattern?.trim() && saved.variableName?.trim()
     : saved.query?.trim() && effectiveDataSourcePath(saved)));
   const hasTemplate = Boolean(saved?.hasTemplate);
@@ -340,7 +344,7 @@ function ReportWorkspace({
 
   const runEnabled = canRun && activeTab === "data" && mode === "view";
   const runQuery = useQuery({
-    queryKey: ["report-run", path, runParameters, reportKind, saved?.query, saved?.dataSourcePath,
+    queryKey: ["report-run", path, schema, runParameters, reportKind, saved?.query, saved?.dataSourcePath,
       saved?.devicePathPattern, saved?.variableName, saved?.columns, saved?.maxRows, saved?.defaultParameters],
     queryFn: () => runReportByPath(path, runParameters),
     enabled: runEnabled,
@@ -446,6 +450,7 @@ function ReportWorkspace({
       setTreeDraft(null);
       setParamValues(values);
       setApplied(values);
+      setRuntimeSchema(JSON.stringify(names));
       setFallback(false);
       queryClient.setQueryData(["report", path], definition);
       void queryClient.invalidateQueries({ queryKey: ["report-run", path], refetchType: "none" });
@@ -863,7 +868,7 @@ function ReportWorkspace({
           </div>}
           {mode === "view" && runQuery.error && <div role="alert" className="banner error">{runQuery.error.message}</div>}
           {mode === "edit" && preview.data && <ReportResults result={preview.data} draft />}
-          {mode === "view" && runQuery.data && !runQuery.isError && !paramsPending && <ReportResults result={runQuery.data} />}
+          {mode === "view" && canRun && runQuery.data && !runQuery.isError && !paramsPending && <ReportResults result={runQuery.data} receivedAt={runQuery.dataUpdatedAt} />}
         </div>
       )}
     </PlatformSqlEditorShell>

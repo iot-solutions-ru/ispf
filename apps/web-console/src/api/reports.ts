@@ -262,7 +262,7 @@ export function runReportByPathSync(
 
 export type ReportExportFormat = "csv" | "pdf" | "xlsx" | "html";
 
-function triggerBlobDownload(blob: Blob, filename: string): void {
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
