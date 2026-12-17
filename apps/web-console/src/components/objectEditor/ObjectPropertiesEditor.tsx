@@ -434,13 +434,13 @@ export default function ObjectPropertiesEditor({
     setBaseline(merged.baseline);
   }, [variablesQuery.data, path]);
 
-  const reloadVersion = useRef(0);
+  const latestReload = useRef<symbol | null>(null);
   const mountedPath = useRef<string | null>(null);
   useLayoutEffect(() => {
     mountedPath.current = path;
     return () => {
       mountedPath.current = null;
-      reloadVersion.current++;
+      latestReload.current = null;
     };
   }, [path]);
 
@@ -479,10 +479,11 @@ export default function ObjectPropertiesEditor({
 
   const reloadFromEditor = useCallback(async (discard = false) => {
     if (mountedPath.current !== path) return;
-    const request = ++reloadVersion.current;
+    const request = Symbol();
+    latestReload.current = request;
     const before = editVersion.current;
     const { data, isError } = await editorQuery.refetch();
-    if (isError || request !== reloadVersion.current) return;
+    if (isError || request !== latestReload.current) return;
     const resolved = resolveInspectorEditor(path, data);
     if (!resolved) {
       return;
@@ -585,7 +586,7 @@ export default function ObjectPropertiesEditor({
     },
     onSuccess: async (submitted) => {
       if (!submitted) return;
-      reloadVersion.current++;
+      latestReload.current = null;
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
@@ -630,7 +631,7 @@ export default function ObjectPropertiesEditor({
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
     onSuccess: async (_, name) => {
-      reloadVersion.current++;
+      latestReload.current = null;
       setSettingsVariable(null);
       setState(current => withoutVariable(current, name));
       setBaseline(current => withoutVariable(current, name));
