@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import DriverConfigurationFields from "../DriverConfigurationFields";
+import DeviceSetupResult from "./DeviceSetupResult";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
+import { Alert, Button, Checkbox, Form, Steps, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
 import { createObject, createEventFilter, fetchVariables, upsertFunction } from "../../api";
 import { buildObjectQueryRunFunction } from "../../utils/object/objectQueryDefaults";
 import {
@@ -29,7 +31,7 @@ import { isDataSourceConnectionValid } from "../platform/dataSourceConnectionVal
 import type { DataSourceConnectionMode } from "../platform/dataSourceConnectionValidation";
 import { createSchedule } from "../../api/platformSchedules";
 import { fetchDrivers } from "../../api/drivers";
-import { formatDriverConfigJson, parseDriverConfigJson } from "../../utils/driverDefaults";
+import { formatDriverConfigJson, parseDriverConfigJson, validPollInterval } from "../../utils/driverDefaults";
 import DriverHonestyBadges from "../DriverHonestyBadges";
 import { formatDriverOptionLabel } from "../driverOptionLabel";
 import {
@@ -102,8 +104,18 @@ export default function CreateObjectDialog({
   }, [parentPath, presetType]);
   const [driverId, setDriverId] = useState("virtual");
   const [virtualMixinTemplateName, setVirtualMixinTemplateName] = useState("");
-  const [pollIntervalMs, setPollIntervalMs] = useState(DEFAULT_POLL_INTERVAL_MS);
-  const [configPreview, setConfigPreview] = useState("{}");
+  const [pollIntervalMs, setPollIntervalMs] = useState<number | null>(DEFAULT_POLL_INTERVAL_MS);
+  const [configs, setConfigs] = useState<Record<string, string>>({});
+  const [step, setStep] = useState(0);
+  const [autoStart, setAutoStart] = useState(true);
+  const [createdPath, setCreatedPath] = useState("");
+  const stepHeading = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!stepHeading.current) return;
+    stepHeading.current.closest(".ant-modal-body")?.scrollTo(0, 0);
+    if (step > 0) stepHeading.current.focus({ preventScroll: true });
+  }, [step]);
+  const [mixinChosen, setMixinChosen] = useState(false);
   const [reportDataSourcePath, setReportDataSourcePath] = useState("root.platform.data-sources.demo");
   const [schemaName, setSchemaName] = useState("");
   const [dataSourceConnectionMode, setDataSourceConnectionMode] = useState<DataSourceConnectionMode>("internal");
@@ -270,7 +282,7 @@ export default function CreateObjectDialog({
       return;
     }
     const models = instanceModels;
-    if (models.length !== 1) {
+    if (models.length !== 1 || instanceTypeFilter === "DEVICE") {
       return;
     }
     const only = models[0];
@@ -294,15 +306,21 @@ export default function CreateObjectDialog({
     [driversQuery.data, driverId]
   );
 
-  useEffect(() => {
-    if (type !== "DEVICE") {
-      return;
+  const deviceSetup = mode === "object" && type === "DEVICE" && !typeSelection.startsWith(INSTANCE_TYPE_PREFIX);
+  const configPreview = configs[driverId] ?? formatDriverConfigJson(selectedDriver);
+  const intervalValid = validPollInterval(driverId, pollIntervalMs);
+  const parameterCount = useMemo(() => {
+    try {
+      return Object.keys(parseDriverConfigJson(configPreview)).length;
+    } catch {
+      return null;
     }
-    setConfigPreview(formatDriverConfigJson(selectedDriver));
-  }, [type, selectedDriver]);
+  }, [configPreview]);
+  const driverReady = selectedDriver && intervalValid && parameterCount !== null
+    && !(driverId === "virtual" && mixinBlueprintsQuery.isLoading);
 
   useEffect(() => {
-    if (driverId !== "virtual" || virtualMixinTemplateName || mixinBlueprintsQuery.isLoading) {
+    if (mixinChosen || driverId !== "virtual" || virtualMixinTemplateName || mixinBlueprintsQuery.isLoading) {
       return;
     }
     const defaultName = defaultVirtualMixinName(mixinBlueprintsQuery.data ?? []);
@@ -311,6 +329,7 @@ export default function CreateObjectDialog({
     }
   }, [
     driverId,
+    mixinChosen,
     virtualMixinTemplateName,
     mixinBlueprintsQuery.data,
     mixinBlueprintsQuery.isLoading,
@@ -500,16 +519,16 @@ export default function CreateObjectDialog({
                     ? virtualMixinTemplateName.trim()
                     : undefined,
         driverId: type === "DEVICE" ? driverId : undefined,
-        driverPollIntervalMs: type === "DEVICE" ? pollIntervalMs : undefined,
+        driverPollIntervalMs: type === "DEVICE" ? pollIntervalMs ?? undefined : undefined,
         driverConfiguration,
-        autoStartDriver: true,
+        autoStartDriver: type === "DEVICE" ? autoStart : true,
       });
       if (type === "DASHBOARD" && dashboardLayoutTemplate.trim()) {
         await applyDashboardLayoutTemplate(obj.path, dashboardLayoutTemplate.trim());
       }
       return obj.path;
     },
-    onSuccess: (path) => onCreated(path),
+    onSuccess: (path) => deviceSetup ? setCreatedPath(path) : onCreated(path),
   });
 
   const virtClusterMutation = useMutation({
@@ -519,17 +538,13 @@ export default function CreateObjectDialog({
 
   const handleDriverChange = (nextDriverId: string) => {
     setDriverId(nextDriverId);
-    const driver = driversQuery.data?.find((item) => item.id === nextDriverId);
-    setConfigPreview(formatDriverConfigJson(driver));
-    if (nextDriverId !== "virtual") {
-      setVirtualMixinTemplateName("");
-    } else {
-      setVirtualMixinTemplateName(defaultVirtualMixinName(mixinBlueprintsQuery.data ?? []));
-    }
+    setEdited(true);
   };
 
   const [edited, setEdited] = useState(false);
   const requestClose = () => {
+    if (createdPath) return onCreated(createdPath);
+    if (mutation.isPending || virtClusterMutation.isPending) return;
     if (!edited || window.confirm(t("system:discardDraft"))) onClose();
   };
 
@@ -537,7 +552,7 @@ export default function CreateObjectDialog({
 
   return (
     <Modal
-      title={dialogTitle}
+      title={deviceSetup ? t("setup.title") : dialogTitle}
       open
       onCancel={requestClose}
       destroyOnHidden
@@ -545,11 +560,18 @@ export default function CreateObjectDialog({
       className="modal-create-object"
       footer={null}
     >
+      {createdPath ? <DeviceSetupResult path={createdPath} onOpen={() => onCreated(createdPath)} /> : (
       <Space onChangeCapture={() => setEdited(true)} orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {t("dialog.parent")} <Typography.Text code>{parentPath}</Typography.Text>
           </Typography.Paragraph>
-          {showVirtClusterPreset && (
+          {deviceSetup && (
+            <div ref={stepHeading} tabIndex={-1} aria-live="polite">
+            <Steps size="small" current={step} responsive={false} className="device-steps"
+              items={["identity", "connection", "review"].map(key => ({ title: t(`setup.${key}`) }))} />
+            </div>
+          )}
+          {showVirtClusterPreset && step === 0 && (
             <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
                 {t("dialog.virtClusterHint")}
@@ -630,10 +652,18 @@ export default function CreateObjectDialog({
             layout="vertical"
             className="antd-control-grid"
             onFinish={() => {
-              if (!nameValid) return;
+              if (!nameValid || (typeSelection.startsWith(INSTANCE_TYPE_PREFIX) && !selectedInstanceModel) || mutation.isPending || virtClusterMutation.isPending) return;
+              if (deviceSetup) {
+                if (step > 0 && !driverReady) return;
+                if (step < 2) {
+                  setStep(step + 1);
+                  return;
+                }
+              }
               mutation.mutate();
             }}
           >
+            {step === 0 && <>
             <Form.Item htmlFor="CreateObjectDialog-3"
               label={mode === "object" || mode === "blueprint" ? t("dialog.namePathSegment") : t("dialog.nameOrId")}
               validateStatus={name && !nameValid ? "error" : undefined}
@@ -845,7 +875,7 @@ export default function CreateObjectDialog({
                   }}
                   options={[
                     {
-                      label: "Platform types",
+                      label: t("setup.types"),
                       options: platformTypesForParent(parentPath).map((objectType) => ({
                         value: objectType,
                         label: objectType,
@@ -886,13 +916,19 @@ export default function CreateObjectDialog({
               </Form.Item>
             )}
 
-            {mode === "object" && type === "DEVICE" && !selectedInstanceModel && (
+            </>}
+            {deviceSetup && step === 1 && (
               <>
-                <Form.Item label={t("dialog.driver")}>
+                {driversQuery.isError && <Alert type="error" showIcon title={t("setup.loadError")}
+                  action={<Button onClick={() => driversQuery.refetch()}>{t("common:action.retry")}</Button>} />}
+                <Form.Item htmlFor="device-driver" label={t("dialog.driver")}>
                   <div className="inline-badge-wrap">
                     <Select
                       style={{ flex: "1 1 12rem", minWidth: "10rem" }}
-                      value={driverId}
+                      id="device-driver"
+                      showSearch={{ optionFilterProp: "label" }}
+                      value={selectedDriver?.id}
+                      placeholder={t("setup.select")}
                       onChange={handleDriverChange}
                       disabled={driversQuery.isLoading}
                       options={(driversQuery.data ?? []).map((driver) => ({
@@ -903,14 +939,15 @@ export default function CreateObjectDialog({
                     {selectedDriver && <DriverHonestyBadges driver={selectedDriver} />}
                   </div>
                 </Form.Item>
-                <Form.Item htmlFor="CreateObjectDialog-16" label={t("dialog.pollIntervalMs")}>
+                <Form.Item htmlFor="CreateObjectDialog-16"
+                  validateStatus={intervalValid ? undefined : "error"}
+                  help={intervalValid ? undefined : t("setup.interval", { min: driverId === "websocket" ? 1 : 500 })}
+                  label={t("dialog.pollIntervalMs")}>
                   <InputNumber id="CreateObjectDialog-16"
                     min={driverId === "websocket" ? 1 : 500}
                     step={driverId === "websocket" ? 1 : 500}
                     value={pollIntervalMs}
-                    onChange={(value) =>
-                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS)
-                    }
+                    onChange={setPollIntervalMs}
                     style={{ width: "100%" }}
                   />
                 </Form.Item>
@@ -925,7 +962,10 @@ export default function CreateObjectDialog({
                   >
                     <Select id="CreateObjectDialog-17"
                       value={virtualMixinTemplateName}
-                      onChange={setVirtualMixinTemplateName}
+                      onChange={value => {
+                        setMixinChosen(true);
+                        setVirtualMixinTemplateName(value);
+                      }}
                       disabled={mixinBlueprintsQuery.isLoading}
                       options={[
                         { value: "", label: t("dialog.virtualDeviceMixinNone") },
@@ -944,22 +984,39 @@ export default function CreateObjectDialog({
                 {selectedDriver?.description && (
                   <Typography.Paragraph type="secondary" className="full">{selectedDriver.description}</Typography.Paragraph>
                 )}
-                <Form.Item htmlFor="CreateObjectDialog-18" label={t("dialog.defaultDriverConfig")} className="full">
-                  <Input.TextArea id="CreateObjectDialog-18"
-                    className="mono"
-                    rows={8}
-                    value={configPreview}
-                    onChange={(event) => setConfigPreview(event.target.value)}
-                    spellCheck={false}
+                {selectedDriver && (
+                  <DriverConfigurationFields
+                    key={driverId}
+                    defaults={selectedDriver.configurationSchema}
+                    json={configPreview}
+                    onChange={json => setConfigs(current => ({ ...current, [driverId]: json }))}
                   />
-                </Form.Item>
+                )}
+                <Checkbox checked={autoStart} onChange={event => setAutoStart(event.target.checked)}>
+                  {t("setup.autoStart")}
+                </Checkbox>
                 <Typography.Paragraph type="secondary" className="full">
                   {t("dialog.deviceDriverHint")}
                 </Typography.Paragraph>
               </>
             )}
 
-            {(mode === "object" || mode === "blueprint" || mode === "data-source" || mode === "migration" || mode === "sql-binding"
+            {deviceSetup && step === 2 && (
+              <div className="device-review full">
+                <dl>
+                  <dt>{t("setup.identity")}</dt><dd>{parentPath}.{name}</dd>
+                  <dt>{t("inspector:driver.driverLabel")}</dt><dd>{selectedDriver?.name} ({driverId})</dd>
+                  <dt>{t("dialog.pollIntervalMs")}</dt><dd>{pollIntervalMs}</dd>
+                  {driverId === "virtual" && virtualMixinTemplateName && <>
+                    <dt>{t("dialog.virtualDeviceMixinTemplate")}</dt><dd>{virtualMixinTemplateName}</dd>
+                  </>}
+                  <dt>{t("setup.config")}</dt><dd>{t("setup.count", { count: parameterCount ?? 0 })}</dd>
+                  <dt>{t("setup.autoStart")}</dt><dd>{t(autoStart ? "common:action.yes" : "common:action.no")}</dd>
+                </dl>
+                <Alert type="info" showIcon title={t("setup.checkHint")} />
+              </div>
+            )}
+            {step === 0 && (mode === "object" || mode === "blueprint" || mode === "data-source" || mode === "migration" || mode === "sql-binding"
               || mode === "query" || mode === "event-filter" || mode === "process-program") && (
               <Form.Item htmlFor="CreateObjectDialog-19" label={t("common:field.description")} className="full">
                 <Input.TextArea id="CreateObjectDialog-19"
@@ -972,7 +1029,12 @@ export default function CreateObjectDialog({
             {mutation.error && (
               <Alert className="full" type="error" showIcon title={(mutation.error as Error).message} />
             )}
-            <Space className="full">
+            <Space wrap className={deviceSetup ? "full device-step-actions" : "full"}>
+              {deviceSetup && step > 0 && (
+                <Button disabled={mutation.isPending} onClick={() => { mutation.reset(); setStep(step - 1); }}>
+                  {t("setup.back")}
+                </Button>
+              )}
               <Button onClick={requestClose}>
                 {t("common:action.cancel")}
               </Button>
@@ -982,6 +1044,8 @@ export default function CreateObjectDialog({
                 disabled={
                   mutation.isPending
                   || !nameValid
+                  || (typeSelection.startsWith(INSTANCE_TYPE_PREFIX) && !selectedInstanceModel)
+                  || (deviceSetup && step > 0 && !driverReady)
                   || (mode === "data-source"
                     && !isDataSourceConnectionValid({
                       connectionMode: dataSourceConnectionMode,
@@ -1002,11 +1066,12 @@ export default function CreateObjectDialog({
                 }
                 loading={mutation.isPending}
               >
-                {t("common:action.create")}
+                {deviceSetup && step < 2 ? t("setup.next") : t("common:action.create")}
               </Button>
             </Space>
           </Form>
       </Space>
+      )}
     </Modal>
   );
 }

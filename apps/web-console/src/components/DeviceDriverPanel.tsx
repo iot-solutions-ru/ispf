@@ -1,3 +1,4 @@
+import DriverConfigurationFields from "./DriverConfigurationFields";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import {
   pollDriver,
   browseDriverNodes,
 } from "../api/drivers";
-import { formatDriverConfigJson } from "../utils/driverDefaults";
+import { driverConnectionState, formatDriverConfigJson, parseDriverConfigJson, validPollInterval } from "../utils/driverDefaults";
 import DriverHonestyBadges from "./DriverHonestyBadges";
 import { formatDriverOptionLabel } from "./driverOptionLabel";
 import DriverWriteForm from "./DriverWriteForm";
@@ -65,22 +66,6 @@ function prettyJson(raw: string, fallback: Record<string, unknown>): string {
   }
 }
 
-function parseJsonObject(text: string, invalidJson: string, invalidObject: string): Record<string, string> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error(invalidJson);
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(invalidObject);
-  }
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-    result[key] = value === null || value === undefined ? "" : String(value);
-  }
-  return result;
-}
 
 function variableBool(variables: VariableDto[] | undefined, name: string, fallback: boolean): boolean {
   const raw = variableString(variables, name);
@@ -124,6 +109,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   const [driverId, setDriverId] = useState("virtual");
   const [pollIntervalMs, setPollIntervalMs] = useState(5000);
   const [configJson, setConfigJson] = useState("{}");
+  const [driverDrafts, setDriverDrafts] = useState<Record<string, string>>({});
   const [mappingsJson, setMappingsJson] = useState("{}");
   const [formError, setFormError] = useState<string | null>(null);
   const [mappingTestMessage, setMappingTestMessage] = useState<string | null>(null);
@@ -187,6 +173,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
     }
     // Live point updates replace the variables array every poll. Resync only when
     // the driver binding itself changes, so an in-progress edit is not wiped.
+    setDriverDrafts({});
     setDriverId(serverDriverId || "virtual");
     setPollIntervalMs(serverPollIntervalMs);
     setConfigJson(prettyJson(serverConfigJson, {}));
@@ -270,13 +257,16 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   const saveMutation = useMutation({
     mutationFn: (autoStart: boolean) => {
       setFormError(null);
-      const configLabel = t("inspector:driver.configLabel");
       const mappingsLabel = t("inspector:driver.mappingsLabel");
-      const configuration = parseJsonObject(
-        configJson,
-        t("common:error.invalidJsonLabel", { label: configLabel }),
-        t("inspector:driver.invalidJsonObject", { label: configLabel }),
-      );
+      let configuration: Record<string, string>;
+      try {
+        configuration = parseDriverConfigJson(configJson);
+      } catch {
+        throw new Error(t("explorer:dialog.driverConfigInvalid"));
+      }
+      if (!validPollInterval(driverId, pollIntervalMs)) {
+        throw new Error(t("explorer:setup.interval", { min: driverId === "websocket" ? 1 : 500 }));
+      }
       if (hasDriverMappingErrors(mappingValidation)) {
         throw new Error(t("inspector:driver.mappingsValidationFailed"));
       }
@@ -302,17 +292,15 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
     onError: (error: Error) => setFormError(error.message),
   });
 
+  const unsavedBinding = driverId !== serverDriverId || pollIntervalMs !== serverPollIntervalMs
+    || configJson !== prettyJson(serverConfigJson, {}) || mappingsJson !== prettyJson(serverMappingsJson, {});
   const pollMutation = useMutation({
-    mutationFn: () => pollDriver(devicePath, testReadPointId || undefined),
-    onSuccess: () => {
-      setMappingTestMessage(
-        testReadPointId
-          ? t("inspector:driver.mappingsTestReadPointOk", { pointId: testReadPointId })
-          : t("inspector:driver.mappingsTestReadOk"),
-      );
+    mutationFn: (pointId: string) => pollDriver(devicePath, pointId || undefined),
+    onSuccess: result => {
+      queryClient.setQueryData(["driver-status", devicePath], result);
       queryClient.invalidateQueries({ queryKey: ["variables", devicePath] });
     },
-    onError: (error: Error) => setMappingTestMessage(error.message),
+    onError: () => { void statusQuery.refetch(); },
   });
 
   const browseMutation = useMutation({
@@ -340,12 +328,16 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
     startMutation.isPending
     || stopMutation.isPending
     || restartMutation.isPending
-    || saveMutation.isPending;
+    || saveMutation.isPending
+    || pollMutation.isPending;
 
-  const runtimeStatus =
+  const runtimeStatus = statusQuery.isError ? "—" :
     statusQuery.data?.status
     ?? (variableString(variablesQuery.data, "driverStatus") || "STOPPED");
-  const connected = statusQuery.data?.connected ?? false;
+  const connected = !statusQuery.isError && statusQuery.data?.connected;
+  const pollState = pollMutation.data && driverConnectionState(pollMutation.data);
+  const pollIsCurrent = !statusQuery.isError && (!pollState || !statusQuery.data
+    || driverConnectionState(statusQuery.data) === pollState);
   const lastError = statusQuery.data?.lastError ?? null;
 
   if (variablesQuery.isLoading) {
@@ -379,7 +371,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
         <div className="driver-runtime-stat">
           <span className="driver-runtime-label">{t("inspector:driver.connection")}</span>
           <span className={connected ? "driver-connected yes" : "driver-connected no"}>
-            {connected ? t("common:action.yes") : t("common:action.no")}
+            {statusQuery.isError || !statusQuery.data ? "—" : connected ? t("common:action.yes") : t("common:action.no")}
           </span>
         </div>
         <div className="driver-runtime-stat">
@@ -388,6 +380,10 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
         </div>
       </div>
 
+      {hasBinding && statusQuery.isError && (
+        <Alert type="warning" showIcon title={t("explorer:setup.unknown")}
+          action={<Button onClick={() => statusQuery.refetch()}>{t("common:action.retry")}</Button>} />
+      )}
       {lastError && (
         <Alert
           className="driver-last-error"
@@ -452,11 +448,16 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
               <label>
                 {t("inspector:driver.driverLabel")}
                 <Select
+                  showSearch={{ optionFilterProp: "label" }}
+                  aria-label={t("inspector:driver.driverLabel")}
                   value={driverId}
                   onChange={(nextId) => {
                     setDriverId(nextId);
                     const driver = driversQuery.data?.find((item) => item.id === nextId);
-                    setConfigJson(formatDriverConfigJson(driver));
+                    setDriverDrafts(current => ({ ...current, [driverId]: configJson }));
+                    setConfigJson(driverDrafts[nextId] ?? formatDriverConfigJson(driver));
+                    pollMutation.reset();
+                    setTestReadPointId("");
                   }}
                   options={[
                     ...(driversQuery.data ?? []).map((driver) => ({
@@ -474,24 +475,17 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
                 <Input
                   type="number"
                   min={driverId === "websocket" ? 1 : 500}
-                  step={driverId === "websocket" ? 1 : 500}
-                  value={pollIntervalMs}
-                  onChange={(e) => setPollIntervalMs(Number(e.target.value) || 5000)}
+                  step={1}
+                  value={pollIntervalMs || ""}
+                  required
+                  onChange={(e) => setPollIntervalMs(Number(e.target.value))}
                 />
               </label>
               {selectedDriver?.description && (
                 <p className="hint full">{selectedDriver.description}</p>
               )}
-              <label className="full">
-                driverConfigJson
-                <TextArea
-                  className="mono"
-                  rows={8}
-                  value={configJson}
-                  onChange={(e) => setConfigJson(e.target.value)}
-                  spellCheck={false}
-                />
-              </label>
+              <DriverConfigurationFields key={driverId} json={configJson} onChange={setConfigJson}
+                defaults={selectedDriver?.configurationSchema} />
               <label className="full">
                 driverPointMappingsJson
                 <TextArea
@@ -569,6 +563,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
                     <Select
                       value={testReadPointId}
                       onChange={(value) => {
+                        pollMutation.reset();
                         setTestReadPointId(value);
                         setMappingTestMessage(null);
                       }}
@@ -580,10 +575,11 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
                   </label>
                 )}
                 <Button
-                  disabled={isBusy || pollMutation.isPending || !hasBinding}
-                  onClick={() => pollMutation.mutate()}
+                  disabled={isBusy || !hasBinding || unsavedBinding}
+                  loading={pollMutation.isPending}
+                  onClick={() => pollMutation.mutate(testReadPointId)}
                 >
-                  {t("inspector:driver.mappingsTestRead")}
+                  {t("explorer:setup.poll")}
                 </Button>
                 {driverId === "opcua" && (
                   <Button
@@ -594,6 +590,13 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
                   </Button>
                 )}
               </div>
+              {hasBinding && unsavedBinding && <p className="hint full">{t("explorer:setup.savedOnly")}</p>}
+              {hasBinding && !unsavedBinding && (pollMutation.isError || (pollState && pollIsCurrent)) && (
+                <div role="status" className="full">
+                  <Alert showIcon type={pollState === "connected" ? "success" : "warning"}
+                    title={pollMutation.isError ? t("explorer:setup.pollError") : t(`explorer:setup.${pollState}`)} />
+                </div>
+              )}
               {mappingTestMessage && (
                 <p className="hint full">{mappingTestMessage}</p>
               )}
