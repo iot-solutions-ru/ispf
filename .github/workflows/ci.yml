@@ -143,7 +143,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # testPrFast normally runs 63–85 minutes; 90 cancelled PR #1068 before coverage.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
