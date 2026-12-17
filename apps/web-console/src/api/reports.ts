@@ -268,10 +268,13 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   anchor.href = url;
   anchor.download = filename;
   anchor.style.display = "none";
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  try {
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
 }
 
 export function downloadReportExportByPath(
@@ -289,12 +292,12 @@ export function downloadReportExportByPath(
     if (!response.ok) {
       throw new Error(await parseError(response, `Report export failed: ${response.status}`));
     }
-    if (response.headers.get("X-ISPF-Template-Fallback") === "true") onTemplateFallback?.();
     const blob = await response.blob();
     triggerBlobDownload(
       blob,
       `${path.split(".").pop() ?? "report"}.${format === "pdf" ? "pdf" : format}`
     );
+    if (response.headers.get("X-ISPF-Template-Fallback") === "true") onTemplateFallback?.();
   });
 }
 
