@@ -1,6 +1,24 @@
 name: Driver interop
 
 on:
+  # Push writes the Gradle User Home cache from main. The matrix is not run:
+  # twenty-one driver jobs on every such push repeat work the pull request
+  # already did. workflow_dispatch still runs the full suite.
+  # Paths are repeated: GitHub Actions does not accept YAML anchors.
+  push:
+    branches: [main]
+    paths:
+      - "packages/ispf-driver-*/**"
+      - "packages/ispf-server-driver/**"
+      - ".github/workflows/driver-interop.yml"
+      - "deploy/driver-interop/**"
+      - "deploy/tools/driver-interop-report.sh"
+      - "deploy/tools/driver-interop-smoke.sh"
+      - "tools/ci/gradlew-retry.sh"
+      - "tools/ci/warm-gradle-cache.sh"
+      - "tools/ci/gradle-dep-cache.sh"
+      - "tools/ci/resolve-ci-dependency-cache.init.gradle"
+      - ".github/actions/gradle-user-home-cache/**"
   pull_request:
     paths:
       - "packages/ispf-driver-*/**"
@@ -21,6 +39,7 @@ permissions:
 
 jobs:
   docker-fixtures-smoke:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -77,8 +96,9 @@ jobs:
         if: always()
         run: docker compose -f deploy/driver-interop/docker-compose.yml down -v
 
-  # One resolve for the matrix. Pull requests do not write the branch cache;
-  # the archive is how this run shares what was just downloaded.
+  # One resolve for the matrix. A push to main saves the Gradle User Home
+  # (cache-write-only below) and stops there. Pull requests are read-only and
+  # share this run's archive so they do not write the branch cache.
   warm-cache:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -114,6 +134,7 @@ jobs:
 
   matrix:
     needs: warm-cache
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -191,7 +212,7 @@ jobs:
 
   summary:
     needs: [matrix, docker-fixtures-smoke]
-    if: always()
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Interop summary (matrix is source of truth)
@@ -270,10 +291,32 @@ jobs:
             }
 
   production-gate:
-    needs: [matrix, docker-fixtures-smoke]
-    if: always()
+    needs: [warm-cache, matrix, docker-fixtures-smoke]
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
+      - name: Require warm-cache and matrix
+        env:
+          WARM_RESULT: ${{ needs.warm-cache.result }}
+          MATRIX_RESULT: ${{ needs.matrix.result }}
+        run: |
+          set -euo pipefail
+          echo "warm-cache=${WARM_RESULT} matrix=${MATRIX_RESULT}"
+          if [[ "$WARM_RESULT" == "failure" || "$WARM_RESULT" == "cancelled" || "$WARM_RESULT" == "skipped" ]]; then
+            echo "::error::warm-cache ${WARM_RESULT}"
+            exit 1
+          fi
+          if [[ "$MATRIX_RESULT" == "failure" || "$MATRIX_RESULT" == "cancelled" ]]; then
+            echo "::error::matrix ${MATRIX_RESULT}"
+            exit 1
+          fi
+          # A failed or cancelled warm-cache skips the matrix. That skip is a
+          # gate failure, not an empty run.
+          if [[ "$MATRIX_RESULT" == "skipped" && "$WARM_RESULT" != "success" ]]; then
+            echo "::error::matrix skipped because warm-cache is ${WARM_RESULT}"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Make Gradle wrapper executable

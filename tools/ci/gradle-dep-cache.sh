@@ -31,8 +31,10 @@ case "$mode" in
       fi
       if [ -d "$home/caches" ]; then
         find "$home/caches" -mindepth 2 -maxdepth 2 -type d \
-          \( -name generated-gradle-jars -o -name kotlin-dsl -o -name scripts \) \
-          -printf 'caches/%P\n'
+          \( -name generated-gradle-jars -o -name kotlin-dsl -o -name scripts \) |
+          while IFS= read -r dir; do
+            printf '%s\n' "${dir#"$home"/}"
+          done
       fi
     } > "$list"
     tar -C "$home" -czf "$archive" --exclude='*.lock' -T "$list"
