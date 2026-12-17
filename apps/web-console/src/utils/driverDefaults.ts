@@ -40,9 +40,9 @@ export function parseDriverConfigJson(text: string): Record<string, string> {
   return configuration;
 }
 
-export function validPollInterval(driverId: string, value: number | null): value is number {
+export function validPollInterval(_driverId: string, value: number | null): value is number {
   return value !== null && Number.isSafeInteger(value)
-    && value >= (driverId === "websocket" ? 1 : 500) && value <= 2147483647;
+    && value >= 1 && value <= 2147483647;
 }
 
 export function driverConnectionState(result: import("../types/drivers").DriverRuntimeStatus) {
