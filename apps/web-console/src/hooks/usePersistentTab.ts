@@ -8,12 +8,13 @@ export const PERSISTENT_TAB_EVENT = "ispf-persistent-tab";
 function readTab<T extends string>(
   storageKey: string,
   fallback: T,
-  allowedValues: readonly T[]
+  allowedValues: readonly T[],
+  queryParameter?: string
 ): T {
   if (typeof window === "undefined") return fallback;
   try {
-    if (storageKey === "system") {
-      const section = new URLSearchParams(window.location.search).get("section");
+    if (queryParameter) {
+      const section = new URLSearchParams(window.location.search).get(queryParameter);
       if (section && allowedValues.includes(section as T)) return section as T;
     }
     const stored = window.sessionStorage.getItem(`${STORAGE_PREFIX}${storageKey}`);
@@ -40,16 +41,17 @@ export function requestPersistentTab(storageKey: string, tab: string): void {
 export function usePersistentTab<T extends string>(
   storageKey: string,
   fallback: T,
-  allowedValues: readonly T[]
+  allowedValues: readonly T[],
+  queryParameter?: string
 ): [T, (next: T) => void] {
   const allowedSignature = allowedValues.join("\u0000");
-  const [tab, setTabState] = useState<T>(() => readTab(storageKey, fallback, allowedValues));
+  const [tab, setTabState] = useState<T>(() => readTab(storageKey, fallback, allowedValues, queryParameter));
 
   useEffect(() => {
-    setTabState(readTab(storageKey, fallback, allowedValues));
+    setTabState(readTab(storageKey, fallback, allowedValues, queryParameter));
     // The signature tracks value changes without requiring callers to memoize the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey, fallback, allowedSignature]);
+  }, [storageKey, fallback, allowedSignature, queryParameter]);
 
   useEffect(() => {
     const onExternal = (event: Event) => {
