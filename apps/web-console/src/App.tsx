@@ -186,10 +186,10 @@ function AppShell() {
   const selectedKeys = useMemo(() => new Set(visibleRowKeys.filter(key => retainedKeys.has(key))),
     [visibleRowKeys, retainedKeys]);
   const selectionAnchorRef = useRef<string | null>(null);
-  const setSelectedPath = useCallback((path: string) => {
+  const setSelectedPath = useCallback((path: string, rowKey = path) => {
     setPrimaryPath(path);
-    setSelectedKeys(new Set([path]));
-    selectionAnchorRef.current = path;
+    setSelectedKeys(new Set([rowKey]));
+    selectionAnchorRef.current = rowKey;
   }, []);
   const [oidcBootstrapping, setOidcBootstrapping] = useState(() => readOidcCallback() != null);
 
@@ -449,9 +449,9 @@ function AppShell() {
     }));
   }, []);
 
-  const openEditor = useCallback((path: string, options?: OpenDashboardOptions) => {
+  const openEditor = useCallback((path: string, options?: OpenDashboardOptions, rowKey = path) => {
     const ctx = treeObjects.find(c => c.path === path) ?? objectList.find(c => c.path === path);
-    setSelectedPath(path);
+    setSelectedPath(path, rowKey);
     if (!isSpecializedEditorObject(path, ctx?.type, ctx?.templateId)) {
       setWorkspaceTab("explorer");
       if (isMobileLayout) {
@@ -525,7 +525,7 @@ function AppShell() {
       // Dashboards: single-click opens the HMI editor (properties remain via "Open properties").
       const ctx = treeObjects.find((c) => c.path === row.path);
       if (ctx?.type === "DASHBOARD") {
-        openEditor(row.path);
+        openEditor(row.path, undefined, row.key);
       }
     },
     [isMobileLayout, visibleRowKeys, treeObjects, openEditor],
@@ -1014,7 +1014,14 @@ function AppShell() {
                           selectedKeys,
                           objects: treeObjects,
                           onSelectionChange: setSelectedKeys,
-                          onDeleted: () => void invalidateAll(),
+                          onDeleted: (deleted) => {
+                            const removed = (path: string) => deleted.some(parent => path === parent || path.startsWith(parent + "."));
+                            if (selectedPath && removed(selectedPath)) setSelectedPath("root");
+                            for (const path of drafts.snapshot()) {
+                              if (removed(path)) drafts.update(path);
+                            }
+                            void invalidateAll();
+                          },
                           onMembersChanged: () => void invalidateAll(),
                           contextPath: selectedPath,
                           contextObjectType: selectedObject?.type,
