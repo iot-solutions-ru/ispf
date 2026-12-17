@@ -19,6 +19,7 @@ export const REPORTS_ROOT = "root.platform.reports";
 const DEVICES_ROOT = "root.platform.devices";
 const DASHBOARDS_ROOT = "root.platform.dashboards";
 const WORKFLOWS_ROOT = "root.platform.workflows";
+const SIM_MODELS_ROOT = "root.platform.sim-models";
 const MIMICS_ROOT = "root.platform.mimics";
 const INSTANCES_ROOT = "root.platform.instances";
 const MES_ROOT = "root.platform.mes";
@@ -192,6 +193,7 @@ const CONTAINER_OBJECT_TYPES: ObjectType[] = [
   "DASHBOARDS",
   "REPORTS",
   "WORKFLOWS",
+  "SIM_MODELS",
   "ALERT_RULES",
   "CORRELATORS",
   "QUERIES",
@@ -278,6 +280,9 @@ export function defaultObjectTypeForParent(parentPath: string): ObjectType {
   }
   if (isPathUnder(parentPath, WORKFLOWS_ROOT) || parentPath.endsWith(".workflows")) {
     return "WORKFLOW";
+  }
+  if (isPathUnder(parentPath, SIM_MODELS_ROOT) || parentPath.endsWith(".sim-models")) {
+    return "SIM_MODEL";
   }
   if (isPathUnder(parentPath, DEVICES_ROOT) || parentPath.endsWith(".devices")) {
     return "DEVICE";
@@ -377,6 +382,9 @@ export function platformTypesForParent(parentPath: string): ObjectType[] {
   if (isPathUnder(parentPath, WORKFLOWS_ROOT)) {
     return ["WORKFLOW"];
   }
+  if (isPathUnder(parentPath, SIM_MODELS_ROOT)) {
+    return ["SIM_MODEL"];
+  }
   if (isPathUnder(parentPath, REPORTS_ROOT)) {
     return ["REPORT"];
   }
@@ -448,6 +456,9 @@ export function instanceTypeTargetsForParent(parentPath: string): readonly Objec
   }
   if (isPathUnder(parentPath, WORKFLOWS_ROOT)) {
     return ["WORKFLOW"];
+  }
+  if (isPathUnder(parentPath, SIM_MODELS_ROOT)) {
+    return ["SIM_MODEL"];
   }
   if (isPathUnder(parentPath, MES_ROOT)) {
     return ["CUSTOM"];

@@ -33,12 +33,16 @@ final class ClickHouseVariableHistoryReader {
     private final HttpClient httpClient;
 
     ClickHouseVariableHistoryReader(VariableHistoryProperties.ClickHouse config) {
-        this.config = config;
-        this.objectMapper = new ObjectMapper();
-        this.httpClient = HttpClient.newBuilder()
+        this(config, HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5))
-                .build();
+                .build(), new ObjectMapper());
+    }
+
+    ClickHouseVariableHistoryReader(VariableHistoryProperties.ClickHouse config, HttpClient client, ObjectMapper mapper) {
+        this.config = config;
+        this.httpClient = client;
+        this.objectMapper = mapper;
     }
 
     List<VariableHistoryService.VariableHistorySample> query(
@@ -56,36 +60,26 @@ final class ClickHouseVariableHistoryReader {
         params.put("fieldName", fieldName);
         params.put("limit", String.valueOf(cappedLimit));
 
-        String sql;
-        if (from != null && to != null) {
-            params.put("fromTs", ClickHouseDateTimes.WRITE.format(from));
-            params.put("toTs", ClickHouseDateTimes.WRITE.format(to));
-            sql = """
-                    SELECT %s FROM %s
-                    WHERE object_path = {objectPath:String}
-                      AND variable_name = {variableName:String}
-                      AND field_name = {fieldName:String}
-                      AND coalesce(observed_at, sampled_at) >= {fromTs:DateTime64(3, 'UTC')}
-                      AND coalesce(observed_at, sampled_at) <= {toTs:DateTime64(3, 'UTC')}
-                    ORDER BY effective_ts ASC
-                    FORMAT JSONEachRow
-                    """.formatted(SELECT_COLUMNS, qualifiedTable());
-            List<VariableHistoryService.VariableHistorySample> rows = parseSamples(postQuery(sql, params));
-            if (rows.size() > cappedLimit) {
-                return rows.subList(rows.size() - cappedLimit, rows.size());
-            }
-            return rows;
+        StringBuilder bounds = new StringBuilder();
+        if (from != null) {
+            // Round the inclusive lower bound up to the first representable DateTime64(3).
+            Instant lower = from.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            params.put("fromTs", ClickHouseDateTimes.WRITE.format(lower.equals(from) ? from : lower.plusMillis(1)));
+            bounds.append(" AND effective_ts >= {fromTs:DateTime64(3, 'UTC')}");
         }
-
-        sql = """
+        if (to != null) {
+            params.put("toTs", ClickHouseDateTimes.WRITE.format(to));
+            bounds.append(" AND effective_ts <= {toTs:DateTime64(3, 'UTC')}");
+        }
+        String sql = """
                 SELECT %s FROM %s
                 WHERE object_path = {objectPath:String}
                   AND variable_name = {variableName:String}
-                  AND field_name = {fieldName:String}
-                ORDER BY effective_ts DESC
+                  AND field_name = {fieldName:String}%s
+                ORDER BY effective_ts DESC, sampled_at DESC
                 LIMIT {limit:UInt32}
                 FORMAT JSONEachRow
-                """.formatted(SELECT_COLUMNS, qualifiedTable());
+                """.formatted(SELECT_COLUMNS, qualifiedTable(), bounds);
         List<VariableHistoryService.VariableHistorySample> rows = parseSamples(postQuery(sql, params));
         List<VariableHistoryService.VariableHistorySample> reversed = new ArrayList<>(rows);
         Collections.reverse(reversed);
@@ -126,12 +120,12 @@ final class ClickHouseVariableHistoryReader {
                   AND coalesce(observed_at, sampled_at) <= {toTs:DateTime64(3, 'UTC')}
                   AND value_double IS NOT NULL
                 GROUP BY bucket_start
-                ORDER BY bucket_start ASC
+                ORDER BY bucket_start DESC
                 LIMIT {maxBuckets:UInt32}
                 FORMAT JSONEachRow
                 """.formatted(qualifiedTable());
 
-        return parseBuckets(postQuery(sql, params));
+        return parseBuckets(postQuery(sql, params)).reversed();
     }
 
     private List<VariableHistoryService.VariableHistorySample> parseSamples(String body) {

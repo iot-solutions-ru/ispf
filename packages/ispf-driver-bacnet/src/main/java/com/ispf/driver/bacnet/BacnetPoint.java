@@ -33,7 +33,9 @@ record BacnetPoint(BacnetObjectType objectType, int instance, BacnetPropertyIden
             case "analog-input", "ai" -> BacnetObjectType.ANALOG_INPUT;
             case "analog-value", "av" -> BacnetObjectType.ANALOG_VALUE;
             case "binary-input", "bi" -> BacnetObjectType.BINARY_INPUT;
+            case "binary-output", "bo" -> BacnetObjectType.BINARY_OUTPUT;
             case "binary-value", "bv" -> BacnetObjectType.BINARY_VALUE;
+            case "multi-state-value", "msv" -> BacnetObjectType.MULTI_STATE_VALUE;
             default -> BacnetObjectType.fromName(normalized);
         };
     }
@@ -43,6 +45,9 @@ record BacnetPoint(BacnetObjectType objectType, int instance, BacnetPropertyIden
         return switch (normalized) {
             case "present-value", "value" -> BacnetPropertyIdentifier.PRESENT_VALUE;
             case "units" -> BacnetPropertyIdentifier.UNITS;
+            case "object-name" -> BacnetPropertyIdentifier.OBJECT_NAME;
+            case "description" -> BacnetPropertyIdentifier.DESCRIPTION;
+            case "reliability" -> BacnetPropertyIdentifier.RELIABILITY;
             default -> BacnetPropertyIdentifier.fromName(normalized);
         };
     }

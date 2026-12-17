@@ -20,6 +20,9 @@ These run on a local ISPF with the evaluation driver set. No programmable contro
 | Eighteen training exercises | [lab-training](lab-training/) |
 | Temperatures over MQTT (needs a broker) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | The shape of a driver pack (manifest only) | [driver-pack-sample](driver-pack-sample/) |
+| NMTP metals-export DES model (ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
+| Industry sim-model template libraries (ISPF Sim Э4) | [sim-libraries](sim-libraries/) |
+| System dynamics / hybrid DES+SD (ISPF Sim Э6) | [sim-sd](sim-sd/) |
 
 The built-in `demo-sensor-01` is not in this folder. It ships with the server. See [Getting started](../docs/en/getting-started.md).
 
@@ -39,6 +42,9 @@ The built-in `demo-sensor-01` is not in this folder. It ships with the server. S
 | Восемнадцать учебных упражнений | [lab-training](lab-training/) |
 | Температуры по MQTT (нужен брокер) | [lab-mqtt-temperature](lab-mqtt-temperature/) |
 | Как устроен пакет драйвера (только манифест) | [driver-pack-sample](driver-pack-sample/) |
+| DES-модель НМТП (экспорт металлов, ISPF Sim Э1) | [nmtp-sim](nmtp-sim/) |
+| Отраслевые шаблоны sim-model (ISPF Sim Э4) | [sim-libraries](sim-libraries/) |
+| System dynamics / гибрид DES+SD (ISPF Sim Э6) | [sim-sd](sim-sd/) |
 
 Встроенный `demo-sensor-01` лежит не здесь, а в поставке сервера. См. [Быстрый старт](../docs/ru/getting-started.md).
 
@@ -72,6 +78,7 @@ The built-in `demo-sensor-01` is not in this folder. It ships with the server. S
 | [mes-reference](mes-reference/) | Work order, tank, and loading rack | bundle |
 | [mes-wrangel-cps](mes-wrangel-cps/) | Raw-material workshop for one named site (shift accounting, reports) | bundle |
 | [mini-tec](mini-tec/) | Mini-CHP twin. Load is calculated in SQL, not by the virtual driver | bundle |
+| [nmtp-sim](nmtp-sim/) | NMTP metals-export DES (`sim-model-v1`) for ISPF Sim Э1 | bundle |
 | [oil-control](oil-control/) | Fuel station balance | bundle |
 | [ot-alarm-classify](ot-alarm-classify/) | Classify an OT alarm | bundle |
 | [plant-discrete-mes](plant-discrete-mes/) | Discrete shop forked from [demo-plant](demo-plant/) | bundle |
@@ -133,6 +140,8 @@ These are hosted pages at `/apps/<appId>/`. Where the row names an application, 
 | [mssql-single-engine](mssql-single-engine/) | Opt-in env for metadata + JDBC journal/history on one SQL Server DB (Prod Yes B2 on Evaluation = capped JDBC, DELETE+90d; not product SWITCH / 10y / 20s) |
 | [mysql-single-engine](mysql-single-engine/) | Opt-in env for metadata + JDBC journal/history on one MySQL Community 8.4 DB (Prod Yes B2 = capped JDBC, DELETE+90d; not active-active, rollups or partitions) |
 | [oracle-single-engine](oracle-single-engine/) | Opt-in env for metadata + JDBC journal/history on one Oracle Database Free DB (B2; operator ojdbc; not A-A, rollups or partitions) |
+| [sim-libraries](sim-libraries/) | ISPF Sim Э4 industry template libraries (`sim-model-v1` + SVG stubs); marketplace pack inlines all six; `SimBlockProvider` macros |
+| [sim-sd](sim-sd/) | ISPF Sim Э6 system dynamics (`systemDynamics` in sim-model-v1): hybrid DES+SD and pure SD examples |
 | [solution-tck](solution-tck/) | Scripts that score a lab server. Not an application bundle |
 
 `python tools/examples-index/check_examples_index.py` checks this page against the folders on disk.

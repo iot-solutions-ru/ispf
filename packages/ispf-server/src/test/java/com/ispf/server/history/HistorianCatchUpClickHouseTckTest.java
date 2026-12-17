@@ -143,6 +143,39 @@ class HistorianCatchUpClickHouseTckTest {
     }
   }
 
+  @Test
+  void lostWalReconcilesPostgresAgainstTheActualSecondary() throws Exception {
+    assumeDocker();
+    try (var postgres = new org.testcontainers.postgresql.PostgreSQLContainer("postgres:16-alpine");
+         ClickHouseContainer clickhouse = clickHouseContainer()) {
+      postgres.start();
+      clickhouse.start();
+      var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+          postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+      var db = new org.springframework.jdbc.core.JdbcTemplate(ds);
+      HistorianReconcilerTest.createTables(db);
+      var properties = clickHouseProperties(clickhouse);
+      properties.setStore("jdbc");
+      properties.setDualWriteEnabled(true);
+      var secondary = new ClickHouseVariableHistorySecondaryWriteStore(properties);
+      secondary.ensureSchema();
+      var at = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+      var good = HistorianReconcilerTest.insert(db, at, "GOOD");
+      var bad = HistorianReconcilerTest.insert(db, at, "BAD");
+      secondary.appendOne(good);
+      var ranges = new JdbcHistorianCatchUpRangeStore(db);
+      ranges.cover(HistorianRangeCatchUpService.seriesKey(good), at, at);
+      var repair = new HistorianReconciler(db, properties, new com.ispf.server.relational.PostgreSqlDialect());
+      var tx = new org.springframework.transaction.support.TransactionTemplate(
+          new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+      var result = tx.execute(status -> repair.repair(secondary, List.of()));
+      assertEquals(1, result.copied());
+      assertTrue(result.verified().containsAll(List.of(good, bad)));
+      assertTrue(ranges.list().isEmpty());
+      assertEquals(2, scalarLong(clickhouse, "SELECT count() FROM ispf.variable_samples"));
+    }
+  }
+
   private static void assumeDocker() {
     assumeTrue(
         DockerClientFactory.instance().isDockerAvailable(),

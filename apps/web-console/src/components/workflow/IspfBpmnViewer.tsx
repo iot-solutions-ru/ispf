@@ -74,6 +74,7 @@ export default function IspfBpmnViewer({ xml }: Props) {
           <BpmnSequenceFlow
             key={edge.id}
             edge={edge}
+            nodes={diagram.nodes}
             source={s}
             target={tgt}
             markerId="ispf-arrow-view"

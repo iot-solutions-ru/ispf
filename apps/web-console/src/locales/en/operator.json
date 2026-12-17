@@ -1,4 +1,7 @@
 {
+  "alarmBar.failed": "Acknowledgement failed ({{count}}) — {{titles}}",
+  "alarmBar.confirmBatch": "Acknowledge all eligible alarms ({{count}})?",
+  "eventJournal.resetFilters": "Reset filters",
   "loadingUi": "Loading operator UI…",
   "loadingManifest": "Loading manifest…",
   "manifestNotFound": "Manifest /operator-apps/{{appId}}.manifest.json not found.",

@@ -245,7 +245,7 @@ export const CourseDocMarkdown = memo(function CourseDocMarkdown({
         }
         if (block.type === "code") {
           return (
-            <pre key={i} className="course-doc-pre">
+            <pre tabIndex={0} key={i} className="course-doc-pre">
               <code>{block.text}</code>
             </pre>
           );
@@ -259,7 +259,7 @@ export const CourseDocMarkdown = memo(function CourseDocMarkdown({
         }
         if (block.type === "table") {
           return (
-            <div key={i} className="course-doc-table-wrap">
+            <div tabIndex={0} key={i} className="course-doc-table-wrap">
               <table className="course-doc-table">
                 <thead>
                   <tr>

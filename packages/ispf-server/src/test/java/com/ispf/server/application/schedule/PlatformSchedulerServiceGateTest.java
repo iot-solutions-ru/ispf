@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -319,6 +320,37 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    void missingLastTickVariableDoesNotSkipLegacySchedules() {
+        String copyPath = "root.platform.applications.demo.schedules.copy";
+        ScheduleDefinition copy = new ScheduleDefinition(
+                copyPath,
+                "copy",
+                true,
+                60_000L,
+                "",
+                "UTC",
+                "invoke_function",
+                "{}",
+                null,
+                null
+        );
+        when(scheduleObjectService.listEnabled()).thenReturn(List.of(copy));
+        when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
+                .thenReturn(List.of(dueLegacyRow("legacy-only", null)));
+        doThrow(new IllegalArgumentException("Unknown variable: lastTickAt"))
+                .when(scheduleObjectService)
+                .recordTick(eq(copyPath), any(), isNull());
+        doThrow(new IllegalArgumentException("Unknown variable: lastError"))
+                .when(scheduleObjectService)
+                .recordError(eq(copyPath), eq("Unknown variable: lastTickAt"));
+
+        scheduler.tickSchedules();
+
+        verify(functionService).invoke(eq("objects.a"), eq("run"), any(DataRecordPayloadRequest.class));
+        verify(jdbcTemplate).update(contains("last_tick_at"), any(Timestamp.class), eq("legacy-only"));
+    }
+
+    @Test
     void emptyActionTickDoesNotFailOrRecordLastError() {
         when(jdbcTemplate.queryForList("SELECT * FROM platform_schedules WHERE enabled = ?", true))
                 .thenReturn(List.of());
@@ -344,6 +376,14 @@ class PlatformSchedulerServiceGateTest {
             verify(scheduleObjectService).recordTick(eq("root.platform.schedules.idle"), any(), isNull());
             org.mockito.Mockito.clearInvocations(functionService, scheduleObjectService);
         }
+    }
+
+    @Test
+    void exceptionTextKeepsTheTypeWhenTheMessageIsMissing() {
+        assertThat(PlatformSchedulerService.exceptionText(new NullPointerException()))
+                .isEqualTo("NullPointerException");
+        assertThat(PlatformSchedulerService.exceptionText(new IllegalArgumentException("Unknown variable: lastTickAt")))
+                .isEqualTo("IllegalArgumentException: Unknown variable: lastTickAt");
     }
 
     @Test

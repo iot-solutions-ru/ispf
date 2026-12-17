@@ -56,6 +56,10 @@ const TREE_CHILDREN: Record<string, ReturnType<typeof mockObject>[]> = {
   "root.platform": [
     mockObject("root.platform.devices", "DEVICES", "Devices"),
     mockObject("root.platform.dashboards", "DASHBOARDS", "Dashboards"),
+    mockObject("root.platform.workflows", "WORKFLOWS", "Workflows"),
+  ],
+  "root.platform.workflows": [
+    mockObject("root.platform.workflows.review", "WORKFLOW", "Order review"),
   ],
   "root.platform.devices": [
     mockObject(MOCK_DEVICE_PATH, "DEVICE", "Lab sensor", { variableNames: ["temperature"] }),
@@ -81,7 +85,7 @@ function flattenMockTree(): ReturnType<typeof mockObject>[] {
 
 const FLAT_MOCK_TREE = flattenMockTree();
 
-const MOCK_DEVICE_EDITOR = {
+export const MOCK_DEVICE_EDITOR = {
   object: mockObject(MOCK_DEVICE_PATH, "DEVICE", "Lab sensor", {
     variableNames: ["temperature"],
     revision: 1,
@@ -804,7 +808,7 @@ export async function openSystemMetricsTab(page: Page) {
     { timeout: 15_000 },
   );
   await page.getByTestId("workspace-tab-system").click();
-  await page.locator("nav.tabs").getByRole("button", { name: "Metrics", exact: true }).click();
+  await page.locator("nav.system-nav").getByRole("button", { name: "Metrics", exact: true }).click();
   await metricsLoaded;
 }
 

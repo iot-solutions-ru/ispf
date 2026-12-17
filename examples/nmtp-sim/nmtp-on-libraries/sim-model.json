@@ -1,0 +1,43 @@
+{
+  "format": "sim-model-v1",
+  "id": "nmtp-on-libraries-slim",
+  "version": "0.2.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "8h",
+    "warmup": "0",
+    "tickResolutionMs": 60000
+  },
+  "flow": [
+    {
+      "id": "spine",
+      "block": "LibNmtpExportSpine",
+      "agent": "Wagon",
+      "compact": true,
+      "zone": "rail",
+      "comment": "Composition macro: LibRailShunt → LibPtoCrane → LibWarehouseStack (compact)"
+    },
+    {
+      "id": "road",
+      "block": "LibRoadGate",
+      "agent": "Truck",
+      "compact": true,
+      "zone": "road",
+      "comment": "Parallel road gate (compact: weigh path only)"
+    },
+    {
+      "id": "berth",
+      "block": "LibBerthShip",
+      "agent": "Ship",
+      "zone": "marine",
+      "comment": "Parallel berth/ship (examples/sim-libraries/berth-ship)"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures",
+      "sojourn.mean"
+    ]
+  }
+}

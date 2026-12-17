@@ -23,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,10 +37,7 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
 
     private static final Logger log = LoggerFactory.getLogger(ClickHouseVariableHistoryStore.class);
 
-    private static final String SELECT_COLUMNS = """
-            coalesce(observed_at, sampled_at) AS effective_ts, sampled_at, value_double, value_text, quality
-            """;
-
+    private final ClickHouseVariableHistoryReader reader;
     private final VariableHistoryProperties properties;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient;
@@ -52,6 +48,7 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
+        this.reader = new ClickHouseVariableHistoryReader(properties.getClickhouse(), httpClient, objectMapper);
     }
 
     @PostConstruct
@@ -231,47 +228,7 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
             Instant to,
             int limit
     ) {
-        int cappedLimit = Math.min(Math.max(limit, 1), 10_000);
-        Map<String, String> params = new LinkedHashMap<>();
-        params.put("objectPath", objectPath);
-        params.put("variableName", variableName);
-        params.put("fieldName", fieldName);
-        params.put("limit", String.valueOf(cappedLimit));
-
-        String sql;
-        if (from != null && to != null) {
-            params.put("fromTs", ClickHouseDateTimes.WRITE.format(from));
-            params.put("toTs", ClickHouseDateTimes.WRITE.format(to));
-            sql = """
-                    SELECT %s FROM %s
-                    WHERE object_path = {objectPath:String}
-                      AND variable_name = {variableName:String}
-                      AND field_name = {fieldName:String}
-                      AND coalesce(observed_at, sampled_at) >= {fromTs:DateTime64(3, 'UTC')}
-                      AND coalesce(observed_at, sampled_at) <= {toTs:DateTime64(3, 'UTC')}
-                    ORDER BY effective_ts ASC
-                    FORMAT JSONEachRow
-                    """.formatted(SELECT_COLUMNS, qualifiedTable());
-            List<VariableHistoryService.VariableHistorySample> rows = parseSamples(postQuery(sql, params));
-            if (rows.size() > cappedLimit) {
-                return rows.subList(rows.size() - cappedLimit, rows.size());
-            }
-            return rows;
-        }
-
-        sql = """
-                SELECT %s FROM %s
-                WHERE object_path = {objectPath:String}
-                  AND variable_name = {variableName:String}
-                  AND field_name = {fieldName:String}
-                ORDER BY effective_ts DESC
-                LIMIT {limit:UInt32}
-                FORMAT JSONEachRow
-                """.formatted(SELECT_COLUMNS, qualifiedTable());
-        List<VariableHistoryService.VariableHistorySample> rows = parseSamples(postQuery(sql, params));
-        List<VariableHistoryService.VariableHistorySample> reversed = new ArrayList<>(rows);
-        Collections.reverse(reversed);
-        return reversed;
+        return reader.query(objectPath, variableName, fieldName, from, to, limit);
     }
 
     @Override
@@ -309,44 +266,17 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
                   AND coalesce(observed_at, sampled_at) <= {toTs:DateTime64(3, 'UTC')}
                   AND value_double IS NOT NULL
                 GROUP BY bucket_start
-                ORDER BY bucket_start ASC
+                ORDER BY bucket_start DESC
                 LIMIT {maxBuckets:UInt32}
                 FORMAT JSONEachRow
                 """.formatted(qualifiedTable());
 
-        return parseBuckets(postQuery(sql, params));
+        return parseBuckets(postQuery(sql, params)).reversed();
     }
 
     @Override
     public boolean supportsApplicationRetentionPurge() {
         return false;
-    }
-
-    private List<VariableHistoryService.VariableHistorySample> parseSamples(String body) {
-        if (body == null || body.isBlank()) {
-            return List.of();
-        }
-        List<VariableHistoryService.VariableHistorySample> samples = new ArrayList<>();
-        for (String line : body.split("\n")) {
-            if (line.isBlank()) {
-                continue;
-            }
-            try {
-                JsonNode node = objectMapper.readTree(line);
-                Double value = node.path("value_double").isNull() ? null : node.path("value_double").asDouble();
-                String text = node.path("value_text").isNull() ? null : node.path("value_text").asText(null);
-                samples.add(new VariableHistoryService.VariableHistorySample(
-                        ClickHouseDateTimes.parse(node.path("effective_ts").asText()),
-                        value,
-                        text,
-                        ClickHouseDateTimes.parseOrNull(node.path("sampled_at").asText(null)),
-                        qualityFrom(node)
-                ));
-            } catch (IOException ex) {
-                throw new IllegalStateException("Failed to parse ClickHouse JSONEachRow line: " + line, ex);
-            }
-        }
-        return samples;
     }
 
     private List<VariableHistoryService.VariableHistoryBucket> parseBuckets(String body) {
@@ -372,14 +302,6 @@ public class ClickHouseVariableHistoryStore implements VariableHistoryWriteStore
             }
         }
         return buckets;
-    }
-
-    private static String qualityFrom(JsonNode node) {
-        JsonNode qualityNode = node.path("quality");
-        if (qualityNode.isMissingNode() || qualityNode.isNull()) {
-            return null;
-        }
-        return VariableHistoryWriteRecord.normalizeQuality(qualityNode.asText(null));
     }
 
     private String toJsonLine(VariableHistoryWriteRecord record) {

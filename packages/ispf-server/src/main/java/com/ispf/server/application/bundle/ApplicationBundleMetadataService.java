@@ -6,8 +6,10 @@ import com.ispf.plugin.workflow.WorkflowLifecycleStatus;
 import com.ispf.server.dashboard.DashboardService;
 import com.ispf.server.object.ObjectManager;
 import com.ispf.server.object.ObjectTemplateService;
+import com.ispf.server.sim.SimModelService;
 import com.ispf.server.workflow.OperatorAppInstallScope;
 import com.ispf.server.workflow.WorkflowService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,17 +20,20 @@ public class ApplicationBundleMetadataService {
     private final ObjectTemplateService objectTemplateService;
     private final DashboardService dashboardService;
     private final WorkflowService workflowService;
+    private final ObjectProvider<SimModelService> simModelService;
 
     public ApplicationBundleMetadataService(
             ObjectManager objectManager,
             ObjectTemplateService objectTemplateService,
             DashboardService dashboardService,
-            WorkflowService workflowService
+            WorkflowService workflowService,
+            ObjectProvider<SimModelService> simModelService
     ) {
         this.objectManager = objectManager;
         this.objectTemplateService = objectTemplateService;
         this.dashboardService = dashboardService;
         this.workflowService = workflowService;
+        this.simModelService = simModelService;
     }
 
     @Transactional
@@ -119,6 +124,27 @@ public class ApplicationBundleMetadataService {
                     workflowService.updateOperatorAppId(workflow.path(), workflow.operatorAppId()));
         }
         return DeployOutcome.APPLIED;
+    }
+
+    @Transactional
+    public DeployOutcome deploySimModel(ApplicationBundleDeployService.BundleSimModel model) {
+        SimModelService service = simModelService.getIfAvailable();
+        if (service == null) {
+            throw new IllegalStateException("SimModelService is not available");
+        }
+        if (model.name() == null || model.name().isBlank()) {
+            throw new IllegalArgumentException("simModels[].name is required");
+        }
+        if (model.document() == null || model.document().isEmpty()) {
+            throw new IllegalArgumentException("simModels[].document is required for " + model.name());
+        }
+        String path = service.createModel(
+                model.parentPath(),
+                model.name(),
+                model.displayName(),
+                model.document()
+        );
+        return objectManager.tree().findByPath(path).isPresent() ? DeployOutcome.APPLIED : DeployOutcome.UPDATED;
     }
 
     private void ensureLeafObject(String path, ObjectType type, String displayName, String templateId) {

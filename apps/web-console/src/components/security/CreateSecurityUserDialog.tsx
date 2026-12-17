@@ -35,7 +35,7 @@ export default function CreateSecurityUserDialog({
   });
 
   const availableRoles = rolesQuery.data ?? [];
-  const defaultRole = availableRoles[0]?.name ?? "operator";
+  const defaultRole = availableRoles.find((role) => role.name === "operator")?.name;
 
   useEffect(() => {
     if (!open) {
@@ -73,8 +73,7 @@ export default function CreateSecurityUserDialog({
       <Form<CreateUserFormValues>
         form={form}
         layout="vertical"
-        requiredMark="optional"
-        initialValues={{ role: "operator" }}
+        requiredMark
         onFinish={(values) => mutation.mutate(values)}
       >
         <Form.Item

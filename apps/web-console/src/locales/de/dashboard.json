@@ -1,4 +1,11 @@
 {
+  "canvas.width": "Breite",
+  "canvas.height": "Höhe",
+  "canvas.preview": "Vorschaubreite",
+  "canvas.fit": "Einpassen",
+  "canvas.unsaved": "Ungespeicherte Änderungen",
+  "canvas.pick": "Widget auswählen",
+  "canvas.grid": "Raster",
   "editor.advanced": "Erweitert",
   "editor.containerDropHint": "Legen Sie Widgets hier ab oder fügen Sie sie aus der Palette hinzu, während dieser Container ausgewählt ist.",
   "editor.demoPreviewLabel": "Optionales Demo-JSON, nur im Editor. Ohne Live-Daten erscheint die Plakette DEMO-VORSCHAU.",

@@ -84,6 +84,60 @@ public class BlueprintBootstrap {
         if (blueprintRegistry.findByName("mimic-v1").isEmpty()) {
             blueprintEngine.createBlueprint(buildMimicModel().withSystemIntrinsicFlag());
         }
+        if (blueprintRegistry.findByName("sim-model-v1").isEmpty()) {
+            blueprintEngine.createBlueprint(buildSimModel().withSystemIntrinsicFlag());
+        }
+    }
+
+    static BlueprintDefinition buildSimModel() {
+        return new BlueprintDefinition(
+                UUID.randomUUID().toString(),
+                "sim-model-v1",
+                "Discrete-event simulation model (ISPF Sim)",
+                BlueprintType.MIXIN,
+                ObjectType.SIM_MODEL,
+                "",
+                List.of(
+                        BlueprintVariableDefinition.of(
+                                "title",
+                                "Simulation model title",
+                                "info",
+                                STRING_VALUE_SCHEMA,
+                                true,
+                                true, DataRecord.single(STRING_VALUE_SCHEMA, Map.of("value", "Simulation model"))
+                        ),
+                        BlueprintVariableDefinition.of(
+                                "modelJson",
+                                "sim-model-v1 document JSON",
+                                "config",
+                                STRING_VALUE_SCHEMA,
+                                true,
+                                true, DataRecord.single(STRING_VALUE_SCHEMA, Map.of("value", "{\"format\":\"sim-model-v1\",\"id\":\"empty\",\"flow\":[{\"id\":\"src\",\"block\":\"Source\",\"next\":\"sink\"},{\"id\":\"sink\",\"block\":\"Sink\"}]}"))
+                        ),
+                        BlueprintVariableDefinition.of(
+                                "runProgressPct",
+                                "Last run progress percent (hub/WS)",
+                                "status",
+                                STRING_VALUE_SCHEMA,
+                                true,
+                                true, DataRecord.single(STRING_VALUE_SCHEMA, Map.of("value", "0"))
+                        ),
+                        BlueprintVariableDefinition.of(
+                                "runProgressMessage",
+                                "Last run progress message",
+                                "status",
+                                STRING_VALUE_SCHEMA,
+                                true,
+                                true, DataRecord.single(STRING_VALUE_SCHEMA, Map.of("value", ""))
+                        )
+                ),
+                List.of(),
+                List.of(),
+                List.of(),
+                SystemIntrinsicBlueprints.parameters(),
+                Instant.now(),
+                Instant.now()
+        );
     }
 
     static BlueprintDefinition buildMimicModel() {

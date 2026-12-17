@@ -1,0 +1,123 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-rail-yard-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "8h",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "shunterCount",
+      "type": "int",
+      "default": 2
+    }
+  ],
+  "resources": [
+    {
+      "id": "shunters",
+      "kind": "pool",
+      "capacity": "param.shunterCount"
+    }
+  ],
+  "calendars": {
+    "shuntWindow": {
+      "periodMinutes": 1440,
+      "windows": [
+        {
+          "start": "60m",
+          "end": "480m"
+        }
+      ]
+    }
+  },
+  "networks": {
+    "yard": {
+      "nodes": [
+        {
+          "id": "railIn",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "unload",
+          "x": 250,
+          "y": 0
+        }
+      ],
+      "segments": [
+        {
+          "id": "approach",
+          "from": "railIn",
+          "to": "unload",
+          "lengthM": 400,
+          "speedMps": 2.5,
+          "capacity": 2
+        }
+      ]
+    }
+  },
+  "distributions": [
+    {
+      "id": "wagonIa",
+      "type": "exponential",
+      "mean": 35
+    },
+    {
+      "id": "couple",
+      "type": "uniform",
+      "min": 4,
+      "max": 9
+    }
+  ],
+  "flow": [
+    {
+      "id": "wagonSrc",
+      "block": "Source",
+      "agent": "Wagon",
+      "interarrival": "dist.wagonIa",
+      "zone": "rail",
+      "next": "shuntHold"
+    },
+    {
+      "id": "shuntHold",
+      "block": "Hold",
+      "calendar": "shuntWindow",
+      "zone": "rail",
+      "next": "yardMove",
+      "comment": "Template: shunt only inside calendar window"
+    },
+    {
+      "id": "yardMove",
+      "block": "MoveTo",
+      "network": "yard",
+      "from": "railIn",
+      "to": "unload",
+      "zone": "rail",
+      "next": "coupleSvc"
+    },
+    {
+      "id": "coupleSvc",
+      "block": "Service",
+      "seize": [
+        "shunters"
+      ],
+      "delay": "dist.couple",
+      "zone": "rail",
+      "next": "wagonSink"
+    },
+    {
+      "id": "wagonSink",
+      "block": "Sink",
+      "zone": "rail"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures",
+      "sojourn.mean"
+    ]
+  }
+}

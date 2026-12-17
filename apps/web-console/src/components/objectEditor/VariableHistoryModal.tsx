@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Modal, Space, Typography } from "antd";
 import { fetchVariables } from "../../api";
-import { historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
+import { comparisonSignals, historizableFieldsFromVariable } from "../../utils/object/variableHistoryFields";
 import VariableHistoryPanel from "./VariableHistoryPanel";
 
 interface VariableHistoryModalProps {
@@ -45,6 +45,7 @@ export default function VariableHistoryModal({
           <Typography.Text code>{objectPath}</Typography.Text> · <Typography.Text code>{variableName}</Typography.Text>
         </Typography.Paragraph>
         <VariableHistoryPanel
+          signals={comparisonSignals(variablesQuery.data ?? [])}
           objectPath={objectPath}
           variableName={variableName}
           fields={fields}

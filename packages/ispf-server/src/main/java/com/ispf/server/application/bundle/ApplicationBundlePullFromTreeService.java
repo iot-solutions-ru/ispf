@@ -51,7 +51,8 @@ public class ApplicationBundlePullFromTreeService {
             "schedules",
             "migrations",
             "events",
-            "blueprints"
+            "blueprints",
+            "simModels"
     );
 
     private final ApplicationBundleSnapshotStore snapshotStore;
@@ -376,12 +377,14 @@ public class ApplicationBundlePullFromTreeService {
                 base.metadata(),
                 base.operatorUi(),
                 base.operatorManifest(),
+                base.simModels() != null ? base.simModels() : List.of(),
                 BundleFormatVersions.CURRENT
         );
 
         pulledCounts.put("objects", size(manifest.objects()));
         pulledCounts.put("dashboards", size(manifest.dashboards()));
         pulledCounts.put("workflows", size(manifest.workflows()));
+        pulledCounts.put("simModels", size(manifest.simModels()));
         pulledCounts.put("reports", size(manifest.reports()));
         pulledCounts.put("functions", size(manifest.functions()));
         pulledCounts.put("bindings", size(manifest.bindings()));
@@ -529,6 +532,7 @@ public class ApplicationBundlePullFromTreeService {
                 null,
                 null,
                 null,
+                List.of(),
                 BundleFormatVersions.CURRENT
         );
     }

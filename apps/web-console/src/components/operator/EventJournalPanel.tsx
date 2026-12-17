@@ -154,23 +154,25 @@ export default function EventJournalPanel({
 
   const eventNames = useMemo(() => {
     const set = new Set<string>(knownEventNames ?? []);
+    if (eventNameFilter) set.add(eventNameFilter);
     for (const event of rawItems) {
       set.add(event.eventName);
     }
     return Array.from(set).sort();
-  }, [knownEventNames, rawItems]);
+  }, [knownEventNames, rawItems, eventNameFilter]);
 
   const levels = useMemo(() => {
     const set = new Set<string>();
+    if (levelFilter) set.add(levelFilter);
     for (const event of rawItems) {
       set.add(event.level);
     }
     return Array.from(set).sort();
-  }, [rawItems]);
+  }, [rawItems, levelFilter]);
 
   const filtered = useMemo(() => {
     let rows = rawItems;
-    if (mode === "history") {
+    if (mode === "history" || showFilters) {
       if (eventNameFilter) {
         rows = rows.filter((event) => event.eventName === eventNameFilter);
       }
@@ -187,7 +189,7 @@ export default function EventJournalPanel({
       }
     }
     return rows;
-  }, [eventNameFilter, levelFilter, mode, rawItems, searchFilter]);
+  }, [eventNameFilter, levelFilter, mode, rawItems, searchFilter, showFilters]);
 
   const exportRows = useMemo(
     () => filtered.map(mapEventJournalExportRow),
@@ -368,7 +370,7 @@ export default function EventJournalPanel({
                 />
               </label>
             )}
-            {mode === "history" && (
+            {(mode === "history" || showFilters) && (
               <>
                 <label>
                   {t("journal:filter.eventName")}
@@ -400,6 +402,16 @@ export default function EventJournalPanel({
                     placeholder={t("journal:filter.searchPlaceholder")}
                   />
                 </label>
+                {(levelFilter || eventNameFilter || searchFilter || celDraft || (!fixedObjectPath && filterPath)) && (
+                  <button type="button" className="btn small" onClick={() => {
+                    setLevelFilter("");
+                    setEventNameFilter("");
+                    setSearchFilter("");
+                    setCelDraft("");
+                    setCelExpr("");
+                    if (!fixedObjectPath) setFilterPath("");
+                  }}>{t("eventJournal.resetFilters")}</button>
+                )}
               </>
             )}
           </div>

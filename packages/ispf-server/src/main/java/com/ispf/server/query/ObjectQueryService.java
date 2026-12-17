@@ -110,6 +110,9 @@ public class ObjectQueryService {
             if (!matchesObjectTypes(node, from.objectTypes())) {
                 continue;
             }
+            if (!matchesTemplateId(node, from.templateId())) {
+                continue;
+            }
             PlatformObject queryNode = readableVariablesOnly(node);
             if (!passesFilter(from.filter(), queryNode)) {
                 continue;
@@ -376,6 +379,13 @@ public class ObjectQueryService {
             return true;
         }
         return objectTypes.contains(node.type().name());
+    }
+
+    private static boolean matchesTemplateId(PlatformObject node, String templateId) {
+        if (templateId == null || templateId.isBlank()) {
+            return true;
+        }
+        return node.templateId().map(templateId::equals).orElse(false);
     }
 
     static Set<ObjectType> parseObjectTypes(Set<String> rawTypes) {

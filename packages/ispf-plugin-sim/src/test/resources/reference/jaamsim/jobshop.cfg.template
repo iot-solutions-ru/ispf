@@ -1,0 +1,45 @@
+RecordEdits
+Define ExponentialDistribution { ArrDist M1Dist M2Dist }
+Define EntityGenerator { Generator }
+Define EntitySink { Sink }
+Define Queue { Q1 Q2 }
+Define Server { M1 M2 }
+Define SimEntity { Job }
+Define EntityLogger { Logger }
+Define Statistics { Stats }
+
+ArrDist UnitType { TimeUnit }
+M1Dist UnitType { TimeUnit }
+M2Dist UnitType { TimeUnit }
+Stats UnitType { TimeUnit }
+
+Simulation Description { 'jobshop' }
+Simulation RunDuration { 8000 s }
+Simulation PrintReport { TRUE }
+Simulation GlobalSubstreamSeed { SEED }
+
+ArrDist RandomSeed { 1 }
+ArrDist Mean { 2.5 s }
+M1Dist RandomSeed { 2 }
+M1Dist Mean { 1 s }
+M2Dist RandomSeed { 3 }
+M2Dist Mean { 0.8333333333333334 s }
+
+Generator NextComponent { Q1 }
+Generator InterArrivalTime { ArrDist }
+Generator PrototypeEntity { Job }
+Generator BaseName { Job }
+
+M1 NextComponent { Q2 }
+M1 WaitQueue { Q1 }
+M1 ServiceTime { M1Dist }
+
+M2 NextComponent { Logger }
+M2 WaitQueue { Q2 }
+M2 ServiceTime { M2Dist }
+
+Logger NextComponent { Stats }
+Logger DataSource { { this.obj.TotalTime/1[s] } }
+
+Stats NextComponent { Sink }
+Stats SampleValue { this.obj.TotalTime }

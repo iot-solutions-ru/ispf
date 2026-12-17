@@ -1,6 +1,8 @@
 package com.ispf.server.history;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardCopyOption;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,12 @@ import java.util.List;
  * but not ClickHouse. Oldest lines are dropped when {@code maxBytes} is exceeded.
  */
 public final class HistorianSampleWal {
+
+    private long evicted;
+    private long malformed;
+
+    public synchronized long evictedRows() { return evicted; }
+    public synchronized long malformedRowsLastRead() { return malformed; }
 
     private final Path file;
     private final long maxBytes;
@@ -63,6 +71,7 @@ public final class HistorianSampleWal {
             }
             List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             List<VariableHistoryWriteRecord> records = new ArrayList<>();
+            malformed = 0;
             for (String line : lines) {
                 if (line.isBlank()) {
                     continue;
@@ -70,6 +79,7 @@ public final class HistorianSampleWal {
                 try {
                     records.add(decode(line));
                 } catch (RuntimeException ex) {
+                    malformed++;
                     // A torn tail line must not stall every later catch-up tick.
                 }
             }
@@ -85,7 +95,7 @@ public final class HistorianSampleWal {
             for (VariableHistoryWriteRecord record : remaining) {
                 block.append(encode(record)).append('\n');
             }
-            Files.writeString(file, block, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE);
+            replace(block);
         } catch (IOException ex) {
             throw new IllegalStateException("historian WAL rewrite failed", ex);
         }
@@ -112,13 +122,25 @@ public final class HistorianSampleWal {
         for (int i = keepFrom; i < lines.size(); i++) {
             block.append(new String(lines.get(i), StandardCharsets.UTF_8)).append('\n');
         }
-        Files.writeString(
-                file,
-                block,
-                StandardCharsets.UTF_8,
-                StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.CREATE
-        );
+        replace(block);
+        evicted += keepFrom;
+    }
+
+    private void replace(CharSequence contents) throws IOException {
+        Path tmp = Files.createTempFile(file.getParent(), "samples-", ".tmp");
+        try {
+            try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
+                var bytes = StandardCharsets.UTF_8.encode(contents.toString());
+                while (bytes.hasRemaining()) {
+                    channel.write(bytes);
+                }
+                channel.force(true);
+            }
+            // Fail closed on filesystems without atomic same-directory replacement.
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     private static List<byte[]> splitLines(byte[] raw) {
@@ -148,7 +170,8 @@ public final class HistorianSampleWal {
                 + "\t" + (record.valueDouble() == null ? "" : record.valueDouble())
                 + "\t" + escape(record.valueText())
                 + "\t" + escape(record.quality())
-                + "\t" + (record.observedAt() == null ? "" : record.observedAt().toEpochMilli());
+                + "\t" + (record.observedAt() == null ? "" : record.observedAt().toEpochMilli())
+                + ("".equals(record.valueText()) ? "\tEMPTY_TEXT" : "");
     }
 
     static VariableHistoryWriteRecord decode(String line) {
@@ -166,7 +189,7 @@ public final class HistorianSampleWal {
                 sampledAt,
                 observedAt,
                 value,
-                unescape(parts[5]),
+                parts.length > 8 && "EMPTY_TEXT".equals(parts[8]) ? "" : unescape(parts[5]),
                 unescape(parts[6])
         );
     }

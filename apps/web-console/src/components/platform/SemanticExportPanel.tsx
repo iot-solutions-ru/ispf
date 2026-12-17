@@ -1,3 +1,4 @@
+import AdminSection from "../ui/AdminSection";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
@@ -46,11 +47,11 @@ export default function SemanticExportPanel() {
     ?? previewMutation.error;
 
   return (
-    <section className="system-panel semantic-export-panel">
-      <header>
-        <Typography.Title level={3}>{t("semanticExport.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">{t("semanticExport.subtitle")}</Typography.Paragraph>
-      </header>
+    <AdminSection
+      className="semantic-export-panel"
+      title={t("semanticExport.title")}
+      description={t("semanticExport.subtitle")}
+    >
 
       <Form layout="vertical" className="semantic-export-options">
         <ObjectPathField
@@ -60,8 +61,8 @@ export default function SemanticExportPanel() {
           onChange={setRootPath}
           placeholder="root.platform.devices"
         />
-        <Form.Item label={t("semanticExport.includePoints")}>
-          <Select
+        <Form.Item htmlFor="SemanticExportPanel-1" label={t("semanticExport.includePoints")}>
+          <Select id="SemanticExportPanel-1"
             value={includePoints ? "true" : "false"}
             onChange={(value) => setIncludePoints(value === "true")}
             options={[
@@ -123,6 +124,6 @@ export default function SemanticExportPanel() {
           />
         </div>
       )}
-    </section>
+    </AdminSection>
   );
 }

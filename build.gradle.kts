@@ -210,7 +210,7 @@ subprojects {
             implementation("org.apache.kerby:kerb-util:2.1.2")
             implementation("org.apache.kerby:kerby-config:2.1.2")
             implementation("org.apache.kerby:kerb-simplekdc:2.1.2")
-            implementation("io.opentelemetry:opentelemetry-api:1.68.0")
+            implementation("io.opentelemetry:opentelemetry-api:1.69.0")
         }
         testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     }
@@ -232,7 +232,7 @@ subprojects {
                 "org.bouncycastle:bcutil-jdk18on:1.87",
                 // kafka-clients 4.3.1 -> lz4-java 1.10.2 (CVE-2026-59949); hadoop-common 3.5.0 ->
                 // commons-configuration2 2.10.1 (CVE-2026-45205). Drop when the parents move.
-                "at.yawk.lz4:lz4-java:1.15.0",
+                "at.yawk.lz4:lz4-java:1.16.0",
                 "org.apache.commons:commons-configuration2:2.15.1",
                 // Dependabot GHSA-j288-q9x7-2f5v (CVE-2025-48924): lang3 < 3.18.0.
                 // Boot 4.1.1 manages 3.20.0; force+eachDependency pin 3.21.0 so the graph
@@ -252,7 +252,7 @@ subprojects {
                 "org.apache.kerby:kerb-util:2.1.2",
                 "org.apache.kerby:kerby-config:2.1.2",
                 "org.apache.kerby:kerb-simplekdc:2.1.2",
-                "io.opentelemetry:opentelemetry-api:1.68.0",
+                "io.opentelemetry:opentelemetry-api:1.69.0",
                 // Dependabot / Trivy GHSA stream: Jackson / Log4j / Tomcat. Boot 4.1.1 still
                 // manages jackson-2-bom 2.21.5 / jackson-bom (tools.jackson) 3.1.5 and Tomcat
                 // 11.0.24; Boot modules override those extras, and force+rules here keep non-Boot
@@ -265,9 +265,9 @@ subprojects {
                 "tools.jackson:jackson-bom:3.3.0",
                 "tools.jackson.core:jackson-core:3.3.0",
                 "tools.jackson.core:jackson-databind:3.3.0",
-                "org.apache.tomcat.embed:tomcat-embed-core:11.0.29",
-                "org.apache.tomcat.embed:tomcat-embed-el:11.0.29",
-                "org.apache.tomcat.embed:tomcat-embed-websocket:11.0.29",
+                "org.apache.tomcat.embed:tomcat-embed-core:11.0.30",
+                "org.apache.tomcat.embed:tomcat-embed-el:11.0.30",
+                "org.apache.tomcat.embed:tomcat-embed-websocket:11.0.30",
                 "org.apache.logging.log4j:log4j-api:2.26.1",
             )
             eachDependency {
@@ -477,6 +477,7 @@ val prFastBackendTestTasks = listOf(
     ":packages:ispf-server-workflow:test",
     ":packages:ispf-plugin-blueprint:test",
     ":packages:ispf-plugin-workflow:test",
+    ":packages:ispf-plugin-sim:test",
     ":packages:ispf-server:test",
     ":packages:ispf-ai-agent:test",
 )
@@ -562,4 +563,43 @@ tasks.register<Exec>("buildContextPack") {
     inputs.dir(layout.projectDirectory.dir("docs/en"))
     inputs.dir(layout.projectDirectory.dir("examples"))
     outputs.file(generatedContextPack)
+}
+
+tasks.register<Exec>("packageSimLibraryMarketplaceBundle") {
+    group = "sim"
+    description =
+        "Inline all six examples/sim-libraries templates into marketplace-pack + local-catalog"
+    workingDir = rootProject.projectDir
+    commandLine("python3", "tools/sim-libraries/package_marketplace_bundle.py")
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("examples/sim-libraries")) {
+            include("*/sim-model.json")
+        },
+    )
+    inputs.file(layout.projectDirectory.file("tools/sim-libraries/package_marketplace_bundle.py"))
+    outputs.file(layout.projectDirectory.file("examples/sim-libraries/marketplace-pack/bundle.json"))
+    outputs.file(layout.projectDirectory.file("examples/sim-libraries/marketplace-pack/listing.manifest.json"))
+    outputs.file(
+        layout.projectDirectory.file(
+            "examples/sim-libraries/local-catalog/ispf-sim-library-templates/bundle.json"
+        )
+    )
+}
+
+tasks.register<Exec>("checkSimLibraryMarketplaceBundle") {
+    group = "verification"
+    description =
+        "Fail if marketplace-pack / local-catalog artifacts are stale vs the six library templates"
+    workingDir = rootProject.projectDir
+    commandLine("python3", "tools/sim-libraries/package_marketplace_bundle.py", "--check")
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("examples/sim-libraries")) {
+            include("*/sim-model.json")
+            include("marketplace-pack/bundle.json")
+            include("marketplace-pack/listing.manifest.json")
+            include("local-catalog/ispf-sim-library-templates/bundle.json")
+            include("local-catalog/ispf-sim-library-templates/listing.manifest.json")
+        },
+    )
+    inputs.file(layout.projectDirectory.file("tools/sim-libraries/package_marketplace_bundle.py"))
 }

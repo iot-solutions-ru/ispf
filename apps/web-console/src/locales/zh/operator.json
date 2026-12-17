@@ -1,4 +1,7 @@
 {
+  "alarmBar.failed": "确认失败 ({{count}}) — {{titles}}",
+  "alarmBar.confirmBatch": "确认所有可确认的报警 ({{count}})？",
+  "eventJournal.resetFilters": "重置筛选条件",
   "agent.cancel": "停止",
   "agent.close": "贴心助手",
   "agent.newChat": "新对话",

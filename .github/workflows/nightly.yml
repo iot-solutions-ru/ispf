@@ -53,7 +53,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -152,7 +153,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -163,6 +166,10 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
 
       - name: Unit, e2e, preview, build
         working-directory: apps/web-console
@@ -206,7 +213,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Generate CycloneDX SBOM (runtime classpaths)
         run: ./gradlew cyclonedxBom --no-daemon -Pispf.errorprone=false
@@ -270,7 +278,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
+
       - name: Cluster ownership tests
         run: |
           set -o pipefail
@@ -301,7 +311,7 @@ jobs:
           java-version: "25"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: ./.github/actions/gradle-user-home-cache
 
       - name: Platform velocity gate (deterministic + optional live)
         env:

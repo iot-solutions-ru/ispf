@@ -28,6 +28,7 @@ const ISPF_ATTR_NAMES = [
   "instructions",
   "function",
   "condition",
+  "conditionExpression",
   "signal",
   "objectPath",
   "eventName",
@@ -267,8 +268,8 @@ export function deserializeWorkflowDiagram(xml: string): WorkflowDiagram {
         sourceRef: child.getAttribute("sourceRef") || "",
         targetRef: child.getAttribute("targetRef") || "",
         name: child.getAttribute("name") || undefined,
-        condition: ispf.condition || undefined,
-        isDefault: ispf.default === "true",
+        condition: ispf.condition?.trim() || ispf.conditionExpression || undefined,
+        isDefault: ispf.default?.toLowerCase() === "true",
       });
       continue;
     }

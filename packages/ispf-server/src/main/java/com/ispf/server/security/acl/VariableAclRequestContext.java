@@ -57,6 +57,33 @@ public final class VariableAclRequestContext {
         });
     }
 
+    /**
+     * Explicit SYSTEM mode for platform jobs and other background work.
+     * Prefer this over relying on the ThreadLocal default so interactive paths that forget
+     * {@link #callAsMember} stay distinguishable from intentionally elevated job work.
+     */
+    public static <T> T callAsSystem(Supplier<T> action) {
+        Objects.requireNonNull(action, "action");
+        EnforcementMode previousMode = ENFORCEMENT_MODE.get();
+        Authentication previousAuthentication = MEMBER_AUTHENTICATION.get();
+        ENFORCEMENT_MODE.set(EnforcementMode.SYSTEM);
+        MEMBER_AUTHENTICATION.remove();
+        try {
+            return action.get();
+        } finally {
+            restore(ENFORCEMENT_MODE, previousMode);
+            restore(MEMBER_AUTHENTICATION, previousAuthentication);
+        }
+    }
+
+    public static void runAsSystem(Runnable action) {
+        Objects.requireNonNull(action, "action");
+        callAsSystem(() -> {
+            action.run();
+            return null;
+        });
+    }
+
     public static boolean isMemberEnforced() {
         return currentMode() == EnforcementMode.MEMBER;
     }

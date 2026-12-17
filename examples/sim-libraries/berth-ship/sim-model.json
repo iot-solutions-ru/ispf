@@ -1,0 +1,149 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-berth-ship-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "7d",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "berthCount",
+      "type": "int",
+      "default": 2
+    }
+  ],
+  "resources": [
+    {
+      "id": "berths",
+      "kind": "pool",
+      "capacity": "param.berthCount"
+    }
+  ],
+  "calendars": {
+    "laycan": {
+      "periodMinutes": 10080,
+      "windows": [
+        {
+          "start": "0m",
+          "end": "2880m"
+        },
+        {
+          "start": "5760m",
+          "end": "8640m"
+        }
+      ]
+    }
+  },
+  "networks": {
+    "channel": {
+      "nodes": [
+        {
+          "id": "anchorage",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "berth",
+          "x": 400,
+          "y": 0
+        },
+        {
+          "id": "openSea",
+          "x": 700,
+          "y": 0
+        }
+      ],
+      "segments": [
+        {
+          "id": "pilot",
+          "from": "anchorage",
+          "to": "berth",
+          "lengthM": 2000,
+          "speedMps": 5,
+          "capacity": 1
+        },
+        {
+          "id": "sail",
+          "from": "berth",
+          "to": "openSea",
+          "lengthM": 3000,
+          "speedMps": 6,
+          "capacity": 1
+        }
+      ]
+    }
+  },
+  "distributions": [
+    {
+      "id": "vesselIa",
+      "type": "exponential",
+      "mean": 90
+    },
+    {
+      "id": "loading",
+      "type": "triangular",
+      "min": 360,
+      "mode": 480,
+      "max": 720
+    }
+  ],
+  "flow": [
+    {
+      "id": "vesselSrc",
+      "block": "Source",
+      "agent": "Vessel",
+      "interarrival": 20,
+      "zone": "sea",
+      "next": "laycanHold"
+    },
+    {
+      "id": "laycanHold",
+      "block": "Hold",
+      "calendar": "laycan",
+      "zone": "sea",
+      "next": "pilotIn"
+    },
+    {
+      "id": "pilotIn",
+      "block": "MoveTo",
+      "network": "channel",
+      "from": "anchorage",
+      "to": "berth",
+      "zone": "sea",
+      "next": "berthSvc"
+    },
+    {
+      "id": "berthSvc",
+      "block": "Service",
+      "seize": [
+        "berths"
+      ],
+      "delay": "dist.loading",
+      "zone": "berth",
+      "next": "sailOut"
+    },
+    {
+      "id": "sailOut",
+      "block": "Transporter",
+      "network": "channel",
+      "from": "berth",
+      "to": "openSea",
+      "zone": "sea",
+      "next": "vesselSink"
+    },
+    {
+      "id": "vesselSink",
+      "block": "Sink",
+      "zone": "sea"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures",
+      "sojourn.mean"
+    ]
+  }
+}

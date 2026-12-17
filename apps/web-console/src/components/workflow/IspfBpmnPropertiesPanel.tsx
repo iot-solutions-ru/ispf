@@ -1,3 +1,4 @@
+import { branchIssue } from "../../bpmn/model/diagramChecks";
 import { useTranslation } from "react-i18next";
 import { WORKFLOW_ISPF_ACTIONS, type WorkflowIspfAction } from "../../types/automation";
 import type { CatchKind, FlowEdge, FlowNode } from "../../bpmn/model/types";
@@ -38,6 +39,8 @@ export type Selection =
 
 interface Props {
   selection: Selection;
+  edges?: FlowEdge[];
+  endpoints?: string;
   onChangeNode: (id: string, patch: Partial<FlowNode>) => void;
   onChangeEdge: (id: string, patch: Partial<FlowEdge>) => void;
   onDelete: () => void;
@@ -140,6 +143,8 @@ function IspfAttrField({
 
 export default function IspfBpmnPropertiesPanel({
   selection,
+  edges = [],
+  endpoints,
   onChangeNode,
   onChangeEdge,
   onDelete,
@@ -158,9 +163,11 @@ export default function IspfBpmnPropertiesPanel({
 
   if (selection.kind === "edge") {
     const edge = selection.edge;
+    const issue = branchIssue(edge, edges);
     return (
       <aside className="bpmn-ispf-panel">
         <h4>{t("bpmn.props.sequenceFlow")}</h4>
+        <p className="workflow-flow-route">{endpoints ?? (edge.sourceRef + " → " + edge.targetRef)}</p>
         <p className="hint">{edge.id}</p>
         <label>
           {t("bpmn.props.name")}
@@ -170,8 +177,9 @@ export default function IspfBpmnPropertiesPanel({
           />
         </label>
         <label>
-          ispf:condition
+          {t("checks.condition")}
           <input
+            disabled={Boolean(edge.isDefault)}
             value={edge.condition ?? ""}
             onChange={(e) => onChangeEdge(edge.id, { condition: e.target.value })}
             placeholder={t("props.conditionPlaceholder")}
@@ -180,11 +188,13 @@ export default function IspfBpmnPropertiesPanel({
         <label className="bpmn-prop-checkbox">
           <input
             type="checkbox"
+            disabled={!edge.isDefault && Boolean(issue)}
             checked={Boolean(edge.isDefault)}
             onChange={(e) => onChangeEdge(edge.id, { isDefault: e.target.checked })}
           />
-          ispf:default
+          {t("checks.fallback")}
         </label>
+        {issue && <p className="hint" role="status">{t(`checks.${issue}`)}</p>}
         <button type="button" className="btn danger" onClick={onDelete}>
           {t("bpmn.props.delete")}
         </button>

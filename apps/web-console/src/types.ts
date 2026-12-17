@@ -26,6 +26,8 @@ export type ObjectType =
   | "DASHBOARD"
   | "WORKFLOWS"
   | "WORKFLOW"
+  | "SIM_MODELS"
+  | "SIM_MODEL"
   | "ALERT_RULES"
   | "ALERT"
   | "CORRELATORS"

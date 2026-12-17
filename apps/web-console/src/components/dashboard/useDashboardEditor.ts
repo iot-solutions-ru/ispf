@@ -12,6 +12,7 @@ export interface ContainerActiveSlots {
 
 export interface DashboardEditorContextValue {
   enabled: boolean;
+  showGrid?: boolean;
   layout: DashboardLayout;
   refreshIntervalMs: number;
   selectedWidgetId: string | null;
@@ -19,13 +20,13 @@ export interface DashboardEditorContextValue {
   dropTargetSlotKey: string | null;
   activeSlots: ContainerActiveSlots;
   selectWidget: (widgetId: string | null) => void;
-  setChildrenAtSlot: (slot: WidgetSlotRef, children: DashboardWidget[]) => void;
+  setChildrenAtSlot: (slot: WidgetSlotRef, children: DashboardWidget[], recordHistory?: boolean) => void;
   updateWidget: (widget: DashboardWidget) => void;
   addWidget: (type: WidgetType) => void;
   deleteSelectedWidget: () => void;
   setDraggingWidgetId: (widgetId: string | null) => void;
   setDropTargetSlotKey: (slotKey: string | null) => void;
-  reparentToSlot: (widgetId: string, slot: WidgetSlotRef) => void;
+  reparentToSlot: (widgetId: string, slot: WidgetSlotRef, recordHistory?: boolean) => void;
   setActiveTab: (containerId: string, tabId: string) => void;
   setActiveSlide: (containerId: string, slideIndex: number) => void;
   setActiveStep: (containerId: string, stepId: string) => void;

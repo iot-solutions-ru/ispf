@@ -858,15 +858,18 @@ BACnet/IP read/write property (`present-value`) via ISPF-owned BACnet/IP UDP cod
 | `host` | `127.0.0.1` | Remote device IP (required for `discoveryMode=static`) |
 | `port` | `47808` | Remote BACnet/IP UDP port |
 | `localDeviceId` | `1234` | Local BACnet device instance |
-| `remoteDeviceId` | `1001` | Target remote device instance |
-| `discoveryMode` | `static` | `static` — use `host`/`port`; `whoIs` — discover via Who-Is/I-Am (host optional on loopback) |
+| `remoteDeviceId` | (empty) | Remote device instance. Empty or omitted sends Who-Is to `host`:`port` and uses the single answering instance. Several I-Am answers fail the connection and list every instance. Set an instance when more than one device answers from that address, which is typical behind a BACnet router. The previous default was `1001`; a device that already stores `1001` still uses it. |
+| `discoveryMode` | `static` | `static` with a `remoteDeviceId` uses `host`/`port` directly. `whoIs` or `who-is` checks that instance with Who-Is/I-Am (`host` still defaults to loopback when omitted). An empty `remoteDeviceId` discovers with Who-Is in either mode. |
 | `timeoutMs` | `5000` | Connect/read timeout |
 | `bindAddress` | `0.0.0.0` | Local UDP bind address |
 | `bindPort` | same as `port` | Local UDP bind port when different from remote |
+| `characterSet5` | `iso-8859-1` | Charset for BACnet character-string encoding 5: `iso-8859-1` or `windows-1251`. Encoding 5 is ISO 8859-1 on the wire; Desigo often puts Windows-1251 octets there. |
+
+An omitted `remoteDeviceId` no longer means instance `1001`. That default made a station known only by host and port connect to the wrong device, or to none. Who-Is of exactly one answer is the new default. It is not restored: putting `1001` back would hide an empty id again. Behind a router, set `remoteDeviceId` explicitly.
 
 Point mapping: `objectType:instance:property` (for example `analog-value:1:present-value`).
 
-**Read output:** `value` (typed string: analog float, binary `active`/`inactive`), `property`, optional `unit` (Haystack-friendly, from BACnet `units` on analog present-value).
+**Read output:** `value` (typed string: analog float, binary `active`/`inactive`), `property`, optional `unit` (Haystack-friendly, from BACnet `units` on analog present-value), optional `reliability` (BACnet Reliability name, for example `no-fault-detected` or `open-loop`, on a `present-value` point when the device answers `reliability`). If that read is not answered, the driver remembers it for the connection and later polls do not wait out `timeoutMs` again. An error for one object, such as an unknown property, is remembered for that object only. The next connect tries once more.
 
 **Write:** `analog-value` → `Real`; `binary-value` → `BinaryPV`. Read-only: `analog-input`, `binary-input`.
 

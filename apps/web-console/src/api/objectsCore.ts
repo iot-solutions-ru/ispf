@@ -132,6 +132,8 @@ export async function fetchVariablesBatch(paths: string[]): Promise<Record<strin
 }
 
 export interface VariableHistorySample {
+  quality?: string | null;
+  ingestedAt?: string | null;
   ts: string;
   value: number | null;
   text: string | null;
@@ -419,6 +421,8 @@ export async function downloadVariableHistoryExport(
   name: string,
   options: {
     format: "csv" | "json" | "parquet";
+    calendarRange?: "today" | "yesterday";
+    timeZone?: string;
     field?: string;
     from?: string;
     to?: string;
@@ -431,8 +435,13 @@ export async function downloadVariableHistoryExport(
     format: options.format,
   });
   if (options.field) params.set("field", options.field);
-  if (options.from) params.set("from", options.from);
-  if (options.to) params.set("to", options.to);
+  if (options.calendarRange) {
+    params.set("calendarRange", options.calendarRange);
+    params.set("timeZone", options.timeZone ?? "UTC");
+  } else {
+    if (options.from) params.set("from", options.from);
+    if (options.to) params.set("to", options.to);
+  }
   if (options.limit != null) params.set("limit", String(options.limit));
 
   const response = await fetchWithIngressFallback(

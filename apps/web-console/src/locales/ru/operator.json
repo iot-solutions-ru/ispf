@@ -1,4 +1,7 @@
 {
+  "alarmBar.failed": "Не удалось подтвердить тревоги ({{count}}) — {{titles}}",
+  "alarmBar.confirmBatch": "Подтвердить все доступные тревоги ({{count}})?",
+  "eventJournal.resetFilters": "Сбросить фильтры",
   "agent.cancel": "Стоп",
   "agent.close": "Закрыть помощник",
   "agent.newChat": "Новый чат",

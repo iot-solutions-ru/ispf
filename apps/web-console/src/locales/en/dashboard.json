@@ -1,4 +1,11 @@
 {
+  "canvas.width": "Width",
+  "canvas.height": "Height",
+  "canvas.preview": "Preview width",
+  "canvas.fit": "Fit width",
+  "canvas.unsaved": "Unsaved changes",
+  "canvas.pick": "Select widget",
+  "canvas.grid": "Grid",
   "editor.advanced": "Advanced",
   "editor.demoPreviewLabel": "Optional demo JSON, editor only. A DEMO PREVIEW badge shows while live data is empty.",
   "editor.general": "General",

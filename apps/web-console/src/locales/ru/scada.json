@@ -1,4 +1,7 @@
 {
+  "editor.groupHint": "Для группы доступны перемещение и выравнивание. Чтобы изменить свойства, выберите один элемент.",
+  "tools.gridStep": "Шаг сетки",
+  "editor.selectionCount": "Выбрано элементов {{count}}",
   "behaviorTypes.blink": "Мигание",
   "behaviorTypes.fill": "Цвет заливки",
   "behaviorTypes.fillLevel": "Уровень заливки",

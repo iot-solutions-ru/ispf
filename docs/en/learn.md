@@ -98,7 +98,7 @@ Goal: connect a device, compute a derived value, build an operator screen, add a
 | Your role | Recommended sequence | Certification |
 |-----------|----------------------|---------------|
 | **Shift operator / dispatcher** | Path A → [Operator guide](operator-guide.md) → [SCADA](scada.md) | — |
-| **Automation / solution engineer** | Path A → Path B → Curriculum below → [Custom React UI](external-ide.md) (if building custom web screens) | [Certification — Solution developer](certification.md#solution-developer-track) |
+| **Automation / solution engineer** | Path A → Path B → Curriculum below → [Custom React UI](external-ide.md) (if building custom web screens) → [ISPF Sim](sim/README.md) when modelling / twin work is in scope | [Certification — Solution developer](certification.md#solution-developer-track) |
 | **OT / PLC / driver engineer** | Path A → [Device drivers](drivers.md) → [Driver DDK](driver-ddk.md) → [Field pilot playbook](field-pilot-playbook.md) | Admin L2 modules |
 | **DevOps / system administrator** | [Deployment](deployment.md) → [Security](security.md) → [Historian tiers](historian-tiers.md) → [Observability](observability.md) | [Certification — Platform admin](certification.md#platform-admin-track) |
 | **Engineer using AI Studio / Cursor MCP** | Path A → [AI Studio & MCP](ai-development.md) → [Custom React UI](external-ide.md) → [Automation tutorials](ot-automation-excellence-tutorials.md) | Solution developer L3 |
@@ -139,5 +139,6 @@ Ready-to-explore reference examples in `examples/`: [Lab without a PLC](lab-with
 | Which functions are available in formulas? | [Expression language](expression-language.md) |
 | What mistakes should I avoid? | [Common design mistakes](anti-patterns.md) |
 | How do I diagnose a slow or failing node? | [Observability](observability.md) · [Device drivers](drivers.md) |
+| How do I run DES / digital-twin simulation on the tree? | [ISPF Sim index](sim/README.md) · [Analyst guide](sim/analyst-guide.md) · [Platform integration](sim/platform-integration.md) |
 | Where is the full list of all ~130 docs? | [Documentation index](readme.md) |
 | Where are the engineering boundaries? | [Known limitations](known-limitations.md) |

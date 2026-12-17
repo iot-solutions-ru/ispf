@@ -3,7 +3,7 @@ spring:
     deserialization:
       accept-float-as-int: false
   datasource:
-    url: jdbc:h2:mem:ispf;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:ispf;MODE=PostgreSQL;TIME ZONE=UTC;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password:
     driver-class-name: org.h2.Driver

@@ -155,3 +155,24 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.ispf-op-agent-compose-row:has([data-draft]) {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ispf-op-agent-compose [data-draft],
+.ispf-op-agent-review {
+  background: #185849;
+  color: #fff;
+  border: 1px solid #4d9d89;
+  border-radius: 7px;
+  padding: 0.4rem 0.65rem;
+  cursor: pointer;
+}
+
+.ispf-op-agent-review {
+  display: block;
+  margin-top: 0.65rem;
+  font: inherit;
+}

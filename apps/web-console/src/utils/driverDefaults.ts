@@ -39,3 +39,25 @@ export function parseDriverConfigJson(text: string): Record<string, string> {
   }
   return configuration;
 }
+
+export function sameDriverConfig(left: string, right: string) {
+  try {
+    const a = parseDriverConfigJson(left);
+    const b = parseDriverConfigJson(right);
+    return Object.keys(a).length === Object.keys(b).length &&
+      Object.keys(a).every(key => Object.hasOwn(b, key) && a[key] === b[key]);
+  } catch {
+    return false;
+  }
+}
+
+export function validPollInterval(_driverId: string, value: number | null): value is number {
+  return value !== null && Number.isSafeInteger(value)
+    && value >= 1 && value <= 2147483647;
+}
+
+export function driverConnectionState(result: import("../types/drivers").DriverRuntimeStatus) {
+  if (result.status === "STOPPED") return "stopped";
+  if (result.status === "ERROR" || result.lastError) return "error";
+  return result.connected && result.status === "RUNNING" ? "connected" : "disconnected";
+}

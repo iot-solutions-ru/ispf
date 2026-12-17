@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useId, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import DriverConfigurationFields from "../DriverConfigurationFields";
+import DeviceSetupResult from "./DeviceSetupResult";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
+import { Alert, Button, Checkbox, Form, Steps, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
 import { createObject, createEventFilter, fetchVariables, upsertFunction } from "../../api";
 import { buildObjectQueryRunFunction } from "../../utils/object/objectQueryDefaults";
 import {
@@ -29,7 +31,7 @@ import { isDataSourceConnectionValid } from "../platform/dataSourceConnectionVal
 import type { DataSourceConnectionMode } from "../platform/dataSourceConnectionValidation";
 import { createSchedule } from "../../api/platformSchedules";
 import { fetchDrivers } from "../../api/drivers";
-import { formatDriverConfigJson, parseDriverConfigJson } from "../../utils/driverDefaults";
+import { formatDriverConfigJson, parseDriverConfigJson, validPollInterval } from "../../utils/driverDefaults";
 import DriverHonestyBadges from "../DriverHonestyBadges";
 import { formatDriverOptionLabel } from "../driverOptionLabel";
 import {
@@ -84,6 +86,7 @@ export default function CreateObjectDialog({
   onClose,
   onCreated,
 }: CreateObjectDialogProps) {
+  const formId = useId();
   const { t } = useTranslation(["explorer", "common", "platform", "scada"]);
   const mode = resolveCreateDialogMode(parentPath);
   const blueprintKind = blueprintKindForCatalog(parentPath);
@@ -102,8 +105,20 @@ export default function CreateObjectDialog({
   }, [parentPath, presetType]);
   const [driverId, setDriverId] = useState("virtual");
   const [virtualMixinTemplateName, setVirtualMixinTemplateName] = useState("");
-  const [pollIntervalMs, setPollIntervalMs] = useState(DEFAULT_POLL_INTERVAL_MS);
-  const [configPreview, setConfigPreview] = useState("{}");
+  const [pollIntervalMs, setPollIntervalMs] = useState<number | null>(DEFAULT_POLL_INTERVAL_MS);
+  const [configs, setConfigs] = useState<Record<string, string>>({});
+  const [step, setStep] = useState(0);
+  const [autoStart, setAutoStart] = useState(true);
+  const [createdPath, setCreatedPath] = useState("");
+  const advancing = useRef(false);
+  const stepHeading = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    advancing.current = false;
+    if (!stepHeading.current) return;
+    stepHeading.current.closest(".ant-modal-body")?.scrollTo(0, 0);
+    if (step > 0) stepHeading.current.focus({ preventScroll: true });
+  }, [step]);
+  const [mixinChosen, setMixinChosen] = useState(false);
   const [reportDataSourcePath, setReportDataSourcePath] = useState("root.platform.data-sources.demo");
   const [schemaName, setSchemaName] = useState("");
   const [dataSourceConnectionMode, setDataSourceConnectionMode] = useState<DataSourceConnectionMode>("internal");
@@ -270,7 +285,7 @@ export default function CreateObjectDialog({
       return;
     }
     const models = instanceModels;
-    if (models.length !== 1) {
+    if (models.length !== 1 || instanceTypeFilter === "DEVICE") {
       return;
     }
     const only = models[0];
@@ -294,15 +309,21 @@ export default function CreateObjectDialog({
     [driversQuery.data, driverId]
   );
 
-  useEffect(() => {
-    if (type !== "DEVICE") {
-      return;
+  const deviceSetup = mode === "object" && type === "DEVICE" && !typeSelection.startsWith(INSTANCE_TYPE_PREFIX);
+  const configPreview = configs[driverId] ?? formatDriverConfigJson(selectedDriver);
+  const intervalValid = validPollInterval(driverId, pollIntervalMs);
+  const parameterCount = useMemo(() => {
+    try {
+      return Object.keys(parseDriverConfigJson(configPreview)).length;
+    } catch {
+      return null;
     }
-    setConfigPreview(formatDriverConfigJson(selectedDriver));
-  }, [type, selectedDriver]);
+  }, [configPreview]);
+  const driverReady = selectedDriver && intervalValid && parameterCount !== null
+    && !(driverId === "virtual" && mixinBlueprintsQuery.isLoading);
 
   useEffect(() => {
-    if (driverId !== "virtual" || virtualMixinTemplateName || mixinBlueprintsQuery.isLoading) {
+    if (mixinChosen || driverId !== "virtual" || virtualMixinTemplateName || mixinBlueprintsQuery.isLoading) {
       return;
     }
     const defaultName = defaultVirtualMixinName(mixinBlueprintsQuery.data ?? []);
@@ -311,6 +332,7 @@ export default function CreateObjectDialog({
     }
   }, [
     driverId,
+    mixinChosen,
     virtualMixinTemplateName,
     mixinBlueprintsQuery.data,
     mixinBlueprintsQuery.isLoading,
@@ -500,16 +522,16 @@ export default function CreateObjectDialog({
                     ? virtualMixinTemplateName.trim()
                     : undefined,
         driverId: type === "DEVICE" ? driverId : undefined,
-        driverPollIntervalMs: type === "DEVICE" ? pollIntervalMs : undefined,
+        driverPollIntervalMs: type === "DEVICE" ? pollIntervalMs ?? undefined : undefined,
         driverConfiguration,
-        autoStartDriver: true,
+        autoStartDriver: type === "DEVICE" ? autoStart : true,
       });
       if (type === "DASHBOARD" && dashboardLayoutTemplate.trim()) {
         await applyDashboardLayoutTemplate(obj.path, dashboardLayoutTemplate.trim());
       }
       return obj.path;
     },
-    onSuccess: (path) => onCreated(path),
+    onSuccess: (path) => deviceSetup ? setCreatedPath(path) : onCreated(path),
   });
 
   const virtClusterMutation = useMutation({
@@ -519,32 +541,40 @@ export default function CreateObjectDialog({
 
   const handleDriverChange = (nextDriverId: string) => {
     setDriverId(nextDriverId);
-    const driver = driversQuery.data?.find((item) => item.id === nextDriverId);
-    setConfigPreview(formatDriverConfigJson(driver));
-    if (nextDriverId !== "virtual") {
-      setVirtualMixinTemplateName("");
-    } else {
-      setVirtualMixinTemplateName(defaultVirtualMixinName(mixinBlueprintsQuery.data ?? []));
-    }
+    setEdited(true);
+  };
+
+  const [edited, setEdited] = useState(false);
+  const requestClose = () => {
+    if (createdPath) return onCreated(createdPath);
+    if (mutation.isPending || virtClusterMutation.isPending) return;
+    if (!edited || window.confirm(t("system:discardDraft"))) onClose();
   };
 
   const showVirtClusterPreset = mode === "object" && parentPath === "root.platform.devices";
 
   return (
     <Modal
-      title={dialogTitle}
+      title={deviceSetup ? t("setup.title") : dialogTitle}
       open
-      onCancel={onClose}
+      onCancel={requestClose}
       destroyOnHidden
       width={820}
       className="modal-create-object"
       footer={null}
     >
-      <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+      {createdPath ? <DeviceSetupResult path={createdPath} onOpen={() => onCreated(createdPath)} /> : (
+      <Space onChangeCapture={() => setEdited(true)} orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {t("dialog.parent")} <Typography.Text code>{parentPath}</Typography.Text>
           </Typography.Paragraph>
-          {showVirtClusterPreset && (
+          {deviceSetup && (
+            <div ref={stepHeading} tabIndex={-1} aria-live="polite">
+            <Steps size="small" current={step} responsive={false} className="device-steps"
+              items={["identity", "connection", "review"].map(key => ({ title: t(`setup.${key}`) }))} />
+            </div>
+          )}
+          {showVirtClusterPreset && step === 0 && (
             <Space orientation="vertical" size="small" style={{ width: "100%" }}>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
                 {t("dialog.virtClusterHint")}
@@ -567,8 +597,8 @@ export default function CreateObjectDialog({
             <>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("dialog.deployAppHint")}</Typography.Paragraph>
               <Form layout="vertical">
-                <Form.Item label="PostgreSQL schema" style={{ marginBottom: 0 }}>
-                <Input
+                <Form.Item htmlFor={`${formId}-1`} label="PostgreSQL schema" style={{ marginBottom: 0 }}>
+                <Input id={`${formId}-1`}
                   value={schemaName}
                   onChange={(e) => setSchemaName(e.target.value)}
                   placeholder={`app_${name || "myapp"}`}
@@ -587,10 +617,10 @@ export default function CreateObjectDialog({
             <>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("dialog.reportHint", { path: parentPath })}</Typography.Paragraph>
               <Form layout="vertical">
-                <Form.Item label="Data source *" required style={{ marginBottom: 0 }}>
-                <Select
+                <Form.Item htmlFor={`${formId}-2`} label="Data source *" required style={{ marginBottom: 0 }}>
+                <Select id={`${formId}-2`}
                   value={reportDataSourcePath}
-                  onChange={setReportDataSourcePath}
+                  onChange={(value) => { setEdited(true); setReportDataSourcePath(value); }}
                   options={dataSourceSelectOptions}
                   loading={dataSourcesQuery.isLoading}
                 />
@@ -624,18 +654,38 @@ export default function CreateObjectDialog({
           <Form
             layout="vertical"
             className="antd-control-grid"
+            onKeyDownCapture={event => {
+              if (deviceSetup && event.key === "Enter" && event.repeat) event.preventDefault();
+            }}
+            onClickCapture={event => {
+              if (deviceSetup && event.detail > 1 && (event.target as Element).closest('button[type="submit"]')) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
             onFinish={() => {
-              if (!nameValid) return;
+              if (advancing.current) return;
+              if (!nameValid || (typeSelection.startsWith(INSTANCE_TYPE_PREFIX) && !selectedInstanceModel) || mutation.isPending || virtClusterMutation.isPending) return;
+              if (deviceSetup) {
+                if (step > 0 && !driverReady) return;
+                if (step < 2) {
+                  advancing.current = true;
+                  setStep(step + 1);
+                  return;
+                }
+              }
               mutation.mutate();
             }}
           >
-            <Form.Item
+            {step === 0 && <>
+            <Form.Item htmlFor={`${formId}-3`}
               label={mode === "object" || mode === "blueprint" ? t("dialog.namePathSegment") : t("dialog.nameOrId")}
               validateStatus={name && !nameValid ? "error" : undefined}
               help={name && !nameValid ? t("common:error.invalidPathSegment") : undefined}
               required
             >
-              <Input
+              <Input id={`${formId}-3`}
+                autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -644,15 +694,15 @@ export default function CreateObjectDialog({
               />
             </Form.Item>
             {mode !== "blueprint" && (
-              <Form.Item label={t("common:field.displayName")}>
-                <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              <Form.Item htmlFor={`${formId}-4`} label={t("common:field.displayName")}>
+                <Input id={`${formId}-4`} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </Form.Item>
             )}
             {mode === "blueprint" && blueprintKind && blueprintKind !== "SINGLETON" && (
-              <Form.Item label={t("dialog.blueprintTarget")}>
-                <Select
+              <Form.Item htmlFor={`${formId}-5`} label={t("dialog.blueprintTarget")}>
+                <Select id={`${formId}-5`}
                   value={blueprintTarget}
-                  onChange={(next) => setBlueprintTarget(next as ObjectType)}
+                  onChange={(next) => { setEdited(true); setBlueprintTarget(next as ObjectType); }}
                   options={BLUEPRINT_TARGET_OBJECT_TYPES.map((objectType) => ({
                     value: objectType,
                     label: objectType,
@@ -682,27 +732,27 @@ export default function CreateObjectDialog({
 
             {mode === "migration" && (
               <>
-                <Form.Item label="Script ID">
-                  <Input
+                <Form.Item htmlFor={`${formId}-6`} label="Script ID">
+                  <Input id={`${formId}-6`}
                     value={scriptId}
                     onChange={(e) => setScriptId(e.target.value)}
                     placeholder={t("dialog.scriptIdPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label="Version">
-                  <Input value={migrationVersion} onChange={(e) => setMigrationVersion(e.target.value)} />
+                <Form.Item htmlFor={`${formId}-7`} label="Version">
+                  <Input id={`${formId}-7`} value={migrationVersion} onChange={(e) => setMigrationVersion(e.target.value)} />
                 </Form.Item>
-                <Form.Item label="Data source path" required>
-                  <Select
+                <Form.Item htmlFor={`${formId}-8`} label="Data source path" required>
+                  <Select id={`${formId}-8`}
                     value={migrationDataSourcePath}
-                    onChange={setMigrationDataSourcePath}
+                    onChange={(value) => { setEdited(true); setMigrationDataSourcePath(value); }}
                     options={dataSourceSelectOptions}
                     loading={dataSourcesQuery.isLoading}
                     placeholder={t("platform:sqlBinding.selectPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlOptional")} className="full">
-                  <Input.TextArea
+                <Form.Item htmlFor={`${formId}-9`} label={t("dialog.sqlOptional")} className="full">
+                  <Input.TextArea id={`${formId}-9`}
                     className="mono"
                     rows={4}
                     value={migrationSql}
@@ -720,10 +770,10 @@ export default function CreateObjectDialog({
                   label={t("dialog.sqlBindingTargetPath")}
                   pickerTitle={t("dialog.sqlBindingPickTarget")}
                   value={bindingTargetPath}
-                  onChange={setBindingTargetPath}
+                  onChange={(value) => { setEdited(true); setBindingTargetPath(value); }}
                   placeholder="root.platform.devices.demo-sensor-01"
                 />
-                <Form.Item
+                <Form.Item htmlFor={`${formId}-10`}
                   label={t("dialog.sqlBindingVariable")}
                   required
                   validateStatus={
@@ -746,9 +796,9 @@ export default function CreateObjectDialog({
                           : undefined
                   }
                 >
-                  <Select
+                  <Select id={`${formId}-10`}
                     value={bindingVariable || undefined}
-                    onChange={setBindingVariable}
+                    onChange={(value) => { setEdited(true); setBindingVariable(value); }}
                     options={bindingVariableSelectOptions}
                     disabled={!bindingTargetPathTrimmed}
                     loading={bindingTargetVariablesQuery.isLoading}
@@ -761,17 +811,17 @@ export default function CreateObjectDialog({
                     optionFilterProp="label"
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlBindingDataSourcePath")} required>
-                  <Select
+                <Form.Item htmlFor={`${formId}-11`} label={t("dialog.sqlBindingDataSourcePath")} required>
+                  <Select id={`${formId}-11`}
                     value={bindingDataSourcePath}
-                    onChange={setBindingDataSourcePath}
+                    onChange={(value) => { setEdited(true); setBindingDataSourcePath(value); }}
                     options={dataSourceSelectOptions}
                     loading={dataSourcesQuery.isLoading}
                     placeholder={t("platform:sqlBinding.selectPlaceholder")}
                   />
                 </Form.Item>
-                <Form.Item label={t("dialog.sqlBindingQuery")} className="full">
-                  <Input.TextArea
+                <Form.Item htmlFor={`${formId}-12`} label={t("dialog.sqlBindingQuery")} className="full">
+                  <Input.TextArea id={`${formId}-12`}
                     className="mono"
                     rows={3}
                     value={bindingQuery}
@@ -784,12 +834,12 @@ export default function CreateObjectDialog({
 
             {mode === "schedule" && (
               <>
-                <Form.Item label={t("platform:schedule.intervalMs")}>
-                  <InputNumber
+                <Form.Item htmlFor={`${formId}-13`} label={t("platform:schedule.intervalMs")}>
+                  <InputNumber id={`${formId}-13`}
                     min={1000}
                     step={1000}
                     value={scheduleIntervalMs}
-                    onChange={(value) => setScheduleIntervalMs(Number(value) || 60_000)}
+                    onChange={(value) => { setEdited(true); setScheduleIntervalMs(Number(value) || 60_000); }}
                     required
                     style={{ width: "100%" }}
                   />
@@ -799,6 +849,7 @@ export default function CreateObjectDialog({
                   label={t("platform:schedule.objectPath")}
                   value={scheduleObjectPath}
                   onChange={(next) => {
+                    setEdited(true);
                     if (next.trim() !== scheduleObjectPath.trim()) {
                       setScheduleFunctionName("");
                     }
@@ -811,7 +862,7 @@ export default function CreateObjectDialog({
                   label={t("platform:schedule.functionName")}
                   objectPath={scheduleObjectPath}
                   value={scheduleFunctionName}
-                  onChange={setScheduleFunctionName}
+                  onChange={(value) => { setEdited(true); setScheduleFunctionName(value); }}
                 />
               </>
             )}
@@ -821,10 +872,11 @@ export default function CreateObjectDialog({
               instanceModelCount: instanceModels.length,
               instanceTypesLoading: instanceTypesQuery.isLoading,
             }) && (
-              <Form.Item label={t("dialog.type")}>
-                <Select
+              <Form.Item htmlFor={`${formId}-14`} label={t("dialog.type")}>
+                <Select id={`${formId}-14`}
                   value={typeSelection}
                   onChange={(next) => {
+                    setEdited(true);
                     setTypeSelection(next);
                     if (!next.startsWith(INSTANCE_TYPE_PREFIX)) {
                       setType(next as ObjectType);
@@ -839,7 +891,7 @@ export default function CreateObjectDialog({
                   }}
                   options={[
                     {
-                      label: "Platform types",
+                      label: t("setup.types"),
                       options: platformTypesForParent(parentPath).map((objectType) => ({
                         value: objectType,
                         label: objectType,
@@ -860,14 +912,14 @@ export default function CreateObjectDialog({
             )}
 
             {mode === "object" && type === "DASHBOARD" && (
-              <Form.Item
+              <Form.Item htmlFor={`${formId}-15`}
                 label={t("dialog.dashboardLayoutTemplate")}
                 className="full"
                 extra={t("dialog.dashboardLayoutTemplateHint")}
               >
-                <Select
+                <Select id={`${formId}-15`}
                   value={dashboardLayoutTemplate}
-                  onChange={setDashboardLayoutTemplate}
+                  onChange={(value) => { setEdited(true); setDashboardLayoutTemplate(value); }}
                   disabled={dashboardTemplatesQuery.isLoading}
                   options={[
                     { value: "", label: t("dialog.dashboardLayoutTemplateNone") },
@@ -880,13 +932,19 @@ export default function CreateObjectDialog({
               </Form.Item>
             )}
 
-            {mode === "object" && type === "DEVICE" && !selectedInstanceModel && (
+            </>}
+            {deviceSetup && step === 1 && (
               <>
-                <Form.Item label={t("dialog.driver")}>
+                {driversQuery.isError && <Alert type="error" showIcon title={t("setup.loadError")}
+                  action={<Button onClick={() => driversQuery.refetch()}>{t("common:action.retry")}</Button>} />}
+                <Form.Item htmlFor="device-driver" label={t("dialog.driver")}>
                   <div className="inline-badge-wrap">
                     <Select
                       style={{ flex: "1 1 12rem", minWidth: "10rem" }}
-                      value={driverId}
+                      id="device-driver"
+                      showSearch={{ optionFilterProp: "label" }}
+                      value={selectedDriver?.id}
+                      placeholder={t("setup.select")}
                       onChange={handleDriverChange}
                       disabled={driversQuery.isLoading}
                       options={(driversQuery.data ?? []).map((driver) => ({
@@ -897,19 +955,20 @@ export default function CreateObjectDialog({
                     {selectedDriver && <DriverHonestyBadges driver={selectedDriver} />}
                   </div>
                 </Form.Item>
-                <Form.Item label={t("dialog.pollIntervalMs")}>
-                  <InputNumber
-                    min={driverId === "websocket" ? 1 : 500}
-                    step={driverId === "websocket" ? 1 : 500}
+                <Form.Item htmlFor={`${formId}-16`}
+                  validateStatus={intervalValid ? undefined : "error"}
+                  help={intervalValid ? undefined : t("setup.interval", { min: 1 })}
+                  label={t("dialog.pollIntervalMs")}>
+                  <InputNumber id={`${formId}-16`}
+                    min={1}
+                    step={1}
                     value={pollIntervalMs}
-                    onChange={(value) =>
-                      setPollIntervalMs(Number(value) || DEFAULT_POLL_INTERVAL_MS)
-                    }
+                    onChange={(value) => { setEdited(true); setPollIntervalMs(value); }}
                     style={{ width: "100%" }}
                   />
                 </Form.Item>
                 {driverId === "virtual" && (
-                  <Form.Item
+                  <Form.Item htmlFor={`${formId}-17`}
                     label={t("dialog.virtualDeviceMixinTemplate")}
                     className="full"
                     extra={
@@ -917,9 +976,12 @@ export default function CreateObjectDialog({
                         || t("dialog.virtualDeviceMixinTemplateHint")
                     }
                   >
-                    <Select
+                    <Select id={`${formId}-17`}
                       value={virtualMixinTemplateName}
-                      onChange={setVirtualMixinTemplateName}
+                      onChange={value => {
+                        setMixinChosen(true);
+                        setVirtualMixinTemplateName(value);
+                      }}
                       disabled={mixinBlueprintsQuery.isLoading}
                       options={[
                         { value: "", label: t("dialog.virtualDeviceMixinNone") },
@@ -938,25 +1000,42 @@ export default function CreateObjectDialog({
                 {selectedDriver?.description && (
                   <Typography.Paragraph type="secondary" className="full">{selectedDriver.description}</Typography.Paragraph>
                 )}
-                <Form.Item label={t("dialog.defaultDriverConfig")} className="full">
-                  <Input.TextArea
-                    className="mono"
-                    rows={8}
-                    value={configPreview}
-                    onChange={(event) => setConfigPreview(event.target.value)}
-                    spellCheck={false}
+                {selectedDriver && (
+                  <DriverConfigurationFields
+                    key={driverId}
+                    defaults={selectedDriver.configurationSchema}
+                    json={configPreview}
+                    onChange={json => setConfigs(current => ({ ...current, [driverId]: json }))}
                   />
-                </Form.Item>
+                )}
+                <Checkbox checked={autoStart} onChange={event => setAutoStart(event.target.checked)}>
+                  {t("setup.autoStart")}
+                </Checkbox>
                 <Typography.Paragraph type="secondary" className="full">
                   {t("dialog.deviceDriverHint")}
                 </Typography.Paragraph>
               </>
             )}
 
-            {(mode === "object" || mode === "blueprint" || mode === "data-source" || mode === "migration" || mode === "sql-binding"
+            {deviceSetup && step === 2 && (
+              <div className="device-review full">
+                <dl>
+                  <dt>{t("setup.identity")}</dt><dd>{parentPath}.{name}</dd>
+                  <dt>{t("inspector:driver.driverLabel")}</dt><dd>{selectedDriver?.name} ({driverId})</dd>
+                  <dt>{t("dialog.pollIntervalMs")}</dt><dd>{pollIntervalMs}</dd>
+                  {driverId === "virtual" && virtualMixinTemplateName && <>
+                    <dt>{t("dialog.virtualDeviceMixinTemplate")}</dt><dd>{virtualMixinTemplateName}</dd>
+                  </>}
+                  <dt>{t("setup.config")}</dt><dd>{t("setup.count", { count: parameterCount ?? 0 })}</dd>
+                  <dt>{t("setup.autoStart")}</dt><dd>{t(autoStart ? "common:action.yes" : "common:action.no")}</dd>
+                </dl>
+                <Alert type="info" showIcon title={t("setup.checkHint")} />
+              </div>
+            )}
+            {step === 0 && (mode === "object" || mode === "blueprint" || mode === "data-source" || mode === "migration" || mode === "sql-binding"
               || mode === "query" || mode === "event-filter" || mode === "process-program") && (
-              <Form.Item label={t("common:field.description")} className="full">
-                <Input.TextArea
+              <Form.Item htmlFor={`${formId}-19`} label={t("common:field.description")} className="full">
+                <Input.TextArea id={`${formId}-19`}
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -966,8 +1045,13 @@ export default function CreateObjectDialog({
             {mutation.error && (
               <Alert className="full" type="error" showIcon title={(mutation.error as Error).message} />
             )}
-            <Space className="full">
-              <Button onClick={onClose}>
+            <Space wrap className={deviceSetup ? "full device-step-actions" : "full"}>
+              {deviceSetup && step > 0 && (
+                <Button disabled={mutation.isPending} onClick={() => { mutation.reset(); setStep(step - 1); }}>
+                  {t("setup.back")}
+                </Button>
+              )}
+              <Button onClick={requestClose}>
                 {t("common:action.cancel")}
               </Button>
               <Button
@@ -976,6 +1060,8 @@ export default function CreateObjectDialog({
                 disabled={
                   mutation.isPending
                   || !nameValid
+                  || (typeSelection.startsWith(INSTANCE_TYPE_PREFIX) && !selectedInstanceModel)
+                  || (deviceSetup && step > 0 && !driverReady)
                   || (mode === "data-source"
                     && !isDataSourceConnectionValid({
                       connectionMode: dataSourceConnectionMode,
@@ -996,11 +1082,12 @@ export default function CreateObjectDialog({
                 }
                 loading={mutation.isPending}
               >
-                {t("common:action.create")}
+                {deviceSetup && step < 2 ? t("setup.next") : t("common:action.create")}
               </Button>
             </Space>
           </Form>
       </Space>
+      )}
     </Modal>
   );
 }

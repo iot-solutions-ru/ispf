@@ -1,7 +1,9 @@
+import AdminTable from "../ui/AdminTable";
+import AdminSection from "../ui/AdminSection";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Form, Input, Popconfirm, Select, Space, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import {
   applyChangeSet,
@@ -10,7 +12,7 @@ import {
   fetchChangeSets,
   previewChangeSet,
 } from "../../api/platformChangeSets";
-import type { ChangeSetOp, ChangeSetPreview, ChangeSetSummary } from "../../api/platformChangeSets";
+import type { ChangeSetOp, ChangeSetSummary } from "../../api/platformChangeSets";
 import { useUserTimeZone } from "../../context/useUserTimeZone";
 
 const SAMPLE_OPS = `[
@@ -31,10 +33,6 @@ export default function PlatformChangeSetsPanel() {
   const [createTitle, setCreateTitle] = useState("");
   const [createOpsJson, setCreateOpsJson] = useState(SAMPLE_OPS);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<ChangeSetPreview | null>(null);
-  const [applyForce, setApplyForce] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-
   const listQuery = useQuery({
     queryKey: ["platform-change-sets", statusFilter],
     queryFn: () => fetchChangeSets(statusFilter || undefined),
@@ -46,10 +44,10 @@ export default function PlatformChangeSetsPanel() {
     enabled: Boolean(selectedId),
   });
 
-  const invalidate = () => {
+  const invalidate = (id = selectedId) => {
     queryClient.invalidateQueries({ queryKey: ["platform-change-sets"] });
-    if (selectedId) {
-      queryClient.invalidateQueries({ queryKey: ["platform-change-set", selectedId] });
+    if (id) {
+      queryClient.invalidateQueries({ queryKey: ["platform-change-set", id] });
     }
   };
 
@@ -69,48 +67,63 @@ export default function PlatformChangeSetsPanel() {
     onSuccess: (created) => {
       setCreateTitle("");
       setCreateError(null);
-      setSelectedId(created.id);
-      invalidate();
+      selectChangeSet(created.id);
+      invalidate(created.id);
     },
     onError: (error) => setCreateError((error as Error).message),
   });
 
-  const previewMutation = useMutation({
-    mutationFn: () => previewChangeSet(selectedId as string),
-    onSuccess: (result) => {
-      setPreview(result);
-      setActionError(null);
-    },
-    onError: (error) => setActionError((error as Error).message),
+  const previewMutation = useMutation({ mutationFn: previewChangeSet });
+  const applyMutation = useMutation({
+    mutationFn: ({ id, force }: { id: string; force: boolean }) => applyChangeSet(id, force),
+    onSuccess: (_, { id }) => invalidate(id),
   });
 
-  const applyMutation = useMutation({
-    mutationFn: () => applyChangeSet(selectedId as string, applyForce),
-    onSuccess: () => {
-      setPreview(null);
-      setActionError(null);
-      invalidate();
-    },
-    onError: (error) => setActionError((error as Error).message),
-  });
+  function selectChangeSet(id: string) {
+    if (selectedId === id) return;
+    previewMutation.reset();
+    if (!applyMutation.isPending) applyMutation.reset();
+    setSelectedId(id);
+  }
+
+  const preview = previewMutation.data?.changeSetId === selectedId ? previewMutation.data : null;
+  const appliesHere = applyMutation.variables?.id === selectedId;
+  const appliedHere = appliesHere && applyMutation.isSuccess;
+  const actionError = previewMutation.error?.message ?? (appliesHere ? applyMutation.error?.message : undefined);
+  const conflicts = (preview?.conflictCount ?? 0) > 0;
+  const statusLabel = (status: string) => {
+    if (status === "DRAFT") return t("changeSets.draft");
+    if (status === "APPLIED") return t("changeSets.applied");
+    return status;
+  };
 
   const selectedSummary = useMemo(
     () => listQuery.data?.find((item) => item.id === selectedId) ?? null,
     [listQuery.data, selectedId]
   );
   const listColumns: TableColumnsType<ChangeSetSummary> = [
-    { title: t("changeSets.column.title"), dataIndex: "title", key: "title" },
+    {
+      title: t("changeSets.column.title"), dataIndex: "title", key: "title",
+      sorter: (a, b) => a.title.localeCompare(b.title),
+      render: (title, row) => (
+        <Button type="link" onClick={event => {
+          event.stopPropagation();
+          selectChangeSet(row.id);
+        }}>{title || row.id}</Button>
+      ),
+    },
     {
       title: t("changeSets.column.status"),
       dataIndex: "status",
       key: "status",
-      render: (status: string) => <Tag>{status}</Tag>,
+      render: (status: string) => <Tag color={status === "APPLIED" ? "success" : "default"}>{statusLabel(status)}</Tag>,
     },
     { title: t("changeSets.column.author"), dataIndex: "author", key: "author" },
     {
       title: t("changeSets.column.updated"),
       dataIndex: "updatedAt",
       key: "updatedAt",
+      sorter: (a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt),
       render: (updatedAt: string) => formatDate(updatedAt),
     },
   ];
@@ -162,24 +175,25 @@ export default function PlatformChangeSetsPanel() {
   ];
 
   return (
-    <section className="system-panel platform-change-sets-panel">
-      <Typography.Paragraph type="secondary">{t("changeSets.intro")}</Typography.Paragraph>
+    <AdminSection
+      className="platform-change-sets-panel"
+      title={t("tab.changeSets")}
+      description={t("changeSets.intro")}
+    >
 
-      <Space className="platform-change-sets-toolbar">
-        <Form layout="vertical">
-          <Form.Item label={t("changeSets.statusFilter")}>
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={[
-                { value: "", label: t("changeSets.statusAll") },
-                { value: "DRAFT", label: "DRAFT" },
-                { value: "APPLIED", label: "APPLIED" },
-              ]}
-            />
-          </Form.Item>
-        </Form>
-        <Button onClick={() => listQuery.refetch()}>
+      <Space wrap>
+        <Select
+          style={{ minWidth: 160 }}
+          aria-label={t("changeSets.statusFilter")}
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "", label: t("changeSets.statusAll") },
+            { value: "DRAFT", label: statusLabel("DRAFT") },
+            { value: "APPLIED", label: statusLabel("APPLIED") },
+          ]}
+        />
+        <Button loading={listQuery.isFetching} onClick={() => listQuery.refetch()}>
           {t("common:action.refresh")}
         </Button>
       </Space>
@@ -190,38 +204,32 @@ export default function PlatformChangeSetsPanel() {
         <Alert type="error" showIcon title={t("changeSets.loadError")} />
       ) : (
         <div className="platform-change-sets-layout">
-          <div className="platform-change-sets-list">
-            <Table
-              className="data-table"
-              size="small"
-              pagination={false}
+          <div className="platform-change-sets-list panel-card">
+            <AdminTable<ChangeSetSummary>
+              preferenceKey="changeSets"
+              label={t("tab.changeSets")}
               rowKey="id"
-              rowClassName={(item) => selectedId === item.id ? "selected" : ""}
+              rowClassName={item => selectedId === item.id ? "selected" : ""}
               columns={listColumns}
-              dataSource={listQuery.data ?? []}
-              locale={{ emptyText: t("changeSets.empty") }}
-              onRow={(item) => ({
-                onClick: () => {
-                  setSelectedId(item.id);
-                  setPreview(null);
-                  setActionError(null);
-                },
-              })}
+              rows={listQuery.data ?? []}
+              searchText={row => [row.title, row.author, statusLabel(row.status)].join(" ")}
+              empty={t("changeSets.empty")}
+              onRow={item => ({ onClick: () => selectChangeSet(item.id) })}
             />
           </div>
 
-          <div className="platform-change-sets-detail">
+          <div className="platform-change-sets-detail panel-card">
             <Typography.Title level={3}>{t("changeSets.createTitle")}</Typography.Title>
             <Form layout="vertical">
-              <Form.Item label={t("changeSets.field.title")}>
-                <Input
+              <Form.Item htmlFor="PlatformChangeSetsPanel-2" label={t("changeSets.field.title")}>
+                <Input id="PlatformChangeSetsPanel-2"
                   value={createTitle}
                   onChange={(e) => setCreateTitle(e.target.value)}
                   placeholder={t("changeSets.titlePlaceholder")}
                 />
               </Form.Item>
-              <Form.Item label={t("changeSets.field.opsJson")}>
-                <Input.TextArea
+              <Form.Item htmlFor="PlatformChangeSetsPanel-3" label={t("changeSets.field.opsJson")}>
+                <Input.TextArea id="PlatformChangeSetsPanel-3"
                   className="mono"
                   rows={8}
                   value={createOpsJson}
@@ -243,10 +251,13 @@ export default function PlatformChangeSetsPanel() {
                 <Typography.Title level={3}>{selectedSummary?.title ?? selectedId}</Typography.Title>
                 {detailQuery.isLoading ? (
                   <Typography.Text type="secondary">{t("common:action.loading")}</Typography.Text>
+                ) : detailQuery.isError && !detailQuery.data ? (
+                  <Alert type="error" showIcon title={t("changeSets.loadError")} />
                 ) : detailQuery.data ? (
                   <>
+                    {detailQuery.isError && <Alert type="warning" showIcon title={t("changeSets.loadError")} />}
                     <Typography.Paragraph type="secondary">
-                      <Typography.Text code>{detailQuery.data.status}</Typography.Text> · {detailQuery.data.author}
+                      <Typography.Text code>{statusLabel(detailQuery.data.status)}</Typography.Text> · {detailQuery.data.author}
                     </Typography.Paragraph>
                     <Table
                       className="data-table compact"
@@ -256,35 +267,41 @@ export default function PlatformChangeSetsPanel() {
                       columns={opColumns}
                       dataSource={detailQuery.data.ops}
                     />
-                    <Space className="platform-change-sets-actions">
-                      <Button
-                        disabled={previewMutation.isPending}
-                        onClick={() => previewMutation.mutate()}
-                      >
-                        {previewMutation.isPending ? t("changeSets.previewing") : t("changeSets.preview")}
-                      </Button>
-                      <Select
-                        value={applyForce ? "true" : "false"}
-                        onChange={(value) => setApplyForce(value === "true")}
-                        options={[
-                          { value: "false", label: t("changeSets.forceApply") },
-                          { value: "true", label: t("changeSets.forceApply") },
-                        ]}
-                      />
-                      <Button
-                        type="primary"
-                        disabled={
-                          detailQuery.data.status === "APPLIED" || applyMutation.isPending
-                        }
-                        onClick={() => applyMutation.mutate()}
-                      >
-                        {applyMutation.isPending ? t("changeSets.applying") : t("changeSets.apply")}
-                      </Button>
-                    </Space>
+                    {detailQuery.data.status === "DRAFT" && (
+                      <Space wrap className="platform-change-sets-actions">
+                        <Button
+                          disabled={applyMutation.isPending || appliedHere}
+                          aria-label={t("changeSets.preview")}
+                          aria-busy={previewMutation.isPending}
+                          loading={previewMutation.isPending}
+                          onClick={() => {
+                            applyMutation.reset();
+                            previewMutation.mutate(selectedId);
+                          }}
+                        >
+                          {t("changeSets.preview")}
+                        </Button>
+                        {preview && !appliedHere && (
+                          <Popconfirm
+                            key={selectedId}
+                            title={t(conflicts ? "changeSets.confirmForce" : "changeSets.confirm", {
+                              title: preview.title, count: preview.conflictCount,
+                            })}
+                            okText={t("changeSets.apply")}
+                            okButtonProps={{ danger: conflicts }}
+                            onConfirm={() => applyMutation.mutate({ id: selectedId, force: conflicts })}
+                          >
+                            <Button danger={conflicts} type="primary" loading={applyMutation.isPending}>
+                              {t(conflicts ? "changeSets.forceApply" : "changeSets.apply")}
+                            </Button>
+                          </Popconfirm>
+                        )}
+                      </Space>
+                    )}
                   </>
                 ) : null}
 
-                {preview && (
+                {preview && !appliedHere && (
                   <div className="platform-change-sets-preview">
                     <Typography.Title level={4}>{t("changeSets.previewResult")}</Typography.Title>
                     <Typography.Paragraph>
@@ -308,7 +325,7 @@ export default function PlatformChangeSetsPanel() {
                   </div>
                 )}
                 {actionError && <Alert type="error" showIcon title={actionError} />}
-                {applyMutation.isSuccess && (
+                {appliedHere && (
                   <Alert type="success" showIcon title={t("changeSets.appliedSuccess")} />
                 )}
               </>
@@ -316,6 +333,6 @@ export default function PlatformChangeSetsPanel() {
           </div>
         </div>
       )}
-    </section>
+    </AdminSection>
   );
 }
