@@ -318,6 +318,21 @@ public class ObjectTree {
         return null;
     }
 
+    /** Visit visible nodes in path order without a full snapshot. False stops the traversal.
+     * Concurrent changes may be observed, as with the underlying skip-list iterator. */
+    public void visitVisibleWhile(java.util.function.Predicate<PlatformObject> visitor) {
+        var scope = ObjectTreeTenantContext.current();
+        var candidates = nodesByPath;
+        if (!scope.isUnscoped() && !scope.isGlobalPlatform()) {
+            PlatformObject root = nodesByPath.get(ObjectTreeTenantContext.ROOT_PATH);
+            if (root != null && !visitor.test(root)) return;
+            candidates = sliceByPrefix(ObjectTreeTenantContext.tenantPlatformRoot(scope.tenantId()));
+        }
+        for (PlatformObject node : candidates.values()) {
+            if (ObjectTreeTenantContext.isCanonicalVisible(node.path(), scope) && !visitor.test(node)) return;
+        }
+    }
+
     public List<PlatformObject> all() {
         return all(ObjectTreeTenantContext.current());
     }
