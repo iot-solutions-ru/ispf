@@ -35,6 +35,7 @@ class HistorianReconcilerTest {
     @BeforeEach
     void init() {
         createTables(jdbc);
+        config.setStore("JDBC");
         config.setDualWriteEnabled(true);
         config.setRetentionDays(0);
         service = new HistorianReconciler(jdbc, config, new PostgreSqlDialect());
@@ -92,6 +93,31 @@ class HistorianReconcilerTest {
         assertThat(result.verified()).containsExactly(indexed);
         assertThat(ranges.list()).isEmpty();
         assertThat(service.repairLocked(secondary, List.of(local)).verified()).containsExactly(local);
+    }
+
+    @Test
+    void skipsBlockedWalGroupAndRetainsEmptyText() {
+        var first = new VariableHistoryWriteRecord("a", "v", "f", START, START, null, null, "GOOD");
+        var next = new VariableHistoryWriteRecord("b", "v", "f", START, START, null, "", "GOOD");
+        assertThat(HistorianSampleWal.decode(HistorianSampleWal.encode(first))).isEqualTo(first);
+        assertThat(HistorianSampleWal.decode(HistorianSampleWal.encode(next))).isEqualTo(next);
+        secondary.rows.add(next);
+        secondary.afterInsert = () -> { throw new IllegalStateException("blocked"); };
+        var wal = List.of(first, next);
+        assertThatThrownBy(() -> service.repairLocked(secondary, wal)).hasMessage("blocked");
+        assertThat(service.repairLocked(secondary, wal).verified()).containsExactly(next);
+        assertThat(secondary.inserted).containsExactly(first);
+    }
+
+    @Test
+    void storesRepeatedHourAsDistinctUtcBounds() {
+        var from = Instant.parse("2026-10-25T00:30:00Z");
+        var to = from.plusSeconds(3600);
+        ranges.cover("root.device|temperature|value", from, to);
+        assertThat(jdbc.queryForObject("SELECT from_ts FROM historian_catchup_ranges", java.time.LocalDateTime.class))
+                .isEqualTo(java.time.LocalDateTime.ofInstant(from, java.time.ZoneOffset.UTC));
+        insert(jdbc, to, "GOOD");
+        assertThat(service.repairLocked(secondary, List.of()).copied()).isOne();
     }
 
     @Test

@@ -9,7 +9,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
@@ -26,10 +27,11 @@ public class HistorianReconciler {
     private final JdbcTemplate jdbc;
     private final VariableHistoryProperties properties;
     private long cursor;
+    private int walCursor;
 
     public HistorianReconciler(JdbcTemplate jdbc, VariableHistoryProperties properties, RelationalDialect dialect) {
         if (dialect.kind() != RelationalDbKind.POSTGRESQL || !properties.isDualWriteEnabled()
-                || !"jdbc".equals(properties.getStore())) {
+                || !"jdbc".equalsIgnoreCase(properties.getStore())) {
             throw new IllegalStateException("Historian reconciliation requires PostgreSQL JDBC dual-write");
         }
         this.jdbc = jdbc;
@@ -58,11 +60,14 @@ public class HistorianReconciler {
             copied = reconcileRange(writer, next, verified);
         }
         // Also drain local files after a peer has closed the range, or when indexing failed.
-        if (!wal.isEmpty() && !verified.contains(wal.getFirst())) {
-            var first = wal.getFirst();
+        if (!wal.isEmpty()) {
+            // Advance before I/O, even if a permanently failing group throws.
+            if (walCursor >= wal.size()) walCursor = 0;
+            var first = wal.get(walCursor++);
+            if (verified.contains(first)) return new Result(copied, verified);
             var group = wal.stream().filter(r -> r.objectPath().equals(first.objectPath())
                     && r.variableName().equals(first.variableName()) && r.fieldName().equals(first.fieldName())
-                    && r.sampledAt().equals(first.sampledAt())).limit(REPLAY_CHUNK).toList();
+                    && r.sampledAt().equals(first.sampledAt()) && !verified.contains(r)).limit(REPLAY_CHUNK).toList();
             try {
                 copied += copyMissing(writer, group, first.sampledAt(), first.sampledAt(), verified);
             } catch (RuntimeException failure) {
@@ -82,7 +87,7 @@ public class HistorianReconciler {
                     SELECT id, series_key, from_ts, to_ts FROM historian_catchup_ranges
                     WHERE id > ? ORDER BY id LIMIT 1
                     """, (rs, i) -> new Debt(rs.getLong(1), rs.getString(2),
-                    rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), cursor);
+                    rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC)), cursor);
             if (!rows.isEmpty()) return rows.getFirst();
             if (cursor == 0) break;
             cursor = 0;
@@ -127,10 +132,10 @@ public class HistorianReconciler {
         // cover() replaces a row with a new identity even when its bounds do not change.
         if (next == null) {
             jdbc.update("DELETE FROM historian_catchup_ranges WHERE id = ? AND from_ts = ? AND to_ts = ?",
-                    debt.id(), Timestamp.from(debt.from()), Timestamp.from(debt.to()));
+                    debt.id(), LocalDateTime.ofInstant(debt.from(), ZoneOffset.UTC), LocalDateTime.ofInstant(debt.to(), ZoneOffset.UTC));
         } else {
             jdbc.update("UPDATE historian_catchup_ranges SET from_ts = ? WHERE id = ? AND from_ts = ? AND to_ts = ?",
-                    Timestamp.from(next), debt.id(), Timestamp.from(debt.from()), Timestamp.from(debt.to()));
+                    LocalDateTime.ofInstant(next, ZoneOffset.UTC), debt.id(), LocalDateTime.ofInstant(debt.from(), ZoneOffset.UTC), LocalDateTime.ofInstant(debt.to(), ZoneOffset.UTC));
         }
         return copied;
     }
