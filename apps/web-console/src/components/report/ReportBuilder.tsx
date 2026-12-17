@@ -537,7 +537,9 @@ function ReportWorkspace({
         </Button>
       ) : (
         <>
-          <Button type="primary" onClick={executeSaved} disabled={!canRun} loading={runQuery.isFetching}>
+          <Button type="primary" onClick={executeSaved} disabled={!canRun} loading={runQuery.isFetching}
+            aria-label={runQuery.isFetching ? t("report:running") : t("report:run")}
+            aria-busy={runQuery.isFetching}>
             {runQuery.isFetching ? t("report:running") : t("report:run")}
           </Button>
           {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
