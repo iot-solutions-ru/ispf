@@ -435,12 +435,14 @@ export default function ObjectPropertiesEditor({
   }, [variablesQuery.data, path]);
 
   const latestReload = useRef<symbol | null>(null);
+  const discardAt = useRef<number | null>(null);
   const mountedPath = useRef<string | null>(null);
   useLayoutEffect(() => {
     mountedPath.current = path;
     return () => {
       mountedPath.current = null;
       latestReload.current = null;
+      discardAt.current = null;
     };
   }, [path]);
 
@@ -478,18 +480,27 @@ export default function ObjectPropertiesEditor({
   }), [path, drafts]);
 
   const reloadFromEditor = useCallback(async (discard = false) => {
-    if (mountedPath.current !== path) return;
+    if (mountedPath.current !== path) {
+      // A dialog can finish after navigation. Refresh active observers or invalidate cached details.
+      await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
+      return;
+    }
+    // A replacement request inherits the user's decision, but never discards later edits.
+    if (discard) discardAt.current = editVersion.current;
     const request = Symbol();
     latestReload.current = request;
-    const before = editVersion.current;
     const { data, isError } = await editorQuery.refetch();
-    if (isError || request !== latestReload.current) return;
+    if (request !== latestReload.current) return;
+    const discardConfirmed = discardAt.current === editVersion.current;
+    discardAt.current = null;
+    latestReload.current = null;
+    if (isError) return;
     const resolved = resolveInspectorEditor(path, data);
     if (!resolved) {
       return;
     }
-    refreshEditor(buildState(resolved), resolved.object.revision ?? 0, undefined, discard && before === editVersion.current);
-  }, [editorQuery, path, refreshEditor]);
+    refreshEditor(buildState(resolved), resolved.object.revision ?? 0, undefined, discardConfirmed);
+  }, [editorQuery, path, refreshEditor, queryClient]);
 
   const isDirty = useMemo(() => {
     if (!state || !baseline) return false;
@@ -587,6 +598,7 @@ export default function ObjectPropertiesEditor({
     onSuccess: async (submitted) => {
       if (!submitted) return;
       latestReload.current = null;
+      discardAt.current = null;
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
@@ -642,6 +654,7 @@ export default function ObjectPropertiesEditor({
   });
 
   const requestReload = () => {
+    if (saveMutation.isPending) return;
     if (!isDirty || window.confirm(t("shell:admin.discardDrafts"))) {
       saveMutation.reset();
       void reloadFromEditor(true);
@@ -918,6 +931,7 @@ export default function ObjectPropertiesEditor({
             )}
             <Button
               aria-label={t("common:action.refresh")}
+              disabled={saveMutation.isPending}
               onClick={requestReload}
             >
               {t("common:action.refresh")}
