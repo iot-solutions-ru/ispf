@@ -57,6 +57,15 @@ class RetrieveStockTest {
     }
 
     @Test
+    void drainsALongQueueOfBlockedDeliveriesInOneWake() {
+        var deliveries = new java.util.ArrayList<Map<String, Object>>();
+        deliveries.add(Map.of("t", 1, "tons", 1));
+        for (int i = 0; i < 2000; i++) deliveries.add(Map.of("t", 2, "tons", 0.0004));
+        var stats = run(true, List.of(Map.of("t", 3, "tons", 1)), deliveries, 1);
+        assertThat(stats.get("store.yard.tons")).isEqualTo(0.8);
+    }
+
+    @Test
     void nestedWakeCanSeeTheNextBlockedDelivery() {
         var stats = run(true, List.of(Map.of("t", 5, "tons", 12)),
                 List.of(Map.of("t", 1, "tons", 6), Map.of("t", 2, "tons", 6), Map.of("t", 3, "tons", 5)), 10, true);
