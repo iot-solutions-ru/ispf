@@ -72,6 +72,46 @@ class TabularSourceTest {
     }
 
     @Test
+    void namedSheetDoesNotInflateOtherSheetsOrSkippedEntries() throws Exception {
+        byte[] bulky = new byte[7 * 1024 * 1024];
+        Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        entries.put("[Content_Types].xml", "<Types></Types>".getBytes(StandardCharsets.UTF_8));
+        entries.put("xl/workbook.xml", """
+                <workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                  <sheets>
+                    <sheet name="Bulk" sheetId="1" r:id="rId1"/>
+                    <sheet name="Data" sheetId="2" r:id="rId2"/>
+                  </sheets>
+                </workbook>
+                """.getBytes(StandardCharsets.UTF_8));
+        entries.put("xl/_rels/workbook.xml.rels", """
+                <Relationships>
+                  <Relationship Id="rId1" Target="worksheets/sheet1.xml"/>
+                  <Relationship Id="rId2" Target="worksheets/sheet2.xml"/>
+                </Relationships>
+                """.getBytes(StandardCharsets.UTF_8));
+        entries.put("xl/sharedStrings.xml", """
+                <sst><si><t>id</t></si><si><t>A</t></si></sst>
+                """.getBytes(StandardCharsets.UTF_8));
+        entries.put("xl/worksheets/sheet1.xml", bulky);
+        entries.put("xl/worksheets/sheet2.xml", """
+                <worksheet><sheetData>
+                  <row r="1"><c r="A1" t="s"><v>0</v></c></row>
+                  <row r="2"><c r="A2" t="s"><v>1</v></c></row>
+                </sheetData></worksheet>
+                """.getBytes(StandardCharsets.UTF_8));
+        for (int i = 0; i < 8; i++) {
+            entries.put("xl/media/junk-" + i + ".bin", new byte[1024 * 1024]);
+        }
+        byte[] xlsx = zip(entries);
+        assertThat(xlsx.length).isLessThan(2_000_000);
+        TabularTable table = TabularSources.read("book.xlsx", xlsx, "Data", Map.of());
+        assertThat(table.columns()).containsExactly("id");
+        assertThat(table.rows()).hasSize(1);
+        assertThat(table.rows().getFirst().get("id")).isEqualTo("A");
+    }
+
+    @Test
     void missingSheetIsAnError() {
         assertThatThrownBy(() -> TabularSources.read("book.xlsx", workbook(), "Missing", Map.of()))
                 .isInstanceOf(java.io.IOException.class)

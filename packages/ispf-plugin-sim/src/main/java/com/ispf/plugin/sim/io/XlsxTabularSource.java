@@ -7,13 +7,16 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 /**
  * First-worksheet (or named sheet) reader for simple XLSX workbooks: shared strings, inline
@@ -38,7 +41,7 @@ public final class XlsxTabularSource implements TabularSource {
     @Override
     public TabularTable read(InputStream in, String sheet) throws IOException {
         byte[] bytes = in.readAllBytes();
-        Map<String, byte[]> files = unzip(bytes);
+        Map<String, byte[]> files = unzip(bytes, sheet);
         if (files.isEmpty()) {
             return TabularTable.empty("xlsx", "not a zip/xlsx workbook");
         }
@@ -139,50 +142,76 @@ public final class XlsxTabularSource implements TabularSource {
         return target;
     }
 
-    private static Map<String, byte[]> unzip(byte[] bytes) throws IOException {
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        int entries = 0;
-        int uncompressed = 0;
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                entries++;
-                if (entries > MAX_ZIP_ENTRIES) {
-                    throw new IOException("xlsx has too many entries");
-                }
-                String name = entry.getName().replace('\\', '/');
-                if (!entry.isDirectory() && neededZipEntry(name)) {
-                    int budget = MAX_UNCOMPRESSED_BYTES - uncompressed;
-                    byte[] body = readEntry(zip, budget);
-                    uncompressed += body.length;
-                    files.put(name, body);
-                } else {
-                    discardEntry(zip);
-                }
-                zip.closeEntry();
+    /**
+     * Opens only the workbook index, shared strings, and the one requested sheet.
+     * Other zip entries are never inflated, and the parts that are read share one uncompressed budget.
+     */
+    private static Map<String, byte[]> unzip(byte[] bytes, String sheet) throws IOException {
+        Path tmp = Files.createTempFile("ispf-xlsx-", ".zip");
+        try {
+            Files.write(tmp, bytes);
+            try (ZipFile zip = new ZipFile(tmp.toFile())) {
+                return readNeeded(zip, sheet);
             }
         } catch (java.util.zip.ZipException ex) {
             return Map.of();
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    private static Map<String, byte[]> readNeeded(ZipFile zip, String sheet) throws IOException {
+        Map<String, ZipEntry> index = new LinkedHashMap<>();
+        int entries = 0;
+        Enumeration<? extends ZipEntry> all = zip.entries();
+        while (all.hasMoreElements()) {
+            ZipEntry entry = all.nextElement();
+            entries++;
+            if (entries > MAX_ZIP_ENTRIES) {
+                throw new IOException("xlsx has too many entries");
+            }
+            String name = entry.getName().replace('\\', '/');
+            if (!entry.isDirectory() && !name.contains("..")) {
+                index.put(name, entry);
+            }
+        }
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        int used = 0;
+        used = copyEntry(zip, index, files, "xl/workbook.xml", used);
+        used = copyEntry(zip, index, files, "xl/_rels/workbook.xml.rels", used);
+        used = copyEntry(zip, index, files, "xl/sharedStrings.xml", used);
+        String sheetPath = resolveSheet(files, sheet);
+        if (neededZipEntry(sheetPath)) {
+            copyEntry(zip, index, files, sheetPath, used);
         }
         return files;
     }
 
-    private static boolean neededZipEntry(String name) {
-        return "xl/workbook.xml".equals(name)
-                || "xl/_rels/workbook.xml.rels".equals(name)
-                || "xl/sharedStrings.xml".equals(name)
-                || (name.startsWith("xl/worksheets/") && name.endsWith(".xml") && !name.contains(".."));
-    }
-
-    private static byte[] readEntry(ZipInputStream zip, int budget) throws IOException {
-        if (budget <= 0) {
+    private static int copyEntry(
+            ZipFile zip, Map<String, ZipEntry> index, Map<String, byte[]> files, String name, int used
+    ) throws IOException {
+        ZipEntry entry = index.get(name);
+        if (entry == null) {
+            return used;
+        }
+        int budget = MAX_UNCOMPRESSED_BYTES - used;
+        long declared = entry.getSize();
+        if (budget <= 0 || (declared >= 0 && declared > budget)) {
             throw new IOException("xlsx uncompressed size exceeds limit");
         }
+        try (InputStream in = zip.getInputStream(entry)) {
+            byte[] body = readLimited(in, budget);
+            files.put(name, body);
+            return used + body.length;
+        }
+    }
+
+    private static byte[] readLimited(InputStream in, int budget) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int total = 0;
         int n;
-        while ((n = zip.read(buf)) >= 0) {
+        while ((n = in.read(buf)) >= 0) {
             total += n;
             if (total > budget || total > MAX_UNCOMPRESSED_BYTES) {
                 throw new IOException("xlsx uncompressed size exceeds limit");
@@ -192,16 +221,11 @@ public final class XlsxTabularSource implements TabularSource {
         return out.toByteArray();
     }
 
-    private static void discardEntry(ZipInputStream zip) throws IOException {
-        byte[] buf = new byte[8192];
-        int total = 0;
-        int n;
-        while ((n = zip.read(buf)) >= 0) {
-            total += n;
-            if (total > MAX_UNCOMPRESSED_BYTES) {
-                throw new IOException("xlsx uncompressed size exceeds limit");
-            }
-        }
+    private static boolean neededZipEntry(String name) {
+        return "xl/workbook.xml".equals(name)
+                || "xl/_rels/workbook.xml.rels".equals(name)
+                || "xl/sharedStrings.xml".equals(name)
+                || (name.startsWith("xl/worksheets/") && name.endsWith(".xml") && !name.contains(".."));
     }
 
     private static List<String> readSharedStrings(byte[] xml) throws IOException {

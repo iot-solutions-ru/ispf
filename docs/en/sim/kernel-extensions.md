@@ -40,7 +40,7 @@ On a block with exactly two `next` candidates, `probabilityParam` names a run pa
 
 ## Tabular import
 
-`com.ispf.plugin.sim.io.TabularSource` reads CSV and a simple XLSX (shared strings, inline strings, numbers, optional sheet name). `TabularTable.rename` applies a caller-supplied header map. `POST /api/v1/sim/import/tabular` exposes the same parser. There is no built-in ERP driver.
+`com.ispf.plugin.sim.io.TabularSource` reads CSV and a simple XLSX (shared strings, inline strings, numbers, optional sheet name). The XLSX reader inflates only the workbook index, shared strings, and the requested sheet, and those parts share one 8 MB uncompressed budget. `TabularTable.rename` applies a caller-supplied header map. `POST /api/v1/sim/import/tabular` exposes the same parser. There is no built-in ERP driver.
 
 ## Run length
 
