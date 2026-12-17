@@ -6,6 +6,10 @@ import { useTranslation } from "react-i18next";
 import type { ReportRunResult } from "../../api/reports";
 import BffDataTable from "../operator/BffDataTable";
 
+function resultKey(row: Record<string, unknown>, field: string) {
+  return Object.hasOwn(row, field) ? field : field.toLowerCase();
+}
+
 export default function ReportResults({ result, draft = false, receivedAt, archived }: { archived?: boolean; result: ReportRunResult; draft?: boolean; receivedAt?: number }) {
   const { t } = useTranslation("report");
   const [failed, setFailed] = useState(false);
@@ -15,11 +19,11 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
   const columns = result.columns ?? [];
   const labels = Object.fromEntries(columns.map(col => [col.field, col.label || col.field]));
   const fields = columns.length ? columns.map(col => col.field) : Object.keys(result.rows[0] ?? {});
-  const missing = fields.filter(field => result.rows.length && !Object.hasOwn(result.rows[0], field));
+  const missing = fields.filter(field => result.rows.length && !Object.hasOwn(result.rows[0], resultKey(result.rows[0], field)));
   const needle = search.trim().toLowerCase();
   const rows = useMemo(() => {
     const data = result.columns?.length
-      ? result.rows.map(row => Object.fromEntries(result.columns.map(col => [col.field, row[col.field]])))
+      ? result.rows.map(row => Object.fromEntries(result.columns.map(col => [col.field, row[resultKey(row, col.field)]])))
       : result.rows;
     return needle ? data.filter(row => Object.values(row).some(value =>
       String(value ?? "").toLowerCase().includes(needle))) : data;

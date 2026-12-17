@@ -7,7 +7,7 @@ test("apply parameters explicitly, export and preview without saving", async ({ 
   const definition = {
     path: "root.platform.reports.shift", title: "Shift report", reportType: "",
     dataSourcePath: "root.platform.data-sources.demo", query: "SELECT name FROM stations WHERE status = ?",
-    columns: [{ field: "name", label: "Station" }], parameters: ["status"], defaultParameters: { status: "ok" },
+    columns: [{ field: "Name", label: "Station" }], parameters: ["status"], defaultParameters: { status: "ok" },
     maxRows: 1000, refreshIntervalMs: 60000, hasTemplate: false,
   };
   const result = { ...definition, rows: [{ name: "North" }, { name: "South" }], rowCount: 2, truncated: false };

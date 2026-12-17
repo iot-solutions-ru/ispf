@@ -61,6 +61,22 @@ class ReportSummaryTest {
     }
 
     @Test
+    void mixedCaseFieldsReadNormalizedKeysAndNumericGroupsUsePlainLabels() {
+        when(report.columns()).thenReturn(List.of(new ReportService.ReportColumn("Site", "Site"),
+                new ReportService.ReportColumn("POWER", "Power")));
+        when(report.layout()).thenReturn(json.writeValueAsString(Map.of("ispfSummaryV1",
+                new ReportSummary.Rule("Site", "POWER", "sum", 2, "Power", "Total"))));
+        List<Map<String, Object>> rows = List.of(Map.of("site", 2500, "power", 2),
+                Map.of("site", new BigDecimal("2500.00"), "power", 3));
+        var result = ReportSummary.present(json, report, rows, Map.of("rows", rows,
+                "columns", List.of(Map.of("field", "POWER", "label", "Power"))));
+        String html = new String(ReportTableExport.toHtmlTable(result), StandardCharsets.UTF_8);
+        assertTrue(html.contains("<td>2500</td><td>5.00</td>"));
+        assertTrue(html.contains("<td>2</td>"));
+        assertTrue(new String(ReportTableExport.toCsv(result), StandardCharsets.UTF_8).contains("2\n3"));
+    }
+
+    @Test
     void rejectsUnsupportedOrMissingFieldsAndPreservesLegacyLayouts() {
         assertThrows(IllegalArgumentException.class, () -> run("unknown", List.of()));
         assertThrows(IllegalArgumentException.class, () -> run("sum", List.of(Map.of("site", "A"))));

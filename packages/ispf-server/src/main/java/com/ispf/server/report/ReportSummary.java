@@ -42,12 +42,14 @@ final class ReportSummary {
         if (rule == null) return detail;
         var groups = new LinkedHashMap<Object, Aggregate>();
         var total = new Aggregate();
+        String groupKey = rule.group().toLowerCase(java.util.Locale.ROOT);
+        String measureKey = "count".equals(rule.operation()) ? "" : rule.field().toLowerCase(java.util.Locale.ROOT);
         for (var row : rows) {
-            BigDecimal number = "count".equals(rule.operation()) ? BigDecimal.ONE : numeric(row, rule.field());
+            BigDecimal number = "count".equals(rule.operation()) ? BigDecimal.ONE : numeric(row, measureKey);
             total.add(number, rule.operation());
             if (!rule.group().isEmpty()) {
-                if (!row.containsKey(rule.group())) throw new IllegalArgumentException("Missing group field: " + rule.group());
-                Object key = row.get(rule.group());
+                if (!row.containsKey(groupKey)) throw new IllegalArgumentException("Missing group field: " + rule.group());
+                Object key = row.get(groupKey);
                 if (key instanceof Number n) key = new BigDecimal(n.toString()).stripTrailingZeros();
                 groups.computeIfAbsent(key, ignored -> new Aggregate()).add(number, rule.operation());
             }
@@ -55,7 +57,8 @@ final class ReportSummary {
         String groupLabel = report.columns().stream().filter(c -> c.field().equals(rule.group()))
                 .map(ReportService.ReportColumn::label).findFirst().orElse("");
         List<Map<String, String>> lines = new ArrayList<>();
-        groups.forEach((key, group) -> lines.add(Map.of("group", key == null ? "—" : key.toString(),
+        groups.forEach((key, group) -> lines.add(Map.of("group", key == null ? "—" :
+                key instanceof BigDecimal decimal ? decimal.toPlainString() : key.toString(),
                 "value", group.format(rule))));
         var result = new LinkedHashMap<>(detail);
         result.put("summary", Map.of("groupLabel", groupLabel, "label", rule.label(), "rows", lines,
