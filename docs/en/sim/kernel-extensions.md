@@ -8,6 +8,8 @@ These behaviours are generic. Industry models opt in through `sim-model-v1` data
 
 A unit with a `shift` label is eligible only while the resource calendar's open window carries the same `shift`. An open window with no label does not admit a labeled unit. Unlabeled units stay eligible whenever the pool calendar is open.
 
+`seizeUnits` is the count taken from every listed pool. `seizeUnitsParam` names a run parameter used instead. `seizeUnitsByResource` overrides one pool with a number or `param.<name>`. A count of 0 skips that pool, so one block can take 3 cranes and 1 tractor. The passport keeps `name` and `factHours` when the entity has them. A pose recorded at seize includes `unitIds`, and animation frames copy that field.
+
 ## Event wakes
 
 Hold/Gate on a closed calendar schedules one wake at `nextOpenTick` instead of a check every minute. Weather Hold/Gate waits on the zone chain and wakes when a weather step enters the required state. Store waiters wake when Retrieve frees tons. A MoveTo/Transporter that finds a segment full waits on that segment and is released in `leave`, not on a fixed poll. Custom blocks that return `false` still recheck on a one-minute timer because the condition is arbitrary CEL.

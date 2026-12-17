@@ -402,6 +402,8 @@ final class DesBlockEngine {
     }
     copyAttr(entity, row, "unitIds");
     copyAttr(entity, row, "crewIds");
+    copyAttr(entity, row, "name");
+    copyAttr(entity, row, "factHours");
     copyAttr(entity, row, "batchMembers");
     copyAttr(entity, row, "batchSize");
     ctx.entityPassports.add(row);
@@ -708,6 +710,79 @@ final class DesBlockEngine {
     }
 }
 
+/**
+     * Units to take from one pool. {@code seizeUnits} applies to every resource.
+     * {@code seizeUnitsParam} names a run parameter. {@code seizeUnitsByResource} overrides one pool
+     * with a number or {@code param.<name>}. A count of 0 skips that pool.
+     */
+    static int seizeCount(CompiledSimModel.BlockDef block, String resource, ReplicationContext ctx) {
+        Object byRes = block.raw().get("seizeUnitsByResource");
+        if (byRes instanceof Map<?, ?> map && map.containsKey(resource)) {
+            return nonNegativeCount(map.get(resource), ctx, block.seizeUnits());
+        }
+        Object param = block.raw().get("seizeUnitsParam");
+        if (param instanceof String name && !name.isBlank()) {
+            String key = name.startsWith("param.") ? name.substring("param.".length()) : name;
+            Double value = ctx.params.get(key);
+            if (value != null) {
+                return Math.max(0, value.intValue());
+            }
+        }
+        return Math.max(1, block.seizeUnits());
+    }
+
+    static int nonNegativeCount(Object value, ReplicationContext ctx, int fallback) {
+        if (value instanceof Number n) {
+            return Math.max(0, n.intValue());
+        }
+        if (value instanceof String s) {
+            String text = s.trim();
+            if (text.startsWith("param.")) {
+                Double resolved = ctx.params.get(text.substring("param.".length()));
+                if (resolved != null) {
+                    return Math.max(0, resolved.intValue());
+                }
+            }
+            try {
+                return Math.max(0, (int) Double.parseDouble(text));
+            } catch (NumberFormatException ex) {
+                return Math.max(1, fallback);
+            }
+        }
+        return Math.max(1, fallback);
+    }
+
+    static String formatCounts(Map<String, Integer> counts) {
+        StringBuilder out = new StringBuilder();
+        for (var entry : counts.entrySet()) {
+            if (entry.getValue() == null || entry.getValue() <= 0) {
+                continue;
+            }
+            if (!out.isEmpty()) {
+                out.append(',');
+            }
+            out.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        return out.toString();
+    }
+
+    static int heldCount(Entity entity, String key, String resource, int fallback) {
+        Object raw = entity.get(key);
+        if (raw instanceof String s) {
+            for (String part : s.split(",")) {
+                int eq = part.indexOf('=');
+                if (eq > 0 && part.substring(0, eq).equals(resource)) {
+                    try {
+                        return Math.max(1, Integer.parseInt(part.substring(eq + 1).trim()));
+                    } catch (NumberFormatException ex) {
+                        return Math.max(1, fallback);
+                    }
+                }
+            }
+        }
+        return Math.max(1, fallback);
+    }
+
 /** Seize every listed resource (all-or-nothing). Enqueues on the first pool that cannot grant.
  *  Resources already held by the entity stay held and are kept on {@code seizedResources}. */
     boolean seizeAll(CompiledSimModel.BlockDef block, Entity entity, ReplicationContext ctx, long now) {
@@ -716,8 +791,20 @@ final class DesBlockEngine {
         stats.observeQueueWait(entity, ctx, now);
         return true;
     }
-    int units = Math.max(1, block.seizeUnits());
     int priority = resolveQueuePriority(block, entity, ctx, now);
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    if (entity.get("seizedUnitsByResource") instanceof String prev) {
+        for (String part : prev.split(",")) {
+            int eq = part.indexOf('=');
+            if (eq > 0) {
+                try {
+                    counts.put(part.substring(0, eq), Integer.parseInt(part.substring(eq + 1).trim()));
+                } catch (NumberFormatException ignored) {
+                    // skip a corrupt fragment; the pool count still comes from seizedUnits
+                }
+            }
+        }
+    }
     List<String> got = new ArrayList<>();
     if (entity.get("seizedResources") instanceof String held && !held.isBlank()) {
         for (String part : held.split(",")) {
@@ -735,46 +822,52 @@ final class DesBlockEngine {
         if (pool == null) {
             continue;
         }
+        int units = seizeCount(block, res, ctx);
+        if (units <= 0) {
+            continue;
+        }
         ShiftCalendar cal = resourceCalendar(ctx, res);
         if (cal != null && !cal.isOpen(now)) {
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
             return false;
         }
         if (!ctx.units.canAssign(res, units, now) || !pool.trySeizeImmediate(units)) {
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
             return false;
         }
         List<ResourceUnit> named = ctx.units.assign(res, entity.id(), units, now);
         if (ctx.units.hasUnits(res) && named.size() < units) {
             pool.release(units, now, false);
-            for (int gi = keep; gi < got.size(); gi++) {
-                String g = got.get(gi);
-                releaseNamed(g, entity, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
-            }
+            rollbackSeized(got, keep, counts, entity, ctx, now);
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
             return false;
         }
         rememberUnits(entity, named);
+        counts.put(res, units);
         got.add(res);
     }
     syncHeldIds(entity, ctx);
     stats.observeQueueWait(entity, ctx, now);
     entity.set("seizedResources", String.join(",", got));
     entity.set("seizedResource", got.isEmpty() ? null : got.getFirst());
-    entity.set("seizedUnits", units);
+    entity.set("seizedUnits", counts.isEmpty() ? Math.max(1, block.seizeUnits()) : counts.values().iterator().next());
+    entity.set("seizedUnitsByResource", formatCounts(counts));
+    traces.recordHeldPose(ctx, now, entity);
     return true;
 }
+
+    void rollbackSeized(
+            List<String> got, int keep, Map<String, Integer> counts, Entity entity, ReplicationContext ctx, long now
+    ) {
+        for (int gi = keep; gi < got.size(); gi++) {
+            String g = got.get(gi);
+            int n = counts.getOrDefault(g, 1);
+            releaseNamed(g, entity, n, true, now, ctx);
+            releasePool(ctx.pools.get(g), n, now, g, ctx);
+        }
+    }
 
 /**
  * Seize resources for a MoveTo/Transporter into {@code moveHeld*} without touching prior Seize holdings.
@@ -951,11 +1044,13 @@ final class DesBlockEngine {
     int units = entity.get("seizedUnits") instanceof Number n ? n.intValue() : 1;
     // Fast path: single resource id (common M/M/c / Service) — no split/ArrayList.
     if (multi instanceof String s && !s.isBlank() && s.indexOf(',') < 0) {
+        int n = heldCount(entity, "seizedUnitsByResource", s, units);
         entity.set("seizedResources", null);
         entity.set("seizedResource", null);
         entity.set("seizedUnits", 0);
-        releaseNamed(s, entity, units, false, now, ctx);
-        releasePool(ctx.pools.get(s), units, now, s, ctx);
+        entity.set("seizedUnitsByResource", null);
+        releaseNamed(s, entity, n, false, now, ctx);
+        releasePool(ctx.pools.get(s), n, now, s, ctx);
         return;
     }
     List<String> resources = new ArrayList<>();
@@ -971,12 +1066,18 @@ final class DesBlockEngine {
     if (resources.isEmpty()) {
         return;
     }
+    Map<String, Integer> counts = new LinkedHashMap<>();
+    for (String res : resources) {
+        counts.put(res, heldCount(entity, "seizedUnitsByResource", res, units));
+    }
     entity.set("seizedResources", null);
     entity.set("seizedResource", null);
     entity.set("seizedUnits", 0);
+    entity.set("seizedUnitsByResource", null);
     for (String res : resources) {
-        releaseNamed(res, entity, units, false, now, ctx);
-        releasePool(ctx.pools.get(res), units, now, res, ctx);
+        int n = counts.get(res);
+        releaseNamed(res, entity, n, false, now, ctx);
+        releasePool(ctx.pools.get(res), n, now, res, ctx);
     }
 }
 
@@ -1031,9 +1132,15 @@ final class DesBlockEngine {
 ) {
     List<String> need = wb.seizeResources() != null ? wb.seizeResources() : List.of(grantedResource);
     List<String> got = new ArrayList<>();
+    Map<String, Integer> counts = new LinkedHashMap<>();
     got.add(grantedResource);
+    counts.put(grantedResource, units);
     for (String res : need) {
         if (res.equals(grantedResource)) {
+            continue;
+        }
+        int needUnits = seizeCount(wb, res, ctx);
+        if (needUnits <= 0) {
             continue;
         }
         ResourcePool pool = ctx.pools.get(res);
@@ -1041,10 +1148,10 @@ final class DesBlockEngine {
             continue;
         }
         ShiftCalendar cal = resourceCalendar(ctx, res);
-        if ((cal != null && !cal.isOpen(now)) || !pool.trySeizeImmediate(units)) {
+        if ((cal != null && !cal.isOpen(now)) || !pool.trySeizeImmediate(needUnits)) {
             for (String g : got) {
                 if (!g.equals(grantedResource)) {
-                    releasePool(ctx.pools.get(g), units, now, g, ctx);
+                    releasePool(ctx.pools.get(g), counts.getOrDefault(g, needUnits), now, g, ctx);
                 }
             }
             ResourcePool granted = ctx.pools.get(grantedResource);
@@ -1056,7 +1163,7 @@ final class DesBlockEngine {
                     ? String.valueOf(waiter.get("waitingPool")) : null;
             long keepSeq = res.equals(prevPool) && waiter.get("waitingSeq") instanceof Number n
                     ? n.longValue() : -1L;
-            long seq = pool.enqueue(units, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), keepSeq);
+            long seq = pool.enqueue(needUnits, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), keepSeq);
             waiter.set("waitingSeq", seq);
             waiter.set("waitingPool", res);
             waiter.set("waitingBlock", wb.id());
@@ -1071,12 +1178,14 @@ final class DesBlockEngine {
             return;
         }
         got.add(res);
+        counts.put(res, needUnits);
     }
-    if (!assignSeized(waiter, got, units, ctx, now)) {
+    if (!assignSeized(waiter, counts, ctx, now)) {
         for (String g : got) {
             if (!g.equals(grantedResource)) {
-                releaseNamed(g, waiter, units, true, now, ctx);
-                releasePool(ctx.pools.get(g), units, now, g, ctx);
+                int n = counts.getOrDefault(g, 1);
+                releaseNamed(g, waiter, n, true, now, ctx);
+                releasePool(ctx.pools.get(g), n, now, g, ctx);
             }
         }
         // Other waiters first. This entity is not queued yet, so it cannot take the slot back.
@@ -1103,6 +1212,8 @@ final class DesBlockEngine {
     waiter.set("seizedResources", String.join(",", got));
     waiter.set("seizedResource", got.getFirst());
     waiter.set("seizedUnits", units);
+    waiter.set("seizedUnitsByResource", formatCounts(counts));
+    traces.recordHeldPose(ctx, now, waiter);
     if ("service".equals(kind) || "Service".equals(wb.type()) || "ResourceTask".equals(wb.type())) {
         long delay = delayTicks(wb, waiter, ctx, now);
         int prio = resolveQueuePriority(wb, waiter, ctx, now);
@@ -1760,23 +1871,29 @@ final class DesBlockEngine {
         entity.set(key, next);
     }
 
-    boolean assignSeized(Entity entity, List<String> pools, int units, ReplicationContext ctx, long now) {
-        for (String res : pools) {
-            if (!ctx.units.canAssign(res, units, now)) {
+    boolean assignSeized(Entity entity, Map<String, Integer> counts, ReplicationContext ctx, long now) {
+        for (var entry : counts.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
+            }
+            if (!ctx.units.canAssign(entry.getKey(), entry.getValue(), now)) {
                 return false;
             }
         }
         List<String> assigned = new ArrayList<>();
-        for (String res : pools) {
-            List<ResourceUnit> named = ctx.units.assign(res, entity.id(), units, now);
-            if (ctx.units.hasUnits(res) && named.size() < units) {
+        for (var entry : counts.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
+            }
+            List<ResourceUnit> named = ctx.units.assign(entry.getKey(), entity.id(), entry.getValue(), now);
+            if (ctx.units.hasUnits(entry.getKey()) && named.size() < entry.getValue()) {
                 for (String g : assigned) {
-                    releaseNamed(g, entity, units, true, now, ctx);
+                    releaseNamed(g, entity, counts.getOrDefault(g, 1), true, now, ctx);
                 }
                 return false;
             }
             rememberUnits(entity, named);
-            assigned.add(res);
+            assigned.add(entry.getKey());
         }
         syncHeldIds(entity, ctx);
         return true;
@@ -1791,7 +1908,7 @@ final class DesBlockEngine {
 
     static boolean isLiveHold(String key) {
         return switch (key) {
-            case "seizedResources", "seizedResource", "seizedUnits",
+            case "seizedResources", "seizedResource", "seizedUnits", "seizedUnitsByResource",
                     "moveHeldResources", "moveHeldUnits", "currentSegment",
                     "waitingPool", "waitingSeq", "waitingKind", "waitingBlock",
                     "waitingBlockIdx", "waitingSegment", "batchKey",

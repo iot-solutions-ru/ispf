@@ -55,3 +55,20 @@ export function resolveInitialAppMode(session: AuthSession | null): "admin" | "o
   // autoStartApp is for dedicated operator accounts — not for admin login.
   return "admin";
 }
+
+/** Same-origin ui-pack path. Rejects protocol-relative and backslash tricks. */
+export function safeAppsReturnUrl(value: string | null): string | null {
+  if (!value) {
+    return null;
+  }
+  let path = value.trim();
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  if (!path.startsWith("/apps/") || path.startsWith("//") || path.includes("\\") || path.includes("://")) {
+    return null;
+  }
+  return path;
+}

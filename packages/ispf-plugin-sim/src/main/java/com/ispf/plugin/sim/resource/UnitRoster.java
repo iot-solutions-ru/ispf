@@ -16,7 +16,9 @@ public final class UnitRoster {
     private final Map<String, ShiftCalendar> calendars;
     private final Map<String, String> poolCalendars;
     private final double ticksPerMinute;
+    private final List<Slot> busy = new ArrayList<>();
     private long baselineTick;
+    private long clock;
 
     public UnitRoster(
             Map<String, List<ResourceUnit>> catalogs,
@@ -58,6 +60,7 @@ public final class UnitRoster {
     }
 
     public void alignClock(long tick) {
+        clock = tick;
         baselineTick = tick;
         for (List<Slot> slots : byPool.values()) {
             for (Slot slot : slots) {
@@ -66,16 +69,17 @@ public final class UnitRoster {
         }
     }
 
+    /** Adds busy time only for units that are actually held. Idle catalog rows are not scanned. */
     public void advance(long now) {
-        for (List<Slot> slots : byPool.values()) {
-            for (Slot slot : slots) {
-                if (now > slot.lastTick) {
-                    if (slot.busy) {
-                        slot.busyTicks += now - slot.lastTick;
-                    }
-                    slot.lastTick = now;
-                }
-            }
+        if (now <= clock) {
+            return;
+        }
+        long delta = now - clock;
+        clock = now;
+        for (int i = 0; i < busy.size(); i++) {
+            Slot slot = busy.get(i);
+            slot.busyTicks += delta;
+            slot.lastTick = now;
         }
     }
 
@@ -105,6 +109,7 @@ public final class UnitRoster {
                 slot.busy = true;
                 slot.entityId = entityId;
                 slot.lastTick = now;
+                busy.add(slot);
                 taken.add(slot);
             }
         }
@@ -112,6 +117,7 @@ public final class UnitRoster {
             for (Slot slot : taken) {
                 slot.busy = false;
                 slot.entityId = -1;
+                busy.remove(slot);
             }
             return List.of();
         }
@@ -194,21 +200,21 @@ public final class UnitRoster {
 
     public void resetBusyBaseline(long now) {
         advance(now);
-        for (List<Slot> slots : byPool.values()) {
-            for (Slot slot : slots) {
-                slot.busyTicks = 0;
-                slot.lastTick = now;
-            }
+        for (int i = 0; i < busy.size(); i++) {
+            Slot slot = busy.get(i);
+            slot.busyTicks = 0;
+            slot.lastTick = now;
         }
         baselineTick = now;
     }
 
-    private static int freeIfHeld(Slot slot, int entityId) {
+    private int freeIfHeld(Slot slot, int entityId) {
         if (!slot.busy || slot.entityId != entityId) {
             return 0;
         }
         slot.busy = false;
         slot.entityId = -1;
+        busy.remove(slot);
         return 1;
     }
 

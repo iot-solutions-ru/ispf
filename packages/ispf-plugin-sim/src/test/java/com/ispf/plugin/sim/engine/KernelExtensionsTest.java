@@ -38,6 +38,41 @@ class KernelExtensionsTest {
     }
 
     @Test
+    void seizeCountCanDifferByResource() {
+        Map<String, Object> doc = base("seize-n", "30m");
+        doc.put("parameters", List.of(Map.of("name", "cranesOnShip", "default", 3)));
+        doc.put("resources", List.of(
+                Map.of("id", "cranes", "capacity", 4, "units", List.of(
+                        Map.of("id", "c1"), Map.of("id", "c2"), Map.of("id", "c3"), Map.of("id", "c4")
+                )),
+                Map.of("id", "tractors", "capacity", 2, "units", List.of(
+                        Map.of("id", "t1"), Map.of("id", "t2")
+                ))
+        ));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0), Map.of("t", 1)), "next", "take"),
+                Map.of("id", "take", "block", "Seize",
+                        "seize", List.of("cranes", "tractors"),
+                        "seizeUnitsByResource", Map.of("cranes", "param.cranesOnShip", "tractors", 1),
+                        "next", "hold"),
+                Map.of("id", "hold", "block", "Delay", "delay", 10, "next", "drop"),
+                Map.of("id", "drop", "block", "Release", "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        assertThat(results.kpi().get("departures")).isEqualTo(2.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> passports = (List<Map<String, Object>>) results.entityStats().get("entities");
+        double second = passports.stream()
+                .filter(row -> row.get("createdTick") instanceof Number n && n.longValue() == 1L)
+                .mapToDouble(row -> ((Number) row.get("sojournMin")).doubleValue())
+                .findFirst()
+                .orElseThrow();
+        assertThat(second).isGreaterThan(12.0);
+    }
+
+    @Test
     void namedUnitsAreAssignedAndReportMotorHours() {
         Map<String, Object> doc = base("named", "40m");
         doc.put("resources", List.of(Map.of(

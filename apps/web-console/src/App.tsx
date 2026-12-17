@@ -24,6 +24,7 @@ import {
 } from "./auth/oidc";
 import {
   resolveInitialAppMode,
+  safeAppsReturnUrl,
   shouldOpenOperatorShell,
 } from "./auth/routing";
 import { AuthLoadingCard, AuthLoginGate } from "./shell/AuthBootstrapViews";
@@ -201,6 +202,12 @@ function AppShell() {
       }
       setSession(valid);
       setAuthBootstrapping(false);
+      if (valid?.token) {
+        const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+        if (returnUrl) {
+          window.location.replace(returnUrl);
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -638,6 +645,11 @@ function AppShell() {
 
   const handleLoggedIn = (next: AuthSession) => {
     setSession(next);
+    const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+    if (returnUrl) {
+      window.location.replace(returnUrl);
+      return;
+    }
     queryClient.invalidateQueries();
     const params = new URLSearchParams(window.location.search);
     const urlApp = params.get("app");
