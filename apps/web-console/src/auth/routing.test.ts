@@ -4,6 +4,7 @@ import type { AuthSession } from "./session";
 import {
   resolveInitialAppMode,
   resolveOperatorAppId,
+  safeAppsReturnUrl,
   shouldOpenOperatorShell,
 } from "./routing";
 
@@ -60,6 +61,23 @@ describe("shouldOpenOperatorShell", () => {
   it("opens operator shell for operator-only users", () => {
     withSearch("/");
     expect(shouldOpenOperatorShell(operatorSession, "operator")).toBe(true);
+  });
+});
+
+describe("safeAppsReturnUrl", () => {
+  it("keeps a ui-pack path and drops anything else", () => {
+    expect(safeAppsReturnUrl("/apps/nmtp-des/")).toBe("/apps/nmtp-des/");
+    expect(safeAppsReturnUrl("/apps/nmtp-des/?tab=kpi")).toBe("/apps/nmtp-des/?tab=kpi");
+    expect(safeAppsReturnUrl("/apps/nmtp-des/?q=100%")).toBe("/apps/nmtp-des/?q=100%");
+    expect(safeAppsReturnUrl("/apps/nmtp-des/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\t/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\n/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/nmtp-des/\r/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/%09/../admin")).toBeNull();
+    expect(safeAppsReturnUrl("/apps/%2e%2e/admin")).toBeNull();
+    expect(safeAppsReturnUrl("//evil.example/apps/nmtp-des/")).toBeNull();
+    expect(safeAppsReturnUrl("https://evil.example/apps/nmtp-des/")).toBeNull();
+    expect(safeAppsReturnUrl("/admin")).toBeNull();
   });
 });
 

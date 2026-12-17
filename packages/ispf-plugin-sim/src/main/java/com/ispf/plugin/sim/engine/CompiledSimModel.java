@@ -3,9 +3,11 @@ package com.ispf.plugin.sim.engine;
 import com.ispf.expression.ExpressionEngine;
 import com.ispf.plugin.sim.abm.Statechart;
 import com.ispf.plugin.sim.distribution.Distribution;
-import com.ispf.plugin.sim.distribution.WeatherMarkov;
+import com.ispf.plugin.sim.distribution.WeatherField;
 import com.ispf.plugin.sim.network.SimNetwork;
+import com.ispf.plugin.sim.resource.ResourceUnit;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
+import com.ispf.plugin.sim.resource.ShiftCalendars;
 import com.ispf.plugin.sim.sd.CompiledSystemDynamics;
 import com.ispf.plugin.sim.sd.SdModel;
 
@@ -36,7 +38,11 @@ public final class CompiledSimModel {
     private final Map<String, String> storeCapacityParams;
     /** resourceId -> calendar id (shift gating for seize). */
     private final Map<String, String> resourceCalendars;
+    /** Named units per pool. Empty when the pool is anonymous capacity. */
+    private final Map<String, List<ResourceUnit>> resourceUnits;
     private final Map<String, ShiftCalendar> calendars;
+    /** Raw calendar objects so a run can rebuild windows from scenario parameters. */
+    private final Map<String, Map<String, Object>> calendarSpecs;
     private final Map<String, SimNetwork> networks;
     private final Map<String, Double> defaultParams;
     /** agentType -> default attribute values applied at Source create. */
@@ -47,9 +53,11 @@ public final class CompiledSimModel {
     private final Map<String, Statechart> statecharts;
     /** Initial store levels compiled from init.map (storeId -> tons). */
     private final Map<String, Double> initStoreTons;
+    /** storeId -> parameter name overriding the initial level at run time. */
+    private final Map<String, String> initStoreParams;
     private final Map<String, Object> outputs;
-    /** Fresh weather chain per replication (null if model has no weather). */
-    private final Supplier<WeatherMarkov> weatherFactory;
+    /** Fresh weather field per replication (null if model has no weather). */
+    private final Supplier<WeatherField> weatherFactory;
     private final ExpressionEngine expressionEngine;
     /** Optional system-dynamics blueprint ({@code systemDynamics} in sim-model-v1). */
     private final CompiledSystemDynamics systemDynamics;
@@ -67,7 +75,9 @@ public final class CompiledSimModel {
             Map<String, String> resourceCapacityParams,
             Map<String, String> storeCapacityParams,
             Map<String, String> resourceCalendars,
+            Map<String, List<ResourceUnit>> resourceUnits,
             Map<String, ShiftCalendar> calendars,
+            Map<String, Map<String, Object>> calendarSpecs,
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
             Map<String, Map<String, Object>> agentDefaults,
@@ -75,14 +85,14 @@ public final class CompiledSimModel {
             Map<String, Statechart> statecharts,
             Map<String, Double> initStoreTons,
             Map<String, Object> outputs,
-            Supplier<WeatherMarkov> weatherFactory,
+            Supplier<WeatherField> weatherFactory,
             ExpressionEngine expressionEngine
     ) {
         this(
                 id, version, modelSha256, horizonTicks, warmupTicks, ticksPerMinute, blocks,
                 distributions, resourceCapacities, resourceCapacityParams, storeCapacityParams,
-                resourceCalendars, calendars, networks, defaultParams, agentDefaults,
-                agentStatecharts, statecharts, initStoreTons, outputs, weatherFactory,
+                resourceCalendars, resourceUnits, calendars, calendarSpecs, networks, defaultParams, agentDefaults,
+                agentStatecharts, statecharts, initStoreTons, Map.of(), outputs, weatherFactory,
                 expressionEngine, null
         );
     }
@@ -100,15 +110,18 @@ public final class CompiledSimModel {
             Map<String, String> resourceCapacityParams,
             Map<String, String> storeCapacityParams,
             Map<String, String> resourceCalendars,
+            Map<String, List<ResourceUnit>> resourceUnits,
             Map<String, ShiftCalendar> calendars,
+            Map<String, Map<String, Object>> calendarSpecs,
             Map<String, SimNetwork> networks,
             Map<String, Double> defaultParams,
             Map<String, Map<String, Object>> agentDefaults,
             Map<String, String> agentStatecharts,
             Map<String, Statechart> statecharts,
             Map<String, Double> initStoreTons,
+            Map<String, String> initStoreParams,
             Map<String, Object> outputs,
-            Supplier<WeatherMarkov> weatherFactory,
+            Supplier<WeatherField> weatherFactory,
             ExpressionEngine expressionEngine,
             CompiledSystemDynamics systemDynamics
     ) {
@@ -129,17 +142,50 @@ public final class CompiledSimModel {
         this.resourceCapacityParams = resourceCapacityParams == null ? Map.of() : Map.copyOf(resourceCapacityParams);
         this.storeCapacityParams = storeCapacityParams == null ? Map.of() : Map.copyOf(storeCapacityParams);
         this.resourceCalendars = resourceCalendars == null ? Map.of() : Map.copyOf(resourceCalendars);
+        this.resourceUnits = copyUnits(resourceUnits);
         this.calendars = Map.copyOf(calendars);
+        this.calendarSpecs = copySpecs(calendarSpecs);
         this.networks = Map.copyOf(networks);
         this.defaultParams = Map.copyOf(defaultParams);
         this.agentDefaults = agentDefaults == null ? Map.of() : copyAgentDefaults(agentDefaults);
         this.agentStatecharts = agentStatecharts == null ? Map.of() : Map.copyOf(agentStatecharts);
         this.statecharts = statecharts == null ? Map.of() : Map.copyOf(statecharts);
         this.initStoreTons = initStoreTons == null ? Map.of() : Map.copyOf(initStoreTons);
+        this.initStoreParams = initStoreParams == null ? Map.of() : Map.copyOf(initStoreParams);
         this.outputs = outputs == null ? Map.of() : Map.copyOf(outputs);
         this.weatherFactory = weatherFactory;
         this.expressionEngine = expressionEngine != null ? expressionEngine : new ExpressionEngine();
         this.systemDynamics = systemDynamics;
+    }
+
+    private static Map<String, List<ResourceUnit>> copyUnits(Map<String, List<ResourceUnit>> src) {
+        if (src == null || src.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<ResourceUnit>> out = new LinkedHashMap<>();
+        for (var e : src.entrySet()) {
+            out.put(e.getKey(), List.copyOf(e.getValue()));
+        }
+        return Map.copyOf(out);
+    }
+
+    private static Map<String, Map<String, Object>> copySpecs(Map<String, Map<String, Object>> src) {
+        if (src == null || src.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (var e : src.entrySet()) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            if (e.getValue() != null) {
+                for (var kv : e.getValue().entrySet()) {
+                    if (kv.getKey() != null && kv.getValue() != null) {
+                        copy.put(kv.getKey(), kv.getValue());
+                    }
+                }
+            }
+            out.put(e.getKey(), Map.copyOf(copy));
+        }
+        return Map.copyOf(out);
     }
 
     private static Map<String, Map<String, Object>> copyAgentDefaults(Map<String, Map<String, Object>> src) {
@@ -202,6 +248,47 @@ public final class CompiledSimModel {
         return resourceCalendars;
     }
 
+    public Map<String, List<ResourceUnit>> resourceUnits() {
+        return resourceUnits;
+    }
+
+    /**
+     * Calendars for one run. When the document uses {@code repeat} or {@code startParam},
+     * windows are rebuilt from {@code params}; otherwise the compiled calendars are returned.
+     */
+    public Map<String, ShiftCalendar> calendarsFor(Map<String, Double> params) {
+        if (calendarSpecs.isEmpty()) {
+            return calendars;
+        }
+        boolean parametric = false;
+        for (Map<String, Object> spec : calendarSpecs.values()) {
+            if (spec.containsKey("repeat") || windowsUseParams(spec.get("windows"))) {
+                parametric = true;
+                break;
+            }
+        }
+        if (!parametric) {
+            return calendars;
+        }
+        Map<String, Double> merged = new LinkedHashMap<>(defaultParams);
+        if (params != null) {
+            merged.putAll(params);
+        }
+        return ShiftCalendars.buildAll(calendarSpecs, merged, ticksPerMinute);
+    }
+
+    private static boolean windowsUseParams(Object windows) {
+        if (!(windows instanceof List<?> list)) {
+            return false;
+        }
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> map && (map.containsKey("startParam") || map.containsKey("endParam"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Map<String, ShiftCalendar> calendars() {
         return calendars;
     }
@@ -230,11 +317,15 @@ public final class CompiledSimModel {
         return initStoreTons;
     }
 
+    public Map<String, String> initStoreParams() {
+        return initStoreParams;
+    }
+
     public Map<String, Object> outputs() {
         return outputs;
     }
 
-    public WeatherMarkov newWeather() {
+    public WeatherField newWeather() {
         return weatherFactory != null ? weatherFactory.get() : null;
     }
 
@@ -289,7 +380,23 @@ public final class CompiledSimModel {
             RunControl runControl,
             Double horizonMinutes
     ) {
-        return new Replication(this).run(seed, params, initState, cancel, runControl, horizonMinutes);
+        return run(seed, params, initState, cancel, runControl, horizonMinutes, null);
+    }
+
+    /**
+     * @param timeOriginMinutes when non-null and positive, model time starts at this offset so
+     *                           calendars stay aligned across rolling-horizon windows
+     */
+    public SimResults run(
+            long seed,
+            Map<String, Double> params,
+            Map<String, Object> initState,
+            AtomicBoolean cancel,
+            RunControl runControl,
+            Double horizonMinutes,
+            Double timeOriginMinutes
+    ) {
+        return new Replication(this).run(seed, params, initState, cancel, runControl, horizonMinutes, timeOriginMinutes);
     }
 
     /** One flow block. */
@@ -317,6 +424,9 @@ public final class CompiledSimModel {
             String signalName,
             int splitCount,
             int batchSize,
+            double batchTimeoutMinutes,
+            String weatherZone,
+            boolean batchPerUnit,
             Map<String, Object> raw
     ) {
         public String seizeResource() {

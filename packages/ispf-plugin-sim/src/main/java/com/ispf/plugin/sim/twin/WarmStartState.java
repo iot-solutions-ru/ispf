@@ -3,11 +3,13 @@ package com.ispf.plugin.sim.twin;
 import com.ispf.plugin.sim.engine.SimResults;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * End-of-window state exported for the next rolling-horizon window:
- * store levels → {@code initState}, resource capacities → {@code {id}Count} params.
+ * store levels → {@code initState}, resource capacities → {@code {id}Count} params,
+ * in-process entities → {@code initState.inProcess}.
  */
 public final class WarmStartState {
 
@@ -54,6 +56,10 @@ public final class WarmStartState {
         Map<String, String> named = resourceCapacityParams == null ? Map.of() : resourceCapacityParams;
         if (results == null || results.entityStats() == null) {
             return new WarmStartState(init, params);
+        }
+        Object carried = results.entityStats().get("inProcess");
+        if (carried instanceof List<?> list && !list.isEmpty()) {
+            init.put("inProcess", list);
         }
         for (var e : results.entityStats().entrySet()) {
             String key = e.getKey();

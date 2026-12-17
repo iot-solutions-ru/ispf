@@ -9,10 +9,12 @@ import com.ispf.plugin.sim.abm.SimMessage;
 import com.ispf.plugin.sim.abm.Statechart;
 import com.ispf.plugin.sim.abm.StatechartRuntime;
 import com.ispf.plugin.sim.distribution.Distribution;
-import com.ispf.plugin.sim.distribution.WeatherMarkov;
+import com.ispf.plugin.sim.distribution.WeatherField;
 import com.ispf.plugin.sim.network.SimNetwork;
 import com.ispf.plugin.sim.resource.ResourcePool;
+import com.ispf.plugin.sim.resource.ResourceUnit;
 import com.ispf.plugin.sim.resource.ShiftCalendar;
+import com.ispf.plugin.sim.resource.UnitRoster;
 import com.ispf.plugin.sim.rng.SimRandom;
 import com.ispf.plugin.sim.sd.CompiledSystemDynamics;
 import com.ispf.plugin.sim.sd.HybridSdBridge;
@@ -26,6 +28,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,7 +51,15 @@ final class ReplicationContext {
     final List<Map<String, Object>> entityPassports;
     final Map<String, Set<Integer>> waitersBySignal;
     final Map<String, Deque<Integer>> combineQueues;
-    final WeatherMarkov weather;
+    final WeatherField weather;
+    /** Run-scoped calendars (parametric rebuild). Falls back to the compiled map when empty. */
+    Map<String, ShiftCalendar> calendars = Map.of();
+    UnitRoster units = UnitRoster.empty();
+    final Set<Integer> weatherWaiters = new LinkedHashSet<>();
+    final Map<String, Deque<Integer>> storeWaiters = new HashMap<>();
+    final Map<String, Deque<Integer>> segmentWaiters = new HashMap<>();
+    final Map<String, Long> batchEpoch = new HashMap<>();
+    long timeOrigin;
     final Map<String, Double> params;
     final boolean traceZones;
     final boolean tracePoses;
@@ -77,7 +88,7 @@ final class ReplicationContext {
             List<Map<String, Object>> entityPassports,
             Map<String, Set<Integer>> waitersBySignal,
             Map<String, Deque<Integer>> combineQueues,
-            WeatherMarkov weather,
+            WeatherField weather,
             Map<String, Double> params,
             boolean traceZones,
             boolean tracePoses,

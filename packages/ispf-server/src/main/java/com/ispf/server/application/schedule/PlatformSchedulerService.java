@@ -182,7 +182,14 @@ public class PlatformSchedulerService {
     }
 
     void tickSchedules() {
-        tickTreeSchedules();
+        try {
+            tickTreeSchedules();
+        } catch (RuntimeException ex) {
+            // One bad tree pass must not skip legacy rows. The stack stays at debug: a warn
+            // with a stack on every poll flooded the server log.
+            log.warn("Platform tree schedule pass failed: {}", exceptionText(ex));
+            log.debug("Platform tree schedule pass failed", ex);
+        }
         tickLegacySchedules();
     }
 
@@ -205,7 +212,18 @@ public class PlatformSchedulerService {
                     scheduleObjectService.recordTick(schedule.path(), now, null);
                 } catch (Exception ex) {
                     log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
-                    scheduleObjectService.recordError(schedule.path(), ex.getMessage());
+                    try {
+                        scheduleObjectService.recordError(schedule.path(), ex.getMessage());
+                    } catch (RuntimeException recordFailure) {
+                        // A catalog copy has no lastError variable. Recording that must not
+                        // escape the poll and skip every later schedule, including legacy rows.
+                        log.warn(
+                                "Platform tree schedule {} could not store lastError: {}",
+                                schedule.path(),
+                                exceptionText(recordFailure)
+                        );
+                        log.debug("Platform tree schedule {} could not store lastError", schedule.path(), recordFailure);
+                    }
                 }
             });
         }
@@ -394,6 +412,15 @@ public class PlatformSchedulerService {
             }
         }
         driverRuntimeService.writePoint(objectPath, pointId, DataRecord.single(schemaBuilder.build(), row));
+    }
+
+    static String exceptionText(Throwable failure) {
+        String type = failure.getClass().getSimpleName();
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) {
+            return type;
+        }
+        return type + ": " + message;
     }
 
     private static Instant toInstant(Object value) {

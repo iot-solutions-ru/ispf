@@ -1,7 +1,9 @@
+import AdminTable from "../ui/AdminTable";
+import AdminSection from "../ui/AdminSection";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, Select, Space, Table, Typography } from "antd";
+import { Alert, Button, Form, Input, Select, Space, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import {
   fetchPlatformAppSchedules,
@@ -104,24 +106,28 @@ export default function PlatformSchedulesPanel() {
       title: t("appSchedules.column.id"),
       dataIndex: "scheduleId",
       key: "scheduleId",
+      sorter: (a, b) => a.scheduleId.localeCompare(b.scheduleId, undefined, { numeric: true }),
       render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
     {
       title: t("appSchedules.column.app"),
       dataIndex: "appId",
       key: "appId",
+      sorter: (a, b) => a.appId.localeCompare(b.appId, undefined, { numeric: true }),
       render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
     {
       title: t("appSchedules.column.interval"),
       dataIndex: "intervalMs",
       key: "intervalMs",
+      sorter: (a, b) => a.intervalMs - b.intervalMs,
       render: (value: number) => `${value.toLocaleString()} ms`,
     },
     {
       title: t("appSchedules.column.enabled"),
       dataIndex: "enabled",
       key: "enabled",
+      sorter: (a, b) => Number(a.enabled) - Number(b.enabled),
       render: (value: boolean) => value ? t("appSchedules.yes") : t("appSchedules.no"),
     },
     {
@@ -142,11 +148,12 @@ export default function PlatformSchedulesPanel() {
   ];
 
   return (
-    <section className="system-panel platform-schedules-panel">
-      <header>
-        <Typography.Title level={3}>{t("appSchedules.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">{t("appSchedules.subtitle")}</Typography.Paragraph>
-      </header>
+    <AdminSection
+      className="platform-schedules-panel"
+      title={t("appSchedules.title")}
+      description={t("appSchedules.subtitle")}
+      actions={<Button loading={schedulesQuery.isFetching} onClick={() => schedulesQuery.refetch()}>{t("common:action.refresh")}</Button>}
+    >
 
       {schedulesQuery.isLoading && <Typography.Text type="secondary">{t("appSchedules.loading")}</Typography.Text>}
       {schedulesQuery.error && (
@@ -155,13 +162,14 @@ export default function PlatformSchedulesPanel() {
 
       {schedulesQuery.data && (
         <div className="panel-card">
-          <Table
-            size="small"
-            pagination={false}
+          <AdminTable<PlatformAppSchedule>
+            preferenceKey="schedules"
+            label={t("appSchedules.title")}
             rowKey="scheduleId"
             columns={columns}
-            dataSource={schedulesQuery.data}
-            locale={{ emptyText: t("appSchedules.empty") }}
+            rows={schedulesQuery.data}
+            empty={t("appSchedules.empty")}
+            searchText={row => [row.scheduleId, row.appId, row.actionType, row.intervalMs, `${row.intervalMs.toLocaleString()} ms`].join(" ")}
           />
         </div>
       )}
@@ -248,6 +256,6 @@ export default function PlatformSchedulesPanel() {
           <Alert type="success" showIcon title={t("appSchedules.saved")} />
         )}
       </div>
-    </section>
+    </AdminSection>
   );
 }

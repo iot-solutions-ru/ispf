@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ObjectSummary, TreeNode } from "../../types";
 import ObjectTree from "./ObjectTree";
@@ -23,6 +23,18 @@ describe("ObjectTree lazy expand", () => {
   afterEach(() => {
     cleanup();
     sessionStorage.clear();
+  });
+
+  it("keeps the visual group row key when double-clicking a dashboard", () => {
+    const member: ObjectSummary = {
+      ...platformNode, path: "root.dashboards.board", type: "DASHBOARD", displayName: "Board",
+      groupRef: true, groupContextPath: "root.group",
+    };
+    const open = vi.fn();
+    const view = render(<ObjectTree nodes={[{ object: member, children: [] }]} objects={[member]}
+      selectedPath={null} selectedKeys={new Set()} onRowSelect={vi.fn()} onOpenEditor={open} />);
+    fireEvent.doubleClick(view.getByText("Board"));
+    expect(open).toHaveBeenCalledWith(member.path, "root.group::root.dashboards.board");
   });
 
   it("loads children for paths restored from session storage", async () => {

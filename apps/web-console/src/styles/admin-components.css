@@ -1,0 +1,246 @@
+.admin-shell {
+  --admin-gap: 16px;
+  --admin-gap-small: 8px;
+  --admin-heading: 650 20px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+.admin-shell .admin-section {
+  gap: var(--admin-gap);
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.admin-section-heading,
+.admin-table-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--admin-gap-small);
+}
+
+.admin-section-heading {
+  justify-content: space-between;
+}
+
+.admin-section-heading > div {
+  flex: 1 1 320px;
+}
+
+.admin-section-heading h2 {
+  margin: 0;
+  font: var(--admin-heading);
+  color: var(--text);
+}
+
+.admin-section-heading p {
+  margin: 4px 0 0;
+  max-width: 85ch;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.admin-table {
+  min-width: 0;
+}
+
+.admin-table-tools {
+  margin-bottom: var(--admin-gap);
+}
+
+.admin-table-tools .ant-input-affix-wrapper {
+  flex: 1 1 170px;
+  max-width: 420px;
+}
+
+.admin-table-count {
+  margin-inline-end: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.admin-column-picker {
+  display: grid;
+  gap: 10px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.admin-table .ant-btn-link {
+  display: inline;
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.admin-table .ant-table-row.selected > .ant-table-cell {
+  background: var(--admin-active);
+}
+
+.admin-section .panel-card > .ant-typography:first-child {
+  margin-top: 0;
+}
+
+.admin-section .platform-change-sets-layout {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+
+@container (max-width: 1060px) {
+  .admin-section .platform-change-sets-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 640px) {
+  .admin-table-tools .ant-input-affix-wrapper {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .admin-table .data-table {
+    min-width: 0;
+  }
+
+  .admin-table .ant-table-content:has(tbody .ant-table-row) :is(table, thead, tbody, tr, td) {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-table .ant-table-content:has(tbody .ant-table-row) thead tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .admin-table .ant-table-content:has(tbody .ant-table-row) th:not([aria-sort], .ant-table-column-has-sorters) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    padding: 0;
+  }
+
+  .admin-table .ant-table-row {
+    margin-top: var(--admin-gap-small);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .admin-table .ant-table-row .admin-cell {
+    border: 0;
+    padding: 6px 10px;
+  }
+
+  .admin-table .admin-cell[data-label]:not([data-label=""]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  .admin-table .admin-cell[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+}
+
+.admin-shell .admin-table .ant-btn-link {
+  color: var(--admin-ink);
+}
+
+.admin-section .ant-btn-primary.ant-btn-dangerous:not(:disabled),
+.admin-section .ant-btn-color-danger.ant-btn-variant-solid:not(:disabled) {
+  background-color: #b42328;
+  color: #fff;
+}
+
+.tree-drafts,
+.tree-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  gap: var(--admin-gap-small);
+  font-size: 13px;
+  background: var(--admin-active);
+  color: var(--admin-ink);
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-drafts select {
+  max-width: 62%;
+  min-height: 32px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding-inline: 8px;
+}
+
+.tree-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.admin-shell .sidebar-head input[type="search"] {
+  min-height: 36px;
+  font-size: 14px;
+  background: var(--surface);
+}
+
+.admin-shell .properties-editor .inspector-title-row h2 {
+  font: var(--admin-heading);
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .properties-editor .form-section {
+  background: var(--surface);
+  padding: var(--admin-gap);
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .properties-editor .form-section-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.admin-shell .properties-editor .dirty-pill {
+  color: var(--admin-ink);
+  background: var(--admin-active);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.admin-shell .properties-editor .toolbar-actions {
+  flex-wrap: wrap;
+  flex: 0 1 auto;
+  gap: var(--admin-gap-small);
+}
+
+@media (max-width: 700px) {
+  .admin-shell .properties-editor .form-section {
+    padding: 10px;
+  }
+
+  .admin-shell .properties-editor .antd-control-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tree-context-menu {
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+
+.tree-context-menu .tree-context-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--bg-hover);
+}

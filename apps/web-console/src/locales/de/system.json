@@ -1,4 +1,13 @@
 {
+  "table.search": "Liste durchsuchen",
+  "table.columns": "Spalten",
+  "table.reset": "Alle Spalten anzeigen",
+  "table.clear": "Suche löschen",
+  "table.count": "{{shown}} von {{total}}",
+  "changeSets.draft": "Entwurf",
+  "changeSets.applied": "Angewendet",
+  "changeSets.confirm": "„{{title}}“ anwenden?",
+  "changeSets.confirmForce": "„{{title}}“ trotz Versionskonflikten ({{count}}) anwenden?",
   "appSchedules.invalidInterval": "Ganze Zahl ab 1 ms eingeben.",
   "backup.invalidJson": "Ungültiges JSON. Datei prüfen und erneut auswählen.",
   "backup.previewFailed": "Vorschau fehlgeschlagen. Sicherung und Verbindung prüfen.",
