@@ -48,4 +48,11 @@ class TraceLimitTest {
         assertThatThrownBy(() -> simulate(Map.of("zoneTraceLimit", 1.2), 1))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void captureCanExceedLegacyBuffer() {
+        assertThat(ReplicationTraceSupport.capacity(null)).isEqualTo(50_000);
+        assertThat(ReplicationTraceSupport.capacity(100_000)).isEqualTo(100_000);
+        assertThat(ReplicationTraceSupport.capacity(200_000)).isEqualTo(150_000);
+    }
 }

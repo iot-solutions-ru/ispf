@@ -36,9 +36,18 @@ import java.util.random.RandomGenerator;
 final class ReplicationTraceSupport {
 
     private final CompiledSimModel model;
+    private final int zoneCapacity;
+    private final int poseCapacity;
 
     ReplicationTraceSupport(CompiledSimModel model) {
         this.model = model;
+        zoneCapacity = capacity(model.outputs().get("zoneTraceLimit"));
+        poseCapacity = capacity(model.outputs().get("poseTraceLimit"));
+    }
+
+    // Keep one overflow row so truncation is observable even at the capture limit.
+    static int capacity(Object request) {
+        return request instanceof Number n ? Math.clamp(n.intValue(), 50_000, 150_000) : 50_000;
     }
 
     static String zoneOf(CompiledSimModel.BlockDef block) {
@@ -47,7 +56,7 @@ final class ReplicationTraceSupport {
 
     void recordZone(List<Map<String, Object>> trace, long now, Entity entity, String zone, String action) {
     // Caller must pass ctx.zoneTrace only when tracing is enabled; defensive size cap remains.
-    if (trace.size() > 50_000) {
+    if (trace.size() > zoneCapacity) {
         return;
     }
     Map<String, Object> row = new HashMap<>(8);
@@ -72,7 +81,7 @@ final class ReplicationTraceSupport {
     if (!ctx.tracePoses || net == null || nodeId == null || nodeId.isBlank()) {
         return;
     }
-    if (ctx.poseTrace.size() > 50_000) {
+    if (ctx.poseTrace.size() > poseCapacity) {
         return;
     }
     SimNetwork.Node node = net.node(nodeId);
@@ -102,7 +111,7 @@ final class ReplicationTraceSupport {
 
     /** Pose at the entity's last coordinates, including named units held at that moment. */
     void recordHeldPose(ReplicationContext ctx, long now, Entity entity) {
-        if (!ctx.tracePoses || ctx.poseTrace.size() > 50_000) {
+        if (!ctx.tracePoses || ctx.poseTrace.size() > poseCapacity) {
             return;
         }
         if (!(entity.get("pose.x") instanceof Number x) || !(entity.get("pose.y") instanceof Number y)) {
