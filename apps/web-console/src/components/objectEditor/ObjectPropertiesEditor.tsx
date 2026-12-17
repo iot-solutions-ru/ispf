@@ -613,8 +613,17 @@ export default function ObjectPropertiesEditor({
       setBaseline(current => current && withoutVariable(current, name));
     }
     await queryClient.invalidateQueries({ queryKey: ["variables", path] });
-    await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
-    await reloadFromEditor();
+    const queryKey = ["object-editor", path];
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    await queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+    // The mutation can outlive its editor. Reconcile retained edits through the session store.
+    const fresh = await queryClient.fetchQuery({ queryKey, queryFn: () => fetchObjectEditor(path), staleTime: 0 });
+    const data = resolveInspectorEditor(path, fresh);
+    if (!data) return;
+    const next = buildState(data);
+    const rev = data.object.revision ?? 0;
+    if (drafts?.get(path)) drafts.reconcileDeletion(path, next, rev);
+    else if (mountedPath.current === path && rev >= revision) refreshEditor(next, rev);
   }
 
   const deleteVariableMutation = useMutation({
