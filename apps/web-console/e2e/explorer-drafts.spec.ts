@@ -90,3 +90,33 @@ test("unknown deep link resets only after a confirmed 404", async ({ page }) => 
   await expect(page).not.toHaveURL(/[?&]path=/, { timeout: 15000 });
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("ispf-tree-selected-path"))).toBe("root");
 });
+
+test("refresh from the previous editor cannot discard a reopened draft", async ({ page }) => {
+  await selectTreeObjectByLabel(page, "Lab sensor");
+  const name = page.locator(".properties-editor").getByLabel("Display name", { exact: true }).first();
+  await name.fill("Before refresh");
+  const url = "**/api/v1/objects/by-path/editor?path=" + MOCK_DEVICE_PATH;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url, async route => {
+    await gate;
+    await route.fallback();
+  }, { times: 1 });
+  const pending = page.waitForRequest(url);
+  const completed = page.waitForResponse(url);
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator(".properties-editor-toolbar").getByRole("button", { name: "Refresh" }).click();
+  await pending;
+  try {
+    await selectTreeObjectByLabel(page, "Devices");
+    await page.locator("#tree-drafts").selectOption(MOCK_DEVICE_PATH);
+    await expect(name).toHaveValue("Before refresh");
+    await name.fill("Newer edits");
+  } finally {
+    release();
+  }
+  await completed;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(name).toHaveValue("Newer edits");
+  await expect(page.locator("#tree-drafts")).toBeVisible();
+});
