@@ -11,11 +11,24 @@ export function framesFromEntityStats(stats: Record<string, unknown> | null): Po
   for (const trace of [stats?.poseTrace, stats?.animationFrames]) {
     if (!Array.isArray(trace)) continue;
     const frames: PoseFrame[] = [];
+    const ticks = new Map<number, Map<PoseEntity["id"], PoseEntity>>();
     for (const row of trace) {
-      if (!Array.isArray(row?.entities)) continue;
+      if (!row || typeof row !== "object") continue;
       const t = Number(row.t ?? row.time ?? frames.length);
-      if (Number.isFinite(t)) frames.push({ t, entities: row.entities.filter(validPoint) });
+      if (!Number.isFinite(t)) continue;
+      if (Array.isArray(row.entities)) {
+        frames.push({ t, entities: row.entities.filter(validPoint) });
+        continue;
+      }
+      // ReplicationTraceSupport emits one row per movement. The last pose
+      // for an entity at this tick wins, just as in buildAnimationFrames.
+      const point = { id: row.entityId, x: row.x, y: row.y, type: row.type };
+      if (!validPoint(point)) continue;
+      const tick = ticks.get(t) ?? new Map<PoseEntity["id"], PoseEntity>();
+      tick.set(point.id, point);
+      ticks.set(t, tick);
     }
+    for (const [t, entities] of ticks) frames.push({ t, entities: [...entities.values()] });
     if (frames.length) return frames;
   }
   return [];

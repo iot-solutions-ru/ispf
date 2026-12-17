@@ -12,7 +12,7 @@ test("load a model, open flow and rotate the completed run", async ({ page }) =>
   await page.route("**/sim/runs/test-run/control", route => route.fulfill({ json: {} }));
   await page.route("**/sim/runs/test-run", route => route.fulfill({ json: {
     status: "COMPLETED", entityStats: { poseTrace: [
-      { t: 1, entities: [{ id: 1, type: "Wagon", x: 2, y: 3 }, { id: 2, x: 6, y: 8 }] },
+      { t: 1, entityId: 1, type: "Wagon", x: 2, y: 3 }, { t: 1, entityId: 2, x: 6, y: 8 },
     ] },
   } }));
   await page.goto("/?mode=admin&lang=en");

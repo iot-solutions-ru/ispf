@@ -57,6 +57,6 @@ export function toSimModel(layout: ReturnType<typeof fromSimModel>, original: Si
   return {
     ...original,
     flow: layout.nodes.map(({ raw, id, blockType }) => ({ ...raw, id, block: blockType })),
-    diagramJson: { ...original.diagramJson, nodes: { ...previous, ...positions } },
+    diagramJson: { ...original.diagramJson, nodes: positions },
   };
 }

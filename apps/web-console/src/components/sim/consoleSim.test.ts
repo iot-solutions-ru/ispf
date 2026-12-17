@@ -20,6 +20,21 @@ describe("console model layout", () => {
     expect(doc.diagramJson.nodes.b.x).toBe(3);
     expect(nextBlockId("Delay", ["Delay1", "Delay3"])).toBe("Delay2");
   });
+  it("drops removed blocks while preserving surviving layout attributes", () => {
+    const doc = { flow: [{ id: "in", block: "Source" }],
+      diagramJson: { nodes: { in: { x: 1, y: 3 }, old: { x: 4, y: 2 } } } };
+    expect(toSimModel(fromSimModel(doc), doc).diagramJson?.nodes).toEqual({ in: { x: 1, y: 3 } });
+  });
+
+  it("groups server trace rows by tick and keeps the final pose per entity", () => {
+    const frames = framesFromEntityStats({ poseTrace: [
+      { t: 0, entityId: 1, x: 4, y: 2 }, { t: 0, entityId: 2, x: 0, y: 2 },
+      { t: 0, entityId: 1, x: 5, y: 2, type: "Wagon" }, { t: 1, entityId: 1, x: 6, y: 3 },
+    ] });
+    expect(frames.map(f => f.entities.length)).toEqual([2, 1]);
+    expect(frames[0].entities[0]).toMatchObject({ id: 1, x: 5, type: "Wagon" });
+  });
+
   it("keeps a stable camera across frames and handles empty traces", () => {
     const frames = framesFromEntityStats({ poseTrace: [], animationFrames: [
       { t: 0, entities: [{ id: "a", x: 0, y: 2 }, null] },
