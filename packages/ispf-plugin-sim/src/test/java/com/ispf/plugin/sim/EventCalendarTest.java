@@ -46,4 +46,18 @@ class EventCalendarTest {
         cal.cancel(999_999L); // never scheduled
         assertThat(cal.cancelledHandleCount()).isZero();
     }
+
+    @Test
+    void recycledSlotsStayBounded() {
+        EventCalendar cal = new EventCalendar();
+        EventCalendar.Event ev = new EventCalendar.Event();
+        for (int i = 0; i < 5_000; i++) {
+            long handle = cal.schedule(i, EventKinds.ARRIVAL, i);
+            assertThat(cal.poll(ev)).isTrue();
+            cal.cancel(handle);
+            assertThat(cal.cancelledHandleCount()).isZero();
+        }
+        assertThat(cal.slotCapacity()).isLessThan(256);
+        assertThat(cal.isEmpty()).isTrue();
+    }
 }

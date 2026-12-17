@@ -25,7 +25,9 @@ import {
 } from "./auth/oidc";
 import {
   resolveInitialAppMode,
+  safeAppsReturnUrl,
   shouldOpenOperatorShell,
+  takeStashedAppsReturn,
 } from "./auth/routing";
 import { AuthLoadingCard, AuthLoginGate } from "./shell/AuthBootstrapViews";
 import OperatorShellGate from "./shell/OperatorShellGate";
@@ -215,6 +217,11 @@ function AppShell() {
         setStoredSession(nextSession);
         setSession(nextSession);
         clearOidcCallbackParams();
+        const stashed = takeStashedAppsReturn();
+        if (stashed) {
+          window.location.replace(stashed);
+          return;
+        }
       } catch (error) {
         if (!cancelled) {
           console.error(error);
@@ -242,6 +249,12 @@ function AppShell() {
       }
       setSession(valid);
       setAuthBootstrapping(false);
+      if (valid?.token) {
+        const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+        if (returnUrl) {
+          window.location.replace(returnUrl);
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -674,6 +687,11 @@ function AppShell() {
 
   const handleLoggedIn = (next: AuthSession) => {
     setSession(next);
+    const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+    if (returnUrl) {
+      window.location.replace(returnUrl);
+      return;
+    }
     queryClient.invalidateQueries();
     const params = new URLSearchParams(window.location.search);
     const urlApp = params.get("app");

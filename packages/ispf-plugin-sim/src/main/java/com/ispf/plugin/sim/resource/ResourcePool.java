@@ -63,8 +63,17 @@ public final class ResourcePool {
         baselineTick = now;
     }
 
+    public void alignClock(long tick) {
+        lastTick = tick;
+        baselineTick = tick;
+        busyTicksAccum = 0;
+    }
+
     public double utilization(long now) {
         advanceTime(now);
+        if (capacity <= 0) {
+            return 0.0;
+        }
         long horizon = Math.max(1L, now - baselineTick);
         return busyTicksAccum / (double) (capacity * horizon);
     }
@@ -163,11 +172,11 @@ public final class ResourcePool {
         if (waiters.isEmpty()) {
             return started;
         }
+        // poll() already yields priority desc, then FIFO seq — a second sort is redundant.
         List<Waiter> pending = new ArrayList<>(waiters.size());
         while (!waiters.isEmpty()) {
             pending.add(waiters.poll());
         }
-        pending.sort(Comparator.comparingInt((Waiter w) -> -w.priority).thenComparingLong(w -> w.seq));
         for (Waiter w : pending) {
             if (available >= w.units) {
                 available -= w.units;

@@ -17,7 +17,8 @@ import java.util.function.IntFunction;
  * and end-of-window store levels (plus resource capacities as {@code {id}Count} params)
  * seed the next window's {@code initState}/{@code params}.
  * <p>
- * Model time still restarts at 0 each window (no calendar wall-clock sync). When both
+ * Each window starts at {@link RollingHorizonWindow#startOffsetMinutes()} so shift calendars
+ * stay on one clock. In-process entities are carried when warm-start is on. When both
  * warm-start carry and live-state inputs are present, collision resolution follows
  * {@link WarmStartCollisionMode} (default {@link WarmStartCollisionMode#CARRY_WINS}).
  */
@@ -84,7 +85,8 @@ public final class RollingHorizonRunner {
                 init = liveInit;
             }
             double horizonMinutes = plan.window(i).durationMinutes();
-            SimResults sim = replication.run(seed, params, init, cancel, null, horizonMinutes);
+            double originMinutes = plan.window(i).startOffsetMinutes();
+            SimResults sim = replication.run(seed, params, init, cancel, null, horizonMinutes, originMinutes);
             results.add(new WindowRunResult(i, plan.window(i), seed, sim, usedCarry));
             if (warmStart) {
                 carry = WarmStartState.fromResults(sim, model.resourceCapacityParams());
