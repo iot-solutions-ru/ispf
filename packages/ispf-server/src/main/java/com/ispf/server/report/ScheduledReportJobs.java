@@ -6,6 +6,7 @@ import com.ispf.server.platform.PlatformJobService;
 import com.ispf.server.security.AuthorPrincipalResolver;
 import com.ispf.server.spi.PlatformJobExecutor;
 import com.ispf.server.tenant.TenantScopeService;
+import com.ispf.server.config.IspfRoles;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
@@ -51,6 +52,9 @@ public class ScheduledReportJobs implements PlatformJobExecutor {
         if (principal == null || !principal.isAuthenticated() || !principal.getName().equals(owner)) {
             throw new AccessDeniedException("Scheduled report requires an active owner");
         }
+        // Global administrators have no home tenant. The job still runs inside
+        // the schedule's scope and the archive applies the report ACL.
+        if (IspfRoles.isGlobalAdmin(principal)) return;
         var tenant = tenants.resolveTenantId(principal);
         var scope = ObjectTreeTenantContext.current();
         if (tenant.isPresent() ? !tenant.get().equals(scope.tenantId()) : scope.isTenant()) {

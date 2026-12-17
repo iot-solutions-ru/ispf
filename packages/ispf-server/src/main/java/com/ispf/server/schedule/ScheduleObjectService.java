@@ -539,7 +539,8 @@ public class ScheduleObjectService {
         String type = readString(node, "actionType").orElse("").trim();
         String json = readString(node, "actionJson").orElse("");
         if (ACTION_REPORT.equals(type) && !json.isBlank()) {
-            requireReport(readActionObject(json), true);
+            var action = readActionObject(json);
+            if (!isBlankAction(action)) requireReport(action, true);
             return;
         }
         if (!ACTION_INVOKE_FUNCTION.equals(type) || json.isBlank()) {

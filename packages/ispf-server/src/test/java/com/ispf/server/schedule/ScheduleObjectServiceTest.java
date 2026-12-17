@@ -640,6 +640,14 @@ class ScheduleObjectServiceTest {
     }
 
     @Test
+    void emptyReportActionSurvivesBundleTargetValidation() {
+        bundleTree();
+        service.upsertFromBundle(new ScheduleObjectService.ScheduleDefinition(
+                "", "empty", true, 60000L, "", "UTC", "archive_report", "{}", null, null));
+        service.requireStoredActionTarget("root.platform.schedules.empty");
+    }
+
+    @Test
     void reportTargetMayBeCreatedLaterInTheBundleButMustBeAReport() {
         ObjectTree tree = bundleTree();
         String path = "root.platform.schedules.shift";

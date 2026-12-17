@@ -96,6 +96,14 @@ class ReportArchiveTest {
                 && !body.containsKey("parameters") && !body.containsKey("rows")));
         assertNotEquals(id, worker.enqueue("shift", "first", now, now.plusSeconds(3600), user.getName(), action));
         assertNotEquals(id, worker.enqueue("shift", "recreated", null, now, user.getName(), action));
+        ObjectTreeTenantContext.runWithScope(ObjectTreeTenantContext.Scope.tenant("other"), () -> {
+            assertThrows(AccessDeniedException.class, () ->
+                    worker.enqueue("shift", "first", null, now, user.getName(), action));
+            var admin = UsernamePasswordAuthenticationToken.authenticated(user.getName(), null,
+                    List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_admin")));
+            when(authors.currentAuthentication()).thenReturn(admin);
+            assertNotEquals(id, worker.enqueue("shift", "first", null, now, user.getName(), action));
+        });
         when(authors.resolveAuthorPrincipal(user.getName(), PATH)).thenReturn(null);
         assertThrows(AccessDeniedException.class, () -> worker.execute(request));
     }
