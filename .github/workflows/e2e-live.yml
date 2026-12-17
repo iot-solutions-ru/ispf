@@ -44,7 +44,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: Golden path API smoke (alarm → journal → ack)
         env:
@@ -52,6 +54,10 @@ jobs:
           ISPF_USERNAME: ${{ secrets.E2E_USERNAME }}
           ISPF_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         run: python3 deploy/tools/golden-path-alarm-smoke.py
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
 
       - name: Live Playwright smoke
         working-directory: apps/web-console

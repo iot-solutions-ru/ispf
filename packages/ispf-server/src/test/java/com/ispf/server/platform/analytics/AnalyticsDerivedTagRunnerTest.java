@@ -61,7 +61,7 @@ class AnalyticsDerivedTagRunnerTest {
         when(engineService.isEnabled()).thenReturn(true);
         when(analyticsClusterWorkloadService.isAnalyticsWorkloadActive()).thenReturn(true);
         when(clusterProperties.isSchedulerActive()).thenReturn(true);
-        when(leaderLockService.runIfLeader(eq("analytics_derived_tag_runner"), eq(Duration.ofSeconds(90)), any()))
+        when(leaderLockService.runExclusiveIfLeader(eq("analytics_derived_tag_runner"), eq(Duration.ofSeconds(90)), any()))
                 .thenAnswer(invocation -> {
                     invocation.<Runnable>getArgument(2).run();
                     return true;
@@ -83,7 +83,7 @@ class AnalyticsDerivedTagRunnerTest {
 
         verify(engineScheduler, never()).syncSchedules();
         verify(engineService, never()).evaluateAllEnabled();
-        verify(leaderLockService, never()).runIfLeader(anyString(), any(), any());
+        verify(leaderLockService, never()).runExclusiveIfLeader(anyString(), any(), any());
     }
 
     @Test
@@ -102,7 +102,7 @@ class AnalyticsDerivedTagRunnerTest {
         when(engineService.isEnabled()).thenReturn(true);
         when(analyticsClusterWorkloadService.isAnalyticsWorkloadActive()).thenReturn(true);
         when(clusterProperties.isSchedulerActive()).thenReturn(true);
-        when(leaderLockService.runIfLeader(eq("analytics_derived_tag_runner"), eq(Duration.ofSeconds(90)), any()))
+        when(leaderLockService.runExclusiveIfLeader(eq("analytics_derived_tag_runner"), eq(Duration.ofSeconds(90)), any()))
                 .thenReturn(false);
 
         runner.tick();
