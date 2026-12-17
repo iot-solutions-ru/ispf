@@ -1,4 +1,10 @@
 {
+  "admin.drafts": "Drafts",
+  "admin.draftCount": "Open ({{count}})",
+  "admin.discardDrafts": "Discard unsaved changes?",
+  "admin.confirmOverwrite": "Overwrite the newer object version on the server?",
+  "admin.matches": "Objects found — {{count}}",
+  "admin.selected": "Selected — {{count}}",
   "login.title": "ISPF",
   "login.subtitle": "Sign in to the platform",
   "login.username": "Username",

@@ -1,4 +1,5 @@
-import { useMemo, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { PropertyDraftContext, PropertyDrafts } from "./components/objectEditor/propertyDrafts";
+import { useMemo, useSyncExternalStore, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -131,9 +132,22 @@ export default function App() {
   );
 }
 
+const signedOutDrafts = new PropertyDrafts();
+
 function AppShell() {
   const { t } = useTranslation(["shell", "common", "explorer"]);
   const [session, setSession] = useState<AuthSession | null>(() => getStoredSession());
+  const drafts = useMemo(() => session?.token ? new PropertyDrafts() : signedOutDrafts, [session?.token]);
+  const draftPaths = useSyncExternalStore(drafts.subscribe, drafts.snapshot);
+  useEffect(() => {
+    if (!draftPaths.length) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draftPaths]);
   const [authBootstrapping, setAuthBootstrapping] = useState(
     () => Boolean(getStoredSession()?.token)
   );
@@ -168,6 +182,14 @@ function AppShell() {
   );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [visibleRowKeys, setVisibleRowKeys] = useState<string[]>([]);
+  const syncVisibleKeys = useCallback((keys: string[]) => {
+    setVisibleRowKeys(keys);
+    const visible = new Set(keys);
+    setSelectedKeys(current => {
+      const remaining = [...current].filter(key => visible.has(key));
+      return remaining.length === current.size ? current : new Set(remaining);
+    });
+  }, []);
   const selectionAnchorRef = useRef<string | null>(null);
   const [oidcBootstrapping, setOidcBootstrapping] = useState(() => readOidcCallback() != null);
 
@@ -328,15 +350,22 @@ function AppShell() {
   const liveUpdatesPausedPaths = useMemo(() => new Set(wsCappedPaths), [wsCappedPaths]);
   const objectSearch = useObjectTreeSearch(treeFilter, Boolean(session));
   const fullTreeSearch = treeFilter.trim().length >= OBJECT_SEARCH_MIN_CHARS;
+  const changeFilter = (value: string) => {
+    setTreeFilter(value);
+    setSelectedKeys(new Set());
+    selectionAnchorRef.current = null;
+  };
   const treeSearchStatus =
     treeFilter.trim().length > 0 && treeFilter.trim().length < OBJECT_SEARCH_MIN_CHARS
       ? t("shell:admin.treeSearchNeedChars")
       : fullTreeSearch && objectSearch.data?.truncated
         ? t("shell:admin.treeSearchTruncated", { count: objectSearch.data.matchCount })
-        : null;
+        : fullTreeSearch && objectSearch.data?.matchCount
+          ? t("admin.matches", { count: objectSearch.data.matchCount })
+          : null;
 
   useEffect(() => {
-    if (!selectedPath || !objectList.length) {
+    if (!selectedPath || !objectList.length || objectSearch.data?.objects.some(obj => obj.path === selectedPath)) {
       return;
     }
     if (objectList.some((obj) => obj.path === selectedPath)) {
@@ -351,7 +380,7 @@ function AppShell() {
       }
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [objectList, selectedPath]);
+  }, [objectList, selectedPath, objectSearch.data]);
 
   const reorderMutation = useMutation({
     mutationFn: ({ parentPath, orderedPaths }: { parentPath: string; orderedPaths: string[] }) =>
@@ -439,7 +468,7 @@ function AppShell() {
   }, []);
 
   const openEditor = useCallback((path: string, options?: OpenDashboardOptions) => {
-    const ctx = objectList.find((c) => c.path === path);
+    const ctx = treeObjects.find(c => c.path === path) ?? objectList.find(c => c.path === path);
     if (!isSpecializedEditorObject(path, ctx?.type, ctx?.templateId)) {
       setSelectedPath(path);
       setWorkspaceTab("explorer");
@@ -472,7 +501,7 @@ function AppShell() {
       applyDashboardOpenOptions(tab.id, options);
     }
     setWorkspaceTab(tab.id);
-  }, [objectList, editorTabs, isMobileLayout, applyDashboardOpenOptions]);
+  }, [objectList, treeObjects, editorTabs, isMobileLayout, applyDashboardOpenOptions]);
 
   const handleTreeRowSelect = useCallback(
     (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => {
@@ -512,12 +541,12 @@ function AppShell() {
       selectionAnchorRef.current = row.key;
 
       // Dashboards: single-click opens the HMI editor (properties remain via "Open properties").
-      const ctx = objectList.find((c) => c.path === row.path);
+      const ctx = treeObjects.find((c) => c.path === row.path);
       if (ctx?.type === "DASHBOARD") {
         openEditor(row.path);
       }
     },
-    [isMobileLayout, visibleRowKeys, objectList, openEditor],
+    [isMobileLayout, visibleRowKeys, treeObjects, openEditor],
   );
 
   const openCreateApplication = () => {
@@ -580,8 +609,8 @@ function AppShell() {
 
   const parentForCreate = createParentPath ?? selectedPath ?? "root";
   const selectedObject = useMemo(
-    () => objectList.find((obj) => obj.path === selectedPath) ?? null,
-    [objectList, selectedPath]
+    () => objectList.find(obj => obj.path === selectedPath) ?? treeObjects.find(obj => obj.path === selectedPath) ?? null,
+    [objectList, treeObjects, selectedPath]
   );
   const isAdmin = isAdminSession(session);
   const canConfigure = isConfiguratorSession(session);
@@ -607,6 +636,7 @@ function AppShell() {
   );
 
   const handleLogout = async () => {
+    if (draftPaths.length && !window.confirm(t("admin.discardDrafts"))) return;
     clearCourseLocalState();
     clearDocViewerLocalState();
     await logout();
@@ -726,6 +756,7 @@ function AppShell() {
   }
 
   const shell = (
+    <PropertyDraftContext.Provider value={drafts}>
     <div
       className={`admin-shell${isMobileLayout ? " admin-shell--mobile" : ""}${
         mountAgentChat && !isMobileLayout ? " admin-shell--with-fab" : ""
@@ -916,16 +947,58 @@ function AppShell() {
                 placeholder={t("shell:admin.treeSearchPlaceholder")}
                 title={t("shell:admin.treeSearchHint")}
                 value={treeFilter}
-                onChange={(e) => setTreeFilter(e.target.value)}
+                aria-label={t("shell:admin.treeSearchPlaceholder")}
+                onChange={(e) => changeFilter(e.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Escape" && treeFilter) {
+                    event.preventDefault();
+                    changeFilter("");
+                  }
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    sidebarRef.current?.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+                  }
+                }}
                 aria-describedby={treeSearchStatus ? "object-tree-search-hint" : undefined}
               />
             </div>
+            {draftPaths.length > 0 && (
+              <div className="tree-drafts">
+                <label htmlFor="tree-drafts">{t("admin.drafts")}</label>
+                <select
+                  id="tree-drafts"
+                  value=""
+                  onChange={event => {
+                    changeFilter("");
+                    selectPathInExplorer(event.target.value);
+                  }}
+                >
+                  <option value="" disabled>{t("admin.draftCount", { count: draftPaths.length })}</option>
+                  {draftPaths.map(path => <option key={path} value={path}>{path}</option>)}
+                </select>
+              </div>
+            )}
             {treeSearchStatus && (
-              <p id="object-tree-search-hint" className="sidebar-msg">
+              <p role="status" id="object-tree-search-hint" className="sidebar-msg">
                 {treeSearchStatus}
               </p>
             )}
+            {selectedKeys.size > 1 && (
+              <div className="tree-selection">
+                <span role="status">{t("admin.selected", { count: selectedKeys.size })}</span>
+                <Button size="small" onClick={() => {
+                  setSelectedKeys(new Set());
+                  selectionAnchorRef.current = null;
+                }}>{t("explorer:bulk.clearSelection")}</Button>
+              </div>
+            )}
             <div className="sidebar-body">
+              {treeFilter.trim() && !tree.length && !objectSearch.isFetching && !objectSearch.isError && !treeLoadError && (
+                <div className="tree-empty">
+                  <p role="status">{t("common:empty.noMatches")}</p>
+                  <Button onClick={() => changeFilter("")}>{t("system:table.clear")}</Button>
+                </div>
+              )}
               {treeLoadError && <p className="sidebar-msg error">{treeLoadError}</p>}
               {fullTreeSearch && objectSearch.isError && (
                 <p className="sidebar-msg error">{t("shell:admin.treeSearchFailed")}</p>
@@ -938,6 +1011,8 @@ function AppShell() {
               )}
               {!treeLoadError && tree.length > 0 && (
                 <ObjectTree
+                  key={treeFilter.trim()}
+                  searching={Boolean(treeFilter.trim())}
                   nodes={tree}
                   objects={treeObjects}
                   selectedPath={selectedPath}
@@ -947,8 +1022,8 @@ function AppShell() {
                   onOpenOperatorApp={openOperatorAppFromPath}
                   canReorder={canConfigure && !treeFilter.trim()}
                   onReorder={handleTreeReorder}
-                  onLoadChildren={fullTreeSearch ? undefined : handleTreeLoadChildren}
-                  onVisibleRowKeysChange={setVisibleRowKeys}
+                  onLoadChildren={treeFilter.trim() ? undefined : handleTreeLoadChildren}
+                  onVisibleRowKeysChange={syncVisibleKeys}
                   liveUpdatesPausedPaths={liveUpdatesPausedPaths}
                   bulkActions={
                     canConfigure
@@ -1094,6 +1169,7 @@ function AppShell() {
         />
       )}
     </div>
+    </PropertyDraftContext.Provider>
   );
 
   if (!mountAgentChat) {

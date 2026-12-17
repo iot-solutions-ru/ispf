@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { useContext, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Switch, Tag } from "antd";
@@ -101,13 +102,6 @@ interface ObjectPropertiesEditorProps {
 
 type Tab = ObjectEditorTab;
 
-interface EditorState {
-  displayName: string;
-  description: string;
-  iconId: string | null;
-  variables: Record<string, DataRecord>;
-  variableHistory: Record<string, VariableHistoryState>;
-}
 
 function historyFromVariable(v: VariableDto): VariableHistoryState {
   return historyStateFromVariable(v);
@@ -326,7 +320,7 @@ export default function ObjectPropertiesEditor({
   const [revision, setRevision] = useState<number>(0);
   const [remoteRevision, setRemoteRevision] = useState<number | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
-  const [forceNextSave, setForceNextSave] = useState(false);
+  const drafts = useContext(PropertyDraftContext);
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -384,14 +378,15 @@ export default function ObjectPropertiesEditor({
     if (!data || syncedEditorPathRef.current === path) {
       return;
     }
+    const draft = drafts?.get(path);
     const next = buildState(data);
-    setState(next);
-    setBaseline(next);
-    setRevision(data.object.revision ?? 0);
-    setRemoteRevision(null);
+    setState(draft?.state ?? next);
+    setBaseline(draft?.baseline ?? next);
+    setRevision(draft?.revision ?? data.object.revision ?? 0);
+    setRemoteRevision(draft ? data.object.revision ?? null : null);
     setConflictMessage(null);
     syncedEditorPathRef.current = path;
-  }, [editorQuery.data, path]);
+  }, [editorQuery.data, path, drafts]);
 
   useEffect(() => {
     const remote = variablesQuery.data;
@@ -411,11 +406,18 @@ export default function ObjectPropertiesEditor({
     setBaseline(merged.baseline);
   }, [variablesQuery.data, path]);
 
-  const reloadFromEditor = useCallback(async () => {
-    syncedEditorPathRef.current = null;
-    const { data } = await editorQuery.refetch();
+  const reloadFromEditor = useCallback(async (discard = false) => {
+    const before = drafts?.get(path)?.state;
+    const { data, isError } = await editorQuery.refetch();
+    if (isError) return;
     const resolved = resolveInspectorEditor(path, data);
     if (!resolved) {
+      return;
+    }
+    // A related dialog can refresh descriptors while the main form has edits.
+    const pending = drafts?.get(path);
+    if (pending && (!discard || before !== pending.state)) {
+      setRemoteRevision(resolved.object.revision ?? null);
       return;
     }
     const next = buildState(resolved);
@@ -425,7 +427,7 @@ export default function ObjectPropertiesEditor({
     setRemoteRevision(null);
     setConflictMessage(null);
     syncedEditorPathRef.current = path;
-  }, [editorQuery, path]);
+  }, [editorQuery, path, drafts]);
 
   const isDirty = useMemo(() => {
     if (!state || !baseline) return false;
@@ -465,12 +467,18 @@ export default function ObjectPropertiesEditor({
     return () => window.removeEventListener(OBJECT_WS_EVENT, handler);
   }, [path, revision]);
 
-  const staleRemote = remoteRevision != null && remoteRevision > revision && isDirty;
+  useEffect(() => {
+    if (!state || !baseline || syncedEditorPathRef.current !== path) return;
+    drafts?.update(path, isDirty ? { state, baseline, revision } : undefined);
+  }, [path, drafts, isDirty, state, baseline, revision]);
+
+  const latestRevision = Math.max(remoteRevision ?? 0, editorQuery.data?.object.revision ?? 0);
+  const staleRemote = latestRevision > revision && isDirty;
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (force: boolean) => {
       if (!state || !baseline || !editorQuery.data) return;
-      const writeOpts = { revision, force: forceNextSave };
+      const writeOpts = { revision, force };
       await updateObject(path, {
         displayName: state.displayName,
         description: state.description,
@@ -514,7 +522,7 @@ export default function ObjectPropertiesEditor({
       }
     },
     onSuccess: async () => {
-      setForceNextSave(false);
+      if (drafts?.get(path)?.state === state) drafts.update(path);
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
@@ -537,6 +545,7 @@ export default function ObjectPropertiesEditor({
     mutationFn: () => deleteObject(path),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["objects"] });
+      drafts?.update(path);
       onDeleted();
       onClose?.();
     },
@@ -559,6 +568,13 @@ export default function ObjectPropertiesEditor({
       await reloadFromEditor();
     },
   });
+
+  const requestReload = () => {
+    if (!isDirty || window.confirm(t("shell:admin.discardDrafts"))) {
+      saveMutation.reset();
+      void reloadFromEditor(true);
+    }
+  };
 
   const revert = useCallback(() => {
     if (baseline) {
@@ -731,7 +747,7 @@ export default function ObjectPropertiesEditor({
 
   return (
     <div className={`properties-editor inspector${embedded ? " properties-editor-embedded" : ""}`}>
-      <div className="properties-editor-scroll">
+      <div className="properties-editor-scroll" inert={saveMutation.isPending} aria-busy={saveMutation.isPending}>
       <header className="inspector-header">
         <div className="inspector-title-row">
           <ObjectTreeIcon
@@ -765,7 +781,7 @@ export default function ObjectPropertiesEditor({
             )}
           </div>
         </div>
-        {isDirty && <span className="dirty-pill">{t("common:dirty.changed")}</span>}
+        {isDirty && <span role="status" className="dirty-pill">{t("common:dirty.changed")}</span>}
       </header>
 
       <EditLeaseBanner
@@ -775,23 +791,22 @@ export default function ObjectPropertiesEditor({
         isEditing={isDirty}
       />
 
-      {saveMutation.isSuccess && <Alert type="success" title={t("common:changes.saved")} showIcon />}
+      {saveMutation.isSuccess && !isDirty && <Alert type="success" title={t("common:changes.saved")} showIcon />}
       {staleRemote && (
         <Alert
           type="warning"
           showIcon
-          title={t("objectEditor.staleRemote", { revision: remoteRevision })}
+          title={t("objectEditor.staleRemote", { revision: latestRevision })}
           action={
             <>
-          <Button size="small" onClick={() => void reloadFromEditor()}>
+          <Button size="small" onClick={requestReload}>
             {t("common:action.reload")}
           </Button>
           {canManage && (
             <Button
               size="small"
               onClick={() => {
-                setForceNextSave(true);
-                saveMutation.mutate();
+                if (window.confirm(t("shell:admin.confirmOverwrite"))) saveMutation.mutate(true);
               }}
             >
               {t("common:action.overwrite")}
@@ -816,23 +831,30 @@ export default function ObjectPropertiesEditor({
             )}
             <Button
               aria-label={t("common:action.refresh")}
-              onClick={() => void reloadFromEditor()}
+              onClick={requestReload}
             >
               {t("common:action.refresh")}
             </Button>
             <Button
               disabled={!isDirty}
               aria-label={t("common:action.revert")}
-              onClick={revert}
+              onClick={() => {
+                if (window.confirm(t("shell:admin.discardDrafts"))) {
+                  saveMutation.reset();
+                  setConflictMessage(null);
+                  if (staleRemote) void reloadFromEditor(true);
+                  else revert();
+                }
+              }}
             >
               {t("common:action.revert")}
             </Button>
             <Button
               type="primary"
               loading={saveMutation.isPending}
-              disabled={!isDirty || (staleRemote && !forceNextSave)}
+              disabled={!isDirty || staleRemote}
               aria-label={t("common:action.save")}
-              onClick={() => saveMutation.mutate()}
+              onClick={() => saveMutation.mutate(false)}
             >
               {t("common:action.save")}
             </Button>

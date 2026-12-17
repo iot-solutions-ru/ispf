@@ -1,0 +1,25 @@
+import { describe, expect, it, vi } from "vitest";
+import { PropertyDrafts } from "./propertyDrafts";
+
+describe("property drafts", () => {
+  it("isolates sessions and only publishes path changes", () => {
+    const drafts = new PropertyDrafts();
+    const listener = vi.fn();
+    const unsubscribe = drafts.subscribe(listener);
+    const baseline = { displayName: "Original", description: "", iconId: null, variables: {}, variableHistory: {} };
+    const state = { ...baseline, displayName: "Pending" };
+    drafts.update("root.a", { baseline, state, revision: 3 });
+    const first = drafts.snapshot();
+    drafts.update("root.a", { baseline, state: { ...state, description: "edit" }, revision: 3 });
+    expect(drafts.snapshot()).toBe(first);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(new PropertyDrafts().get("root.a")).toBeUndefined();
+    expect(drafts.get("root.a")?.revision).toBe(3);
+    drafts.update("root.a");
+    expect(drafts.snapshot()).toEqual([]);
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    drafts.update("root.b", { baseline, state, revision: 9 });
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});

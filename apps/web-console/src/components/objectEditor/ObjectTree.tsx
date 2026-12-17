@@ -30,6 +30,7 @@ import { deviceDriverTreeClass } from "../../utils/deviceDriverTreeTone";
 import { TREE_WS_CHILD_CAP } from "../../hooks/useLazyObjectTree";
 
 interface ObjectTreeProps {
+  searching?: boolean;
   nodes: TreeNode[];
   objects: ObjectSummary[];
   selectedPath: string | null;
@@ -146,10 +147,10 @@ const TreeRow = memo(function TreeRow({
   const drag = useTreeDrag();
   const path = node.object.path;
   const parentPath = parentObjectPath(path);
-  const hasChildren = node.children.length > 0 || isTreeContainerType(node.object.type);
+  const hasChildren = node.children.length > 0 || (Boolean(onLoadChildren) && isTreeContainerType(node.object.type));
   const isPrimary = selectedPath === path && !node.object.groupRef;
   const isMultiSelected = selectedKeys.has(rowKey);
-  const isSelected = isMultiSelected || isPrimary;
+  const isSelected = selectedKeys.size ? isMultiSelected : isPrimary;
   const siblings = parentPath && drag && !node.object.groupRef ? drag.siblingPaths(parentPath) : [];
   const draggable = Boolean(
     drag?.canReorder
@@ -227,6 +228,14 @@ const TreeRow = memo(function TreeRow({
         onRowContextMenu?.(selectionFromObject(node.object), event);
       }}
       onKeyDown={(event) => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", {
+            bubbles: true, cancelable: true, clientX: rect.left + 24, clientY: rect.bottom,
+          }));
+          return;
+        }
         if (hasChildren && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) {
           event.preventDefault();
           event.stopPropagation();
@@ -235,7 +244,9 @@ const TreeRow = memo(function TreeRow({
         }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onRowSelect(selectionFromObject(node.object), { metaKey: false, shiftKey: false });
+          onRowSelect(selectionFromObject(node.object), {
+            metaKey: event.metaKey || event.ctrlKey, shiftKey: event.shiftKey,
+          });
         }
       }}
       onDragStart={(event) => {
@@ -302,6 +313,10 @@ const TreeRow = memo(function TreeRow({
   );
 }, (prev, next) =>
   prev.rowKey === next.rowKey
+  && prev.index === next.index
+  && prev.tabStop === next.tabStop
+  && prev.onRowSelect === next.onRowSelect
+  && prev.onRowContextMenu === next.onRowContextMenu
   && prev.node.object.displayName === next.node.object.displayName
   && prev.node.object.type === next.node.object.type
   && prev.node.object.iconId === next.node.object.iconId
@@ -321,6 +336,7 @@ const TreeRow = memo(function TreeRow({
   && prev.liveUpdatesPaused === next.liveUpdatesPaused);
 
 export default function ObjectTree({
+  searching = false,
   nodes,
   objects,
   selectedPath,
@@ -335,6 +351,7 @@ export default function ObjectTree({
   liveUpdatesPausedPaths,
   bulkActions,
 }: ObjectTreeProps) {
+  const [collapsedResults, setCollapsedResults] = useState<Set<string>>(new Set());
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => readExpandedPaths());
   const [defaultsSeeded, setDefaultsSeeded] = useState(() => readExpandedPaths().size > 0);
   const [draggingPath, setDraggingPath] = useState<string | null>(null);
@@ -347,6 +364,7 @@ export default function ObjectTree({
   const onLoadChildrenRef = useRef(onLoadChildren);
   onLoadChildrenRef.current = onLoadChildren;
 
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const openContextMenu = useCallback((
     event: React.MouseEvent,
     context?: { path: string | null; objectType?: ObjectType },
@@ -379,7 +397,7 @@ export default function ObjectTree({
   );
 
   useEffect(() => {
-    if (defaultsSeeded || nodes.length === 0) {
+    if (searching || defaultsSeeded || nodes.length === 0) {
       return;
     }
     const defaults = defaultExpandedPaths(nodes);
@@ -403,7 +421,7 @@ export default function ObjectTree({
       onLoadChildrenRef.current?.(path);
     }
     setDefaultsSeeded(true);
-  }, [nodes, defaultsSeeded]);
+  }, [nodes, defaultsSeeded, searching]);
 
   useEffect(() => {
     for (const path of expandedPaths) {
@@ -412,7 +430,7 @@ export default function ObjectTree({
   }, [expandedPaths]);
 
   useEffect(() => {
-    if (!selectedPath || selectedPath === "root") {
+    if (searching || !selectedPath || selectedPath === "root") {
       return;
     }
     const ancestors = ancestorPaths(selectedPath);
@@ -437,7 +455,7 @@ export default function ObjectTree({
       }
       return current;
     });
-  }, [selectedPath]);
+  }, [selectedPath, searching]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -451,7 +469,9 @@ export default function ObjectTree({
     return () => observer.disconnect();
   }, [nodes.length]);
 
-  const isExpanded = useCallback((path: string) => expandedPaths.has(path), [expandedPaths]);
+  const isExpanded = useCallback((path: string) =>
+    searching ? !collapsedResults.has(path) : expandedPaths.has(path),
+  [searching, collapsedResults, expandedPaths]);
 
   const flatRows = useMemo(
     () => flattenVisibleNodes(nodes, isExpanded),
@@ -497,6 +517,15 @@ export default function ObjectTree({
     () => ({
       isExpanded,
       toggle: (path: string) => {
+        if (searching) {
+          setCollapsedResults(current => {
+            const next = new Set(current);
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
+            return next;
+          });
+          return;
+        }
         setExpandedPaths((current) => {
           const next = new Set(current);
           if (next.has(path)) {
@@ -509,7 +538,7 @@ export default function ObjectTree({
         });
       },
     }),
-    [isExpanded],
+    [isExpanded, searching],
   );
 
   const dragApi = useMemo<TreeDragContextValue>(
@@ -535,6 +564,7 @@ export default function ObjectTree({
         <div
           ref={containerRef}
           role="tree"
+          aria-multiselectable="true"
           onFocus={(event) => {
             const row = flatRows[Number(event.target.dataset.index)];
             if (row) setFocusedKey(row.rowKey);
@@ -563,7 +593,8 @@ export default function ObjectTree({
             const selector = `[data-index="${next}"]`;
             const target = tree.querySelector<HTMLElement>(selector);
             if (target) {
-              target.focus();
+              target.focus({ preventScroll: true });
+              target.scrollIntoView({ block: "nearest" });
             } else {
               tree.scrollTop = next * ROW_HEIGHT;
               setScrollTop(tree.scrollTop);
@@ -610,7 +641,7 @@ export default function ObjectTree({
           <TreeBulkContextMenu
             {...bulkActions}
             menu={contextMenu}
-            onClose={() => setContextMenu(null)}
+            onClose={closeContextMenu}
             onDriverWrite={(devicePath) => {
               setDriverWritePath(devicePath);
               setContextMenu(null);
