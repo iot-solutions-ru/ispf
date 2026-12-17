@@ -6,7 +6,7 @@ These behaviours are generic. Industry models opt in through `sim-model-v1` data
 
 `resources[].units[]` names the members of a pool: `id`, `model`, `type`, position (`x`, `y`, `node`), `shift`, `crew`, `attachmentCapacity`, `attachments`. The run activates the first `capacity` units (a parameter override included). Seize records `unitIds` and `crewIds` on the entity passport. `entityStats.resourceUnits` has utilisation and motor-hours per unit. A pool with no `units` array is unchanged.
 
-A unit with a `shift` label is eligible only while the resource calendar's open window carries the same `shift`. Unlabeled units stay eligible whenever the pool calendar is open.
+A unit with a `shift` label is eligible only while the resource calendar's open window carries the same `shift`. An open window with no label does not admit a labeled unit. Unlabeled units stay eligible whenever the pool calendar is open.
 
 ## Event wakes
 
@@ -16,7 +16,7 @@ Weather itself is a `WEATHER_STEP` every 60 model minutes, including stretches w
 
 ## Partial batches
 
-`batchTimeoutMinutes` on Transporter or Batch departs with whatever is queued when the timer fires. Followers are absorbed onto the lead, listed in `batchMembers`, and kept on their own passport with disposition `transporter_batched`. Omit the timeout to keep the previous “wait until full” behaviour.
+`batchTimeoutMinutes` on Transporter, Batch, Combine, or Assembler departs with whatever is queued when the timer fires, even if the entity that started the timer has already left. Transporter followers stay on their passport with disposition `transporter_batched`. Batch, Combine, and Assembler use `batched`. Omit the timeout to keep the previous “wait until full” behaviour.
 
 `batchPerUnit: true` seizes one unit first and fills up to that unit's `attachmentCapacity` (capped by `trailerCapacity`).
 
@@ -28,7 +28,7 @@ Weather itself is a `WEATHER_STEP` every 60 model minutes, including stretches w
 
 `repeat.count` / `repeat.length` build evenly spaced windows. `count` may be `param.<name>`. A window may use `startParam` / `endParam` (minutes) plus `startOffset` / `endOffset`.
 
-Each rolling-horizon window starts at `startOffsetMinutes`, so shift windows do not restart at t = 0. Warm-start copies store levels, resource capacities, and `inProcess` entities (type, attributes, block, remaining delay/service/move). The list is capped at 5 000 entities.
+Each rolling-horizon window starts at `startOffsetMinutes`, so shift windows do not restart at t = 0. Warmup is the first `warmup` minutes of that window, not model time from zero. Warm-start copies store levels, resource capacities, and `inProcess` entities (type, attributes, block, remaining delay/service/move). A carried service or move re-seizes its units and keeps the remaining time; a carried move also re-enters the segment it was on. The list is capped at 5 000 entities. Ending a move releases only the units that move seized, and a later seize of the same pool stays held.
 
 ## Two-way route from a parameter
 

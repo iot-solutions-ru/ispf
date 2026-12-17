@@ -123,17 +123,93 @@ public final class UnitRoster {
     }
 
     public void release(String poolId, int entityId, long now) {
+        release(poolId, entityId, Integer.MAX_VALUE, true, now);
+    }
+
+    /**
+     * Frees up to {@code count} units this entity holds. {@code newest} frees the most recently
+     * assigned slots (a move that ends while an earlier seize of the same pool is still held).
+     */
+    public void release(String poolId, int entityId, int count, boolean newest, long now) {
         List<Slot> slots = byPool.get(poolId);
-        if (slots == null) {
+        if (slots == null || count <= 0) {
             return;
         }
         advance(now);
-        for (Slot slot : slots) {
-            if (slot.busy && slot.entityId == entityId) {
-                slot.busy = false;
-                slot.entityId = -1;
+        int left = count;
+        if (newest) {
+            for (int i = slots.size() - 1; i >= 0 && left > 0; i--) {
+                left -= freeIfHeld(slots.get(i), entityId);
+            }
+        } else {
+            for (Slot slot : slots) {
+                if (left <= 0) {
+                    break;
+                }
+                left -= freeIfHeld(slot, entityId);
             }
         }
+    }
+
+    public String firstHeldId(int entityId) {
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                if (slot.busy && slot.entityId == entityId) {
+                    return slot.unit.id();
+                }
+            }
+        }
+        return null;
+    }
+
+    public String heldIds(int entityId) {
+        StringBuilder ids = new StringBuilder();
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                if (slot.busy && slot.entityId == entityId) {
+                    if (!ids.isEmpty()) {
+                        ids.append(',');
+                    }
+                    ids.append(slot.unit.id());
+                }
+            }
+        }
+        return ids.toString();
+    }
+
+    public String heldCrews(int entityId) {
+        StringBuilder crews = new StringBuilder();
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                if (slot.busy && slot.entityId == entityId && !slot.unit.crew().isBlank()) {
+                    if (!crews.isEmpty()) {
+                        crews.append(',');
+                    }
+                    crews.append(slot.unit.crew());
+                }
+            }
+        }
+        return crews.toString();
+    }
+
+    public void resetBusyBaseline(long now) {
+        advance(now);
+        for (List<Slot> slots : byPool.values()) {
+            for (Slot slot : slots) {
+                slot.busyTicks = 0;
+                slot.lastTick = now;
+            }
+        }
+        baselineTick = now;
+    }
+
+    private static int freeIfHeld(Slot slot, int entityId) {
+        if (!slot.busy || slot.entityId != entityId) {
+            return 0;
+        }
+        slot.busy = false;
+        slot.entityId = -1;
+        return 1;
     }
 
     /** Attachment capacity of a unit this entity currently holds on {@code poolId}, else 0. */
@@ -204,10 +280,11 @@ public final class UnitRoster {
     }
 
     private static boolean eligible(Slot slot, String activeShift) {
-        if (slot.unit.shift() == null || slot.unit.shift().isBlank() || activeShift == null || activeShift.isBlank()) {
+        String shift = slot.unit.shift();
+        if (shift == null || shift.isBlank()) {
             return true;
         }
-        return slot.unit.shift().equals(activeShift);
+        return shift.equals(activeShift);
     }
 
     private static final class Slot {

@@ -262,11 +262,12 @@ public final class Replication {
                 double simTime = now / model.ticksPerMinute();
                 sdIntegrator.integrateTo(sdModel, simTime);
             }
-            if (!warmupCleared && now >= warmupTicks) {
+            if (!warmupCleared && now >= origin + warmupTicks) {
                 stats.resetForWarmup(now);
                 for (ResourcePool p : pools.values()) {
                     p.resetBusyBaseline(now);
                 }
+                ctx.units.resetBusyBaseline(now);
                 warmupCleared = true;
             }
             stats.event();

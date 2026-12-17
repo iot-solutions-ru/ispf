@@ -241,6 +241,171 @@ class KernelExtensionsTest {
         assertThat(((Number) sojourn.get("mean")).doubleValue()).isGreaterThan(100);
     }
 
+    @Test
+    void batchTimeoutFlushesAPartialBatchBlock() {
+        Map<String, Object> doc = base("batch-block", "30m");
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0)), "next", "pack"),
+                Map.of("id", "pack", "block", "Batch", "batchSize", 3, "batchTimeoutMinutes", 5, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        assertThat(results.kpi().get("departures")).isGreaterThan(0);
+    }
+
+    @Test
+    void labeledUnitStaysIdleOnAnUnlabeledWindow() {
+        Map<String, Object> doc = base("shift-label", "20m");
+        doc.put("calendars", Map.of("shift", Map.of(
+                "periodMinutes", 1440,
+                "windows", List.of(Map.of("start", "0m", "end", "1440m"))
+        )));
+        doc.put("resources", List.of(Map.of(
+                "id", "cranes", "capacity", 2, "calendar", "shift",
+                "units", List.of(
+                        Map.of("id", "labeled", "shift", "A"),
+                        Map.of("id", "open")
+                )
+        )));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0)), "next", "svc"),
+                Map.of("id", "svc", "block", "Service", "seize", List.of("cranes"), "delay", 1, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        assertThat(results.kpi().get("departures")).isGreaterThan(0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> units = (List<Map<String, Object>>) results.entityStats().get("resourceUnits");
+        double labeled = units.stream().filter(row -> "labeled".equals(row.get("id")))
+                .mapToDouble(row -> ((Number) row.get("busyTicks")).doubleValue()).sum();
+        double open = units.stream().filter(row -> "open".equals(row.get("id")))
+                .mapToDouble(row -> ((Number) row.get("busyTicks")).doubleValue()).sum();
+        assertThat(labeled).isZero();
+        assertThat(open).isGreaterThan(0);
+    }
+
+    @Test
+    void ineligibleHeadDoesNotBlockAnEligibleWaiter() {
+        Map<String, Object> doc = base("shift-grant", "40m");
+        doc.put("calendars", Map.of("shift", Map.of(
+                "periodMinutes", 1440,
+                "windows", List.of(Map.of("start", "10m", "end", "40m", "shift", "A"))
+        )));
+        doc.put("resources", List.of(Map.of(
+                "id", "cranes", "capacity", 2, "calendar", "shift",
+                "units", List.of(
+                        Map.of("id", "eligible", "shift", "A"),
+                        Map.of("id", "other", "shift", "Z")
+                )
+        )));
+        doc.put("flow", List.of(
+                Map.of("id", "srcBig", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 1)), "next", "big"),
+                Map.of("id", "big", "block", "Service", "seize", List.of("cranes"), "seizeUnits", 2,
+                        "delay", 1, "next", "sink"),
+                Map.of("id", "srcSmall", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 2)), "next", "small"),
+                Map.of("id", "small", "block", "Service", "seize", List.of("cranes"), "seizeUnits", 1,
+                        "delay", 1, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        assertThat(results.kpi().get("departures")).isGreaterThan(0);
+    }
+
+    @Test
+    void moveReleaseKeepsTheEarlierSeize() {
+        Map<String, Object> doc = base("move-hold", "40m");
+        doc.put("resources", List.of(Map.of(
+                "id", "cranes", "capacity", 2,
+                "units", List.of(Map.of("id", "held"), Map.of("id", "hauled"))
+        )));
+        doc.put("networks", Map.of("road", Map.of(
+                "nodes", List.of(Map.of("id", "A", "x", 0, "y", 0), Map.of("id", "B", "x", 10, "y", 0)),
+                "segments", List.of(Map.of("id", "ab", "from", "A", "to", "B", "lengthM", 10, "speedMps", 10, "capacity", 2))
+        )));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0)), "next", "take"),
+                Map.of("id", "take", "block", "Seize", "seize", List.of("cranes"), "seizeUnits", 1, "next", "haul"),
+                Map.of("id", "haul", "block", "MoveTo", "network", "road", "from", "A", "to", "B",
+                        "seize", List.of("cranes"), "seizeUnits", 1, "next", "hold"),
+                Map.of("id", "hold", "block", "Delay", "delay", 20, "next", "drop"),
+                Map.of("id", "drop", "block", "Release", "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> units = (List<Map<String, Object>>) results.entityStats().get("resourceUnits");
+        double hours = units.stream().mapToDouble(row -> ((Number) row.get("motorHours")).doubleValue()).max().orElse(0);
+        assertThat(hours).isGreaterThan(0.2);
+    }
+
+    @Test
+    void segmentWaiterResumesItsOwnBlock() {
+        Map<String, Object> doc = base("seg-block", "1m");
+        doc.put("time", Map.of("unit", "min", "horizon", "1m", "tickResolutionMs", 1_000));
+        doc.put("networks", Map.of("road", Map.of(
+                "nodes", List.of(Map.of("id", "A", "x", 0, "y", 0), Map.of("id", "B", "x", 40, "y", 0)),
+                "segments", List.of(Map.of("id", "ab", "from", "A", "to", "B", "lengthM", 40, "speedMps", 10, "capacity", 1))
+        )));
+        doc.put("flow", List.of(
+                Map.of("id", "src1", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0)), "next", "m1"),
+                Map.of("id", "src2", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0.02)), "next", "m2"),
+                Map.of("id", "m1", "block", "MoveTo", "network", "road", "from", "A", "to", "B", "next", "sink"),
+                Map.of("id", "m2", "block", "MoveTo", "network", "road", "from", "A", "to", "B", "next", "later"),
+                Map.of("id", "later", "block", "Delay", "delay", 100, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        SimResults results = run(doc, 1);
+        assertThat(results.kpi().get("departures")).isEqualTo(1.0);
+    }
+
+    @Test
+    void carriedServiceKeepsTheRemainder() {
+        Map<String, Object> doc = base("carry-svc", "200m");
+        doc.put("resources", List.of(Map.of("id", "cranes", "capacity", 1)));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 0)), "next", "svc"),
+                Map.of("id", "svc", "block", "Service", "seize", List.of("cranes"), "delay", 100, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        CompiledSimModel model = compiler.compile(doc);
+        RollingHorizonPlan plan = new RollingHorizonPlan(3L, 1L, List.of(
+                new RollingHorizonWindow(0, 10),
+                new RollingHorizonWindow(10, 120)
+        ));
+        List<RollingHorizonRunner.WindowRunResult> runs =
+                new RollingHorizonRunner(model, true).run(plan, null, new AtomicBoolean());
+        assertThat(runs.get(1).results().kpi().getOrDefault("departures", 0.0)).isGreaterThan(0);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> observations =
+                (Map<String, Object>) runs.get(1).results().statistics().get("observations");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sojourn = (Map<String, Object>) observations.get("sojourn");
+        assertThat(((Number) sojourn.get("mean")).doubleValue()).isLessThan(105);
+    }
+
+    @Test
+    void warmupIsRelativeToTheWindowOrigin() {
+        Map<String, Object> doc = base("warmup-origin", "80m");
+        doc.put("time", Map.of("unit", "min", "horizon", "80m", "warmup", "5m", "tickResolutionMs", 60_000));
+        doc.put("flow", List.of(
+                Map.of("id", "src", "block", "Source", "agent", "Job", "mode", "historical",
+                        "arrivals", List.of(Map.of("t", 21), Map.of("t", 30)), "next", "wait"),
+                Map.of("id", "wait", "block", "Delay", "delay", 1, "next", "sink"),
+                Map.of("id", "sink", "block", "Sink")
+        ));
+        CompiledSimModel model = compiler.compile(doc);
+        SimResults results = model.run(1L, Map.of(), Map.of(), new AtomicBoolean(), null, 40.0, 20.0);
+        assertThat(results.kpi().get("departures")).isEqualTo(1.0);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> base(String id, String horizon) {
         Map<String, Object> doc = new LinkedHashMap<>();

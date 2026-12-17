@@ -546,9 +546,22 @@ final class DesBlockEngine {
 ) {
     Deque<Integer> q = ctx.combineQueues.computeIfAbsent(block.id(), k -> new ArrayDeque<>());
     q.addLast(entity.id());
+    entity.set("batchKey", block.id());
     if (q.size() < need) {
+        if (block.batchTimeoutMinutes() > 0 && q.size() == 1) {
+            Integer idx = model.indexOf(block.id());
+            if (idx != null) {
+                long ticks = Math.max(1L, Math.round(block.batchTimeoutMinutes() * model.ticksPerMinute()));
+                long epoch = ctx.batchEpoch.getOrDefault(block.id(), 0L);
+                long when = now + ticks;
+                if (when <= ctx.horizonTicks) {
+                    ctx.calendar.schedule(when, EventKinds.BATCH_TIMEOUT, entity.id(), idx, epoch);
+                }
+            }
+        }
         return;
     }
+    bumpEpoch(ctx, block.id());
     List<Entity> batch = new ArrayList<>();
     while (!q.isEmpty() && batch.size() < need) {
         Entity e = ctx.entities.get(q.removeFirst());
@@ -672,10 +685,10 @@ final class DesBlockEngine {
         int prio = resolveQueuePriority(block, entity, ctx, now);
         // ResourceTask may schedule with CEL priority so higher-priority work finishes first in the calendar.
         if ("ResourceTask".equals(block.type()) && prio != 0) {
-            ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
-                    EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            scheduleResume(ctx, now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                    EventKinds.END_SERVICE, entity, idx);
         } else {
-            ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            scheduleResume(ctx, now + delay, EventKinds.END_SERVICE, entity, idx);
         }
         return;
     }
@@ -683,10 +696,10 @@ final class DesBlockEngine {
         long delay = delayTicks(block, entity, ctx, now);
         int prio = resolveQueuePriority(block, entity, ctx, now);
         if ("ResourceTask".equals(block.type()) && prio != 0) {
-            ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
-                    EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            scheduleResume(ctx, now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                    EventKinds.END_SERVICE, entity, idx);
         } else {
-            ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, entity.id(), idx, 0L);
+            scheduleResume(ctx, now + delay, EventKinds.END_SERVICE, entity, idx);
         }
     } else {
         entity.set("waitingBlock", block.id());
@@ -726,7 +739,7 @@ final class DesBlockEngine {
         if (cal != null && !cal.isOpen(now)) {
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
@@ -735,7 +748,7 @@ final class DesBlockEngine {
         if (!ctx.units.canAssign(res, units, now) || !pool.trySeizeImmediate(units)) {
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
@@ -746,7 +759,7 @@ final class DesBlockEngine {
             pool.release(units, now, false);
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
@@ -755,6 +768,7 @@ final class DesBlockEngine {
         rememberUnits(entity, named);
         got.add(res);
     }
+    syncHeldIds(entity, ctx);
     stats.observeQueueWait(entity, ctx, now);
     entity.set("seizedResources", String.join(",", got));
     entity.set("seizedResource", got.isEmpty() ? null : got.getFirst());
@@ -784,7 +798,7 @@ final class DesBlockEngine {
         if (cal != null && !cal.isOpen(now)) {
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, cal);
@@ -793,7 +807,7 @@ final class DesBlockEngine {
         if (!ctx.units.canAssign(res, units, now) || !pool.trySeizeImmediate(units)) {
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
@@ -804,7 +818,7 @@ final class DesBlockEngine {
             pool.release(units, now, false);
             for (int gi = keep; gi < got.size(); gi++) {
                 String g = got.get(gi);
-                releaseNamed(g, entity, now, ctx);
+                releaseNamed(g, entity, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
             enqueueWaiting(pool, entity, units, priority, res, block, ctx, now, null);
@@ -813,6 +827,7 @@ final class DesBlockEngine {
         rememberUnits(entity, named);
         got.add(res);
     }
+    syncHeldIds(entity, ctx);
     stats.observeQueueWait(entity, ctx, now);
     entity.set("moveHeldResources", String.join(",", got));
     entity.set("moveHeldUnits", units);
@@ -939,7 +954,7 @@ final class DesBlockEngine {
         entity.set("seizedResources", null);
         entity.set("seizedResource", null);
         entity.set("seizedUnits", 0);
-        releaseNamed(s, entity, now, ctx);
+        releaseNamed(s, entity, units, false, now, ctx);
         releasePool(ctx.pools.get(s), units, now, s, ctx);
         return;
     }
@@ -960,7 +975,7 @@ final class DesBlockEngine {
     entity.set("seizedResource", null);
     entity.set("seizedUnits", 0);
     for (String res : resources) {
-        releaseNamed(res, entity, now, ctx);
+        releaseNamed(res, entity, units, false, now, ctx);
         releasePool(ctx.pools.get(res), units, now, res, ctx);
     }
 }
@@ -977,7 +992,7 @@ final class DesBlockEngine {
         if (part.isBlank()) {
             continue;
         }
-        releaseNamed(part, entity, now, ctx);
+        releaseNamed(part, entity, units, true, now, ctx);
         releasePool(ctx.pools.get(part), units, now, part, ctx);
     }
 }
@@ -1060,15 +1075,17 @@ final class DesBlockEngine {
     if (!assignSeized(waiter, got, units, ctx, now)) {
         for (String g : got) {
             if (!g.equals(grantedResource)) {
-                releaseNamed(g, waiter, now, ctx);
+                releaseNamed(g, waiter, units, true, now, ctx);
                 releasePool(ctx.pools.get(g), units, now, g, ctx);
             }
         }
-        ResourcePool granted = ctx.pools.get(grantedResource);
-        if (granted != null) {
-            granted.release(units, now, false);
+        // Other waiters first. This entity is not queued yet, so it cannot take the slot back.
+        releasePool(ctx.pools.get(grantedResource), units, now, grantedResource, ctx);
+        ResourcePool requeue = ctx.pools.get(grantedResource);
+        if (requeue == null) {
+            return;
         }
-        long seq = ctx.pools.get(grantedResource).enqueue(
+        long seq = requeue.enqueue(
                 units, waiter.id(), resolveQueuePriority(wb, waiter, ctx, now), -1L);
         waiter.set("waitingSeq", seq);
         waiter.set("waitingPool", grantedResource);
@@ -1090,10 +1107,10 @@ final class DesBlockEngine {
         long delay = delayTicks(wb, waiter, ctx, now);
         int prio = resolveQueuePriority(wb, waiter, ctx, now);
         if ("ResourceTask".equals(wb.type()) && prio != 0) {
-            ctx.calendar.schedule(now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
-                    EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            scheduleResume(ctx, now + delay, Math.max(1, EventCalendar.DEFAULT_PRIORITY - prio),
+                    EventKinds.END_SERVICE, waiter, wIdx);
         } else {
-            ctx.calendar.schedule(now + delay, EventKinds.END_SERVICE, waiter.id(), wIdx, 0L);
+            scheduleResume(ctx, now + delay, EventKinds.END_SERVICE, waiter, wIdx);
         }
     } else {
         enter(resolveNext(wb, waiter, ctx, now), waiter, ctx, now);
@@ -1175,7 +1192,7 @@ final class DesBlockEngine {
         if (seg != null) {
             seg.leave();
             traces.recordPoseAtNode(ctx, now, entity, net, seg.to, "segment_arrive");
-            wakeSegment(net, seg, block, ctx, now);
+            wakeSegment(net, seg, ctx, now);
         }
     }
     int pathIdx = entity.get("movePathIdx") instanceof Number n ? n.intValue() : 0;
@@ -1410,9 +1427,15 @@ final class DesBlockEngine {
     }
 
     void scheduleResume(ReplicationContext ctx, long tick, int kind, Entity entity, int blockIdx) {
+        scheduleResume(ctx, tick, EventCalendar.DEFAULT_PRIORITY, kind, entity, blockIdx);
+    }
+
+    void scheduleResume(
+            ReplicationContext ctx, long tick, int priority, int kind, Entity entity, int blockIdx
+    ) {
         entity.set("resumeTick", tick);
         entity.set("resumeKind", kind);
-        ctx.calendar.schedule(tick, kind, entity.id(), blockIdx, 0L);
+        ctx.calendar.schedule(tick, priority, kind, entity.id(), blockIdx, 0L);
     }
 
     /**
@@ -1435,17 +1458,20 @@ final class DesBlockEngine {
     Entity batchPerUnit(
             CompiledSimModel.BlockDef block, Entity entity, int idx, ReplicationContext ctx, long now
     ) {
-        String prefix = block.id() + "#";
-        for (var entry : ctx.combineQueues.entrySet()) {
-            if (!entry.getKey().startsWith(prefix) || entry.getValue().isEmpty()) {
-                continue;
-            }
-            Entity lead = ctx.entities.get(entry.getValue().peekFirst());
-            int cap = lead != null && lead.get("batchCap") instanceof Number n
-                    ? Math.max(1, n.intValue())
-                    : Math.max(1, block.transporterCapacity());
-            if (entry.getValue().size() < cap) {
-                return enqueueBatch(block, entity, idx, ctx, now, entry.getKey(), cap);
+        // A lead that already holds a unit must not be absorbed into someone else's batch.
+        if (entity.get("moveHeldResources") == null) {
+            String prefix = block.id() + "#";
+            for (var entry : ctx.combineQueues.entrySet()) {
+                if (!entry.getKey().startsWith(prefix) || entry.getValue().isEmpty()) {
+                    continue;
+                }
+                Entity lead = ctx.entities.get(entry.getValue().peekFirst());
+                int cap = lead != null && lead.get("batchCap") instanceof Number n
+                        ? Math.max(1, n.intValue())
+                        : Math.max(1, block.transporterCapacity());
+                if (entry.getValue().size() < cap) {
+                    return enqueueBatch(block, entity, idx, ctx, now, entry.getKey(), cap);
+                }
             }
         }
         if (entity.get("moveHeldResources") == null && !seizeForMove(block, entity, ctx, now)) {
@@ -1473,9 +1499,9 @@ final class DesBlockEngine {
             entity.set("trailers", 1);
             return entity;
         }
-        String unitId = "e" + entity.id();
-        if (entity.get("unitIds") instanceof String ids && !ids.isBlank()) {
-            unitId = ids.split(",")[0];
+        String unitId = ctx.units.firstHeldId(entity.id());
+        if (unitId == null) {
+            unitId = "e" + entity.id();
         }
         return enqueueBatch(block, entity, idx, ctx, now, block.id() + "#" + unitId, cap);
     }
@@ -1546,10 +1572,10 @@ final class DesBlockEngine {
         }
         CompiledSimModel.BlockDef block = model.blocks().get(ev.arg1);
         Entity entity = ctx.entities.get(ev.arg0);
-        if (entity == null || entity.isDisposed()) {
-            return;
+        String key = block.id();
+        if (entity != null && !entity.isDisposed() && entity.get("batchKey") instanceof String s && !s.isBlank()) {
+            key = s;
         }
-        String key = entity.get("batchKey") instanceof String s ? s : block.id();
         if (ev.arg2 != ctx.batchEpoch.getOrDefault(key, 0L)) {
             return;
         }
@@ -1558,10 +1584,51 @@ final class DesBlockEngine {
             return;
         }
         bumpEpoch(ctx, key);
-        Entity lead = takeBatch(block, q, ctx, now);
-        if (lead != null) {
-            startMove(block, lead, ev.arg1, ctx, now);
+        if ("Transporter".equals(block.type())) {
+            Entity lead = takeBatch(block, q, ctx, now);
+            if (lead != null) {
+                lead.set("transporterBatched", true);
+                startMove(block, lead, ev.arg1, ctx, now);
+            }
+            return;
         }
+        releaseAssembled(block, q, ctx, now);
+    }
+
+    /** Partial Batch/Combine/Assembler: emit the queued entities as one lead and continue the flow. */
+    void releaseAssembled(
+            CompiledSimModel.BlockDef block, Deque<Integer> q, ReplicationContext ctx, long now
+    ) {
+        List<Entity> batch = new ArrayList<>();
+        while (!q.isEmpty()) {
+            Entity e = ctx.entities.get(q.removeFirst());
+            if (e != null && !e.isDisposed()) {
+                batch.add(e);
+            }
+        }
+        if (batch.isEmpty()) {
+            return;
+        }
+        Entity lead = batch.getFirst();
+        double tons = 0;
+        boolean anyTons = false;
+        for (Entity e : batch) {
+            if (e.get("tons") instanceof Number n) {
+                anyTons = true;
+                tons += n.doubleValue();
+            }
+            if (e != lead) {
+                absorbFollower(e, lead, block, ctx, now, "batched");
+                remember(lead, "batchMembers", String.valueOf(e.id()));
+            }
+        }
+        stats.updateInSystem(ctx, now);
+        if (anyTons) {
+            lead.set("tons", tons);
+        }
+        lead.set("batchSize", batch.size());
+        lead.set("assembled", true);
+        enter(resolveNext(block, lead, ctx, now), lead, ctx, now);
     }
 
     void onShiftBoundary(EventCalendar.Event ev, ReplicationContext ctx, long now) {
@@ -1634,13 +1701,9 @@ final class DesBlockEngine {
         }
     }
 
-    void wakeSegment(SimNetwork net, SimNetwork.Segment seg, CompiledSimModel.BlockDef block, ReplicationContext ctx, long now) {
+    void wakeSegment(SimNetwork net, SimNetwork.Segment seg, ReplicationContext ctx, long now) {
         Deque<Integer> q = ctx.segmentWaiters.get(segmentKey(net, seg.id));
         if (q == null) {
-            return;
-        }
-        Integer idx = model.indexOf(block.id());
-        if (idx == null) {
             return;
         }
         while (!q.isEmpty() && seg.occupancy < seg.capacity) {
@@ -1648,8 +1711,12 @@ final class DesBlockEngine {
             if (waiter == null || waiter.isDisposed()) {
                 continue;
             }
+            int idx = waiter.get("waitingBlockIdx") instanceof Number n ? n.intValue() : -1;
+            if (idx < 0 || idx >= model.blocks().size()) {
+                continue;
+            }
             waiter.set("waitingKind", null);
-            advanceSegment(block, waiter, idx, ctx, net, now);
+            advanceSegment(model.blocks().get(idx), waiter, idx, ctx, net, now);
         }
     }
 
@@ -1657,22 +1724,25 @@ final class DesBlockEngine {
         return net.id() + "\0" + segmentId;
     }
 
-    void releaseNamed(String poolId, Entity entity, long now, ReplicationContext ctx) {
-        if (poolId == null || entity == null) {
+    void releaseNamed(String poolId, Entity entity, int count, boolean newest, long now, ReplicationContext ctx) {
+        if (poolId == null || entity == null || count <= 0) {
             return;
         }
-        ctx.units.release(poolId, entity.id(), now);
+        ctx.units.release(poolId, entity.id(), count, newest, now);
+        syncHeldIds(entity, ctx);
+    }
+
+    void syncHeldIds(Entity entity, ReplicationContext ctx) {
+        String ids = ctx.units.heldIds(entity.id());
+        String crews = ctx.units.heldCrews(entity.id());
+        entity.set("unitIds", ids.isBlank() ? null : ids);
+        entity.set("crewIds", crews.isBlank() ? null : crews);
     }
 
     void rememberUnits(Entity entity, List<ResourceUnit> units) {
-        if (units == null) {
+        // Holdings are rewritten from the roster in syncHeldIds. This keeps the call sites stable.
+        if (units == null || entity == null) {
             return;
-        }
-        for (ResourceUnit unit : units) {
-            remember(entity, "unitIds", unit.id());
-            if (!unit.crew().isBlank()) {
-                remember(entity, "crewIds", unit.crew());
-            }
         }
     }
 
@@ -1696,9 +1766,19 @@ final class DesBlockEngine {
                 return false;
             }
         }
+        List<String> assigned = new ArrayList<>();
         for (String res : pools) {
-            rememberUnits(entity, ctx.units.assign(res, entity.id(), units, now));
+            List<ResourceUnit> named = ctx.units.assign(res, entity.id(), units, now);
+            if (ctx.units.hasUnits(res) && named.size() < units) {
+                for (String g : assigned) {
+                    releaseNamed(g, entity, units, true, now, ctx);
+                }
+                return false;
+            }
+            rememberUnits(entity, named);
+            assigned.add(res);
         }
+        syncHeldIds(entity, ctx);
         return true;
     }
 
@@ -1707,6 +1787,17 @@ final class DesBlockEngine {
         if (value != null) {
             row.put(key, value);
         }
+    }
+
+    static boolean isLiveHold(String key) {
+        return switch (key) {
+            case "seizedResources", "seizedResource", "seizedUnits",
+                    "moveHeldResources", "moveHeldUnits", "currentSegment",
+                    "waitingPool", "waitingSeq", "waitingKind", "waitingBlock",
+                    "waitingBlockIdx", "waitingSegment", "batchKey",
+                    "resumeTick", "resumeKind", "unitIds", "crewIds" -> true;
+            default -> false;
+        };
     }
 
     void rehydrate(ReplicationContext ctx, Map<String, Object> initState, long origin) {
@@ -1727,7 +1818,10 @@ final class DesBlockEngine {
             stats.updateInSystem(ctx, origin);
             if (spec.get("attrs") instanceof Map<?, ?> attrs) {
                 for (var entry : attrs.entrySet()) {
-                    entity.set(String.valueOf(entry.getKey()), entry.getValue());
+                    String key = String.valueOf(entry.getKey());
+                    if (!isLiveHold(key)) {
+                        entity.set(key, entry.getValue());
+                    }
                 }
             }
             String blockId = spec.get("block") == null ? null : String.valueOf(spec.get("block"));
@@ -1738,16 +1832,64 @@ final class DesBlockEngine {
             double remaining = spec.get("remainingMinutes") instanceof Number n ? n.doubleValue() : 0;
             String phase = spec.get("phase") == null ? "enter" : String.valueOf(spec.get("phase"));
             entity.setCurrentBlockId(blockId);
-            if (remaining > 0 && ("delay".equals(phase) || "service".equals(phase) || "move".equals(phase))) {
-                int kind = "service".equals(phase)
-                        ? EventKinds.END_SERVICE
-                        : "move".equals(phase) ? EventKinds.MOVE_ARRIVE : EventKinds.END_DELAY;
-                long ticks = Math.max(1L, Math.round(remaining * model.ticksPerMinute()));
-                scheduleResume(ctx, origin + ticks, kind, entity, idx);
+            CompiledSimModel.BlockDef block = model.blocks().get(idx);
+            long ticks = Math.max(1L, Math.round(remaining * model.ticksPerMinute()));
+            if (remaining > 0 && "service".equals(phase)) {
+                if (!seizeAll(block, entity, ctx, origin)) {
+                    entity.set("waitingBlock", block.id());
+                    entity.set("waitingKind", "service");
+                    entity.set("waitingBlockIdx", idx);
+                    continue;
+                }
+                scheduleResume(ctx, origin + ticks, EventKinds.END_SERVICE, entity, idx);
+            } else if (remaining > 0 && "move".equals(phase)) {
+                resumeCarriedMove(block, entity, idx, ctx, origin, ticks);
+            } else if (remaining > 0 && "delay".equals(phase)) {
+                scheduleResume(ctx, origin + ticks, EventKinds.END_DELAY, entity, idx);
             } else {
                 enter(blockId, entity, ctx, origin);
             }
         }
+    }
+
+    /**
+     * Continues a move that started in an earlier window: re-seize the block's units, re-enter the
+     * segment still being travelled, and finish only the remaining time.
+     */
+    void resumeCarriedMove(
+            CompiledSimModel.BlockDef block, Entity entity, int idx, ReplicationContext ctx, long origin, long ticks
+    ) {
+        String path = entity.get("movePath") instanceof String s ? s : "";
+        if (path.isBlank()) {
+            enter(block.id(), entity, ctx, origin);
+            return;
+        }
+        if (block.seizeResources() != null && !block.seizeResources().isEmpty()
+                && !seizeForMove(block, entity, ctx, origin)) {
+            entity.set("waitingBlock", block.id());
+            entity.set("waitingKind", "move");
+            entity.set("waitingBlockIdx", idx);
+            return;
+        }
+        int pathIdx = entity.get("movePathIdx") instanceof Number n ? n.intValue() : 0;
+        String[] segs = path.split(",");
+        SimNetwork net = ctx.networks.get(block.networkId());
+        if (net != null && pathIdx >= 0 && pathIdx < segs.length && !segs[pathIdx].isBlank()) {
+            SimNetwork.Segment seg = net.segment(segs[pathIdx]);
+            if (seg != null && !seg.tryEnter()) {
+                String key = segmentKey(net, seg.id);
+                ctx.segmentWaiters.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(entity.id());
+                entity.set("waitingKind", "segment");
+                entity.set("waitingSegment", key);
+                entity.set("waitingBlock", block.id());
+                entity.set("waitingBlockIdx", idx);
+                return;
+            }
+            if (seg != null) {
+                entity.set("currentSegment", segs[pathIdx]);
+            }
+        }
+        scheduleResume(ctx, origin + ticks, EventKinds.MOVE_ARRIVE, entity, idx);
     }
 
     List<Map<String, Object>> snapshotInProcess(ReplicationContext ctx, long flushTick) {
