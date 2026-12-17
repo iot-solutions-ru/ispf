@@ -46,4 +46,14 @@ test("a conflicting preview cannot be reused for another change set", async ({ p
   await apply.click();
   await page.locator(".ant-popconfirm:visible").getByRole("button", { name: "Apply" }).click();
   await expect.poll(() => applied).toEqual(["/api/v1/platform/change-sets/Second/apply"]);
+  await panel.getByRole("button", { name: "First" }).click();
+  await preview.click();
+  await force.click();
+  await page.locator(".ant-popconfirm:visible").getByRole("button", { name: "Apply" }).click();
+  await expect.poll(() => applied).toEqual([
+    "/api/v1/platform/change-sets/Second/apply",
+    "/api/v1/platform/change-sets/First/apply?force=true",
+  ]);
+  await panel.getByRole("button", { name: "First" }).click();
+  await expect(preview).toBeDisabled();
 });

@@ -84,7 +84,14 @@ export default function VariableHistoryPanel({
   const second = useVariableHistory(objectPath, comparison?.variable ?? "", {
     field: comparison?.field, range, limit: 1000, refreshIntervalMs, enabled: Boolean(comparison),
   });
-  const plot = useMemo(() => historyPlot(points, second.points, bucket), [points, second.points, bucket]);
+  useEffect(() => {
+    if (!comparison && selection) setSelection(undefined);
+  }, [comparison, selection]);
+  const limited = points.length >= 1000 || Boolean(comparison && second.points.length >= 1000);
+  const overlay = Boolean(comparison && !limited && !second.isError);
+  const primary = useMemo(() => historyPlot(points, [], bucket), [points, bucket]);
+  const plot = useMemo(() => overlay ? historyPlot(points, second.points, bucket) : primary,
+    [points, second.points, bucket, primary, overlay]);
   const dots = (field: "value" | "comparison") => {
     const isolated = plot.some((row, i) =>
       row[field] != null && plot[i - 1]?.[field] == null && plot[i + 1]?.[field] == null);
@@ -94,7 +101,7 @@ export default function VariableHistoryPanel({
     const stride = Math.max(1, Math.ceil(plot.length / 10));
     return [...new Set(plot.filter((_, i) => i % stride === 0 || i === plot.length - 1).map(point => point.t))];
   }, [plot]);
-  const gaps = plot.filter((point, index) => point.value === null && plot[index - 1]?.value !== null).length;
+  const gaps = primary.filter((point, index) => point.value === null && primary[index - 1]?.value !== null).length;
   const bad = points.filter(point => point.quality === "BAD").length;
   const uncertain = points.filter(point => point.quality === "UNCERTAIN" || point.quality === "UNCERT").length;
   const missingQuality = points.filter(point => !point.quality).length;
@@ -213,8 +220,8 @@ export default function VariableHistoryPanel({
             className="history-compare"
             aria-label={t("trend.compare")}
             placeholder={t("trend.compare")}
-            value={comparison && signalKey(comparison)}
-            onChange={setSelection}
+            value={comparison ? signalKey(comparison) : null}
+            onChange={value => setSelection(value ?? undefined)}
             options={alternatives.map(item => ({
               value: signalKey(item), label: `${item.variable} · ${item.field}`,
             }))}
@@ -232,10 +239,11 @@ export default function VariableHistoryPanel({
           {!aggregated && bad > 0 && <span>{t("trend.bad", { count: bad })}</span>}
           {!aggregated && uncertain > 0 && <span>{t("trend.uncertain", { count: uncertain })}</span>}
           {!aggregated && missingQuality > 0 && <span>{t("trend.unknown", { count: missingQuality })}</span>}
-          {(points.length >= 1000 || (comparison && second.points.length >= 1000)) && <span>{t("trend.limited")}</span>}
-          {comparison && <span>{t("trend.exportSingle", { name: variableName, field })}</span>}
+          {limited && <span>{t("trend.limited")}</span>}
+          {overlay && <span>{t("trend.exportSingle", { name: variableName, field })}</span>}
         </div>
       )}
+      {comparison && limited && <Alert type="warning" showIcon title={t("trend.compareLimited")} />}
       {comparison && (second.isError || (!second.isLoading && !second.points.some(point => point.value != null))) && (
         <Alert type="warning" showIcon title={second.isError ? t("trend.compareError") : t("trend.compareEmpty")} />
       )}
@@ -299,8 +307,8 @@ export default function VariableHistoryPanel({
                 dot={dots("value")}
                 isAnimationActive={false}
               />
-              {comparison && <Legend />}
-              {comparison && (
+              {overlay && <Legend />}
+              {overlay && comparison && (
                 <Line type="linear" dataKey="comparison" name={`${comparison.variable} · ${comparison.field}`}
                   stroke="var(--warn)" strokeDasharray="6 3" strokeWidth={2}
                   dot={dots("comparison")} connectNulls={false} isAnimationActive={false} />

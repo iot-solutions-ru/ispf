@@ -477,11 +477,11 @@ export default function DashboardBuilder({
   );
 
   const reparentToSlot = useCallback(
-    (widgetId: string, slot: import("./widgetLayoutTree").WidgetSlotRef) => {
-      commitLayout(reparentWidgetToSlot(layout, widgetId, slot));
+    (widgetId: string, slot: import("./widgetLayoutTree").WidgetSlotRef, recordHistory = true) => {
+      setDraftPresent(reparentWidgetToSlot(layoutRef.current, widgetId, slot), recordHistory);
       setSelectedWidgetId(widgetId);
     },
-    [layout, commitLayout]
+    [setDraftPresent]
   );
 
   const updateLayoutSettings = (patch: Partial<DashboardLayout>) => {

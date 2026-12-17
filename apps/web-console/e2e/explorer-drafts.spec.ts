@@ -20,6 +20,7 @@ test("property edits survive navigation and can be reverted", async ({ page }) =
   await page.getByTestId("workspace-tab-explorer").click();
   const drafts = page.locator("#tree-drafts");
   await drafts.selectOption(MOCK_DEVICE_PATH);
+  await expect(page.locator(`.tree-row[title="${MOCK_DEVICE_PATH}"]`)).toHaveAttribute("aria-selected", "true");
   await expect(name).toHaveValue("Local changes");
   page.once("dialog", dialog => dialog.dismiss());
   await page.locator(".properties-editor-toolbar").getByRole("button", { name: "Refresh" }).click();
