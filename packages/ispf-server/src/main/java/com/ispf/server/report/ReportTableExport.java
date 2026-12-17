@@ -70,6 +70,7 @@ final class ReportTableExport {
             html.append(" строк (truncated).</p>");
         }
         if (result.get("page") instanceof List<?> blocks) {
+            if (!ReportPage.hasTitle(blocks)) html.append("<h1>").append(escapeHtml(title)).append("</h1>");
             for (Object raw : blocks) {
                 if (!(raw instanceof Map<?, ?> block)) continue;
                 String kind = String.valueOf(block.get("kind"));

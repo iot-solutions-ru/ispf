@@ -47,6 +47,7 @@ class ReportWorkbookPageTest {
         var result = data();
         var chart = new LinkedHashMap<>(block("chart", "<output>", "blue", "left"));
         chart.put("limit", "5");
+        result.put("truncated", true);
         result.put("page", List.of(chart, block("summary", "", "ink", "left"), block("details", "", "ink", "left")));
         result.put("summary", Map.of("label", "Power", "groupLabel", "Site", "decimals", 2,
                 "rows", List.of(Map.of("group", "<A>", "value", "-10"), Map.of("group", "B", "value", "30"),
@@ -55,12 +56,15 @@ class ReportWorkbookPageTest {
         assertEquals(0.25, model.zero(), 0.00001);
         assertEquals(model.zero(), model.bars().get(2).end());
         String html = new String(ReportTableExport.toHtmlTable(result), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(html.contains("<h1>" + result.get("title") + "</h1>"));
         assertTrue(html.contains("&lt;output&gt;"));
         assertTrue(html.contains("width:75.0%"));
         for (byte[] bytes : List.of(ReportTableExport.toXlsTable(result), ReportTableExport.toXlsxTable(result))) {
             try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
                 assertEquals(1, book.getAllPictures().size());
-                assertEquals(-10, book.getSheetAt(0).getRow(3).getCell(1).getNumericCellValue());
+                assertEquals(result.get("title"), book.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+                assertTrue(book.getSheetAt(0).getFooter().getLeft().contains("Отчёт усечён"));
+                assertEquals(-10, book.getSheetAt(0).getRow(4).getCell(1).getNumericCellValue());
             }
         }
     }
@@ -108,8 +112,8 @@ class ReportWorkbookPageTest {
             try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
                 var sheet = book.getSheetAt(0);
                 assertEquals(1, book.getAllPictures().size());
-                assertArrayEquals(new int[]{2}, sheet.getRowBreaks());
-                for (var cell : List.of(sheet.getRow(2).getCell(0), sheet.getRow(4).getCell(1))) {
+                assertArrayEquals(new int[]{3}, sheet.getRowBreaks());
+                for (var cell : List.of(sheet.getRow(3).getCell(0), sheet.getRow(5).getCell(1))) {
                     var color = cell.getCellStyle().getFillForegroundColorColor();
                     if (color instanceof org.apache.poi.xssf.usermodel.XSSFColor xssf) {
                         assertEquals("FFFFE3DB", xssf.getARGBHex());
@@ -117,7 +121,7 @@ class ReportWorkbookPageTest {
                         assertEquals(IndexedColors.ROSE.getIndex(), cell.getCellStyle().getFillForegroundColor());
                     }
                 }
-                assertEquals(142.5, sheet.getRow(4).getCell(1).getNumericCellValue());
+                assertEquals(142.5, sheet.getRow(5).getCell(1).getNumericCellValue());
             }
         }
         kpi.put("threshold", "NaN");

@@ -10,6 +10,10 @@ import java.util.Map;
 import java.util.Set;
 
 final class ReportPage {
+    static boolean hasTitle(List<?> blocks) {
+        return blocks.stream().anyMatch(raw -> raw instanceof Map<?, ?> b && "title".equals(b.get("kind")));
+    }
+
     private static final Set<String> KINDS = Set.of("title", "note", "count", "line", "chart", "trend", "kpi", "break", "summary", "details");
     private static final Set<String> ALIGN = Set.of("left", "center", "right");
     private static final Set<String> TONES = Set.of("ink", "blue", "teal");

@@ -22,5 +22,13 @@ public interface HistorianCatchUpRangeStore {
         cover(seriesKey, from, to);
     }
 
+    /** Single-writer fallback. Shared implementations must atomically compare the original bounds before replacement. */
+    default void replace(Range original, List<Range> remaining) {
+        remove(original.seriesKey(), original.from(), original.to());
+        for (Range part : remaining) {
+            putExact(part.seriesKey(), part.from(), part.to());
+        }
+    }
+
     record Range(String seriesKey, Instant from, Instant to) {}
 }
