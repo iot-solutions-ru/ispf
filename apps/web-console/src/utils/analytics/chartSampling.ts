@@ -115,14 +115,17 @@ export function coalesceTrendPoints(
   if (points.length <= 1) {
     return points;
   }
-  const bySlot = new Map<number, SampledTrendPoint>();
-  for (const point of points) {
-    const slot = Math.floor(point.t / windowMs);
-    bySlot.set(slot, point);
+  const result: SampledTrendPoint[] = [];
+  for (const point of [...points].sort((a, b) => a.t - b.t)) {
+    const previous = result[result.length - 1];
+    if (previous && (previous.value == null) === (point.value == null)
+        && Math.floor(previous.t / windowMs) === Math.floor(point.t / windowMs)) {
+      result[result.length - 1] = point;
+    } else {
+      result.push(point);
+    }
   }
-  return [...bySlot.entries()]
-    .sort((left, right) => left[0] - right[0])
-    .map((entry) => entry[1]);
+  return result;
 }
 
 /** Append one live sample into a coalesced series (mutates via return). */
@@ -134,7 +137,7 @@ export function appendCoalescedTrendPoint(
 ): SampledTrendPoint[] {
   const windowMs = Math.max(200, coalesceMs);
   const last = previous[previous.length - 1];
-  if (last && next.t - last.t < windowMs) {
+  if (last && (last.value == null) === (next.value == null) && next.t - last.t < windowMs) {
     const replaced = previous.slice(0, -1);
     replaced.push({ ...next, t: last.t, time: last.time });
     return replaced.length > maxPoints ? replaced.slice(-maxPoints) : replaced;
