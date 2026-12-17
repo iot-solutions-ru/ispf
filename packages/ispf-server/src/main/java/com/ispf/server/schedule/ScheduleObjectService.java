@@ -105,6 +105,9 @@ public class ScheduleObjectService {
         SystemObjectCatalogSupport.ensureFolder(objectManager, SCHEDULES_ROOT, ObjectType.SCHEDULES, null);
     }
 
+    /** Template of the catalog mirror created by {@code ApplicationObjectTreeService.syncSchedules}. */
+    static final String APPLICATION_SCHEDULE_TEMPLATE = "application-schedule-v1";
+
     /** Hot path from platform scheduler tick — read-only; catalog ensured by {@link #ensureCatalog()} at bootstrap. */
     @Transactional(readOnly = true)
     public List<ScheduleDefinition> listEnabled() {
@@ -112,7 +115,7 @@ public class ScheduleObjectService {
         Set<String> seen = new HashSet<>();
         if (objectManager.tree().findByPath(SCHEDULES_ROOT).isPresent()) {
             for (PlatformObject child : objectManager.tree().childrenOf(SCHEDULES_ROOT)) {
-                if (child.type() == ObjectType.SCHEDULE && seen.add(child.path())) {
+                if (isExecutableSchedule(child) && seen.add(child.path())) {
                     toDefinition(child.path(), child).filter(ScheduleDefinition::enabled).ifPresent(schedules::add);
                 }
             }
@@ -121,11 +124,37 @@ public class ScheduleObjectService {
                 objectManager.tree().findByTypes(Set.of(ObjectType.SCHEDULE)));
         typed.sort(Comparator.comparing(PlatformObject::path));
         for (PlatformObject node : typed) {
-            if (seen.add(node.path())) {
+            if (isExecutableSchedule(node) && seen.add(node.path())) {
                 toDefinition(node.path(), node).filter(ScheduleDefinition::enabled).ifPresent(schedules::add);
             }
         }
         return schedules;
+    }
+
+    /**
+     * True for a schedule-v1 node the scheduler can tick.
+     * <p>
+     * {@code ApplicationObjectTreeService} mirrors each legacy {@code platform_schedules} row as a
+     * {@code SCHEDULE} under {@code root.platform.applications.<app>.schedules} (template
+     * {@code application-schedule-v1}) so the object browser can show it. Those copies have no
+     * schedule variables. Ticking them writes {@code lastTickAt} / {@code lastError}, which are
+     * missing, and that exception used to abort the pass before legacy rows ran. The legacy table
+     * remains the source of truth for those copies. A node that actually has schedule variables
+     * still ticks, including a tenant partition schedule and a real schedule stored under an
+     * application path.
+     */
+    static boolean isExecutableSchedule(PlatformObject node) {
+        if (node == null || node.type() != ObjectType.SCHEDULE) {
+            return false;
+        }
+        // Catalog copies are SCHEDULE nodes for the object browser. A stray variable must not
+        // make the scheduler tick them: they are not schedule-v1 and have no lastTickAt.
+        if (node.templateId().filter(APPLICATION_SCHEDULE_TEMPLATE::equals).isPresent()) {
+            return false;
+        }
+        // schedule-v1 adds scheduleId and lastTickAt together. One field such as enabled is not
+        // enough: recordTick would fail on every poll.
+        return node.getVariable("scheduleId").isPresent() && node.getVariable("lastTickAt").isPresent();
     }
 
     @Transactional
