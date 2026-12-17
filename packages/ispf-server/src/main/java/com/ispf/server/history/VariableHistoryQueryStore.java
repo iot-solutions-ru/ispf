@@ -9,6 +9,12 @@ import java.util.List;
  */
 public interface VariableHistoryQueryStore {
 
+    /** Archive range and cursor both use ingestedAt. Results are ordered oldest first. */
+    interface IngestionPaging extends VariableHistoryQueryStore {
+        List<VariableHistoryService.VariableHistorySample> byIngestion(
+                String path, String variable, String field, Instant start, Instant until, int limit);
+    }
+
     List<VariableHistoryService.VariableHistorySample> query(
             String objectPath,
             String variableName,

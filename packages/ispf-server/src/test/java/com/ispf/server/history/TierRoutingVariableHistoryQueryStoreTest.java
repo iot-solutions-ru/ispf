@@ -79,9 +79,9 @@ class TierRoutingVariableHistoryQueryStoreTest {
         Instant from = now.minus(14, ChronoUnit.DAYS);
         Instant to = now;
 
-        when(warmStore.query(eq("path"), eq("temp"), eq("value"), eq(from), any(Instant.class), eq(100)))
+        when(warmStore.query(eq("path"), eq("temp"), eq("value"), eq(from), any(Instant.class), eq(99)))
                 .thenReturn(List.of(new VariableHistoryService.VariableHistorySample(from, 1.0, null)));
-        when(hotStore.query(eq("path"), eq("temp"), eq("value"), any(Instant.class), eq(to), eq(99)))
+        when(hotStore.query(eq("path"), eq("temp"), eq("value"), any(Instant.class), eq(to), eq(100)))
                 .thenReturn(List.of(new VariableHistoryService.VariableHistorySample(to, 2.0, null)));
 
         var result = router.query("path", "temp", "value", from, to, 100);
@@ -89,6 +89,27 @@ class TierRoutingVariableHistoryQueryStoreTest {
         assertThat(result).hasSize(2);
         assertThat(result.getFirst().value()).isEqualTo(1.0);
         assertThat(result.get(1).value()).isEqualTo(2.0);
+    }
+
+    @Test
+    void newestPointsFillLimitBeforeWarmRead() {
+        Instant now = Instant.now();
+        var latest = List.of(new VariableHistoryService.VariableHistorySample(now, 2.0, null));
+        when(hotStore.query(eq("p"), eq("t"), eq("value"), any(Instant.class), eq(now), eq(1)))
+                .thenReturn(latest);
+        assertThat(router.query("p", "t", "value", now.minus(14, ChronoUnit.DAYS), now, 1))
+                .isEqualTo(latest);
+        verify(warmStore, never()).query(any(), any(), any(), any(), any(), any(Integer.class));
+    }
+
+    @Test
+    void preservesOpenEndedBoundsWithinOneTier() {
+        Instant recent = Instant.now().minus(1, ChronoUnit.DAYS);
+        Instant old = recent.minus(14, ChronoUnit.DAYS);
+        router.query("p", "t", "value", recent, null, 2);
+        router.query("p", "t", "value", null, old, 2);
+        verify(hotStore).query("p", "t", "value", recent, null, 2);
+        verify(warmStore).query("p", "t", "value", null, old, 2);
     }
 
     @Test
@@ -106,5 +127,35 @@ class TierRoutingVariableHistoryQueryStoreTest {
 
         assertThat(result).isEqualTo(expected);
         verify(hotStore, never()).aggregateBuckets(any(), any(), any(), any(), any(), any(), any(Integer.class));
+    }
+
+    @Test
+    void includesFractionalCutoffMillisecondOnlyWhenPartlyWarm() {
+        Instant ms = Instant.parse("2026-01-01T00:00:00.123Z");
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms)).isEqualTo(ms.minusMillis(1));
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1))).isEqualTo(ms);
+    }
+
+    @Test
+    void routesFractionalBoundaryAccordingToDualWriteMode() {
+        Instant ms = Instant.parse("2026-01-02T10:00:00.123Z");
+        Instant boundary = ms.plusNanos(345_000);
+        Instant from = ms.minusSeconds(1);
+        Instant to = ms.plusSeconds(1);
+        router = new TierRoutingVariableHistoryQueryStore(tierProperties, hotStore, warmStore) {
+            @Override
+            Instant hotCutoff() {
+                return boundary;
+            }
+        };
+        tierProperties.hotTier().setDualWriteEnabled(false);
+        router.query("path", "temp", "value", from, to, 100);
+        verify(hotStore).query("path", "temp", "value", boundary, to, 100);
+        verify(warmStore).query("path", "temp", "value", from, ms, 100);
+
+        tierProperties.hotTier().setDualWriteEnabled(true);
+        router.query("path", "temp", "value", from, to, 101);
+        verify(hotStore).query("path", "temp", "value", ms.plusMillis(1), to, 101);
+        verify(warmStore).query("path", "temp", "value", from, ms, 101);
     }
 }
