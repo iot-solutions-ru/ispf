@@ -80,6 +80,7 @@ export default function PlatformChangeSetsPanel() {
   });
 
   function selectChangeSet(id: string) {
+    if (selectedId === id) return;
     previewMutation.reset();
     if (!applyMutation.isPending) applyMutation.reset();
     setSelectedId(id);
@@ -250,10 +251,11 @@ export default function PlatformChangeSetsPanel() {
                 <Typography.Title level={3}>{selectedSummary?.title ?? selectedId}</Typography.Title>
                 {detailQuery.isLoading ? (
                   <Typography.Text type="secondary">{t("common:action.loading")}</Typography.Text>
-                ) : detailQuery.isError ? (
+                ) : detailQuery.isError && !detailQuery.data ? (
                   <Alert type="error" showIcon title={t("changeSets.loadError")} />
                 ) : detailQuery.data ? (
                   <>
+                    {detailQuery.isError && <Alert type="warning" showIcon title={t("changeSets.loadError")} />}
                     <Typography.Paragraph type="secondary">
                       <Typography.Text code>{statusLabel(detailQuery.data.status)}</Typography.Text> · {detailQuery.data.author}
                     </Typography.Paragraph>
