@@ -26,6 +26,7 @@ import {
   distributeElements,
   flipElement,
   getElementBounds,
+  getElementSize,
   rotateElement,
   setElementSize,
 } from "../../scada/layoutOps";
@@ -625,6 +626,11 @@ export default function ScadaMimicEditor({
         aspectLock,
         grid: documentRef.current.grid?.snap ? documentRef.current.grid : undefined,
       });
+      const current = documentRef.current.elements.find(el => el.id === id);
+      if (!current) return;
+      const dimensions = getElementSize(current, documentRef.current.customSymbols);
+      if (current.x === size.x && current.y === size.y
+          && dimensions.width === size.width && dimensions.height === size.height) return;
       updateGesture((doc) => {
         const updated = setElementSize({ ...base, x: size.x, y: size.y }, size.width, size.height, doc.customSymbols);
         const elements = doc.elements.map((el) => (el.id === id ? updated : el));

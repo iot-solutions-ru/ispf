@@ -64,7 +64,7 @@ export default function PlatformBackupPanel() {
       setPendingJson(json);
     } catch (reason) {
       if (request !== selection.current) return;
-      setError(reason instanceof SyntaxError ? t("backup.invalidJson") : t("backup.previewFailed"));
+      setError(reason instanceof SyntaxError ? t("backup.invalidJson") : [t("backup.previewFailed"), reason instanceof Error ? reason.message : ""].filter(Boolean).join(" "));
     }
   };
 

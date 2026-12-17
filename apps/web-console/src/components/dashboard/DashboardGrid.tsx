@@ -300,8 +300,8 @@ export default function DashboardGrid({
       <div
         ref={canvasRef}
         className="dashboard-grid-canvas"
-        onClick={event => {
-          if (editable && event.target === event.currentTarget) onClearSelection?.();
+        onPointerDown={event => {
+          if (editable && event.button === 0 && event.target === event.currentTarget) onClearSelection?.();
         }}
         style={{
           height,
