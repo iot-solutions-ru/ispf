@@ -66,6 +66,15 @@ class ReportWorkbookPageTest {
     }
 
     @Test
+    void highlightingComparesExactDecimalsWithoutRoundingToDouble() {
+        var rule = Map.of("condition", "above", "threshold", "9007199254740992");
+        assertTrue(ReportIndicators.highlight(rule, null, 9007199254740993L));
+        assertTrue(ReportIndicators.highlight(rule, null, "9007199254740992.000001"));
+        assertFalse(ReportIndicators.highlight(rule, null, "9.007199254740992E15"));
+        assertFalse(ReportIndicators.highlight(rule, null, Double.NaN));
+    }
+
+    @Test
     void timelineAndCardsRetainGapsThresholdsAndManualPageBreaks() throws Exception {
         var result = data();
         var trend = new LinkedHashMap<>(block("trend", "<MW>", "blue", "left"));

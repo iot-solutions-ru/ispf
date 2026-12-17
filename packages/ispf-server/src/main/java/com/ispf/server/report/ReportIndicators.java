@@ -14,9 +14,8 @@ final class ReportIndicators {
         if (!block.containsKey("condition") || (field != null && !field.equals(block.get("field")))) return false;
         if (!(value instanceof Number) && !(value instanceof String text && DECIMAL.matcher(text).matches())) return false;
         try {
-            double number = Double.parseDouble(value.toString());
-            double threshold = Double.parseDouble(block.get("threshold").toString());
-            return Double.isFinite(number) && ("above".equals(block.get("condition")) ? number > threshold : number < threshold);
+            int order = new BigDecimal(value.toString()).compareTo(new BigDecimal(block.get("threshold").toString()));
+            return "above".equals(block.get("condition")) ? order > 0 : order < 0;
         } catch (NumberFormatException ignored) {
             return false;
         }
