@@ -886,6 +886,11 @@ function main() {
   writeJson(path.join(outDir, "legal-review.json"), review);
   fs.writeFileSync(path.join(outDir, "LEGAL-REVIEW.md"), renderMarkdown(review), "utf8");
 
+  if (args.includes("--no-docs")) {
+    console.log(`Legal review: ${review.verdict}`);
+    if (review.verdict === "HOLD") process.exitCode = 2;
+    return;
+  }
   // Durable copy for docs / commercial package prep (not under build/)
   const docsOut = path.join(repoRoot, "docs/en/sbom-legal-review.md");
   const docsOutRu = path.join(repoRoot, "docs/ru/sbom-legal-review.md");
