@@ -43,6 +43,6 @@ public class JdbcMssqlHistorianRollupMaterializerRunner {
         }
         long tickMs = Math.max(1_000L, mssqlProperties.getRollupMaterializerTickMs());
         Duration ttl = Duration.ofMillis(Math.max(Duration.ofMinutes(5).toMillis(), tickMs * 2));
-        leaderLockService.runIfLeader(LOCK_NAME, ttl, materializer::materializeTick);
+        leaderLockService.runExclusiveIfLeader(LOCK_NAME, ttl, materializer::materializeTick);
     }
 }

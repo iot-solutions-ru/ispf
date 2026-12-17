@@ -22,6 +22,12 @@ echo "==> Backend (pr-fast modules, skip load/federation, dev driver packs)"
   -Dispf.test.skipFederation=true \
   -Dispf.driver.packs=dev
 
+echo "==> @ispf/sim-viz (web-console resolves three from this package)"
+(
+  cd packages/ispf-sim-viz
+  npm ci
+)
+
 echo "==> Web console (unit, i18n, build)"
 (
   cd apps/web-console

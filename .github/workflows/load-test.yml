@@ -30,6 +30,8 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - uses: ./.github/actions/gradle-user-home-cache
+
       - name: Scale gate — list_devices p99
         run: |
           set -o pipefail

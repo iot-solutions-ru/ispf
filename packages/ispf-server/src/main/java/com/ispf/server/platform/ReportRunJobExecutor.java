@@ -33,6 +33,9 @@ public class ReportRunJobExecutor implements PlatformJobExecutor {
         Map<String, Object> parameters = job.payload().get("parameters") instanceof Map<?, ?> m
                 ? (Map<String, Object>) m
                 : Map.of();
-        return ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
+        job.checkCancellation();
+        var result = ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
+        job.checkCancellation();
+        return result;
     }
 }

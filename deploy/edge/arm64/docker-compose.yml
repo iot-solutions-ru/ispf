@@ -6,7 +6,7 @@
 # Quick start:
 #   1. Build artifacts (from repo root):
 #        ./gradlew :packages:ispf-server:bootJar -x test
-#        cd apps/web-console && npm ci && npm run build
+#        (cd packages/ispf-sim-viz && npm ci) && cd apps/web-console && npm ci && npm run build
 #   2. Stage artifacts:
 #        mkdir -p deploy/edge/arm64/artifacts/drivers
 #        cp packages/ispf-server/build/libs/ispf-server-*.jar deploy/edge/arm64/artifacts/ispf-server.jar
