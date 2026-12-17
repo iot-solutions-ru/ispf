@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { historyStateFromVariable } from "./variableHistoryModel";
-import { carryEdits, comparisonBase, PropertyDrafts } from "./propertyDrafts";
+import { editorAfterDeletion, carryEdits, comparisonBase, PropertyDrafts } from "./propertyDrafts";
 
 describe("property drafts", () => {
   it("isolates sessions and only publishes path changes", () => {
@@ -101,4 +101,15 @@ it("clears only a confirmed variable deletion in a reopened draft", () => {
   store.removeVariable("root.a", "kept");
   expect(store.snapshot()).toEqual([]);
   expect(refreshed).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the newest revision without restoring a deletion from a stale replica or cache", () => {
+  const old = { object: { revision: 3 }, variables: [{ name: "deleted" }] };
+  const newer = { object: { revision: 5 }, variables: [...old.variables, { name: "kept" }] };
+  for (const [fetched, cached] of [[old, newer], [newer, old]]) {
+    expect(editorAfterDeletion(fetched, cached, "deleted")).toEqual({
+      object: { revision: 5 }, variables: [{ name: "kept" }],
+    });
+  }
+  expect(newer.variables).toHaveLength(2);
 });
