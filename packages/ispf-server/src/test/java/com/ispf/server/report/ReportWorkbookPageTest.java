@@ -159,6 +159,20 @@ class ReportWorkbookPageTest {
     }
 
     @Test
+    void omittedAndEmptyColumnLabelsLeaveDataAligned() throws Exception {
+        var result = data();
+        result.put("columns", List.of(Map.of("field", "site"), Map.of("field", "Power", "label", "")));
+        for (byte[] bytes : List.of(ReportTableExport.toXlsTable(result), ReportTableExport.toXlsxTable(result))) {
+            try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                var sheet = book.getSheetAt(0);
+                assertEquals("", sheet.getRow(6).getCell(0).getStringCellValue());
+                assertEquals("", sheet.getRow(6).getCell(1).getStringCellValue());
+                assertEquals(142.5, sheet.getRow(7).getCell(1).getNumericCellValue());
+            }
+        }
+    }
+
+    @Test
     void streamsRowsWithoutGrowingStyleCountOrRequiringSummary() throws Exception {
         var result = data();
         result.remove("summary");
