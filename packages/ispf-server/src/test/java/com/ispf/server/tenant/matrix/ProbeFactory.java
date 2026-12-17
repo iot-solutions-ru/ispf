@@ -228,10 +228,17 @@ final class ProbeFactory {
         });
     }
 
-    /** Query parameters that must name a platform resource rather than a tenant B one. */
+    /**
+     * Query values the generic filler would not aim at tenant B, or would reject before the tenant check.
+     * Archive export parses {@code format} only after the scoped read, so a real format lets a leaked
+     * payload leave as CSV instead of dying in {@code ReportExportFormat.parse}.
+     */
     private Optional<Object> queryOverride(String routeKey, String name) {
         if ("POST /api/v1/platform/packages/import".equals(routeKey) && "packageId".equals(name)) {
             return Optional.of(fixture.platformAppId);
+        }
+        if ("GET /api/v1/reports/by-path/archive/{id}/export".equals(routeKey) && "format".equals(name)) {
+            return Optional.of("csv");
         }
         return Optional.empty();
     }
@@ -267,6 +274,9 @@ final class ProbeFactory {
                 }
                 if (route.startsWith("/api/v1/platform/change-sets/{")) {
                     yield fixture.bChangeSetId;
+                }
+                if (route.startsWith("/api/v1/reports/by-path/archive/")) {
+                    yield fixture.bReportArchiveId;
                 }
                 yield null;
             }

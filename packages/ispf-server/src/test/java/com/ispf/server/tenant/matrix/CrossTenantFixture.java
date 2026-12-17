@@ -27,6 +27,7 @@ import com.ispf.server.tenant.TenantStore;
 import com.ispf.server.workflow.WorkflowService;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -34,7 +35,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,6 +95,7 @@ final class CrossTenantFixture {
     private final AnalyticsFormulaService formulaService;
     private final WorkflowService workflowService;
     private final ApplicationBundleSnapshotStore bundleSnapshotStore;
+    private final JdbcTemplate jdbc;
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
 
     final String suffix = Long.toHexString(System.nanoTime() ^ UUID.randomUUID().getMostSignificantBits())
@@ -147,6 +152,8 @@ final class CrossTenantFixture {
     String bAppDocId;
     String bFormulaId;
     String bRoleName;
+    /** Archive row of tenant B's report, holding {@link #secretValue}. */
+    String bReportArchiveId;
     String globalDevicePath;
     final Map<ObjectType, String> bTyped = new EnumMap<>(ObjectType.class);
     final Map<ObjectType, String> bFolders = new EnumMap<>(ObjectType.class);
@@ -168,6 +175,7 @@ final class CrossTenantFixture {
         this.formulaService = context.getBean(AnalyticsFormulaService.class);
         this.workflowService = context.getBean(WorkflowService.class);
         this.bundleSnapshotStore = context.getBean(ApplicationBundleSnapshotStore.class);
+        this.jdbc = context.getBean(JdbcTemplate.class);
     }
 
     CrossTenantFixture seed() throws Exception {
@@ -277,6 +285,7 @@ final class CrossTenantFixture {
             createTyped(ObjectType.MIGRATIONS, ObjectType.MIGRATION, "xtmig");
             createTyped(ObjectType.WORKFLOWS, ObjectType.WORKFLOW, "xtwf" + suffix);
         });
+        seedReportArchive(bAdmin);
         bWorkflowPath = bTyped.get(ObjectType.WORKFLOW);
         String virtualWorkflow = virtualOf(bWorkflowPath);
         ObjectTreeTenantContext.runWithTenant(tenantB, () -> {
@@ -529,7 +538,7 @@ final class CrossTenantFixture {
                 bDeviceId, bWorkflowInstanceId, bShelfId, bShelfRequestId, bBlueprintId, bSingletonBlueprintId,
                 bMixinBlueprintId, bSessionId, bSessionDocId, bBlueprintName, bSingletonBlueprintName,
                 bMixinBlueprintName, bDeviceName, bWorkflowToolName, bScheduleId, bChangeSetId, bAppDocId,
-                bFormulaId, bRoleName
+                bFormulaId, bRoleName, bReportArchiveId
         }) {
             if (value != null && !value.isBlank()) {
                 markers.add(value);
@@ -608,7 +617,69 @@ final class CrossTenantFixture {
         fp.put("platform-app:" + platformAppId, bundleSnapshotStore.listHistory(platformAppId).size() + "|"
                 + bundleSnapshotStore.findByVersion(platformAppId, PLATFORM_APP_VERSION)
                         .map(snapshot -> snapshot.active() + "|" + snapshot.manifestJson()).orElse("MISSING"));
+        fp.put("report-archive:" + bReportArchiveId, reportArchiveLine());
         return fp;
+    }
+
+    /**
+     * Tenant B tree report over {@link #SECRET_VARIABLE}, then one archive row. The matrix aims
+     * {@code /api/v1/reports/by-path/archive/{id}} at that id; the stored secret is not part of the probe URL.
+     */
+    private void seedReportArchive(String bAdmin) throws Exception {
+        // Report ACL checks the path as given. Tenant admin owns the canonical tenant path;
+        // the virtual root.platform form is not rewritten before that check.
+        String reportPath = bTyped.get(ObjectType.REPORT);
+        expectOk(mockMvc.perform(put("/api/v1/reports/by-path/tree-variables-definition")
+                .param("path", reportPath)
+                .header("Authorization", "Bearer " + bAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        { "title": "XT B report", "devicePathPattern": "root.platform.devices.*",
+                          "variableName": "%s", "maxRows": 20,
+                          "columns": [ { "field": "value", "label": "Value" } ] }
+                        """.formatted(SECRET_VARIABLE))).andReturn(), "B tree report");
+        JsonNode entry = json(expectOk(mockMvc.perform(post("/api/v1/reports/by-path/archive")
+                .param("path", reportPath)
+                .header("Authorization", "Bearer " + bAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andReturn(), "B report archive"));
+        bReportArchiveId = entry.path("id").asString();
+        if (bReportArchiveId.isBlank() || entry.path("rowCount").asInt() < 1) {
+            throw new IllegalStateException("B report archive did not capture secretVar: " + entry);
+        }
+        String stored = expectOk(mockMvc.perform(get("/api/v1/reports/by-path/archive/" + bReportArchiveId)
+                .param("path", reportPath)
+                .header("Authorization", "Bearer " + bAdmin)).andReturn(), "B report archive read")
+                .getResponse().getContentAsString();
+        if (!stored.contains(secretValue)) {
+            throw new IllegalStateException("B report archive is missing the secret variable");
+        }
+    }
+
+    /** Content hash of B's archive row, plus how many rows share its owner scope. */
+    private String reportArchiveLine() {
+        List<Object[]> rows = jdbc.query("""
+                SELECT owner_scope, row_count, is_truncated, expires_ms, result_bytes
+                FROM report_archive WHERE archive_id = ?
+                """, (rs, rowNum) -> new Object[] {
+                rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getLong(4), rs.getBytes(5)
+        }, bReportArchiveId);
+        if (rows.isEmpty()) {
+            return "MISSING";
+        }
+        Object[] row = rows.get(0);
+        Number scopeCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM report_archive WHERE owner_scope = ?", Number.class, row[0]);
+        return row[1] + "|" + row[2] + "|" + row[3] + "|" + scopeCount + "|" + sha256((byte[]) row[4]);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(bytes == null ? new byte[0] : bytes));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private String changeSetLine() {
