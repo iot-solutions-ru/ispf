@@ -104,10 +104,12 @@ final class DurableEventQueue implements AutoCloseable {
     private void quarantine(Path file, RuntimeException failure) throws IOException {
         Path rejected = directory.resolve("rejected");
         Files.createDirectories(rejected);
-        Files.move(file, rejected.resolve(file.getFileName()), StandardCopyOption.ATOMIC_MOVE);
+        Path destination = rejected.resolve(file.getFileName());
+        if (Files.exists(destination)) destination = rejected.resolve(UUID.randomUUID() + ".event");
+        Files.move(file, destination, StandardCopyOption.ATOMIC_MOVE);
         pending.remove();
         metrics.recordEventJournalFailure();
-        log.error("Moved invalid event {} to rejected for manual recovery", file.getFileName(), failure);
+        log.error("Moved invalid event {} to {} for manual recovery", file.getFileName(), destination, failure);
     }
 
     private void run() {
@@ -123,7 +125,11 @@ final class DurableEventQueue implements AutoCloseable {
                     EventJournalRecord record;
                     try {
                         record = mapper.readValue(data, EventJournalRecord.class);
-                        if (record == null) throw new IllegalArgumentException("Empty event");
+                        if (record == null || record.occurredAt() == null || record.id() == null
+                                || record.objectPath() == null || record.eventName() == null
+                                || record.level() == null) {
+                            throw new IllegalArgumentException("Incomplete event");
+                        }
                     } catch (RuntimeException malformed) {
                         quarantine(file, malformed);
                         continue;

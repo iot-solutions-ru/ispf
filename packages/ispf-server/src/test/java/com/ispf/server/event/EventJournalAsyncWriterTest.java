@@ -85,11 +85,20 @@ class EventJournalAsyncWriterTest {
         properties.setEnabled(true);
         properties.setStore("JDBC");
         properties.setDurableDirectory(dir.toString());
+        java.nio.file.Files.createDirectories(dir.resolve("rejected"));
+        java.nio.file.Files.writeString(dir.resolve("rejected/bad.event"), "earlier");
         java.nio.file.Files.writeString(dir.resolve("bad.event"), "{");
+        java.nio.file.Files.writeString(dir.resolve("incomplete.event"), """
+                {"id":"1","objectPath":"root","eventName":"e","level":"INFO","payloadJson":"{}"}
+                """);
         writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
         writer.start();
-        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFailure();
-        assertTrue(java.nio.file.Files.exists(dir.resolve("rejected/bad.event")));
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000).times(2)).recordEventJournalFailure();
+        assertTrue(java.nio.file.Files.exists(dir.resolve("rejected/incomplete.event")));
+        assertTrue("earlier".equals(java.nio.file.Files.readString(dir.resolve("rejected/bad.event"))));
+        try (var files = java.nio.file.Files.list(dir.resolve("rejected"))) {
+            org.junit.jupiter.api.Assertions.assertEquals(3L, files.count());
+        }
         writer.enqueue(sampleEvent("next"), "{}");
         verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFlushed(1);
     }
