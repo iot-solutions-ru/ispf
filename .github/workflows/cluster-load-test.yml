@@ -32,6 +32,8 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - uses: ./.github/actions/gradle-user-home-cache
+
       - name: Driver ownership + failover tests
         run: |
           set -o pipefail
@@ -62,6 +64,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Single-node API throughput baseline
         env:
@@ -97,6 +101,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
