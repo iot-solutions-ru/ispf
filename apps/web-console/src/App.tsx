@@ -177,7 +177,7 @@ function AppShell() {
   const [dashboardSessions, setDashboardSessions] = useState<Record<string, DashboardSession>>({});
   const [propertiesTabPath, setPropertiesTabPath] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedPath, setSelectedPath] = useState<string | null>(() =>
+  const [selectedPath, setPrimaryPath] = useState<string | null>(() =>
     resolveInitialAdminPath(window.location.search, readSelectedPath())
   );
   const [retainedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -187,6 +187,11 @@ function AppShell() {
   const selectedKeys = useMemo(() => new Set(visibleRowKeys.filter(key => retainedKeys.has(key))),
     [visibleRowKeys, retainedKeys]);
   const selectionAnchorRef = useRef<string | null>(null);
+  const setSelectedPath = useCallback((path: string) => {
+    setPrimaryPath(path);
+    setSelectedKeys(new Set([path]));
+    selectionAnchorRef.current = path;
+  }, []);
   const [oidcBootstrapping, setOidcBootstrapping] = useState(() => readOidcCallback() != null);
 
   useEffect(() => {
@@ -376,7 +381,7 @@ function AppShell() {
       }
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [objectList, selectedPath, objectSearch.data]);
+  }, [objectList, selectedPath, objectSearch.data, setSelectedPath]);
 
   const reorderMutation = useMutation({
     mutationFn: ({ parentPath, orderedPaths }: { parentPath: string; orderedPaths: string[] }) =>
@@ -417,8 +422,6 @@ function AppShell() {
 
   const selectPathInExplorer = (path: string) => {
     setSelectedPath(path);
-    setSelectedKeys(new Set([path]));
-    selectionAnchorRef.current = path;
     setWorkspaceTab("explorer");
     if (isMobileLayout) {
       setMobileExplorerPane("detail");
@@ -465,8 +468,8 @@ function AppShell() {
 
   const openEditor = useCallback((path: string, options?: OpenDashboardOptions) => {
     const ctx = treeObjects.find(c => c.path === path) ?? objectList.find(c => c.path === path);
+    setSelectedPath(path);
     if (!isSpecializedEditorObject(path, ctx?.type, ctx?.templateId)) {
-      setSelectedPath(path);
       setWorkspaceTab("explorer");
       if (isMobileLayout) {
         setMobileExplorerPane("detail");
@@ -497,11 +500,11 @@ function AppShell() {
       applyDashboardOpenOptions(tab.id, options);
     }
     setWorkspaceTab(tab.id);
-  }, [objectList, treeObjects, editorTabs, isMobileLayout, applyDashboardOpenOptions]);
+  }, [objectList, treeObjects, editorTabs, isMobileLayout, applyDashboardOpenOptions, setSelectedPath]);
 
   const handleTreeRowSelect = useCallback(
     (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => {
-      setSelectedPath(row.path);
+      setPrimaryPath(row.path);
       writeSelectedPath(row.path);
       syncAdminPathToUrl(row.path);
       setWorkspaceTab("explorer");
@@ -601,7 +604,7 @@ function AppShell() {
       setWorkspaceTab("explorer");
       setEditorTabs((tabs) => tabs.filter((t) => t.id !== activeEditor.id));
     }
-  }, [activeEditor, objectList, workspaceTab]);
+  }, [activeEditor, objectList, workspaceTab, setSelectedPath]);
 
   const parentForCreate = createParentPath ?? selectedPath ?? "root";
   const selectedObject = useMemo(
@@ -628,7 +631,7 @@ function AppShell() {
       setSelectedPath(path);
       openEditor(path);
     },
-    [invalidateAll, openEditor],
+    [invalidateAll, openEditor, setSelectedPath],
   );
 
   const handleLogout = async () => {
@@ -1007,7 +1010,7 @@ function AppShell() {
               )}
               {!treeLoadError && tree.length > 0 && (
                 <ObjectTree
-                  key={treeFilter.trim()}
+                  key={fullTreeSearch ? "search" : "browse"}
                   searching={fullTreeSearch}
                   nodes={tree}
                   objects={treeObjects}
