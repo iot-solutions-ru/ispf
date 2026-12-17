@@ -71,6 +71,22 @@ class SimWriteBackServiceTest {
     }
 
     @Test
+    void skipsNonFiniteKpiValues() {
+        when(customNode.type()).thenReturn(ObjectType.CUSTOM);
+        when(access.findByPath("root.apps.twin")).thenReturn(Optional.of(customNode));
+        Map<String, Object> doc = Map.of("writeBack", Map.of(
+                "enabled", true, "targets", List.of(Map.of(
+                        "objectPath", "root.apps.twin", "mode", "kpiKey", "kpiKey", "W"))));
+        for (double value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            var report = service.apply(doc, "root.platform.sim-models.m", UUID.randomUUID(),
+                    sampleResults(Map.of("W", value)));
+            assertThat(report.writes()).isZero();
+            assertThat(report.notes()).anyMatch(note -> note.contains("non-numeric: W"));
+        }
+        verify(access, never()).setAuthorizedVariableValue(any(), any(), any());
+    }
+
+    @Test
     void respectsMaxWritesCap() {
         when(customNode.type()).thenReturn(ObjectType.CUSTOM);
         when(access.findByPath("root.apps.twin")).thenReturn(Optional.of(customNode));
