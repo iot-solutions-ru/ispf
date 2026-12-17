@@ -11,6 +11,10 @@ chmod +x gradlew
 
 echo "==> Building web-console"
 (
+  cd packages/ispf-sim-viz
+  npm ci
+)
+(
   cd apps/web-console
   npm ci
   npm run build

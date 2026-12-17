@@ -911,7 +911,7 @@ public class VariableHistoryService {
         if (!clusterProperties.isSchedulerActive()) {
             return;
         }
-        leaderLockService.runIfLeader(RETENTION_LOCK, Duration.ofHours(1), this::purgeExpiredSamplesInternal);
+        leaderLockService.runExclusiveIfLeader(RETENTION_LOCK, Duration.ofHours(1), this::purgeExpiredSamplesInternal);
     }
 
     void purgeExpiredSamplesInternal() {

@@ -1,5 +1,5 @@
 import { HttpResponseError } from "../../api/httpClient";
-import { PropertyDraftContext, type EditorState } from "./propertyDrafts";
+import { comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -440,9 +440,9 @@ export default function ObjectPropertiesEditor({
     setState(change);
   };
 
-  const refreshEditor = useCallback((next: EditorState, rev: number, submitted?: EditorState, discard = false) => {
+  const refreshEditor = useCallback((next: EditorState, rev: number, submitted?: Submission, discard = false) => {
     const pending = drafts?.get(path);
-    const merged = pending && !discard ? carryEdits(pending.state, submitted ?? pending.baseline, next) : next;
+    const merged = pending && !discard ? carryEdits(pending.state, comparisonBase(pending, submitted), next) : next;
     if (!merged) {
       setRemoteRevision(rev);
       return;
@@ -569,7 +569,7 @@ export default function ObjectPropertiesEditor({
           }, writeOpts);
         }
       }
-      return state;
+      return { state, baseline };
     },
     onSuccess: async (submitted) => {
       if (!submitted) return;
@@ -591,7 +591,7 @@ export default function ObjectPropertiesEditor({
     mutationFn: () => deleteObject(path),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["objects"] });
-      drafts?.update(path);
+      drafts?.removeSubtrees([path]);
       onDeleted();
       onClose?.();
     },

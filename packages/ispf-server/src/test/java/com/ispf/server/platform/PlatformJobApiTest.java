@@ -108,7 +108,15 @@ class PlatformJobApiTest {
                     .andExpect(status().isOk());
             String status = result.andReturn().getResponse().getContentAsString();
             if (status.contains("\"COMPLETED\"")) {
-                result.andExpect(jsonPath("$.result.reportId").exists());
+                result.andExpect(jsonPath("$.result.reportId").exists())
+                        .andExpect(jsonPath("$.progressPct", is(100.0)))
+                        .andExpect(jsonPath("$.cancelRequested", is(false)));
+                mockMvc.perform(post("/api/v1/reports/by-path/run-async/cancel")
+                                .header("X-ISPF-Role", "admin")
+                                .param("path", REPORT_PATH)
+                                .param("jobId", jobId))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.cancelled", is(false)));
                 return;
             }
             if (status.contains("\"FAILED\"")) {

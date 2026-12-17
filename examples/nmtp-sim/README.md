@@ -20,7 +20,7 @@ Declarative `sim-model-v1` for the first industrial target (НМТП / metals ex
 
 1. Create/open `root.platform.sim-models.nmtp-metals-export` (or paste `sim-model.json` via Sim editor Save).
 2. `POST /api/v1/sim/experiments` with `{ "modelPath": "...", "async": true, "seed": 1 }` and poll `GET /api/v1/sim/runs/{runId}`.
-3. Export Excel: `GET /api/v1/sim/runs/{runId}/export.xlsx` (sheets KPI, EntityStats, EntityPassports, ZoneTrace).
+3. Export Excel: `GET /api/v1/sim/runs/{runId}/export.xlsx` (sheets KPI, EntityStats, EntityPassports, ZoneTrace, PoseTrace, AnimationFrames). Pose and animation traces are rows. A cell longer than Excel's limit is truncated and marked.
 4. Zone playback: console steps `entity_stats_json.zoneTrace` (also persisted in DB / Excel).
 5. Scenarios: document root `"scenarios": [{id,name,params,seed}, ...]` drives the editor compare list (fallback: base / moreCranes).
 

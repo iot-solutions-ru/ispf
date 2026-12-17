@@ -31,6 +31,12 @@ class SimExperimentDesignServiceCancelTest {
     @Mock
     SimModelService modelService;
 
+    @org.junit.jupiter.api.BeforeEach
+    void allowOwnedUpdates() {
+        org.mockito.Mockito.lenient().when(jobService.writeOwned(any(), any()))
+                .thenAnswer(call -> call.getArgument(1, java.util.function.IntSupplier.class).getAsInt());
+    }
+
     @Test
     void markExperimentCancelledNoOpsWhenAlreadyTerminal() {
         UUID experimentId = UUID.randomUUID();

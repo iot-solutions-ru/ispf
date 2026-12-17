@@ -62,7 +62,7 @@ public class AnalyticsDerivedTagRunner {
         if (!clusterProperties.isSchedulerActive()) {
             return;
         }
-        leaderLockService.runIfLeader(LOCK_NAME, LOCK_TTL, () -> {
+        leaderLockService.runExclusiveIfLeader(LOCK_NAME, LOCK_TTL, () -> {
             engineScheduler.syncSchedules();
             engineService.evaluateAllEnabled();
         });
