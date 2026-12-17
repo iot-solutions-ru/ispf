@@ -169,7 +169,7 @@ export default function PlatformSchedulesPanel() {
             columns={columns}
             rows={schedulesQuery.data}
             empty={t("appSchedules.empty")}
-            searchText={row => [row.scheduleId, row.appId, row.actionType, row.intervalMs].join(" ")}
+            searchText={row => [row.scheduleId, row.appId, row.actionType, row.intervalMs, `${row.intervalMs.toLocaleString()} ms`].join(" ")}
           />
         </div>
       )}
