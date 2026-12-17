@@ -42,15 +42,6 @@ class TierRoutingVariableHistoryQueryStoreTest {
     }
 
     @Test
-    void includesFractionalCutoffMillisecondOnlyWhenPartlyWarm() {
-        Instant ms = Instant.parse("2026-01-01T00:00:00.123Z");
-        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms)).isEqualTo(ms.minusMillis(1));
-        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1))).isEqualTo(ms);
-        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1)).plusMillis(1))
-                .isAfter(ms.plusNanos(999_999));
-    }
-
-    @Test
     void routesRecentRangeToHotStoreOnly() {
         Instant now = Instant.now();
         Instant from = now.minus(2, ChronoUnit.DAYS);
@@ -136,5 +127,14 @@ class TierRoutingVariableHistoryQueryStoreTest {
 
         assertThat(result).isEqualTo(expected);
         verify(hotStore, never()).aggregateBuckets(any(), any(), any(), any(), any(), any(), any(Integer.class));
+    }
+
+    @Test
+    void includesFractionalCutoffMillisecondOnlyWhenPartlyWarm() {
+        Instant ms = Instant.parse("2026-01-01T00:00:00.123Z");
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms)).isEqualTo(ms.minusMillis(1));
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1))).isEqualTo(ms);
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1)).plusMillis(1))
+                .isAfter(ms.plusNanos(999_999));
     }
 }
