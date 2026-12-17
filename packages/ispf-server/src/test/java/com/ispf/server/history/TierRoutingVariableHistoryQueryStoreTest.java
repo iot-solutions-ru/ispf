@@ -134,7 +134,28 @@ class TierRoutingVariableHistoryQueryStoreTest {
         Instant ms = Instant.parse("2026-01-01T00:00:00.123Z");
         assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms)).isEqualTo(ms.minusMillis(1));
         assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1))).isEqualTo(ms);
-        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1)).plusMillis(1))
-                .isAfter(ms.plusNanos(999_999));
+    }
+
+    @Test
+    void routesFractionalBoundaryAccordingToDualWriteMode() {
+        Instant ms = Instant.parse("2026-01-02T10:00:00.123Z");
+        Instant boundary = ms.plusNanos(345_000);
+        Instant from = ms.minusSeconds(1);
+        Instant to = ms.plusSeconds(1);
+        router = new TierRoutingVariableHistoryQueryStore(tierProperties, hotStore, warmStore) {
+            @Override
+            Instant hotCutoff() {
+                return boundary;
+            }
+        };
+        tierProperties.hotTier().setDualWriteEnabled(false);
+        router.query("path", "temp", "value", from, to, 100);
+        verify(hotStore).query("path", "temp", "value", boundary, to, 100);
+        verify(warmStore).query("path", "temp", "value", from, ms, 100);
+
+        tierProperties.hotTier().setDualWriteEnabled(true);
+        router.query("path", "temp", "value", from, to, 101);
+        verify(hotStore).query("path", "temp", "value", ms.plusMillis(1), to, 101);
+        verify(warmStore).query("path", "temp", "value", from, ms, 101);
     }
 }

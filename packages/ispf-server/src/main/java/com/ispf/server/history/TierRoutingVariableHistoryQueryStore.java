@@ -122,7 +122,7 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
         return cutoff.minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
     }
 
-    private Instant hotCutoff() {
+    Instant hotCutoff() {
         int hotRetentionDays = Math.max(tierProperties.hotTier().getRetentionDays(), 1);
         return Instant.now().minus(hotRetentionDays, ChronoUnit.DAYS);
     }
