@@ -174,3 +174,13 @@ python deploy/cluster-scale-load-test.py --scale-factor-floor 1.8
 | `503 REPLICA_CAPABILITY_DENIED` on config save | nginx routed a write request to an `hmi-read`, `io`, or `analytics` replica | Keep only `edge-api` replicas in the nginx `/api/` upstream pool |
 | REST `GET /variables` returns stale values across replicas | Live variable sync is disabled | Ensure `ISPF_CLUSTER_LIVE_VARIABLE_SYNC=true` and `ISPF_NATS_REPLICA_EVENTS=true` on all nodes |
 | Devices remain `STOPPED` or unpolled in a split-profile cluster | No replica with the `drivers` capability is running | Start at least one replica with `ISPF_REPLICA_PROFILE=io` |
+
+## 7. Reconnect and event recovery
+
+Object WebSocket frames carry a process-scoped `streamId`. Return it with a positive `lastSeq` on subscribe. A missing or mismatched generation triggers `replay_gap`. The console invalidates object and variable queries. Upgrade servers before clients where possible. Older servers cannot validate the generation.
+
+For low-rate critical events, opt into a persistent JDBC queue on each writer replica. Set `ISPF_EVENT_JOURNAL_ENABLED=true`, `ISPF_EVENT_JOURNAL_STORE=jdbc`, `ISPF_EVENT_JOURNAL_ASYNC_ENABLED=true` and `ISPF_EVENT_JOURNAL_DURABLE_DIRECTORY` to a dedicated writable local persistent volume. Enable journaling on the relevant objects. The directory must support exclusive locks and atomic rename. Never share it between replicas. Leaving the directory unset preserves the default writer.
+
+Malformed events and permanent integrity violations move to `rejected/` for manual inspection. After correcting the cause, stop the writer and return the corrected file to its spool before restarting. Transient errors retain the head of the queue. A full, stopped or unwritable spool rejects enqueue and propagates the failure to the caller.
+
+Each accepted event is forced to a file before rename and queued for single-row delivery. This costs a disk flush per event. Benchmark before enabling on telemetry streams. `ISPF_EVENT_JOURNAL_QUEUE_CAPACITY` limits pending files by count. Monitor disk space separately. Full queues and filesystem failures reject writes. Transient failures keep the oldest entry at the head until retry succeeds. After a process restart, mount the same directory and keep the same database. Inspect queue size, `eventJournalFailuresTotal` and `eventJournalRetriesTotal` in automation metrics. Drain before disabling. Disk loss, power failure and cross-node takeover require separate recovery procedures.

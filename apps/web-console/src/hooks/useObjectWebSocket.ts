@@ -35,23 +35,29 @@ interface PathInterestState {
 const interestByPath = new Map<string, PathInterestState>();
 /** Highest object-frame {@code seq} applied on this page. Sent as {@code lastSeq} after reconnect. */
 let clientLastSeq = 0;
+let clientStreamId: string | undefined;
 
 export const OBJECT_WS_GAP_EVENT = "ispf-object-ws-gap";
 
-export function noteObjectWebSocketCursor(message: { type?: string; seq?: number; lastSeq?: number }) {
+export function noteObjectWebSocketCursor(message: { type?: string; seq?: number; lastSeq?: number; streamId?: string }) {
   if (message.type === "replay_gap") {
     if (typeof message.lastSeq === "number" && Number.isFinite(message.lastSeq) && message.lastSeq >= 0) {
       clientLastSeq = message.lastSeq;
+      clientStreamId = message.streamId;
     }
     return;
   }
+  // A live frame can race the gap. Keep the old cursor until the gap triggers cache refresh.
+  if (clientLastSeq > 0 && message.streamId !== clientStreamId) return;
   if (typeof message.seq === "number" && Number.isFinite(message.seq) && message.seq > clientLastSeq) {
     clientLastSeq = message.seq;
+    clientStreamId = message.streamId;
   }
 }
 
 export function resetObjectWebSocketCursorForTests() {
   clientLastSeq = 0;
+  clientStreamId = undefined;
 }
 
 function setWsConnected(connected: boolean) {
@@ -130,6 +136,7 @@ function connectWebSocket(authToken: string, tryNextIngressPath = false) {
 
   if (connectionToken && connectionToken !== authToken) {
     clientLastSeq = 0;
+    clientStreamId = undefined;
   }
   teardownSocket();
   connectionToken = authToken;
@@ -159,9 +166,10 @@ function connectWebSocket(authToken: string, tryNextIngressPath = false) {
   };
 
   socket.onmessage = (event) => {
+    if (activeSocket !== socket) return;
     lastMessageAt = Date.now();
     try {
-      const message = JSON.parse(event.data) as ObjectWsMessage & { seq?: number; lastSeq?: number };
+      const message = JSON.parse(event.data) as ObjectWsMessage & { seq?: number; lastSeq?: number; streamId?: string };
       noteObjectWebSocketCursor(message);
       if (String(message.type) === "replay_gap") {
         window.dispatchEvent(new CustomEvent(OBJECT_WS_GAP_EVENT, { detail: message }));
@@ -217,6 +225,7 @@ export function buildSubscribePayload(): {
   paths: string[];
   variablesByPath: Record<string, string[]>;
   lastSeq?: number;
+  streamId?: string;
 } {
   const paths: string[] = [];
   const variablesByPath: Record<string, string[]> = {};
@@ -236,9 +245,11 @@ export function buildSubscribePayload(): {
     paths: string[];
     variablesByPath: Record<string, string[]>;
     lastSeq?: number;
+    streamId?: string;
   } = { type: "subscribe", paths, variablesByPath };
   if (clientLastSeq > 0) {
     payload.lastSeq = clientLastSeq;
+    if (clientStreamId) payload.streamId = clientStreamId;
   }
   return payload;
 }
@@ -388,6 +399,7 @@ export function useObjectWebSocket(enabled = true) {
   useEffect(() => {
     if (!enabled || !authToken) {
       clientLastSeq = 0;
+      clientStreamId = undefined;
       return;
     }
 
