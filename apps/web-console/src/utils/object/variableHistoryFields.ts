@@ -39,7 +39,7 @@ export function defaultHistorizableField(variable: VariableDto): string {
 
 export function comparisonSignals(variables: VariableDto[]) {
   return variables.filter(variable => variable.historyEnabled && variable.readable !== false)
-    .flatMap(variable => (variable.value?.schema?.fields ?? [])
-      .filter(field => NUMERIC_FIELD_TYPES.has(field.type.toUpperCase()))
-      .map(field => ({ variable: variable.name, field: field.name })));
+    .flatMap(variable => historizableFieldsFromVariable(variable)
+      .filter(field => field !== RECORD_SNAPSHOT_FIELD)
+      .map(field => ({ variable: variable.name, field })));
 }
