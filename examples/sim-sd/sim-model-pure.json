@@ -1,0 +1,40 @@
+{
+  "format": "sim-model-v1",
+  "id": "sim-sd-population-pure",
+  "version": "0.1.0-e6",
+  "time": {
+    "unit": "min",
+    "horizon": "20",
+    "tickResolutionMs": 60000
+  },
+  "systemDynamics": {
+    "stepMinutes": 0.05,
+    "integrator": "rk4",
+    "stocks": [
+      { "id": "P", "initial": 5 }
+    ],
+    "aux": [
+      {
+        "id": "growthRate",
+        "value": { "const": 0.2 }
+      }
+    ],
+    "flows": [
+      {
+        "id": "birth",
+        "source": null,
+        "target": "P",
+        "rate": {
+          "linear": {
+            "terms": [
+              { "stock": "P", "k": 0.2 }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "zoneTrace": false
+  }
+}

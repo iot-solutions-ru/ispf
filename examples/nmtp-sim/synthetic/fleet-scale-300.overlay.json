@@ -1,0 +1,39 @@
+{
+  "label": "SYNTHETIC",
+  "note": "Pool-slot budget only \u2014 not individual equipment units. Not customer data. See EQUIPMENT-SCALE-300.md.",
+  "targetSlots": 300,
+  "mixWeights": {
+    "crane": 4,
+    "tractor": 6,
+    "loader": 4,
+    "crew": 8,
+    "berth": 2
+  },
+  "params": {
+    "craneCount": 50,
+    "tractorCount": 75,
+    "loaderCount": 50,
+    "crewCount": 100,
+    "berthCount": 25
+  },
+  "modelPatches": {
+    "resources.berths.capacity": "param.berthCount",
+    "parameters.addIfMissing": {
+      "name": "berthCount",
+      "type": "int",
+      "default": 2
+    }
+  },
+  "scenario": {
+    "id": "fleetScale300",
+    "name": "fleetScale300",
+    "params": {
+      "craneCount": 50,
+      "tractorCount": 75,
+      "loaderCount": 50,
+      "crewCount": 100,
+      "berthCount": 25
+    },
+    "seed": 1
+  }
+}

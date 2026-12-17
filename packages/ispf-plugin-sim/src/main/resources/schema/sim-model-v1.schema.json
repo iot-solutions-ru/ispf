@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ispf.ai/schema/sim-model-v1.schema.json",
+  "title": "ISPF Sim model v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id"],
+  "properties": {
+    "format": { "const": "sim-model-v1" },
+    "id": { "type": "string", "minLength": 1 },
+    "version": { "type": "string" },
+    "time": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "unit": { "type": "string" },
+        "start": { "type": "string" },
+        "horizon": {},
+        "warmup": {},
+        "tickResolutionMs": { "type": "number" }
+      }
+    },
+    "parameters": {
+      "oneOf": [
+        { "type": "array" },
+        { "type": "object" }
+      ]
+    },
+    "inputs": { "type": "object" },
+    "distributions": { "type": "object" },
+    "resources": { "type": "array" },
+    "agents": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "statechart": { "type": "string", "minLength": 1 },
+              "defaults": { "type": "object", "additionalProperties": true }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "statechart": { "type": "string", "minLength": 1 },
+              "defaults": { "type": "object", "additionalProperties": true }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "networks": {
+      "type": "object",
+      "description": "Named directed graphs for MoveTo / Transporter.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "x": { "type": "number" },
+                "y": { "type": "number" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "from", "to"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "from": { "type": "string", "minLength": 1 },
+                "to": { "type": "string", "minLength": 1 },
+                "lengthM": { "type": "number", "minimum": 0 },
+                "speedMps": { "type": "number", "exclusiveMinimum": 0 },
+                "capacity": { "type": "integer", "minimum": 1 }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "calendars": { "type": "object" },
+    "weather": { "type": "object" },
+    "flow": {
+      "type": "array",
+      "description": "DES/ABM blocks. Required unless systemDynamics is present (pure SD).",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "required": ["id", "block"],
+        "properties": {
+          "id": { "type": "string" },
+          "block": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "systemDynamics": {
+      "type": "object",
+      "description": "Optional stock-flow system dynamics (E6). Compiled to SdModel; Replication integrates between DES events.",
+      "additionalProperties": false,
+      "required": ["stocks"],
+      "properties": {
+        "stepMinutes": { "type": "number", "exclusiveMinimum": 0 },
+        "integrator": {
+          "type": "string",
+          "enum": [
+            "euler",
+            "rk4",
+            "runge-kutta",
+            "runge_kutta",
+            "adaptive-rk4",
+            "adaptive_rk4",
+            "adaptive",
+            "rk4-adaptive",
+            "rk4_adaptive"
+          ]
+        },
+        "adaptiveRelTol": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Relative tolerance for adaptive-rk4 (default 1e-6)."
+        },
+        "adaptiveAbsTol": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Absolute tolerance for adaptive-rk4 (default 1e-9)."
+        },
+        "adaptiveMinStepMinutes": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Minimum step for adaptive-rk4 (default stepMinutes/1024)."
+        },
+        "stocks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "initial": { "type": "number" }
+            }
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "rate"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "source": { "type": ["string", "null"] },
+              "target": { "type": ["string", "null"] },
+              "rate": {}
+            }
+          }
+        },
+        "aux": {
+          "type": "array",
+          "description": "Algebraic auxiliaries (declaration order; may reference stocks and earlier aux).",
+          "items": {
+            "type": "object",
+            "required": ["id", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "value": {}
+            }
+          }
+        },
+        "desCoupling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "onSink": {
+              "type": "object",
+              "description": "Stock id → level delta applied via HybridSdBridge when an entity reaches Sink.",
+              "additionalProperties": { "type": "number" }
+            },
+            "onStateTransition": {
+              "type": "object",
+              "description": "Stock id → level delta applied via HybridSdBridge on every successful ABM/statechart transition (any agent / from→to; no filter yet).",
+              "additionalProperties": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "init": { "type": "object" },
+    "outputs": { "type": "object" },
+    "diagramJson": {
+      "type": "object",
+      "description": "Optional editor layout (node positions, viewport); not used by the DES kernel.",
+      "additionalProperties": true
+    },
+    "statecharts": {
+      "type": "object",
+      "description": "Named agent statechart definitions for ABM v1.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["initial"],
+        "properties": {
+          "initial": { "type": "string" },
+          "states": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "properties": {
+                "from": { "type": "string" },
+                "to": { "type": "string" },
+                "on": { "type": "string" },
+                "message": { "type": "string" },
+                "guard": { "type": "string" },
+                "delay": {}
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "description": "Named parameter overrides for compare runs (UI / REST).",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "description": "Resolve params/init from PlatformRef, Object Query aggregate, or history aggregate (ADR-0083).",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "toParam": { "type": "string" },
+          "toInit": { "type": "string" },
+          "from": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              { "type": "object", "additionalProperties": true }
+            ]
+          }
+        }
+      }
+    },
+    "population": {
+      "description": "Generate resource units / agents from an Object Query from-spec; stable id = object path.",
+      "oneOf": [
+        { "type": "object", "additionalProperties": true },
+        {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true }
+        }
+      ]
+    },
+    "writeBack": {
+      "type": "object",
+      "description": "Optional opt-in KPI/forecast write-back onto CUSTOM twins (never DEVICE). Off unless enabled=true.",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "maxWritesPerRun": { "type": "integer", "minimum": 1 },
+        "targets": { "type": "array", "items": { "type": "object", "additionalProperties": true } }
+      }
+    }
+  }
+}

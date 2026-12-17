@@ -139,7 +139,26 @@ function AppShell() {
   );
   const [appMode, setAppMode] = useAppMode(session);
   const queryClient = useQueryClient();
-  const [workspaceTab, setWorkspaceTab] = useState<"explorer" | string>("explorer");
+  const [workspaceTab, setWorkspaceTab] = useState<string>(() => {
+    const view = new URLSearchParams(window.location.search).get("workspace");
+    return view === "system" || view === "ai-studio" ? view : "explorer";
+  });
+  useEffect(() => {
+    if (!session) return;
+    if ((workspaceTab === "system" && !isAdminSession(session))
+        || (workspaceTab === "ai-studio" && !isConfiguratorSession(session))) {
+      setWorkspaceTab("explorer");
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (workspaceTab === "system" || workspaceTab === "ai-studio") {
+      url.searchParams.set("workspace", workspaceTab);
+    } else {
+      url.searchParams.delete("workspace");
+    }
+    if (workspaceTab !== "system") url.searchParams.delete("section");
+    window.history.replaceState(window.history.state, "", url);
+  }, [workspaceTab, session]);
   const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
   const [dashboardSessions, setDashboardSessions] = useState<Record<string, DashboardSession>>({});
   const [propertiesTabPath, setPropertiesTabPath] = useState<string | null>(null);
@@ -591,6 +610,7 @@ function AppShell() {
     clearCourseLocalState();
     clearDocViewerLocalState();
     await logout();
+    setWorkspaceTab("explorer");
     setSession(null);
     queryClient.clear();
   };
@@ -678,6 +698,8 @@ function AppShell() {
       url.searchParams.delete("screen");
       window.history.replaceState({}, "", url.toString());
       setAppMode("operator");
+    } else {
+      setAppMode("admin");
     }
   };
 
@@ -788,6 +810,7 @@ function AppShell() {
         </div>
         <div className="topbar-actions">
           <Button
+            id="admin-search-trigger"
             title={t("shell:commandPalette.openShortcut")}
             onClick={() => setCommandPaletteOpen(true)}
           >
@@ -876,6 +899,7 @@ function AppShell() {
                     size="small"
                     type="primary"
                     aria-label={t("shell:admin.createChild")}
+                    id="admin-create-trigger"
                     title={t("shell:admin.createChild")}
                     onClick={() => {
                       setCreatePresetType(null);
@@ -957,7 +981,7 @@ function AppShell() {
         )}
 
         {showExplorerMain && (
-          <main id="main-content" className="main explorer-main" ref={explorerMainRef}>
+          <main id="main-content" tabIndex={-1} className="main explorer-main" ref={explorerMainRef}>
             <Suspense fallback={<LazyFallback />}>
               <ExplorerView
                 selectedPath={selectedPath}
@@ -995,7 +1019,7 @@ function AppShell() {
         )}
 
         {showAiStudio && (
-          <main className="main ai-studio-main">
+          <main id="main-content" className="main ai-studio-main" tabIndex={-1}>
             <Suspense fallback={<LazyFallback />}>
               <AiStudioPanel />
             </Suspense>
@@ -1023,7 +1047,7 @@ function AppShell() {
         )}
 
         {activeEditor && workspaceTab === activeEditor.id && showPropertiesEditor && (
-          <main id="main-content" className="main editor-main">
+          <main id="main-content" tabIndex={-1} className="main editor-main">
             <ObjectPropertiesEditor
               key={activeEditor.path}
               path={activeEditor.path}
@@ -1050,6 +1074,7 @@ function AppShell() {
           parentPath={parentForCreate}
           presetType={createPresetType ?? undefined}
           onClose={() => {
+            requestAnimationFrame(() => document.getElementById("admin-create-trigger")?.focus());
             setShowCreate(false);
             setCreateParentPath(null);
             setCreatePresetType(null);

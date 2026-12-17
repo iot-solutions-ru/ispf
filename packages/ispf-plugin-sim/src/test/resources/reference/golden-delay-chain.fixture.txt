@@ -1,0 +1,9 @@
+# Golden passport pin for GoldenPassportTest (sim-model-v1 id=golden-delay-chain).
+# seed=20261216; SHA-256 stream derivation (ADR-0082); three same-JVM runs must match.
+# Two-host reproducibility: compare this file to the artifact written by CI
+# (sim-golden-passport.txt). This repository's pr-fast runs on a single OS/runner
+# image — bit-identical hash across two distinct hosts is NOT claimed here.
+modelSha256=31f68ce0c0857efa2ff020364c6e834361d21d761d6f1fb73ec4aaa6a4535c6c
+seed=20261216
+resultsHash=9af3b96d068c098035d4c03b93bc59017df96acccd06f4bd593dad0708998e2d
+events=351

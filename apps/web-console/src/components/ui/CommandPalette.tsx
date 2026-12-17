@@ -41,6 +41,7 @@ export default function CommandPalette({
   const { t } = useTranslation(["shell", "common", "explorer"]);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const executed = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const objectSearch = useObjectTreeSearch(query, open, { limit: 24 });
 
@@ -50,8 +51,18 @@ export default function CommandPalette({
     }
     setQuery("");
     setActiveIndex(0);
+    executed.current = false;
+    const opener = document.activeElement;
     const id = window.requestAnimationFrame(() => inputRef.current?.focus());
-    return () => window.cancelAnimationFrame(id);
+    return () => {
+      window.cancelAnimationFrame(id);
+      if (executed.current) return;
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+        opener.focus();
+      } else {
+        document.getElementById("admin-search-trigger")?.focus();
+      }
+    };
   }, [open]);
 
   const items = useMemo(() => {
@@ -158,6 +169,11 @@ export default function CommandPalette({
       return;
     }
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -175,6 +191,7 @@ export default function CommandPalette({
       }
       if (event.key === "Enter" && items[activeIndex]) {
         event.preventDefault();
+        executed.current = true;
         items[activeIndex].run();
         onClose();
       }
@@ -182,6 +199,10 @@ export default function CommandPalette({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [activeIndex, items, onClose, open]);
+
+  useEffect(() => {
+    if (open) document.getElementById("command-result-" + activeIndex)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeIndex, query]);
 
   if (!open) {
     return null;
@@ -200,25 +221,33 @@ export default function CommandPalette({
           <input
             ref={inputRef}
             type="search"
+            role="combobox"
+            aria-expanded={items.length > 0}
+            aria-autocomplete="list"
+            aria-controls="command-results"
+            aria-activedescendant={items[activeIndex] ? "command-result-" + activeIndex : undefined}
             className="command-palette-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("shell:commandPalette.placeholder")}
             aria-label={t("shell:commandPalette.placeholder")}
           />
-          <ul className="command-palette-list" role="listbox">
+          <ul id="command-results" className="command-palette-list" role="listbox" aria-label={t("shell:commandPalette.title")}>
             {items.length === 0 && (
-              <li className="command-palette-empty op-muted">{t("common:empty.noMatches")}</li>
+              <li role="option" aria-selected={false} aria-disabled="true" className="command-palette-empty op-muted">{t("common:empty.noMatches")}</li>
             )}
             {items.map((item, index) => (
-              <li key={item.id}>
+              <li key={item.id} role="presentation">
                 <button
                   type="button"
                   role="option"
+                  id={"command-result-" + index}
+                  tabIndex={-1}
                   aria-selected={index === activeIndex}
                   className={`command-palette-item${index === activeIndex ? " active" : ""}`}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => {
+                    executed.current = true;
                     item.run();
                     onClose();
                   }}

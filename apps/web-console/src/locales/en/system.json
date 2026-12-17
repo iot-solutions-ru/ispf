@@ -1,4 +1,9 @@
 {
+  "appSchedules.invalidInterval": "Enter a whole number of at least 1 ms.",
+  "backup.invalidJson": "Invalid JSON. Check the file and select it again.",
+  "backup.previewFailed": "Preview failed. Check the backup and server connection.",
+  "backup.confirm": "Apply changes from “{{fileName}}”?",
+  "discardDraft": "Discard unsaved changes and close?",
   "title": "System",
   "subtitle": "Platform metrics, runtime settings, and automation journals.",
   "tab.metrics": "Metrics",

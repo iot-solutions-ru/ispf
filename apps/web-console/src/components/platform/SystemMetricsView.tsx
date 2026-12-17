@@ -183,10 +183,11 @@ export default function SystemMetricsView({ embedded = false }: { embedded?: boo
       )}
 
       <div className="tabs-scroll system-metrics-subtabs">
-        <Space role="tablist" aria-label={t("metrics.tabsAria")}>
+        <Space role="group" aria-label={t("metrics.tabsAria")}>
           {subTabs.map((item) => (
             <Button
               key={item.id}
+              aria-pressed={subTab === item.id}
               type={subTab === item.id ? "primary" : "default"}
               onClick={() => setSubTab(item.id)}
             >

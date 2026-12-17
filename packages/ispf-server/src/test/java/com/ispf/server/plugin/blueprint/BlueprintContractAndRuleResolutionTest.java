@@ -322,6 +322,7 @@ class BlueprintContractAndRuleResolutionTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
 

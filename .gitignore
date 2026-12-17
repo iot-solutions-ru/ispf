@@ -36,6 +36,7 @@ Thumbs.db
 logs/
 /data/
 packages/ispf-server/data/
+packages/ispf-ai-agent/data/
 *.log
 
 # Release / local deploy artifacts

@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -160,6 +161,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
 
@@ -232,6 +234,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
 
@@ -310,6 +313,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
         BundleApplyLog log = BundleApplyLog.empty();
@@ -362,6 +366,7 @@ class BundleTreeArtifactsApplierDataSourceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
     }

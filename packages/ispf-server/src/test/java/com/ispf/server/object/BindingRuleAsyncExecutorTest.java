@@ -5,6 +5,7 @@ import com.ispf.core.binding.BindingTarget;
 import com.ispf.server.config.BindingProperties;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -107,10 +108,15 @@ class BindingRuleAsyncExecutorTest {
     ) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
         while (System.nanoTime() < deadline) {
-            for (ch.qos.logback.classic.spi.ILoggingEvent event : appender.list) {
-                if (event.getLevel() == ch.qos.logback.classic.Level.ERROR) {
-                    return true;
+            try {
+                // Async append can mutate ListAppender.list while we scan — retry on CME.
+                for (ch.qos.logback.classic.spi.ILoggingEvent event : List.copyOf(appender.list)) {
+                    if (event.getLevel() == ch.qos.logback.classic.Level.ERROR) {
+                        return true;
+                    }
                 }
+            } catch (java.util.ConcurrentModificationException ignored) {
+                // race with async logger; retry
             }
             Thread.sleep(20);
         }

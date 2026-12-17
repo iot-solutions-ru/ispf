@@ -2,6 +2,7 @@ package com.ispf.server.config;
 
 import com.ispf.server.federation.FederationOnBehalfOfFilter;
 import com.ispf.server.security.PlatformUserService;
+import com.ispf.server.security.SimMemberAclFilter;
 import com.ispf.server.security.UiPackScopedAccessFilter;
 import com.ispf.server.tenant.TenantRlsFilter;
 import com.ispf.server.tenant.TenantTreeScopeFilter;
@@ -61,6 +62,7 @@ public class LocalSecurityConfig {
         }
 
         http.addFilterBefore(new UiPackScopedAccessFilter(), AuthorizationFilter.class);
+        http.addFilterAfter(new SimMemberAclFilter(), UiPackScopedAccessFilter.class);
         return http.build();
     }
 }

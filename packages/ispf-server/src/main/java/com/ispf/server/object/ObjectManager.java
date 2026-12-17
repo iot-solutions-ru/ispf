@@ -560,6 +560,9 @@ public class ObjectManager {
         ensureBootstrapNode("root.platform.correlators", ObjectType.CORRELATORS, null);
         ensureBootstrapNode("root.platform.queries", ObjectType.QUERIES, null);
         ensureBootstrapNode("root.platform.event-filters", ObjectType.EVENT_FILTERS, null);
+        // Fresh installs get this folder from PlatformBootstrap. An upgraded database already
+        // has root.platform, so that seed does not run and the folder was missing until created by hand.
+        ensureBootstrapNode("root.platform.sim-models", ObjectType.SIM_MODELS, null);
         if (bootstrapProperties.isMesCatalogEnabled()) {
             ensureBootstrapNode("root.platform.mes", ObjectType.CUSTOM, null);
         }

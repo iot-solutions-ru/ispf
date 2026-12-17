@@ -383,21 +383,18 @@ export default function SystemSettingsView() {
 
   return (
     <div className="system-settings-view">
-      <section className="system-metrics-card" data-testid="course-open-card">
-        <Typography.Title level={3}>{t("settings.firstRun.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">{t("settings.firstRun.body")}</Typography.Paragraph>
-        <Button onClick={() => requestCourseOpen()} data-testid="course-open">
-          {t("settings.firstRun.replay")}
-        </Button>
-      </section>
-
-      <section className="system-metrics-card" data-testid="platform-docs-card">
-        <Typography.Title level={3}>{t("settings.docs.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">{t("settings.docs.body")}</Typography.Paragraph>
-        <Button type="primary" onClick={() => requestDocLibrary("overview")} data-testid="platform-docs-open">
-          {t("settings.docs.open")}
-        </Button>
-      </section>
+      <div className="system-help">
+        <span data-testid="course-open-card">
+          <Button title={t("settings.firstRun.body")} onClick={() => requestCourseOpen()} data-testid="course-open">
+            {t("settings.firstRun.replay")}
+          </Button>
+        </span>
+        <span data-testid="platform-docs-card">
+          <Button title={t("settings.docs.body")} onClick={() => requestDocLibrary("overview")} data-testid="platform-docs-open">
+            {t("settings.docs.open")}
+          </Button>
+        </span>
+      </div>
 
       <div className="system-embedded-toolbar">
         <Button

@@ -1,0 +1,16 @@
+name: Gradle User Home cache
+description: >-
+  Restore the Gradle User Home with gradle/actions/setup-gradle.
+  The cache is written only on main. Every other ref is read-only, so a pull
+  request cannot replace or evict that entry.
+
+runs:
+  using: composite
+  steps:
+    # v6.5.0. Default cache provider is enhanced (GitHub Actions cache).
+    # Do not combine with actions/setup-java `cache: gradle` — that leaves a
+    # user home in place and this action then skips its own restore.
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      with:
+        cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+        dependency-graph: disabled

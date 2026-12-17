@@ -67,6 +67,7 @@ import TreeSubtreeExportPanel from "./TreeSubtreeExportPanel";
 import PackageImportPanel from "../platform/PackageImportPanel";
 import ObjectAclPanel from "./ObjectAclPanel";
 import ObjectComputationsPanel from "./ObjectComputationsPanel";
+import ObjectSimulationPanel from "./ObjectSimulationPanel";
 import FunctionInvokeJournalPanel from "../runtime/FunctionInvokeJournalPanel";
 import ObjectChangeHistoryPanel from "../journal/ObjectChangeHistoryPanel";
 import VariableHistoryPanel from "./VariableHistoryPanel";
@@ -584,6 +585,15 @@ export default function ObjectPropertiesEditor({
   const hasBrickMetadata = Boolean(
     editorQuery.data?.variables?.some((variable) => variable.name === "brickClass")
   );
+  const hasInstanceOrSingletonAttachment = useMemo(() => {
+    const applied = editorQuery.data?.object?.appliedBlueprints ?? [];
+    if (applied.some((bp) => bp.type === "INSTANCE" || bp.type === "SINGLETON")) {
+      return true;
+    }
+    return (objectAttachmentsQuery.data ?? []).some(
+      (row) => row.blueprintType === "INSTANCE" || row.blueprintType === "SINGLETON",
+    );
+  }, [editorQuery.data?.object?.appliedBlueprints, objectAttachmentsQuery.data]);
 
   const tabs = useMemo(
     (): Tab[] =>
@@ -594,8 +604,17 @@ export default function ObjectPropertiesEditor({
         objectType: ctxPreview?.type,
         hasHaystackMetadata,
         hasBrickMetadata,
+        hasInstanceOrSingletonAttachment,
       }),
-    [canManage, canManageAcl, ctxPreview?.type, hasBrickMetadata, hasHaystackMetadata, path]
+    [
+      canManage,
+      canManageAcl,
+      ctxPreview?.type,
+      hasBrickMetadata,
+      hasHaystackMetadata,
+      hasInstanceOrSingletonAttachment,
+      path,
+    ]
   );
 
   useEffect(() => {
@@ -705,6 +724,8 @@ export default function ObjectPropertiesEditor({
         return t("tab.functions");
       case "history":
         return t("common:section.changeHistory");
+      case "simulation":
+        return t("tab.simulation");
     }
   };
 
@@ -1268,6 +1289,15 @@ export default function ObjectPropertiesEditor({
 
       {tab === "history" && (
         <ObjectChangeHistoryPanel objectPath={path} compact scrollMaxHeight={420} />
+      )}
+
+      {tab === "simulation" && (
+        <ObjectSimulationPanel
+          path={path}
+          objectType={ctx.type}
+          templateId={ctx.templateId}
+          onOpenEditor={onOpenEditor}
+        />
       )}
       </div>
 
