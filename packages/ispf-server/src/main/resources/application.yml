@@ -357,6 +357,8 @@ ispf:
       replay-batch: ${ISPF_VARIABLE_HISTORY_SPOOL_REPLAY_BATCH:32}
       replay-interval-ms: ${ISPF_VARIABLE_HISTORY_SPOOL_REPLAY_INTERVAL_MS:1000}
     dual-write-enabled: ${ISPF_VARIABLE_HISTORY_DUAL_WRITE_ENABLED:false}
+    catchup:
+      reconcile-enabled: ${ISPF_HISTORIAN_RECONCILE_ENABLED:false}
     async-enabled: ${ISPF_VARIABLE_HISTORY_ASYNC_ENABLED:true}
     queue-capacity: ${ISPF_VARIABLE_HISTORY_QUEUE_CAPACITY:50000}
     batch-size: ${ISPF_VARIABLE_HISTORY_BATCH_SIZE:1000}

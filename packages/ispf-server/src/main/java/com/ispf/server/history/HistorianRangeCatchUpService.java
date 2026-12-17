@@ -41,6 +41,13 @@ public class HistorianRangeCatchUpService {
     private final HistorianSampleWal wal;
     private final HistorianCatchUpRangeStore ranges;
     private final ObjectProvider<ClickHouseVariableHistorySecondaryWriteStore> secondary;
+    private HistorianReconciler reconciler;
+
+    @Autowired(required = false)
+    void useReconciler(HistorianReconciler reconciler) {
+        this.reconciler = reconciler;
+    }
+
     private final Object walLock = new Object();
 
     /** Snapshot for Micrometer scrapes — refreshed after failure note / replay (no JDBC per scrape). */
@@ -139,6 +146,27 @@ public class HistorianRangeCatchUpService {
         if (writer == null) {
             return 0;
         }
+        if (reconciler != null) {
+            List<VariableHistoryWriteRecord> snapshot;
+            synchronized (walLock) {
+                snapshot = dedupe(wal.readAll());
+            }
+            var result = reconciler.repair(writer, snapshot);
+            synchronized (walLock) {
+                if (!result.verified().isEmpty() && !snapshot.isEmpty()) {
+                    // A concurrent arrival can also be present in the JDBC snapshot. Only
+                    // acknowledge entries observed in this replica's initial WAL snapshot.
+                    var acknowledged = new HashSet<>(snapshot);
+                    acknowledged.retainAll(result.verified());
+                    if (!acknowledged.isEmpty()) {
+                        var remaining = dedupe(wal.readAll());
+                        if (remaining.removeAll(acknowledged)) wal.rewrite(remaining);
+                    }
+                }
+                refreshSnapshotLocked();
+            }
+            return result.copied();
+        }
         List<VariableHistoryWriteRecord> pending;
         synchronized (walLock) {
             pending = dedupe(wal.readAll());
@@ -235,7 +263,7 @@ public class HistorianRangeCatchUpService {
         }
     }
 
-    private static List<VariableHistoryWriteRecord> normalize(List<VariableHistoryWriteRecord> records) {
+    static List<VariableHistoryWriteRecord> normalize(List<VariableHistoryWriteRecord> records) {
         if (records == null || records.isEmpty()) {
             return List.of();
         }
