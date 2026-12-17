@@ -180,16 +180,12 @@ function AppShell() {
   const [selectedPath, setSelectedPath] = useState<string | null>(() =>
     resolveInitialAdminPath(window.location.search, readSelectedPath())
   );
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [retainedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [visibleRowKeys, setVisibleRowKeys] = useState<string[]>([]);
-  const syncVisibleKeys = useCallback((keys: string[]) => {
-    setVisibleRowKeys(keys);
-    const visible = new Set(keys);
-    setSelectedKeys(current => {
-      const remaining = [...current].filter(key => visible.has(key));
-      return remaining.length === current.size ? current : new Set(remaining);
-    });
-  }, []);
+  // A lazy reload temporarily removes descendants. Scope actions to visible keys
+  // without throwing away selection while the expanded branches are loading.
+  const selectedKeys = useMemo(() => new Set(visibleRowKeys.filter(key => retainedKeys.has(key))),
+    [visibleRowKeys, retainedKeys]);
   const selectionAnchorRef = useRef<string | null>(null);
   const [oidcBootstrapping, setOidcBootstrapping] = useState(() => readOidcCallback() != null);
 
@@ -1012,7 +1008,7 @@ function AppShell() {
               {!treeLoadError && tree.length > 0 && (
                 <ObjectTree
                   key={treeFilter.trim()}
-                  searching={Boolean(treeFilter.trim())}
+                  searching={fullTreeSearch}
                   nodes={tree}
                   objects={treeObjects}
                   selectedPath={selectedPath}
@@ -1022,8 +1018,8 @@ function AppShell() {
                   onOpenOperatorApp={openOperatorAppFromPath}
                   canReorder={canConfigure && !treeFilter.trim()}
                   onReorder={handleTreeReorder}
-                  onLoadChildren={treeFilter.trim() ? undefined : handleTreeLoadChildren}
-                  onVisibleRowKeysChange={syncVisibleKeys}
+                  onLoadChildren={fullTreeSearch ? undefined : handleTreeLoadChildren}
+                  onVisibleRowKeysChange={setVisibleRowKeys}
                   liveUpdatesPausedPaths={liveUpdatesPausedPaths}
                   bulkActions={
                     canConfigure
