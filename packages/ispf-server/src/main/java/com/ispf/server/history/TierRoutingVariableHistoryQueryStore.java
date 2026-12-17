@@ -10,7 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.TreeMap;
 import java.util.List;
 
 /**
@@ -90,7 +90,10 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
             return hotStore.aggregateBuckets(objectPath, variableName, fieldName, from, to, bucket, maxBuckets);
         }
 
-        Instant hotCutoff = hotCutoff();
+        Instant boundary = hotCutoff();
+        Instant warmEnd = boundary.minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
+        // A mirrored sample cannot contribute to both stores' aggregates.
+        Instant hotCutoff = tierProperties.hotTier().isDualWriteEnabled() ? warmEnd.plusMillis(1) : boundary;
         if (!from.isBefore(hotCutoff)) {
             return hotStore.aggregateBuckets(objectPath, variableName, fieldName, from, to, bucket, maxBuckets);
         }
@@ -98,14 +101,33 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
             return warmStore.aggregateBuckets(objectPath, variableName, fieldName, from, to, bucket, maxBuckets);
         }
 
-        List<VariableHistoryService.VariableHistoryBucket> merged = new ArrayList<>();
-        merged.addAll(warmStore.aggregateBuckets(objectPath, variableName, fieldName, from, hotCutoff, bucket, maxBuckets));
-        merged.addAll(hotStore.aggregateBuckets(objectPath, variableName, fieldName, hotCutoff, to, bucket, maxBuckets));
-        merged.sort(Comparator.comparing(VariableHistoryService.VariableHistoryBucket::ts));
-        if (merged.size() > maxBuckets) {
-            return merged.subList(merged.size() - maxBuckets, merged.size());
+        var buckets = new TreeMap<Instant, VariableHistoryService.VariableHistoryBucket>();
+        for (var part : warmStore.aggregateBuckets(objectPath, variableName, fieldName,
+                from, warmEnd, bucket, maxBuckets)) {
+            buckets.put(part.ts(), part);
         }
-        return merged;
+        for (var part : hotStore.aggregateBuckets(objectPath, variableName, fieldName,
+                hotCutoff, to, bucket, maxBuckets)) {
+            buckets.merge(part.ts(), part, TierRoutingVariableHistoryQueryStore::combine);
+        }
+        var merged = new ArrayList<>(buckets.values());
+        return merged.subList(Math.max(0, merged.size() - maxBuckets), merged.size());
+    }
+
+    private static VariableHistoryService.VariableHistoryBucket combine(
+            VariableHistoryService.VariableHistoryBucket left,
+            VariableHistoryService.VariableHistoryBucket right
+    ) {
+        if (left.count() == 0 || left.avg() == null) {
+            return right;
+        }
+        if (right.count() == 0 || right.avg() == null) {
+            return left;
+        }
+        int count = Math.addExact(left.count(), right.count());
+        double avg = left.avg() * ((double) left.count() / count) + right.avg() * ((double) right.count() / count);
+        return new VariableHistoryService.VariableHistoryBucket(left.ts(), avg,
+                Math.min(left.min(), right.min()), Math.max(left.max(), right.max()), count);
     }
 
     @Override

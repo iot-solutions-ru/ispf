@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doNothing;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -68,7 +70,7 @@ class WorkflowRetryIntegrationTest {
     @Autowired
     private WorkflowRetryService retryService;
 
-    @Autowired
+    @MockitoSpyBean
     private WorkflowRetryScheduler retryScheduler;
 
     @Autowired
@@ -76,6 +78,8 @@ class WorkflowRetryIntegrationTest {
 
     @BeforeEach
     void ensureWorkflow() throws Exception {
+        // Only the explicit runDueRetries() below should consume the zero-backoff retry.
+        doNothing().when(retryScheduler).poll();
         if (objectManager.tree().findByPath(WORKFLOW).isEmpty()) {
             objectManager.create(
                     "root.platform.workflows",

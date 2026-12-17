@@ -40,7 +40,7 @@ section{margin:1em 0;overflow-wrap:anywhere}section :is(p,b,h1){color:inherit;wh
 .rp-card{padding:1em;border-left:4px solid;background:#edf4fb}.rp-alert{background:#ffe3db;color:#861d15;font-weight:bold}
 @media print{body{margin:0;font-size:10pt}tr{break-inside:avoid}}
 </style>
-${validPage(page) ? "" : "<h1>" + escapeText(title) + "</h1>"}<p><time>${time}</time> · ${escapeText(summary)}</p>
+${validPage(page) && page.some(b => b.kind === "title") ? "" : "<h1>" + escapeText(title) + "</h1>"}<p><time>${time}</time> · ${escapeText(summary)}</p>
 ${warning ? "<strong>" + escapeText(warning) + "</strong>" : ""}
 `];
   const summaryHtml = totals ? `<table><thead><tr><th>${escapeText(totals.groupLabel)}</th><th>${escapeText(totals.label)}</th></tr></thead>

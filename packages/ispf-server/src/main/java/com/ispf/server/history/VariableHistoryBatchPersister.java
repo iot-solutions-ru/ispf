@@ -21,6 +21,10 @@ public class VariableHistoryBatchPersister {
         writeStore.appendBatch(batch.stream().map(VariableHistoryWriteRecord::fromEntity).toList());
     }
 
+    void retryRecord(VariableHistoryWriteRecord record) {
+        writeStore.appendOne(record);
+    }
+
     public void persistOne(VariableSampleEntity sample) {
         writeStore.appendOne(VariableHistoryWriteRecord.fromEntity(sample));
     }

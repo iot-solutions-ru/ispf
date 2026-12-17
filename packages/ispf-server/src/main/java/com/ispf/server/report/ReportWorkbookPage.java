@@ -39,7 +39,7 @@ final class ReportWorkbookPage {
     private int totalWidth;
 
     static void checkLimits(Map<String, Object> result, List<?> blocks, SpreadsheetVersion version, String format) {
-        long height = 0;
+        long height = ReportPage.hasTitle(blocks) ? 0 : 1;
         for (Object raw : blocks) {
             var block = (Map<?, ?>) raw;
             height += switch (block.get("kind").toString()) {
@@ -100,7 +100,11 @@ final class ReportWorkbookPage {
         print.setFitHeight((short) 0);
         sheet.getFooter().setRight("&P / &N");
         if (Boolean.TRUE.equals(result.get("truncated"))) {
-            sheet.getFooter().setLeft("Truncated · " + rows(result).size());
+            sheet.getFooter().setLeft("Отчёт усечён · строк показано: " + rows(result).size());
+        }
+        if (!ReportPage.hasTitle(blocks)) {
+            fullWidth(Map.of("kind", "title", "size", "normal", "tone", "ink", "align", "left"),
+                    String.valueOf(result.getOrDefault("title", "Report")), true);
         }
         boolean pageBreak = false;
         for (Object raw : blocks) {
