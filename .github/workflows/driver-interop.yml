@@ -10,6 +10,10 @@ on:
       - "deploy/tools/driver-interop-report.sh"
       - "deploy/tools/driver-interop-smoke.sh"
       - "tools/ci/gradlew-retry.sh"
+      - "tools/ci/warm-gradle-cache.sh"
+      - "tools/ci/gradle-dep-cache.sh"
+      - "tools/ci/resolve-ci-dependency-cache.init.gradle"
+      - ".github/actions/gradle-user-home-cache/**"
   workflow_dispatch:
 
 permissions:
@@ -73,7 +77,43 @@ jobs:
         if: always()
         run: docker compose -f deploy/driver-interop/docker-compose.yml down -v
 
+  # One resolve for the matrix. Pull requests do not write the branch cache;
+  # the archive is how this run shares what was just downloaded.
+  warm-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Empty user home, so the archive is this resolve and not a restored
+          # history. Save that home on main only.
+          cache-disabled: ${{ github.ref != 'refs/heads/main' }}
+          cache-write-only: ${{ github.ref == 'refs/heads/main' }}
+          dependency-graph: disabled
+
+      - name: Resolve plugins and test classpaths
+        run: bash tools/ci/warm-gradle-cache.sh
+
+      - name: Upload dependency cache
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-dependency-cache
+          path: build/ci/gradle-dep-cache.tgz
+          retention-days: 1
+          if-no-files-found: error
+
   matrix:
+    needs: warm-cache
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -110,6 +150,23 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - uses: ./.github/actions/gradle-user-home-cache
+
+      - name: Download warmed dependency cache
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: gradle-dependency-cache
+          path: build/ci/gradle-dep-cache-in
+
+      - name: Unpack warmed dependency cache
+        run: |
+          archive=$(find build/ci/gradle-dep-cache-in -name 'gradle-dep-cache.tgz' -print -quit || true)
+          if [ -z "${archive}" ]; then
+            echo "warmed dependency cache archive was not downloaded" >&2
+            exit 1
+          fi
+          bash tools/ci/gradle-dep-cache.sh unpack "$archive"
 
       - name: Run driver tests (${{ matrix.module }})
         id: test
@@ -226,6 +283,24 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+
+      - uses: ./.github/actions/gradle-user-home-cache
+
+      - name: Download warmed dependency cache
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: gradle-dependency-cache
+          path: build/ci/gradle-dep-cache-in
+
+      - name: Unpack warmed dependency cache
+        run: |
+          archive=$(find build/ci/gradle-dep-cache-in -name 'gradle-dep-cache.tgz' -print -quit || true)
+          if [ -z "${archive}" ]; then
+            echo "warmed dependency cache archive missing; this job will resolve on its own."
+            exit 0
+          fi
+          bash tools/ci/gradle-dep-cache.sh unpack "$archive"
 
       - name: Full catalog readiness audit (162 packs)
         run: |

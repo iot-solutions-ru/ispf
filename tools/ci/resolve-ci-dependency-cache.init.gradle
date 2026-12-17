@@ -1,0 +1,36 @@
+// Resolves external jars for selected classpaths without building project jars.
+// Wired only by tools/ci/warm-gradle-cache.sh. A normal build does not load it.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+def configurationNames = [
+    "compileClasspath",
+    "runtimeClasspath",
+    "testCompileClasspath",
+    "testRuntimeClasspath",
+    "annotationProcessor",
+    "testAnnotationProcessor",
+    "errorprone",
+]
+
+gradle.projectsLoaded {
+    rootProject.allprojects { project ->
+        if (!project.path.startsWith(":packages:")) {
+            return
+        }
+        project.tasks.register("resolveCiDependencyCache") {
+            doLast {
+                def owner = project
+                configurationNames.each { name ->
+                    def cfg = owner.configurations.findByName(name)
+                    if (cfg == null || !cfg.canBeResolved) {
+                        return
+                    }
+                    def resolved = cfg.incoming.artifactView { view ->
+                        view.componentFilter { id -> id instanceof ModuleComponentIdentifier }
+                    }.files
+                    println "resolveCiDependencyCache ${owner.path} ${name}: ${resolved.files.size()} external artifacts"
+                }
+            }
+        }
+    }
+}
