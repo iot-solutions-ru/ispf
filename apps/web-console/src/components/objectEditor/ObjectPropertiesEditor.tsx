@@ -1,6 +1,6 @@
 import { HttpResponseError } from "../../api/httpClient";
 import { comparisonBase, type Submission, PropertyDraftContext, type EditorState } from "./propertyDrafts";
-import { useContext, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Switch, Tag } from "antd";
@@ -434,6 +434,16 @@ export default function ObjectPropertiesEditor({
     setBaseline(merged.baseline);
   }, [variablesQuery.data, path]);
 
+  const reloadVersion = useRef(0);
+  const mountedPath = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    mountedPath.current = path;
+    return () => {
+      mountedPath.current = null;
+      reloadVersion.current++;
+    };
+  }, [path]);
+
   const editVersion = useRef(0);
   const editState: typeof setState = (change) => {
     editVersion.current++;
@@ -468,9 +478,11 @@ export default function ObjectPropertiesEditor({
   }), [path, drafts]);
 
   const reloadFromEditor = useCallback(async (discard = false) => {
+    if (mountedPath.current !== path) return;
+    const request = ++reloadVersion.current;
     const before = editVersion.current;
     const { data, isError } = await editorQuery.refetch();
-    if (isError) return;
+    if (isError || request !== reloadVersion.current) return;
     const resolved = resolveInspectorEditor(path, data);
     if (!resolved) {
       return;
@@ -573,6 +585,7 @@ export default function ObjectPropertiesEditor({
     },
     onSuccess: async (submitted) => {
       if (!submitted) return;
+      reloadVersion.current++;
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
@@ -617,6 +630,7 @@ export default function ObjectPropertiesEditor({
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
     onSuccess: async (_, name) => {
+      reloadVersion.current++;
       setSettingsVariable(null);
       setState(current => withoutVariable(current, name));
       setBaseline(current => withoutVariable(current, name));
