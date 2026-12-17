@@ -69,7 +69,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         UUID runId = UUID.fromString(String.valueOf(job.payload().get("runId")));
         long seed = ((Number) job.payload().getOrDefault("seed", 1L)).longValue();
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
-        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicBoolean cancel = job.cancellation();
         RunControl runControl = new RunControl();
 
         if (!experimentService.markRunRunning(runId, job.jobId())) {
@@ -77,31 +77,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         }
         experimentService.publishHubProgress(modelPath, 1, "running");
         jobService.updateProgress(job.jobId(), 1, "running");
-        jobService.heartbeat(job.jobId());
         sessionRegistry.register(runId, runControl);
-
-        Thread watchdog = new Thread(() -> {
-            while (!cancel.get()) {
-                try {
-                    Thread.sleep(5_000L);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                try {
-                    if (jobService.isCancelRequested(job.jobId())) {
-                        cancel.set(true);
-                        runControl.setPaused(false);
-                        return;
-                    }
-                    jobService.heartbeat(job.jobId());
-                } catch (Exception ignored) {
-                    // Do not kill the replication if heartbeat/cancel check fails transiently.
-                }
-            }
-        }, "sim-job-watchdog-" + job.jobId());
-        watchdog.setDaemon(true);
-        watchdog.start();
 
         boolean committed = false;
         try {
@@ -159,8 +135,7 @@ public class SimRunJobExecutor implements PlatformJobExecutor {
         } finally {
             cancel.set(true);
             runControl.setPaused(false);
-            sessionRegistry.unregister(runId);
-            watchdog.interrupt();
+            sessionRegistry.unregister(runId, runControl);
         }
     }
 

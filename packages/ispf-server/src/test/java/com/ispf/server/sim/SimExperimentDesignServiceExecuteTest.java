@@ -42,6 +42,25 @@ class SimExperimentDesignServiceExecuteTest {
     @Mock
     SimModelService modelService;
 
+    @org.junit.jupiter.api.BeforeEach
+    void allowOwnedUpdates() {
+        org.mockito.Mockito.lenient().when(jobService.writeOwned(any(), any()))
+                .thenAnswer(call -> call.getArgument(1, java.util.function.IntSupplier.class).getAsInt());
+    }
+
+    @Test
+    void reclaimedCompletedDesignReturnsSavedResultWithoutRecomputation() {
+        UUID id = UUID.randomUUID();
+        when(jdbcTemplate.queryForList(anyString(), eq(id))).thenReturn(java.util.List.of(Map.of(
+                "status", "COMPLETED", "plan_json", "{\"results\":{\"marker\":42}}")));
+        var service = new SimExperimentDesignService(jdbcTemplate, new ObjectMapper(), jobService,
+                modelService, org.mockito.Mockito.mock(SimTwinBindingService.class));
+        var result = service.executeDesignJob(id, "root.model", "monte_carlo", Map.of(),
+                UUID.randomUUID(), jobService, new java.util.concurrent.atomic.AtomicBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals(42, result.get("marker"));
+        org.mockito.Mockito.verifyNoInteractions(modelService, jobService);
+    }
+
     @Test
     void crnCompareJobPutsCrnCompareInResult() {
         UUID experimentId = UUID.randomUUID();
