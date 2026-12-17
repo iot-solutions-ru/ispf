@@ -221,22 +221,22 @@ function MimicElementNode({
         const startY = e.clientY;
         const origX = el.x;
         const origY = el.y;
-        let dragged = false;
         const svg = e.currentTarget.ownerSVGElement as SVGSVGElement | null;
         const move = (ev: MouseEvent) => {
           if (!svg) return;
           const delta = svgPointerDelta(svg, startX, startY, ev.clientX, ev.clientY);
           if (!delta) return;
-          if (Math.abs(delta.dx) > 0.5 || Math.abs(delta.dy) > 0.5) dragged = true;
           onElementDrag(el.id, origX + delta.dx, origY + delta.dy);
         };
         const up = () => {
           window.removeEventListener("mousemove", move);
           window.removeEventListener("mouseup", up);
-          if (dragged) onElementDragEnd?.();
+          window.removeEventListener("blur", up);
+          onElementDragEnd?.();
         };
         window.addEventListener("mousemove", move);
         window.addEventListener("mouseup", up);
+        window.addEventListener("blur", up);
       }}
       style={{
         cursor: connectMode ? "crosshair" : editMode ? "move" : onElementClick ? "pointer" : undefined,
@@ -262,22 +262,22 @@ function MimicElementNode({
                 onElementResizeStart?.(el.id);
                 const startX = e.clientX;
                 const startY = e.clientY;
-                let resized = false;
                 const svg = (e.currentTarget as SVGRectElement).ownerSVGElement;
                 const move = (ev: MouseEvent) => {
                   if (!svg) return;
                   const delta = svgPointerDelta(svg, startX, startY, ev.clientX, ev.clientY);
                   if (!delta) return;
-                  if (Math.abs(delta.dx) > 0.5 || Math.abs(delta.dy) > 0.5) resized = true;
                   onElementResize(el.id, handle.id, delta.dx, delta.dy, ev.shiftKey || el.lockAspectRatio === true);
                 };
                 const up = () => {
                   window.removeEventListener("mousemove", move);
                   window.removeEventListener("mouseup", up);
-                  if (resized) onElementResizeEnd?.();
+                  window.removeEventListener("blur", up);
+                  onElementResizeEnd?.();
                 };
                 window.addEventListener("mousemove", move);
                 window.addEventListener("mouseup", up);
+                window.addEventListener("blur", up);
               }}
             />
           );
