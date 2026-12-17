@@ -6,6 +6,7 @@
   "trend.gaps": "Gaps {{count}}",
   "trend.uncertain": "Uncertain {{count}}",
   "trend.unknown": "Quality unavailable {{count}}",
+  "trend.compareLimited": "Comparison hidden at the point limit. Select a shorter range.",
   "trend.limited": "1,000 point limit reached. Select a shorter range.",
   "trend.exportSingle": "Export includes only {{name}} · {{field}}",
   "trend.compareError": "Could not load comparison signal",
