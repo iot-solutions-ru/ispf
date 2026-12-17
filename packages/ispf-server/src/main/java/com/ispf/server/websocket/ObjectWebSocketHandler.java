@@ -69,6 +69,7 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
     private final ObjectAccessService objectAccessService;
     private final VariableMemberAccessService variableMemberAccessService;
     private static final int REPLAY_CAPACITY = 1024;
+    private final String streamId = java.util.UUID.randomUUID().toString();
     private final Object replayLock = new Object();
     private final AtomicLong replaySeq = new AtomicLong();
     private ReplayCursor replayBuffer = new ReplayCursor(0, REPLAY_CAPACITY);
@@ -281,13 +282,16 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         synchronized (replayLock) {
             Long oldest = replayBuffer.oldestSeq();
             newest = replayBuffer.newestSeq();
-            gap = since > newest || (oldest != null && oldest > since + 1);
+            // A positive cursor only has meaning within the process that issued it.
+            gap = (since > 0 && !streamId.equals(node.path("streamId").asString("")))
+                    || since > newest || (oldest != null && oldest > since + 1);
             delta = gap ? List.of() : replayBuffer.deltaSince(since);
         }
         if (gap) {
             Map<String, Object> reset = new java.util.LinkedHashMap<>();
             reset.put("type", "replay_gap");
             reset.put("lastSeq", newest);
+            reset.put("streamId", streamId);
             sendJson(session, "replay", reset);
             return;
         }
@@ -520,7 +524,7 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
         canonical.put("path", event.path());
         canonical.put("variableName", event.variableName() != null ? event.variableName() : "");
         canonical.put("timestamp", event.timestamp().toString());
-        canonical.put("seq", replaySeq.incrementAndGet());
+        canonical.put("streamId", streamId);
         if (revision != null) {
             canonical.put("revision", revision);
         }
@@ -534,6 +538,7 @@ public class ObjectWebSocketHandler extends TextWebSocketHandler {
             canonical.put("previousValue", event.previousValue());
         }
         synchronized (replayLock) {
+            canonical.put("seq", replaySeq.incrementAndGet());
             replayBuffer.offer((Long) canonical.get("seq"), new java.util.LinkedHashMap<>(canonical));
         }
         for (WebSocketSession session : sessionsForEvent(event.path(), event.variableName())) {
