@@ -229,15 +229,15 @@ public class SimObjectAccessService implements SimObjectAccess {
         }
     }
 
-    // The history API caps responses at 2,000 buckets. Include both partial endpoints.
+    // The history API caps responses at 2,000 buckets. Reserve one row for a split tier boundary.
     static String historyBucket(Instant from, Instant to) {
         if (from == null || to == null || to.isBefore(from)) throw new IllegalArgumentException("Invalid window");
         for (String spec : List.of("1h", "6h", "1d")) {
             long seconds = VariableHistoryService.parseBucket(spec).getSeconds();
             long span = Math.floorDiv(to.getEpochSecond(), seconds) - Math.floorDiv(from.getEpochSecond(), seconds);
-            if (span < 2_000) return spec;
+            if (span < 1_999) return spec;
         }
-        throw new IllegalArgumentException("Window exceeds 2,000 daily buckets");
+        throw new IllegalArgumentException("Window exceeds 1,999 daily buckets");
     }
 
     static Optional<Double> weightedMean(List<VariableHistoryService.VariableHistoryBucket> buckets) {
@@ -267,7 +267,7 @@ public class SimObjectAccessService implements SimObjectAccess {
         try {
             requireAuthorizedVariableRead(objectPath, variableName);
             String interval = historyBucket(from, to);
-            var response = history.aggregate(objectPath, variableName, fieldName, from, to, interval, 2_000);
+            var response = history.aggregateRawWindow(objectPath, variableName, fieldName, from, to, interval, 2_000);
             String op = fn == null ? "avg" : fn.trim().toLowerCase();
             List<VariableHistoryService.VariableHistoryBucket> buckets = response.buckets();
             if (buckets == null || buckets.isEmpty()) {

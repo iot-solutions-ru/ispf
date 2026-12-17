@@ -11,6 +11,8 @@ class SimHistoryAggregationTest {
     void includesBothPartialBucketsAndNeverRequestsATruncatedWindow() {
         Instant origin = Instant.EPOCH;
         assertThat(SimObjectAccessService.historyBucket(origin, origin.plusSeconds(300 * 3600))).isEqualTo("1h");
+        assertThat(SimObjectAccessService.historyBucket(origin, origin.plusSeconds(1998 * 3600))).isEqualTo("1h");
+        assertThat(SimObjectAccessService.historyBucket(origin, origin.plusSeconds(1999 * 3600))).isEqualTo("6h");
         assertThat(SimObjectAccessService.historyBucket(origin, origin.plusSeconds(2000 * 3600))).isEqualTo("6h");
         assertThat(SimObjectAccessService.historyBucket(origin, origin.plusSeconds(12000 * 3600))).isEqualTo("1d");
         assertThatThrownBy(() -> SimObjectAccessService.historyBucket(origin, origin.plusSeconds(2000L * 86400)))
