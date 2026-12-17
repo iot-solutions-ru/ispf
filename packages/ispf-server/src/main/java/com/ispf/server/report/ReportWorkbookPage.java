@@ -236,6 +236,7 @@ final class ReportWorkbookPage {
     }
 
     private static int lines(String value, int width, int points) {
+        if (value == null || value.isEmpty()) return 1;
         int length = Math.max(1, (width - 2) * 9 / points);
         int lines = 0;
         for (String line : value.split("\\R", -1)) lines += Math.max(1, (line.length() + length - 1) / length);
