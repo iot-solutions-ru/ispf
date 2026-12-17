@@ -179,8 +179,8 @@ public class AutomationMetricsRecorder implements WorkflowMetrics {
     public void bindEventJournalQueue(BlockingQueue<?> queue) {
         this.eventJournalQueue = queue;
         meterRegistry.ifPresent(registry -> {
-            registry.gauge("ispf.event_journal.failures.total", eventJournalFailures);
-            registry.gauge("ispf.event_journal.retries.total", eventJournalRetries);
+            io.micrometer.core.instrument.FunctionCounter.builder("ispf.event_journal.failures.total", eventJournalFailures, AtomicLong::doubleValue).register(registry);
+            io.micrometer.core.instrument.FunctionCounter.builder("ispf.event_journal.retries.total", eventJournalRetries, AtomicLong::doubleValue).register(registry);
             registry.gauge("ispf.event_journal.queue.size", Tags.empty(), queue, BlockingQueue::size);
             registry.gauge(
                     "ispf.event_journal.flushed.total",

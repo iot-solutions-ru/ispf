@@ -30,6 +30,7 @@ final class DurableEventQueue implements AutoCloseable {
     private final LinkedBlockingQueue<Path> pending = new LinkedBlockingQueue<>();
     private final Thread worker = Thread.ofPlatform().daemon().name("event-journal-durable").unstarted(this::run);
     private FileLock lock;
+    private long sequence;
     private volatile boolean running;
 
     DurableEventQueue(EventJournalProperties properties, EventJournalBatchPersister persister,
@@ -52,6 +53,12 @@ final class DurableEventQueue implements AutoCloseable {
                     files.filter(path -> path.getFileName().toString().endsWith(".event"))
                             .sorted().forEach(pending::add);
                 }
+                for (Path path : pending) {
+                    String name = path.getFileName().toString();
+                    if (name.matches("[0-9]{13,18}-.*")) {
+                        sequence = Math.max(sequence, Long.parseLong(name.substring(0, name.indexOf('-'))));
+                    }
+                }
                 metrics.bindEventJournalQueue(pending);
                 running = true;
                 worker.start();
@@ -69,7 +76,8 @@ final class DurableEventQueue implements AutoCloseable {
             if (!running || pending.size() >= capacity) {
                 throw new IllegalStateException("Event spool stopped or full");
             }
-            Path target = directory.resolve(System.currentTimeMillis() + "-" + UUID.randomUUID() + ".event");
+            sequence = Math.max(sequence + 1, System.currentTimeMillis());
+            Path target = directory.resolve(sequence + "-" + UUID.randomUUID() + ".event");
             // Single producer under this monitor. A crash before rename leaves only an unacknowledged temp file.
             Path temp = directory.resolve(".writing");
             ByteBuffer data = ByteBuffer.wrap(mapper.writeValueAsBytes(record));
@@ -93,6 +101,15 @@ final class DurableEventQueue implements AutoCloseable {
         return pending.isEmpty();
     }
 
+    private void quarantine(Path file, RuntimeException failure) throws IOException {
+        Path rejected = directory.resolve("rejected");
+        Files.createDirectories(rejected);
+        Files.move(file, rejected.resolve(file.getFileName()), StandardCopyOption.ATOMIC_MOVE);
+        pending.remove();
+        metrics.recordEventJournalFailure();
+        log.error("Moved invalid event {} to rejected for manual recovery", file.getFileName(), failure);
+    }
+
     private void run() {
         try {
             while (running) {
@@ -102,17 +119,28 @@ final class DurableEventQueue implements AutoCloseable {
                     continue;
                 }
                 try {
-                    persister.replay(mapper.readValue(Files.readAllBytes(file), EventJournalRecord.class));
+                    byte[] data = Files.readAllBytes(file);
+                    EventJournalRecord record;
+                    try {
+                        record = mapper.readValue(data, EventJournalRecord.class);
+                        if (record == null) throw new IllegalArgumentException("Empty event");
+                    } catch (RuntimeException malformed) {
+                        quarantine(file, malformed);
+                        continue;
+                    }
+                    try {
+                        persister.replay(record);
+                    } catch (org.springframework.dao.DataIntegrityViolationException | IllegalArgumentException invalid) {
+                        quarantine(file, invalid);
+                        continue;
+                    }
                     Files.delete(file);
                     pending.remove();
                     metrics.recordEventJournalFlushed(1);
                 } catch (IOException | RuntimeException failure) {
                     metrics.recordEventJournalRetry();
                     log.warn("Retaining event file {} for retry", file.getFileName(), failure);
-                    // A malformed entry must not prevent unrelated records from being delivered.
-                    synchronized (this) {
-                        pending.add(pending.remove());
-                    }
+                    // Keep the head in place on transient database or filesystem failures.
                     Thread.sleep(1000);
                 }
             }

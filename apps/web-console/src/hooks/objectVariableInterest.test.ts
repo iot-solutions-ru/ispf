@@ -64,6 +64,8 @@ describe("object variable WS interest merge", () => {
     noteObjectWebSocketCursor({ type: "VARIABLE_UPDATED", seq: 4, streamId: "A" });
     expect(buildSubscribePayload().streamId).toBe("A");
     expect(buildSubscribePayload().lastSeq).toBe(4);
+    noteObjectWebSocketCursor({ type: "VARIABLE_UPDATED", seq: 12, streamId: "B" });
+    expect(buildSubscribePayload()).toMatchObject({ streamId: "A", lastSeq: 4 });
     noteObjectWebSocketCursor({ type: "replay_gap", lastSeq: 9, streamId: "B" });
     expect(buildSubscribePayload().streamId).toBe("B");
     expect(buildSubscribePayload().lastSeq).toBe(9);

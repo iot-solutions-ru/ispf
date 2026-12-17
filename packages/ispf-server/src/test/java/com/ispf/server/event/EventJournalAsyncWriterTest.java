@@ -80,6 +80,21 @@ class EventJournalAsyncWriterTest {
     }
 
     @Test
+    void invalidSpoolFileDoesNotBlockJdbcQueue(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        writer.shutdown();
+        properties.setEnabled(true);
+        properties.setStore("JDBC");
+        properties.setDurableDirectory(dir.toString());
+        java.nio.file.Files.writeString(dir.resolve("bad.event"), "{");
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFailure();
+        assertTrue(java.nio.file.Files.exists(dir.resolve("rejected/bad.event")));
+        writer.enqueue(sampleEvent("next"), "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFlushed(1);
+    }
+
+    @Test
     void durableQueueRetainsRejectedWriteAcrossRestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
         writer.shutdown();
         properties.setEnabled(true);

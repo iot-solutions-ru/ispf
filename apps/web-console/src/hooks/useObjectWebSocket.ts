@@ -47,6 +47,8 @@ export function noteObjectWebSocketCursor(message: { type?: string; seq?: number
     }
     return;
   }
+  // A live frame can race the gap. Keep the old cursor until the gap triggers cache refresh.
+  if (clientLastSeq > 0 && message.streamId !== clientStreamId) return;
   if (typeof message.seq === "number" && Number.isFinite(message.seq) && message.seq > clientLastSeq) {
     clientLastSeq = message.seq;
     clientStreamId = message.streamId;

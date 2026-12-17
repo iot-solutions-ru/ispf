@@ -64,7 +64,7 @@ public class EventJournalAsyncWriter {
     @jakarta.annotation.PostConstruct
     void start() {
         if (!properties.getDurableDirectory().isEmpty()) {
-            if (!properties.isEnabled() || !properties.isAsyncEnabled() || !"jdbc".equals(properties.getStore())) {
+            if (!properties.isEnabled() || !properties.isAsyncEnabled() || !properties.isJdbcStore()) {
                 throw new IllegalStateException("Durable event journal requires enabled, async JDBC journaling");
             }
             durable = new DurableEventQueue(properties, batchPersister, automationMetricsRecorder);
