@@ -1,3 +1,4 @@
+import { HttpResponseError } from "../../api/httpClient";
 import { PropertyDraftContext, type EditorState } from "./propertyDrafts";
 import { useContext, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -732,15 +733,22 @@ export default function ObjectPropertiesEditor({
   }, [ctxPreview, editorQuery.data, path, tab, tabs]);
   usePublishAdminFocus(`object-properties:${path}`, propertiesFocus, Boolean(path));
 
+  const hasDraft = Boolean(drafts?.get(path));
+  const missing = editorQuery.error instanceof HttpResponseError && editorQuery.error.status === 404;
+  useEffect(() => {
+    // A partial tree, network error or denied read does not prove that the path is missing.
+    if (missing && !editorData && path !== "root" && !hasDraft) onSelectPath?.("root");
+  }, [missing, editorData, path, hasDraft, onSelectPath]);
+
   if (editorQuery.error && !editorData) {
     return <div className="editor-loading error">{t("objectEditor.loadError")}
-      {drafts?.get(path) && <button type="button" onClick={() => {
+      {drafts?.get(path) && <Button onClick={() => {
         if (!window.confirm(t("shell:admin.discardDrafts"))) return;
         drafts.update(path);
         setState(null);
         setBaseline(null);
         syncedEditorPathRef.current = null;
-      }}>{t("common:action.revert")}</button>}
+      }}>{t("common:action.revert")}</Button>}
     </div>;
   }
 

@@ -605,6 +605,11 @@ export default function DashboardBuilder({
         return;
       }
       const withModifier = event.ctrlKey || event.metaKey;
+      // A drag is one history entry until pointer release.
+      if (draggingWidgetId !== null && withModifier && ["z", "y"].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        return;
+      }
       if (withModifier && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) {
@@ -627,7 +632,7 @@ export default function DashboardBuilder({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deleteWidget, isEditorWorkspace, redoLayout, undoLayout]);
+  }, [deleteWidget, draggingWidgetId, isEditorWorkspace, redoLayout, undoLayout]);
 
   if (dashboard.isLoading) {
     return <div className="dashboard-shell loading">{t("loading")}</div>;
@@ -738,14 +743,14 @@ export default function DashboardBuilder({
             {mode === "edit" && (
               <>
                 <Button
-                  disabled={!canUndoLayout}
+                  disabled={!canUndoLayout || draggingWidgetId !== null}
                   onClick={undoLayout}
                   title={`${t("common:action.undo")} (Ctrl+Z)`}
                 >
                   {t("common:action.undo")}
                 </Button>
                 <Button
-                  disabled={!canRedoLayout}
+                  disabled={!canRedoLayout || draggingWidgetId !== null}
                   onClick={redoLayout}
                   title={`${t("common:action.redo")} (Ctrl+Y)`}
                 >
