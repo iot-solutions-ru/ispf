@@ -56,7 +56,7 @@ class EventJournalAsyncWriterTest {
         properties.setAsyncEnabled(true);
         properties.setQueueCapacity(4);
         properties.setBatchSize(2);
-        properties.setFlushIntervalMs(60_000);
+        properties.setFlushIntervalMs(100);
         properties.setWriterThreads(1);
         properties.setRecentCacheSize(10);
         recentEventCache = new RecentEventCache(properties);
@@ -69,6 +69,38 @@ class EventJournalAsyncWriterTest {
         if (writer != null) {
             writer.shutdown();
         }
+    }
+
+    @Test
+    void recordsFinalFailureAfterBothWritesFail() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("batch")).when(batchPersister).persistBatch(anyList());
+        org.mockito.Mockito.doThrow(new IllegalStateException("single")).when(batchPersister).persistOne(any());
+        writer.enqueue(sampleEvent("both-failed"), "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFailure();
+    }
+
+    @Test
+    void durableQueueRetainsRejectedWriteAcrossRestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        writer.shutdown();
+        properties.setEnabled(true);
+        properties.setQueueCapacity(1);
+        properties.setDurableDirectory(dir.toString());
+        org.mockito.Mockito.doThrow(new IllegalStateException("offline")).when(batchPersister).replay(any());
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        ObjectEvent event = sampleEvent("original-id");
+        writer.enqueue(event, "{}");
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalRetry();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> writer.enqueue(sampleEvent("overflow"), "{}"));
+        verify(automationMetricsRecorder).recordEventJournalFailure();
+        writer.shutdown();
+        reset(batchPersister, automationMetricsRecorder);
+        writer = new EventJournalAsyncWriter(properties, batchPersister, recentEventCache, automationMetricsRecorder);
+        writer.start();
+        verify(automationMetricsRecorder, org.mockito.Mockito.timeout(3000)).recordEventJournalFlushed(1);
+        verify(batchPersister).replay(EventJournalRecord.fromEntity(
+                new EventJournalAsyncWriter.PendingEntry(event, "{}").toEntity()));
     }
 
     @Test
@@ -117,7 +149,7 @@ class EventJournalAsyncWriterTest {
         writer.shutdown();
         reset(batchPersister, automationMetricsRecorder);
         properties.setQueueCapacity(1);
-        properties.setFlushIntervalMs(60_000);
+        properties.setFlushIntervalMs(100);
         properties.setBatchSize(100);
         properties.setWriterThreads(1);
         properties.setElasticWriterEnabled(false);

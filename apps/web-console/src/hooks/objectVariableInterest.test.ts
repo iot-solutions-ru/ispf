@@ -61,12 +61,15 @@ describe("object variable WS interest merge", () => {
   it("sends lastSeq after a frame and jumps the cursor on replay_gap", () => {
     resetObjectWebSocketCursorForTests();
     const release = trackObjectVariableSubscriptions([{ path: "root.dev.a" }]);
-    noteObjectWebSocketCursor({ type: "VARIABLE_UPDATED", seq: 4 });
+    noteObjectWebSocketCursor({ type: "VARIABLE_UPDATED", seq: 4, streamId: "A" });
+    expect(buildSubscribePayload().streamId).toBe("A");
     expect(buildSubscribePayload().lastSeq).toBe(4);
-    noteObjectWebSocketCursor({ type: "replay_gap", lastSeq: 9 });
+    noteObjectWebSocketCursor({ type: "replay_gap", lastSeq: 9, streamId: "B" });
+    expect(buildSubscribePayload().streamId).toBe("B");
     expect(buildSubscribePayload().lastSeq).toBe(9);
     noteObjectWebSocketCursor({ type: "replay_gap", lastSeq: 0 });
     expect(buildSubscribePayload().lastSeq).toBeUndefined();
+    expect(buildSubscribePayload().streamId).toBeUndefined();
     release();
     resetObjectWebSocketCursorForTests();
   });

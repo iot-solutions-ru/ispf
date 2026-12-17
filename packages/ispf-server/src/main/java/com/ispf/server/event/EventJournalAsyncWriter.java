@@ -43,6 +43,7 @@ public class EventJournalAsyncWriter {
     private final AutomationMetricsRecorder automationMetricsRecorder;
 
     private BlockingQueue<PendingEntry> queue;
+    private DurableEventQueue durable;
     private ExecutorService workers;
     private ElasticWorkerScaler scaler;
     private final AtomicInteger activeWorkers = new AtomicInteger();
@@ -62,6 +63,14 @@ public class EventJournalAsyncWriter {
 
     @jakarta.annotation.PostConstruct
     void start() {
+        if (!properties.getDurableDirectory().isEmpty()) {
+            if (!properties.isEnabled() || !properties.isAsyncEnabled() || !"jdbc".equals(properties.getStore())) {
+                throw new IllegalStateException("Durable event journal requires enabled, async JDBC journaling");
+            }
+            durable = new DurableEventQueue(properties, batchPersister, automationMetricsRecorder);
+            durable.start();
+            return;
+        }
         if (!properties.isAsyncEnabled()) {
             return;
         }
@@ -101,6 +110,10 @@ public class EventJournalAsyncWriter {
 
     public void enqueue(ObjectEvent event, String payloadJson) {
         PendingEntry entry = new PendingEntry(event, payloadJson);
+        if (durable != null) {
+            durable.accept(EventJournalRecord.fromEntity(entry.toEntity()));
+            return;
+        }
         if (!properties.isAsyncEnabled()) {
             persistSync(entry);
             return;
@@ -142,12 +155,12 @@ public class EventJournalAsyncWriter {
     }
 
     public void awaitQueueDrain(long timeout, TimeUnit unit) throws InterruptedException {
-        if (queue == null) {
+        if (queue == null && durable == null) {
             return;
         }
         long deadlineNanos = System.nanoTime() + unit.toNanos(timeout);
         while (System.nanoTime() < deadlineNanos) {
-            if (queue.isEmpty()) {
+            if (durable != null ? durable.isEmpty() : queue.isEmpty()) {
                 return;
             }
             Thread.sleep(10);
@@ -204,6 +217,7 @@ public class EventJournalAsyncWriter {
                 try {
                     persistSync(entry);
                 } catch (Exception singleEx) {
+                    automationMetricsRecorder.recordEventJournalFailure();
                     log.error(
                             "Event journal sync fallback failed for {} event {}",
                             entry.event().objectPath(),
@@ -222,6 +236,7 @@ public class EventJournalAsyncWriter {
 
     @PreDestroy
     void shutdown() {
+        if (durable != null) durable.close();
         running = false;
         if (workers == null) {
             return;

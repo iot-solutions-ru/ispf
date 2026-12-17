@@ -8,11 +8,22 @@ public class EventJournalProperties {
     /** Master kill switch — when false, no event journal writes regardless of per-object flags. */
     private boolean enabled = false;
 
+    private String durableDirectory = "";
+
     /**
      * When true, {@link com.ispf.server.event.EventJournalAsyncWriter} persists events on a background thread.
      * When false, events are written synchronously on the fire path.
      */
     private boolean asyncEnabled = true;
+
+    public String getDurableDirectory() {
+        return durableDirectory;
+    }
+
+    public void setDurableDirectory(String directory) {
+        durableDirectory = directory == null ? "" : directory.trim();
+    }
+
     private int queueCapacity = 10_000;
     private int batchSize = 200;
     private long flushIntervalMs = 100;
