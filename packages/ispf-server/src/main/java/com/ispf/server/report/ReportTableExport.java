@@ -5,6 +5,8 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.apache.poi.ss.SpreadsheetVersion;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -85,12 +87,27 @@ final class ReportTableExport {
 
     /** Office Open XML (.xlsx). */
     static byte[] toXlsxTable(Map<String, Object> result) {
-        return toWorkbookTable(result, XSSFWorkbook::new, "XLSX");
+        checkSheetLimits(result, SpreadsheetVersion.EXCEL2007, "XLSX");
+        if (rows(result).size() <= 1000) return toWorkbookTable(result, XSSFWorkbook::new, "XLSX");
+        return toWorkbookTable(result, () -> {
+            var workbook = new SXSSFWorkbook(100);
+            workbook.setCompressTempFiles(true);
+            return workbook;
+        }, "XLSX");
     }
 
     /** Legacy BIFF (.xls). */
     static byte[] toXlsTable(Map<String, Object> result) {
+        checkSheetLimits(result, SpreadsheetVersion.EXCEL97, "XLS");
         return toWorkbookTable(result, HSSFWorkbook::new, "XLS");
+    }
+
+    private static void checkSheetLimits(Map<String, Object> result, SpreadsheetVersion version, String format) {
+        int maxDataRows = version.getMaxRows() - 1; // Reserve the header.
+        if (rows(result).size() > maxDataRows || columns(result).size() > version.getMaxColumns()) {
+            throw new IllegalArgumentException(format + " table exceeds " + maxDataRows
+                    + " data rows or " + version.getMaxColumns() + " columns");
+        }
     }
 
     private static byte[] toWorkbookTable(Map<String, Object> result, Supplier<Workbook> workbookFactory, String label) {
@@ -100,11 +117,16 @@ final class ReportTableExport {
 
         try (Workbook workbook = workbookFactory.get(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Report");
+            // Flushed SXSSF rows cannot be revisited for font-based column sizing.
+            int[] widths = workbook instanceof SXSSFWorkbook ? new int[columns.size()] : null;
             Row header = sheet.createRow(0);
             for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-                header.createCell(columnIndex).setCellValue(columns.get(columnIndex).get("label"));
+                String labelText = columns.get(columnIndex).get("label");
+                header.createCell(columnIndex).setCellValue(labelText);
+                if (widths != null) widths[columnIndex] = Math.max(10, labelText == null ? 0 : labelText.length());
             }
             for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
                 Row row = sheet.createRow(rowIndex + 1);
                 Map<String, Object> values = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < fields.size(); columnIndex++) {
@@ -123,13 +145,19 @@ final class ReportTableExport {
                     } else {
                         cell.setCellValue(value == null ? "" : String.valueOf(value));
                     }
+                    if (widths != null && value != null && widths[columnIndex] < 60) {
+                        widths[columnIndex] = Math.max(widths[columnIndex], value.toString().length());
+                    }
                 }
             }
             for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {
-                sheet.autoSizeColumn(columnIndex);
+                if (widths == null) sheet.autoSizeColumn(columnIndex);
+                else sheet.setColumnWidth(columnIndex, (Math.min(widths[columnIndex], 60) + 2) * 256);
             }
             workbook.write(out);
             return out.toByteArray();
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            throw cancelled;
         } catch (Exception ex) {
             throw new IllegalStateException(label + " table export failed: " + ex.getMessage(), ex);
         }

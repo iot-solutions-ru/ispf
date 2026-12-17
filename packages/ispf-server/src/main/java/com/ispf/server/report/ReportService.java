@@ -959,13 +959,10 @@ public class ReportService {
     }
 
     private Map<String, Object> runTreeVariablesDefinition(ReportView report) {
-        List<Map<String, Object>> rows = treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName());
         requirePositiveMaxRows(report.maxRows());
-        boolean truncated = rows.size() > report.maxRows();
-        if (truncated) {
-            rows = new ArrayList<>(rows.subList(0, report.maxRows()));
-        }
-        rows = ReportSqlQuery.normalizeRowKeys(rows);
+        var page = treeVariablesReportRows.collect(report.devicePathPattern(), report.variableName(), report.maxRows());
+        boolean truncated = page.truncated();
+        var rows = ReportSqlQuery.normalizeRowKeys(page.rows());
         return Map.of(
                 "path", report.path(),
                 "reportId", reportIdFromPath(report.path()),

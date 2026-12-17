@@ -35,6 +35,53 @@ class ReportTableExportTest {
     }
 
     @Test
+    void streamedWorkbookKeepsFlushedAndFinalRowsAndTypes() throws Exception {
+        var data = new LinkedHashMap<>(result());
+        data.put("rows", java.util.stream.IntStream.rangeClosed(1, 1500)
+                .mapToObj(i -> Map.of("device", "Датчик " + i, "note", i)).toList());
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(ReportTableExport.toXlsxTable(data)))) {
+            var sheet = wb.getSheet("Report");
+            assertEquals(1500, sheet.getLastRowNum());
+            assertEquals("Датчик 1", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals(1500.0, sheet.getRow(1500).getCell(1).getNumericCellValue());
+            assertTrue(sheet.getColumnWidth(0) >= 12 * 256);
+        }
+    }
+
+    @Test
+    void interruptedStreamingExportStopsBeforeConsumingAnotherRow() {
+        var data = new LinkedHashMap<>(result());
+        data.put("rows", new java.util.AbstractList<Map<String, Object>>() {
+            @Override
+            public int size() {
+                return 1500;
+            }
+
+            @Override
+            public Map<String, Object> get(int index) {
+                if (index == 250) Thread.currentThread().interrupt();
+                if (index > 250) throw new AssertionError("Read after cancellation");
+                return Map.of("device", index);
+            }
+        });
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> ReportTableExport.toXlsxTable(data));
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void rejectsLegacySheetOverflowBeforeAllocatingRows() {
+        var data = new LinkedHashMap<>(result());
+        data.put("rows", java.util.Collections.nCopies(65_536, Map.of()));
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> ReportTableExport.toXlsTable(data));
+        assertTrue(failure.getMessage().contains("65535"));
+    }
+
+    @Test
     void csvEscapesDelimitersAndQuotesAndBlanksNulls() {
         String csv = new String(ReportTableExport.toCsv(result()), StandardCharsets.UTF_8);
         assertEquals("Device,Note\npump-1,\"a,b \"\"quoted\"\"\"\n<tank>,\n", csv);
