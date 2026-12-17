@@ -466,6 +466,41 @@ rest:
     kind: filtered
     reason: Walks the caller's visible tree; a B path falls back to the default zone (B's own zone is a planted marker).
 
+  # --- ISPF Sim (stateless / no tenant-B fixture) ---------------------------------------------------
+  - key: POST /api/v1/sim/models/validate
+    kind: global
+    reason: Stateless sim-model-v1 document check; no tree path or tenant resource is read or written.
+  - key: POST /api/v1/sim/import/tabular
+    kind: global
+    reason: Parses a caller-supplied CSV or XLSX body into rows; no tree path or tenant resource is read or written.
+  - key: GET /api/v1/sim/runs/{runId}
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/runs/{runId}/cancel
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/runs/{runId}/export.xlsx
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/runs/{runId}/control
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/runs/{runId}/pause
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/runs/{runId}/resume
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: PUT /api/v1/sim/runs/{runId}/speed
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: PUT /api/v1/sim/runs/{runId}/inspect
+    kind: unseeded
+    reason: Sim run ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/experiments/{experimentId}
+    kind: unseeded
+    reason: Sim experiment ids are server-generated UUIDs; probed with a random id.
+
   # --- no tenant-B fixture for the identifier -------------------------------------------------------
   - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}
     kind: unseeded
@@ -487,10 +522,21 @@ websocketEndpoints:
   - key: /ws/federation/tunnel
     kind: platform-only
     reason: Federation peer tunnel; tenant accounts must not complete the handshake.
+  - key: /ws/sim
+    kind: unseeded
+    reason: Sim run live channel; subscribe needs a server-generated run UUID; ACL via SimRunAccessGuard (same bar as REST control). Not covered by the /ws/objects probe suite.
 
 websocketMessages: []
 
 mcpTools:
+  # sim_bind_preview is not exempt: ProbeFactory fills modelPath with tenant B; enforceOptionalModelPath
+  # + ObjectAccessService must deny without leaking B. Listed so the matrix inventory covers the new tool.
+  - key: sim_bind_preview
+    kind: filtered
+    reason: >-
+      Read-only bind preview under modelPath ACL (AgentSimTwinTools.enforceOptionalModelPath).
+      TARGETED probes use tenant B modelPath; success is allowed only when the caller's scope
+      already includes that path, and LEAK/MUTATION checks still apply (same bar as other sim_* tools).
   - key: configure_operator_ui
     kind: filtered
     reason: Writes the caller's own operator app; OperatorAppUiService tenant-qualifies the app id.

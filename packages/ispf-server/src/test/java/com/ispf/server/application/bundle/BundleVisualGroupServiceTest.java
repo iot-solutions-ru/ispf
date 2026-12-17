@@ -157,6 +157,7 @@ class BundleVisualGroupServiceTest {
                 null,
                 null,
                 null,
+                List.of(),
                 null
         );
     }

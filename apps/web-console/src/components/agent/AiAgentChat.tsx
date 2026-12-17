@@ -186,7 +186,7 @@ export default function AiAgentChat() {
             {auditExportBusy ? t("agent.exportAuditBusy") : t("agent.exportAudit")}
           </Button>
         )}
-        <div className="ai-agent-chat-strip" role="tablist" aria-label={t("agent.toolbarAria")}>
+        <div className="ai-agent-chat-strip" role={chatIndex.chats.length ? "tablist" : "group"} aria-label={t("agent.toolbarAria")}>
           {chatIndex.chats.length === 0 && (
             <span className="ai-agent-chat-strip-empty op-muted">{t("agent.noChats")}</span>
           )}

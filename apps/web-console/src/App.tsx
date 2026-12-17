@@ -1,4 +1,5 @@
-import { useMemo, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { PropertyDraftContext, PropertyDrafts } from "./components/objectEditor/propertyDrafts";
+import { useMemo, useSyncExternalStore, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -24,7 +25,9 @@ import {
 } from "./auth/oidc";
 import {
   resolveInitialAppMode,
+  safeAppsReturnUrl,
   shouldOpenOperatorShell,
+  takeStashedAppsReturn,
 } from "./auth/routing";
 import { AuthLoadingCard, AuthLoginGate } from "./shell/AuthBootstrapViews";
 import OperatorShellGate from "./shell/OperatorShellGate";
@@ -35,7 +38,6 @@ import { filterLoadedObjectsForQuery, OBJECT_SEARCH_MIN_CHARS } from "./utils/tr
 import { type TreeRowSelection } from "./utils/tree/treeRowKey";
 import { readSelectedPath, writeSelectedPath } from "./utils/tree/treeExpanded";
 import {
-  clearInvalidAdminPathFromUrl,
   resolveInitialAdminPath,
   syncAdminPathToUrl,
 } from "./utils/platform/adminRouting";
@@ -131,25 +133,66 @@ export default function App() {
   );
 }
 
+const signedOutDrafts = new PropertyDrafts();
+
 function AppShell() {
   const { t } = useTranslation(["shell", "common", "explorer"]);
   const [session, setSession] = useState<AuthSession | null>(() => getStoredSession());
+  const drafts = useMemo(() => session?.token ? new PropertyDrafts() : signedOutDrafts, [session?.token]);
+  const draftPaths = useSyncExternalStore(drafts.subscribe, drafts.snapshot);
+  useEffect(() => {
+    if (!draftPaths.length) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draftPaths]);
   const [authBootstrapping, setAuthBootstrapping] = useState(
     () => Boolean(getStoredSession()?.token)
   );
   const [appMode, setAppMode] = useAppMode(session);
   const queryClient = useQueryClient();
-  const [workspaceTab, setWorkspaceTab] = useState<"explorer" | string>("explorer");
+  const [workspaceTab, setWorkspaceTab] = useState<string>(() => {
+    const view = new URLSearchParams(window.location.search).get("workspace");
+    return view === "system" || view === "ai-studio" ? view : "explorer";
+  });
+  useEffect(() => {
+    if (!session) return;
+    if ((workspaceTab === "system" && !isAdminSession(session))
+        || (workspaceTab === "ai-studio" && !isConfiguratorSession(session))) {
+      setWorkspaceTab("explorer");
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (workspaceTab === "system" || workspaceTab === "ai-studio") {
+      url.searchParams.set("workspace", workspaceTab);
+    } else {
+      url.searchParams.delete("workspace");
+    }
+    if (workspaceTab !== "system") url.searchParams.delete("section");
+    window.history.replaceState(window.history.state, "", url);
+  }, [workspaceTab, session]);
   const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
   const [dashboardSessions, setDashboardSessions] = useState<Record<string, DashboardSession>>({});
   const [propertiesTabPath, setPropertiesTabPath] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedPath, setSelectedPath] = useState<string | null>(() =>
+  const [selectedPath, setPrimaryPath] = useState<string | null>(() =>
     resolveInitialAdminPath(window.location.search, readSelectedPath())
   );
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [retainedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [visibleRowKeys, setVisibleRowKeys] = useState<string[]>([]);
+  // A lazy reload temporarily removes descendants. Scope actions to visible keys
+  // without throwing away selection while the expanded branches are loading.
+  const selectedKeys = useMemo(() => new Set(visibleRowKeys.filter(key => retainedKeys.has(key))),
+    [visibleRowKeys, retainedKeys]);
   const selectionAnchorRef = useRef<string | null>(null);
+  const setSelectedPath = useCallback((path: string, rowKey = path) => {
+    setPrimaryPath(path);
+    setSelectedKeys(new Set([rowKey]));
+    selectionAnchorRef.current = rowKey;
+  }, []);
   const [oidcBootstrapping, setOidcBootstrapping] = useState(() => readOidcCallback() != null);
 
   useEffect(() => {
@@ -174,6 +217,11 @@ function AppShell() {
         setStoredSession(nextSession);
         setSession(nextSession);
         clearOidcCallbackParams();
+        const stashed = takeStashedAppsReturn();
+        if (stashed) {
+          window.location.replace(stashed);
+          return;
+        }
       } catch (error) {
         if (!cancelled) {
           console.error(error);
@@ -201,6 +249,12 @@ function AppShell() {
       }
       setSession(valid);
       setAuthBootstrapping(false);
+      if (valid?.token) {
+        const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+        if (returnUrl) {
+          window.location.replace(returnUrl);
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -309,30 +363,21 @@ function AppShell() {
   const liveUpdatesPausedPaths = useMemo(() => new Set(wsCappedPaths), [wsCappedPaths]);
   const objectSearch = useObjectTreeSearch(treeFilter, Boolean(session));
   const fullTreeSearch = treeFilter.trim().length >= OBJECT_SEARCH_MIN_CHARS;
+  const changeFilter = (value: string) => {
+    setTreeFilter(value);
+    setSelectedKeys(new Set());
+    selectionAnchorRef.current = null;
+  };
   const treeSearchStatus =
     treeFilter.trim().length > 0 && treeFilter.trim().length < OBJECT_SEARCH_MIN_CHARS
       ? t("shell:admin.treeSearchNeedChars")
       : fullTreeSearch && objectSearch.data?.truncated
         ? t("shell:admin.treeSearchTruncated", { count: objectSearch.data.matchCount })
-        : null;
+        : fullTreeSearch && objectSearch.data?.matchCount
+          ? t("admin.matches", { count: objectSearch.data.matchCount })
+          : null;
 
-  useEffect(() => {
-    if (!selectedPath || !objectList.length) {
-      return;
-    }
-    if (objectList.some((obj) => obj.path === selectedPath)) {
-      return;
-    }
-    // Lazy tree refresh can briefly drop rows; don't jump to root during that window.
-    const timer = window.setTimeout(() => {
-      if (!objectList.some((obj) => obj.path === selectedPath)) {
-        setSelectedPath("root");
-        writeSelectedPath("root");
-        clearInvalidAdminPathFromUrl();
-      }
-    }, 2000);
-    return () => window.clearTimeout(timer);
-  }, [objectList, selectedPath]);
+  // Search results can remain selected outside the loaded subtree. Deletion resets selection explicitly.
 
   const reorderMutation = useMutation({
     mutationFn: ({ parentPath, orderedPaths }: { parentPath: string; orderedPaths: string[] }) =>
@@ -373,8 +418,6 @@ function AppShell() {
 
   const selectPathInExplorer = (path: string) => {
     setSelectedPath(path);
-    setSelectedKeys(new Set([path]));
-    selectionAnchorRef.current = path;
     setWorkspaceTab("explorer");
     if (isMobileLayout) {
       setMobileExplorerPane("detail");
@@ -419,10 +462,10 @@ function AppShell() {
     }));
   }, []);
 
-  const openEditor = useCallback((path: string, options?: OpenDashboardOptions) => {
-    const ctx = objectList.find((c) => c.path === path);
+  const openEditor = useCallback((path: string, options?: OpenDashboardOptions, rowKey = path) => {
+    const ctx = treeObjects.find(c => c.path === path) ?? objectList.find(c => c.path === path);
+    setSelectedPath(path, rowKey);
     if (!isSpecializedEditorObject(path, ctx?.type, ctx?.templateId)) {
-      setSelectedPath(path);
       setWorkspaceTab("explorer");
       if (isMobileLayout) {
         setMobileExplorerPane("detail");
@@ -453,11 +496,15 @@ function AppShell() {
       applyDashboardOpenOptions(tab.id, options);
     }
     setWorkspaceTab(tab.id);
-  }, [objectList, editorTabs, isMobileLayout, applyDashboardOpenOptions]);
+  }, [objectList, treeObjects, editorTabs, isMobileLayout, applyDashboardOpenOptions, setSelectedPath]);
+
+  const openTreeEditor = useCallback((path: string, rowKey: string) => {
+    openEditor(path, undefined, rowKey);
+  }, [openEditor]);
 
   const handleTreeRowSelect = useCallback(
     (row: TreeRowSelection, event: { metaKey: boolean; shiftKey: boolean }) => {
-      setSelectedPath(row.path);
+      setPrimaryPath(row.path);
       writeSelectedPath(row.path);
       syncAdminPathToUrl(row.path);
       setWorkspaceTab("explorer");
@@ -493,12 +540,12 @@ function AppShell() {
       selectionAnchorRef.current = row.key;
 
       // Dashboards: single-click opens the HMI editor (properties remain via "Open properties").
-      const ctx = objectList.find((c) => c.path === row.path);
+      const ctx = treeObjects.find((c) => c.path === row.path);
       if (ctx?.type === "DASHBOARD") {
-        openEditor(row.path);
+        openEditor(row.path, undefined, row.key);
       }
     },
-    [isMobileLayout, visibleRowKeys, objectList, openEditor],
+    [isMobileLayout, visibleRowKeys, treeObjects, openEditor],
   );
 
   const openCreateApplication = () => {
@@ -557,12 +604,12 @@ function AppShell() {
       setWorkspaceTab("explorer");
       setEditorTabs((tabs) => tabs.filter((t) => t.id !== activeEditor.id));
     }
-  }, [activeEditor, objectList, workspaceTab]);
+  }, [activeEditor, objectList, workspaceTab, setSelectedPath]);
 
   const parentForCreate = createParentPath ?? selectedPath ?? "root";
   const selectedObject = useMemo(
-    () => objectList.find((obj) => obj.path === selectedPath) ?? null,
-    [objectList, selectedPath]
+    () => objectList.find(obj => obj.path === selectedPath) ?? treeObjects.find(obj => obj.path === selectedPath) ?? null,
+    [objectList, treeObjects, selectedPath]
   );
   const isAdmin = isAdminSession(session);
   const canConfigure = isConfiguratorSession(session);
@@ -584,13 +631,15 @@ function AppShell() {
       setSelectedPath(path);
       openEditor(path);
     },
-    [invalidateAll, openEditor],
+    [invalidateAll, openEditor, setSelectedPath],
   );
 
   const handleLogout = async () => {
+    if (draftPaths.length && !window.confirm(t("admin.discardDrafts"))) return;
     clearCourseLocalState();
     clearDocViewerLocalState();
     await logout();
+    setWorkspaceTab("explorer");
     setSession(null);
     queryClient.clear();
   };
@@ -638,6 +687,11 @@ function AppShell() {
 
   const handleLoggedIn = (next: AuthSession) => {
     setSession(next);
+    const returnUrl = safeAppsReturnUrl(new URLSearchParams(window.location.search).get("returnUrl"));
+    if (returnUrl) {
+      window.location.replace(returnUrl);
+      return;
+    }
     queryClient.invalidateQueries();
     const params = new URLSearchParams(window.location.search);
     const urlApp = params.get("app");
@@ -678,6 +732,8 @@ function AppShell() {
       url.searchParams.delete("screen");
       window.history.replaceState({}, "", url.toString());
       setAppMode("operator");
+    } else {
+      setAppMode("admin");
     }
   };
 
@@ -704,6 +760,7 @@ function AppShell() {
   }
 
   const shell = (
+    <PropertyDraftContext.Provider value={drafts}>
     <div
       className={`admin-shell${isMobileLayout ? " admin-shell--mobile" : ""}${
         mountAgentChat && !isMobileLayout ? " admin-shell--with-fab" : ""
@@ -788,6 +845,7 @@ function AppShell() {
         </div>
         <div className="topbar-actions">
           <Button
+            id="admin-search-trigger"
             title={t("shell:commandPalette.openShortcut")}
             onClick={() => setCommandPaletteOpen(true)}
           >
@@ -876,6 +934,7 @@ function AppShell() {
                     size="small"
                     type="primary"
                     aria-label={t("shell:admin.createChild")}
+                    id="admin-create-trigger"
                     title={t("shell:admin.createChild")}
                     onClick={() => {
                       setCreatePresetType(null);
@@ -892,16 +951,58 @@ function AppShell() {
                 placeholder={t("shell:admin.treeSearchPlaceholder")}
                 title={t("shell:admin.treeSearchHint")}
                 value={treeFilter}
-                onChange={(e) => setTreeFilter(e.target.value)}
+                aria-label={t("shell:admin.treeSearchPlaceholder")}
+                onChange={(e) => changeFilter(e.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Escape" && treeFilter) {
+                    event.preventDefault();
+                    changeFilter("");
+                  }
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    sidebarRef.current?.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+                  }
+                }}
                 aria-describedby={treeSearchStatus ? "object-tree-search-hint" : undefined}
               />
             </div>
+            {draftPaths.length > 0 && (
+              <div className="tree-drafts">
+                <label htmlFor="tree-drafts">{t("admin.drafts")}</label>
+                <select
+                  id="tree-drafts"
+                  value=""
+                  onChange={event => {
+                    changeFilter("");
+                    selectPathInExplorer(event.target.value);
+                  }}
+                >
+                  <option value="" disabled>{t("admin.draftCount", { count: draftPaths.length })}</option>
+                  {draftPaths.map(path => <option key={path} value={path}>{path}</option>)}
+                </select>
+              </div>
+            )}
             {treeSearchStatus && (
-              <p id="object-tree-search-hint" className="sidebar-msg">
+              <p role="status" id="object-tree-search-hint" className="sidebar-msg">
                 {treeSearchStatus}
               </p>
             )}
+            {selectedKeys.size > 1 && (
+              <div className="tree-selection">
+                <span role="status">{t("admin.selected", { count: selectedKeys.size })}</span>
+                <Button size="small" onClick={() => {
+                  setSelectedKeys(new Set());
+                  selectionAnchorRef.current = null;
+                }}>{t("explorer:bulk.clearSelection")}</Button>
+              </div>
+            )}
             <div className="sidebar-body">
+              {treeFilter.trim() && !tree.length && !objectSearch.isFetching && !objectSearch.isError && !treeLoadError && (
+                <div className="tree-empty">
+                  <p role="status">{t("common:empty.noMatches")}</p>
+                  <Button onClick={() => changeFilter("")}>{t("system:table.clear")}</Button>
+                </div>
+              )}
               {treeLoadError && <p className="sidebar-msg error">{treeLoadError}</p>}
               {fullTreeSearch && objectSearch.isError && (
                 <p className="sidebar-msg error">{t("shell:admin.treeSearchFailed")}</p>
@@ -914,12 +1015,14 @@ function AppShell() {
               )}
               {!treeLoadError && tree.length > 0 && (
                 <ObjectTree
+                  key={fullTreeSearch ? "search" : "browse"}
+                  searching={fullTreeSearch}
                   nodes={tree}
                   objects={treeObjects}
                   selectedPath={selectedPath}
                   selectedKeys={selectedKeys}
                   onRowSelect={handleTreeRowSelect}
-                  onOpenEditor={openEditor}
+                  onOpenEditor={openTreeEditor}
                   onOpenOperatorApp={openOperatorAppFromPath}
                   canReorder={canConfigure && !treeFilter.trim()}
                   onReorder={handleTreeReorder}
@@ -933,7 +1036,12 @@ function AppShell() {
                           selectedKeys,
                           objects: treeObjects,
                           onSelectionChange: setSelectedKeys,
-                          onDeleted: () => void invalidateAll(),
+                          onDeleted: (deleted) => {
+                            const removed = (path: string) => deleted.some(parent => path === parent || path.startsWith(parent + "."));
+                            if (selectedPath && removed(selectedPath)) setSelectedPath("root");
+                            drafts.removeSubtrees(deleted);
+                            void invalidateAll();
+                          },
                           onMembersChanged: () => void invalidateAll(),
                           contextPath: selectedPath,
                           contextObjectType: selectedObject?.type,
@@ -957,7 +1065,7 @@ function AppShell() {
         )}
 
         {showExplorerMain && (
-          <main id="main-content" className="main explorer-main" ref={explorerMainRef}>
+          <main id="main-content" tabIndex={-1} className="main explorer-main" ref={explorerMainRef}>
             <Suspense fallback={<LazyFallback />}>
               <ExplorerView
                 selectedPath={selectedPath}
@@ -995,7 +1103,7 @@ function AppShell() {
         )}
 
         {showAiStudio && (
-          <main className="main ai-studio-main">
+          <main id="main-content" className="main ai-studio-main" tabIndex={-1}>
             <Suspense fallback={<LazyFallback />}>
               <AiStudioPanel />
             </Suspense>
@@ -1023,7 +1131,7 @@ function AppShell() {
         )}
 
         {activeEditor && workspaceTab === activeEditor.id && showPropertiesEditor && (
-          <main id="main-content" className="main editor-main">
+          <main id="main-content" tabIndex={-1} className="main editor-main">
             <ObjectPropertiesEditor
               key={activeEditor.path}
               path={activeEditor.path}
@@ -1050,6 +1158,7 @@ function AppShell() {
           parentPath={parentForCreate}
           presetType={createPresetType ?? undefined}
           onClose={() => {
+            requestAnimationFrame(() => document.getElementById("admin-create-trigger")?.focus());
             setShowCreate(false);
             setCreateParentPath(null);
             setCreatePresetType(null);
@@ -1069,6 +1178,7 @@ function AppShell() {
         />
       )}
     </div>
+    </PropertyDraftContext.Provider>
   );
 
   if (!mountAgentChat) {

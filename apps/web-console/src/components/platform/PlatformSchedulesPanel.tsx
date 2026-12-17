@@ -1,7 +1,9 @@
-import { useState } from "react";
+import AdminTable from "../ui/AdminTable";
+import AdminSection from "../ui/AdminSection";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Form, Input, Select, Space, Table, Typography } from "antd";
+import { Alert, Button, Form, Input, Select, Space, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import {
   fetchPlatformAppSchedules,
@@ -10,7 +12,7 @@ import {
 } from "../../api/platformAppSchedules";
 import { ObjectFunctionSelect, ObjectPathField } from "../../ui";
 
-const DEFAULT_ACTION_JSON = '{"objectPath":"root.platform.devices.demo-sensor-01","functionName":"poll"}';
+const DEFAULT_ACTION_JSON = '{"objectPath":"","functionName":""}';
 
 function parseInvokeAction(json: string): { objectPath: string; functionName: string; hasObjectPath: boolean } {
   try {
@@ -43,6 +45,7 @@ function patchActionJson(
 }
 
 export default function PlatformSchedulesPanel() {
+  const formId = useId();
   const { t } = useTranslation(["system", "platform"]);
   const tp = (key: string) => t(key, { ns: "platform" });
   const queryClient = useQueryClient();
@@ -85,7 +88,7 @@ export default function PlatformSchedulesPanel() {
         scheduleId: scheduleId.trim(),
         appId: appId.trim(),
         enabled,
-        intervalMs: Number(intervalMs) || 60_000,
+        intervalMs: Number(intervalMs),
         action: { type: actionType.trim(), json: actionJson.trim() },
       }),
     onSuccess: () => {
@@ -94,6 +97,7 @@ export default function PlatformSchedulesPanel() {
     },
   });
 
+  const invalidInterval = !Number.isSafeInteger(Number(intervalMs)) || Number(intervalMs) < 1;
   const invokeAction = parseInvokeAction(actionJson);
   const showObjectPathField =
     actionType.trim() === "invoke_function" || invokeAction.hasObjectPath;
@@ -102,24 +106,28 @@ export default function PlatformSchedulesPanel() {
       title: t("appSchedules.column.id"),
       dataIndex: "scheduleId",
       key: "scheduleId",
+      sorter: (a, b) => a.scheduleId.localeCompare(b.scheduleId, undefined, { numeric: true }),
       render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
     {
       title: t("appSchedules.column.app"),
       dataIndex: "appId",
       key: "appId",
+      sorter: (a, b) => a.appId.localeCompare(b.appId, undefined, { numeric: true }),
       render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
     {
       title: t("appSchedules.column.interval"),
       dataIndex: "intervalMs",
       key: "intervalMs",
+      sorter: (a, b) => a.intervalMs - b.intervalMs,
       render: (value: number) => `${value.toLocaleString()} ms`,
     },
     {
       title: t("appSchedules.column.enabled"),
       dataIndex: "enabled",
       key: "enabled",
+      sorter: (a, b) => Number(a.enabled) - Number(b.enabled),
       render: (value: boolean) => value ? t("appSchedules.yes") : t("appSchedules.no"),
     },
     {
@@ -140,11 +148,12 @@ export default function PlatformSchedulesPanel() {
   ];
 
   return (
-    <section className="system-panel platform-schedules-panel">
-      <header>
-        <Typography.Title level={3}>{t("appSchedules.title")}</Typography.Title>
-        <Typography.Paragraph type="secondary">{t("appSchedules.subtitle")}</Typography.Paragraph>
-      </header>
+    <AdminSection
+      className="platform-schedules-panel"
+      title={t("appSchedules.title")}
+      description={t("appSchedules.subtitle")}
+      actions={<Button loading={schedulesQuery.isFetching} onClick={() => schedulesQuery.refetch()}>{t("common:action.refresh")}</Button>}
+    >
 
       {schedulesQuery.isLoading && <Typography.Text type="secondary">{t("appSchedules.loading")}</Typography.Text>}
       {schedulesQuery.error && (
@@ -153,13 +162,14 @@ export default function PlatformSchedulesPanel() {
 
       {schedulesQuery.data && (
         <div className="panel-card">
-          <Table
-            size="small"
-            pagination={false}
+          <AdminTable<PlatformAppSchedule>
+            preferenceKey="schedules"
+            label={t("appSchedules.title")}
             rowKey="scheduleId"
             columns={columns}
-            dataSource={schedulesQuery.data}
-            locale={{ emptyText: t("appSchedules.empty") }}
+            rows={schedulesQuery.data}
+            empty={t("appSchedules.empty")}
+            searchText={row => [row.scheduleId, row.appId, row.actionType, row.intervalMs, `${row.intervalMs.toLocaleString()} ms`].join(" ")}
           />
         </div>
       )}
@@ -167,17 +177,17 @@ export default function PlatformSchedulesPanel() {
       <div className="platform-schedules-form panel-card">
         <Typography.Title level={4}>{editing ? t("appSchedules.editTitle") : t("appSchedules.createTitle")}</Typography.Title>
         <Form layout="vertical">
-          <Form.Item label={`${t("appSchedules.column.id")} *`}>
-            <Input value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
+          <Form.Item htmlFor={`${formId}-1`} label={`${t("appSchedules.column.id")} *`}>
+            <Input id={`${formId}-1`} value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
           </Form.Item>
-          <Form.Item label={`${t("appSchedules.column.app")} *`}>
-            <Input value={appId} onChange={(e) => setAppId(e.target.value)} required />
+          <Form.Item htmlFor={`${formId}-2`} label={`${t("appSchedules.column.app")} *`}>
+            <Input id={`${formId}-2`} value={appId} onChange={(e) => setAppId(e.target.value)} required />
           </Form.Item>
-          <Form.Item label={`${tp("schedule.intervalMs")} *`}>
-            <Input value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
+          <Form.Item validateStatus={invalidInterval ? "error" : undefined} help={invalidInterval ? t("appSchedules.invalidInterval") : undefined} htmlFor={`${formId}-3`} label={`${tp("schedule.intervalMs")} *`}>
+            <Input id={`${formId}-3`} type="number" aria-invalid={invalidInterval} min={1} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
           </Form.Item>
-          <Form.Item label={tp("schedule.enabled")}>
-            <Select
+          <Form.Item htmlFor={`${formId}-4`} label={tp("schedule.enabled")}>
+            <Select id={`${formId}-4`}
               value={enabled ? "true" : "false"}
               onChange={(value) => setEnabled(value === "true")}
               options={[
@@ -186,8 +196,8 @@ export default function PlatformSchedulesPanel() {
               ]}
             />
           </Form.Item>
-          <Form.Item label={t("appSchedules.column.action")}>
-            <Input value={actionType} onChange={(e) => setActionType(e.target.value)} />
+          <Form.Item htmlFor={`${formId}-5`} label={t("appSchedules.column.action")}>
+            <Input id={`${formId}-5`} value={actionType} onChange={(e) => setActionType(e.target.value)} />
           </Form.Item>
           {showObjectPathField && (
             <>
@@ -215,8 +225,8 @@ export default function PlatformSchedulesPanel() {
               />
             </>
           )}
-          <Form.Item label={`${t("appSchedules.column.action")} JSON`} className="full">
-            <Input.TextArea
+          <Form.Item htmlFor={`${formId}-6`} label={`${t("appSchedules.column.action")} JSON`} className="full">
+            <Input.TextArea id={`${formId}-6`}
               className="mono"
               rows={4}
               value={actionJson}
@@ -227,7 +237,8 @@ export default function PlatformSchedulesPanel() {
         <Space className="form-actions">
           <Button
             type="primary"
-            disabled={saveMutation.isPending || !scheduleId.trim() || !appId.trim()}
+            disabled={saveMutation.isPending || !scheduleId.trim() || !appId.trim() || invalidInterval || !actionType.trim()
+              || (actionType.trim() === "invoke_function" && (!invokeAction.objectPath.trim() || !invokeAction.functionName.trim()))}
             onClick={() => saveMutation.mutate()}
           >
             {saveMutation.isPending ? t("appSchedules.saving") : t("appSchedules.save")}
@@ -245,6 +256,6 @@ export default function PlatformSchedulesPanel() {
           <Alert type="success" showIcon title={t("appSchedules.saved")} />
         )}
       </div>
-    </section>
+    </AdminSection>
   );
 }

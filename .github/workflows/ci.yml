@@ -5,7 +5,10 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-pr-${{ github.event.pull_request.number || github.ref }}
+  # One active pr-fast run per PR so cancel-in-progress works across pushes.
+  # Prefixed name (ispf-ci-pr-*) escapes any hung legacy ci-pr-N run that ignored
+  # cancel; long jobs also set timeout-minutes so a stuck runner cannot pin the group.
+  group: ispf-ci-pr-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -73,6 +76,7 @@ jobs:
               - 'settings.gradle.kts'
             web_console:
               - 'apps/web-console/**'
+              - 'packages/ispf-sim-viz/**'
               - 'tools/symbol-pack-isa/**'
             tools:
               - 'tools/ai-pack/**'
@@ -83,6 +87,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.drivers == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -93,7 +98,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@v6
@@ -137,12 +143,17 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    # testPrFast normally runs 63–85 minutes; 90 cancelled PR #1068 before coverage.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
+
+      - name: Install SimPy/Salabim for §5 DES cross-check (test-only)
+        run: python3 -m pip install --user 'simpy>=4.1,<5' 'salabim>=24.0,<27' greenlet
 
       - name: Build AI context pack from this branch
         # Proves the generator runs, including embeddings. Does not write the
@@ -168,7 +179,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -184,6 +196,8 @@ jobs:
           ISPF_DRIVER_PACKS_PREBUILT: ${{ steps.driver-packs-cache.outputs.cache-hit }}
           # Soften SpringBootTest JVM churn vs forkEvery=1 (~1h); raise to 1 if flakes return.
           ISPF_TEST_FORK_EVERY: "5"
+          # Require SimPy/Salabim DES cross-check (installed above); local runs skip without this.
+          ISPF_DES_CROSSCHECK: "1"
         run: >
           bash tools/ci/gradlew-retry.sh
           testPrFast
@@ -224,6 +238,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web_console == 'true' || needs.changes.outputs.tools == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -232,7 +247,9 @@ jobs:
           # jsdom 30 requires ^22.22.2 (or newer LTS lines).
           node-version: "22.22.2"
           cache: npm
-          cache-dependency-path: apps/web-console/package-lock.json
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
 
       - name: License compliance audit
         run: node tools/license-audit/check-all.mjs
@@ -244,6 +261,15 @@ jobs:
           npm ci
           npm test
           npm run build
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
+
+      - name: "@ispf/sim-viz unit tests"
+        if: needs.changes.outputs.web_console == 'true'
+        working-directory: packages/ispf-sim-viz
+        run: npm test
 
       - name: Lint, unit tests, i18n gate, build
         working-directory: apps/web-console
@@ -325,6 +351,7 @@ jobs:
 
   agent-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -345,7 +372,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
+
+      - uses: ./.github/actions/gradle-user-home-cache
 
       - name: Restore dev driver packs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -440,6 +468,7 @@ jobs:
           python tools/changelog/assemble_test.py
           python tools/ai-pack/pack_publish_test.py
           bash tools/ci/gradlew-retry_test.sh
+          bash tools/ci/gradle-dep-cache_test.sh
 
       - name: nginx templates proxy /apps/ and /ispf-embed/
         run: |

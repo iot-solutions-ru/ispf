@@ -1,0 +1,3 @@
+### Changed
+
+- **BACnet `remoteDeviceId` is empty by default.** An omitted or blank id discovers the one device at `host`:`port` with Who-Is instead of assuming instance `1001`. Several answers fail the connection and name every instance, so a router that serves more than one device from one address needs an explicit id. A device that already stores `1001` is unchanged. The old default stays retired: putting `1001` back would make an empty id connect to that instance again, which is the case this change removes. `characterSet5` (`iso-8859-1` or `windows-1251`) decodes encoding 5, and a present-value read includes `reliability` when the device answers it.

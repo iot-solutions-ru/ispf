@@ -1,23 +1,24 @@
 package com.ispf.server.platform;
 
-import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.driver.ingress.ElasticWorkerScaler;
 import com.ispf.server.config.ClusterProperties;
-import com.ispf.server.report.ReportService;
+import com.ispf.server.spi.PlatformJobExecutor;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Polls {@link PlatformJobService} and executes jobs on worker-capable replicas (ADR-0031).
+ * Job types are handled by {@link PlatformJobExecutor} beans (extension point).
  */
 @Component
 public class PlatformJobWorkerScheduler {
@@ -26,7 +27,7 @@ public class PlatformJobWorkerScheduler {
 
     private final ClusterProperties clusterProperties;
     private final PlatformJobService jobService;
-    private final ReportService reportService;
+    private final List<PlatformJobExecutor> executors;
     private final AtomicInteger activeJobs = new AtomicInteger();
     private final ExecutorService executor;
     private ElasticWorkerScaler scaler;
@@ -34,11 +35,11 @@ public class PlatformJobWorkerScheduler {
     public PlatformJobWorkerScheduler(
             ClusterProperties clusterProperties,
             PlatformJobService jobService,
-            ReportService reportService
+            List<PlatformJobExecutor> executors
     ) {
         this.clusterProperties = clusterProperties;
         this.jobService = jobService;
-        this.reportService = reportService;
+        this.executors = List.copyOf(executors);
         this.executor = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "platform-job-worker");
             thread.setDaemon(true);
@@ -72,7 +73,7 @@ public class PlatformJobWorkerScheduler {
             }
             activeJobs.incrementAndGet();
             PlatformJobService.ClaimedJob job = claimed.get();
-            var _ = executor.submit(() -> runJob(job));
+            var _ = executor.submit(() -> PlatformJobService.runAsAttempt(job, () -> runJob(job)));
             if (clusterProperties.jobElasticEnabled() && activeJobs.get() >= clusterProperties.jobElasticScaleUpThreshold()) {
                 max = resolvedMaxConcurrent();
             }
@@ -88,33 +89,62 @@ public class PlatformJobWorkerScheduler {
     }
 
     private void runJob(PlatformJobService.ClaimedJob job) {
-        UUID jobId = job.jobId();
+        AtomicBoolean cancellation = new AtomicBoolean();
+        Thread monitor = null;
         try {
-            Map<String, Object> result = execute(job);
-            jobService.completeJob(jobId, result);
+            try {
+                if (!jobService.heartbeat(job)) return;
+                if (jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            } catch (RuntimeException unavailable) {
+                // No work has started. Leave the claim for lease recovery instead of failing the task.
+                log.warn("Cannot confirm startup lease for job {}", job.jobId(), unavailable);
+                return;
+            }
+            monitor = Thread.ofVirtual().name("platform-job-lease-" + job.jobId())
+                    .start(() -> renew(job, cancellation));
+            var request = new PlatformJobExecutor.JobRequest(job.jobId(), job.jobType(), job.payload(), cancellation);
+            Map<String, Object> result = execute(request);
+            if (!jobService.completeJob(job, result)) {
+                log.warn("Lost lease before completing job {} attempt {}", job.jobId(), job.attemptId());
+            }
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            jobService.cancelJob(job.jobId(), cancelled.getMessage());
         } catch (Exception ex) {
-            log.warn("Platform job {} ({}) failed: {}", jobId, job.jobType(), ex.getMessage());
-            jobService.failJob(jobId, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+            log.warn("Platform job {} ({}) failed: {}", job.jobId(), job.jobType(), ex.getMessage());
+            if (!jobService.failJob(job, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName())) {
+                log.warn("Lost lease before failing job {} attempt {}", job.jobId(), job.attemptId());
+            }
         } finally {
+            if (monitor != null) monitor.interrupt();
             activeJobs.decrementAndGet();
         }
     }
 
-    private Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
-        if (PlatformJobService.TYPE_REPORT_RUN.equals(job.jobType())) {
-            String path = stringPayload(job.payload(), "path");
-            @SuppressWarnings("unchecked")
-            Map<String, Object> parameters = (Map<String, Object>) job.payload().getOrDefault("parameters", Map.of());
-            return ObjectTreeTenantContext.callForOwnerPath(path, () -> reportService.run(path, parameters));
+    private void renew(PlatformJobService.ClaimedJob job, AtomicBoolean cancellation) {
+        long interval = Math.clamp(clusterProperties.jobRunningTtlSeconds() * 1000L / 3, 100L, 5000L);
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                Thread.sleep(interval);
+                if (!jobService.heartbeat(job)) {
+                    cancellation.set(true);
+                    return;
+                }
+                if (!cancellation.get() && jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException failure) {
+                log.warn("Could not renew platform job {}: {}", job.jobId(), failure.getMessage());
+            }
         }
-        throw new IllegalArgumentException("Unsupported job type: " + job.jobType());
     }
 
-    private static String stringPayload(Map<String, Object> payload, String key) {
-        Object value = payload.get(key);
-        if (value == null || String.valueOf(value).isBlank()) {
-            throw new IllegalArgumentException("Job payload missing " + key);
+    private Map<String, Object> execute(PlatformJobExecutor.JobRequest request) {
+        for (PlatformJobExecutor candidate : executors) {
+            if (candidate.supports(request.jobType())) {
+                return candidate.execute(request);
+            }
         }
-        return String.valueOf(value);
+        throw new IllegalArgumentException("Unsupported job type: " + request.jobType());
     }
 }

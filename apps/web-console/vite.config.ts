@@ -16,6 +16,7 @@ function normalizeBase(value: string): string {
 const operatorStartUrl = base === "/" ? "/?mode=operator" : `${base}?mode=operator`;
 
 export default defineConfig({
+  resolve: { dedupe: ["three"] },
   base,
   plugins: [
     react(),
@@ -199,6 +200,7 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/hmi/, ""),
       },
       "/api": "http://localhost:8080",
+      "/ispf-embed": "http://localhost:8080",
       "/ws": {
         target: "ws://localhost:8080",
         ws: true,

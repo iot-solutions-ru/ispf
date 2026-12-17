@@ -1,0 +1,113 @@
+{
+  "format": "sim-model-v1",
+  "id": "lib-warehouse-stack-template",
+  "version": "0.1.0-e4",
+  "time": {
+    "unit": "min",
+    "horizon": "24h",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "loaderCount",
+      "type": "int",
+      "default": 4
+    },
+    {
+      "name": "maxTons",
+      "type": "double",
+      "default": 15000
+    }
+  ],
+  "resources": [
+    {
+      "id": "loaders",
+      "kind": "pool",
+      "capacity": "param.loaderCount"
+    }
+  ],
+  "distributions": [
+    {
+      "id": "inboundIa",
+      "type": "exponential",
+      "mean": 25
+    },
+    {
+      "id": "stackSvc",
+      "type": "uniform",
+      "min": 5,
+      "max": 12
+    },
+    {
+      "id": "dispatchSvc",
+      "type": "uniform",
+      "min": 8,
+      "max": 15
+    }
+  ],
+  "init": {
+    "map": [
+      {
+        "target": "warehouse.tons",
+        "value": 1000
+      }
+    ]
+  },
+  "flow": [
+    {
+      "id": "inboundSrc",
+      "block": "Source",
+      "agent": "Lot",
+      "interarrival": "dist.inboundIa",
+      "zone": "inbound",
+      "next": "yardStore"
+    },
+    {
+      "id": "yardStore",
+      "block": "Store",
+      "storeId": "warehouse",
+      "capacityTons": "param.maxTons",
+      "zone": "stack",
+      "next": "stackSvc"
+    },
+    {
+      "id": "stackSvc",
+      "block": "Service",
+      "seize": [
+        "loaders"
+      ],
+      "delay": "dist.stackSvc",
+      "zone": "stack",
+      "next": "dispatchDelay"
+    },
+    {
+      "id": "dispatchDelay",
+      "block": "Delay",
+      "delay": 2,
+      "zone": "dispatch",
+      "comment": "Template queue slack before outbound loader",
+      "next": "dispatchSvc"
+    },
+    {
+      "id": "dispatchSvc",
+      "block": "Service",
+      "seize": [
+        "loaders"
+      ],
+      "delay": "dist.dispatchSvc",
+      "zone": "dispatch",
+      "next": "lotSink"
+    },
+    {
+      "id": "lotSink",
+      "block": "Sink",
+      "zone": "dispatch"
+    }
+  ],
+  "outputs": {
+    "kpi": [
+      "arrivals",
+      "departures"
+    ]
+  }
+}

@@ -1,4 +1,10 @@
 {
+  "admin.drafts": "Черновики",
+  "admin.draftCount": "Открыть ({{count}})",
+  "admin.discardDrafts": "Отбросить несохранённые изменения?",
+  "admin.confirmOverwrite": "Перезаписать более новую версию объекта на сервере?",
+  "admin.matches": "Найдено объектов — {{count}}",
+  "admin.selected": "Выбрано — {{count}}",
   "admin.agentBusyTitle": "Агент выполняет задачу",
   "admin.createChild": "Создать дочерний объект",
   "admin.skipToContent": "Перейти к основному содержимому",

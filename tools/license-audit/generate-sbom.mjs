@@ -37,6 +37,10 @@ const NPM_LICENSE_OVERRIDES = {
   "@mapbox/jsonlint-lines-primitives": "MIT",
   buffers: "MIT",
   "parse-cache-control": "MIT",
+  /** First-party workspace package (file: link). */
+  "@ispf/sim-viz": "AGPL-3.0",
+  /** three.js — MIT; registered when pulled in via @ispf/sim-viz. */
+  three: "MIT",
 };
 
 const COPYLEFT_PATTERNS = [
@@ -203,8 +207,29 @@ function componentLicense(spdx) {
   return [{ license: { name: s } }];
 }
 
+/**
+ * npm lock `link: true` stubs omit license; follow `resolved` to the real package.json.
+ */
+function licenseFromLinkedPackage(lockDir, entry) {
+  if (!entry?.link || !entry?.resolved) {
+    return null;
+  }
+  const pkgJsonPath = path.resolve(lockDir, entry.resolved, "package.json");
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+    const lic = pkg?.license;
+    if (!lic) {
+      return null;
+    }
+    return normalizeLicense(lic);
+  } catch {
+    return null;
+  }
+}
+
 function generateNpmBom() {
   const lockPath = path.join(repoRoot, "apps/web-console/package-lock.json");
+  const lockDir = path.dirname(lockPath);
   const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
   const packages = lock.packages ?? {};
   const components = [];
@@ -216,8 +241,12 @@ function generateNpmBom() {
     if (!key || key === "") continue;
     const name = key.replace(/^node_modules\//, "");
     const version = entry.version ?? "0.0.0";
-    let lic = NPM_LICENSE_OVERRIDES[name] ?? normalizeLicense(entry.license);
-    if (!entry.license && !NPM_LICENSE_OVERRIDES[name]) lic = "MISSING";
+    const linkedLic = licenseFromLinkedPackage(lockDir, entry);
+    let lic =
+      NPM_LICENSE_OVERRIDES[name] ??
+      linkedLic ??
+      normalizeLicense(entry.license);
+    if (!entry.license && !linkedLic && !NPM_LICENSE_OVERRIDES[name]) lic = "MISSING";
     const cls = licenseClass(lic);
     licenseCounts[lic] = (licenseCounts[lic] ?? 0) + 1;
     classCounts[cls] = (classCounts[cls] ?? 0) + 1;

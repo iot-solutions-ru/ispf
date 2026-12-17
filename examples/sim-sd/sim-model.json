@@ -1,0 +1,93 @@
+{
+  "format": "sim-model-v1",
+  "id": "sim-sd-inventory-hybrid",
+  "version": "0.1.0-e6",
+  "time": {
+    "unit": "min",
+    "horizon": "120",
+    "tickResolutionMs": 60000
+  },
+  "parameters": [
+    {
+      "name": "baseDemand",
+      "type": "double",
+      "default": 0.5
+    }
+  ],
+  "distributions": [
+    {
+      "id": "arrivalIa",
+      "type": "constant",
+      "value": 20
+    },
+    {
+      "id": "pickSvc",
+      "type": "constant",
+      "value": 5
+    }
+  ],
+  "systemDynamics": {
+    "stepMinutes": 0.25,
+    "integrator": "rk4",
+    "stocks": [
+      { "id": "inventory", "initial": 100 },
+      { "id": "backlog", "initial": 0 }
+    ],
+    "aux": [
+      {
+        "id": "pressure",
+        "value": { "proportional": { "stock": "backlog", "k": 0.1 } }
+      }
+    ],
+    "flows": [
+      {
+        "id": "continuousDemand",
+        "source": "inventory",
+        "target": null,
+        "rate": {
+          "linear": {
+            "const": 0.5,
+            "terms": [{ "aux": "pressure", "k": 1.0 }]
+          }
+        }
+      },
+      {
+        "id": "leakToBacklog",
+        "source": null,
+        "target": "backlog",
+        "rate": { "const": 0.05 }
+      }
+    ],
+    "desCoupling": {
+      "onSink": {
+        "inventory": -2.0,
+        "backlog": -1.0
+      }
+    }
+  },
+  "flow": [
+    {
+      "id": "orders",
+      "block": "Source",
+      "agent": "Order",
+      "interarrival": "dist.arrivalIa",
+      "zone": "inbound",
+      "next": "pick"
+    },
+    {
+      "id": "pick",
+      "block": "Delay",
+      "delay": "dist.pickSvc",
+      "zone": "pick",
+      "next": "done"
+    },
+    {
+      "id": "done",
+      "block": "Sink",
+      "zone": "outbound"
+    }
+  ],
+  "outputs": {
+    "zoneTrace": false
+  }
+}

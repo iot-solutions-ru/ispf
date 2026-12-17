@@ -123,7 +123,7 @@ export default function WorkspaceTabs({ tabs }: WorkspaceTabsProps) {
             type="button"
             className={`tab-overflow-toggle ${overflowOpen ? "active" : ""}`}
             onClick={() => setOverflowOpen((v) => !v)}
-            aria-label={t("admin.tab.overflow")}
+            title={t("admin.tab.overflow")}
             aria-expanded={overflowOpen}
           >
             {t("admin.tab.more")}{" "}

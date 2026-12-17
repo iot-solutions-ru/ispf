@@ -821,8 +821,18 @@ public class ApplicationBundleDeployService {
             Map<String, Object> metadata,
             Map<String, Object> operatorUi,
             Map<String, Object> operatorManifest,
+            /** ISPF Sim models (sim-model-v1); applied after objects. */
+            List<BundleSimModel> simModels,
             /** Manifest wire format (ADR-0064). Null means {@link BundleFormatVersions#CURRENT}. */
             Integer formatVersion
+    ) {
+    }
+
+    public record BundleSimModel(
+            String name,
+            String displayName,
+            String parentPath,
+            Map<String, Object> document
     ) {
     }
 

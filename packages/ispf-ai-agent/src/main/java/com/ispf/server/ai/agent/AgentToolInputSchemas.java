@@ -1085,6 +1085,46 @@ public final class AgentToolInputSchemas {
                 req("appId"),
                 true
         ));
+        catalog.put("sim_map_live_state", objectSchema(
+                props(
+                        "modelPath", stringProp("Sim-model path (tree bindings are the live-state source)"),
+                        "document", objectProp("Optional inline sim-model-v1 document override"),
+                        "snapshot", objectProp("Optional object-tree snapshot; requires import:true (thin write into tree vars)"),
+                        "import", booleanProp("Required true when snapshot is present (explicit thin tree import)")
+                ),
+                req("modelPath"),
+                true
+        ));
+        catalog.put("sim_run_rolling_horizon", objectSchema(
+                props(
+                        "plan", objectProp("RollingHorizonPlan document (windows, baseSeed)"),
+                        "modelPath", stringProp("Sim-model object path (tree bindings supply live inputs)"),
+                        "document", objectProp("Inline sim-model-v1 document"),
+                        "warmStart", booleanProp("Carry store/resource state between windows (default true)"),
+                        "preferLive", booleanProp("When true, live tree inputs win warm-start collisions (LIVE_WINS)"),
+                        "warmStartCollision", stringProp("CARRY_WINS (default) or LIVE_WINS; overrides preferLive when set")
+                ),
+                req("plan", "modelPath"),
+                true
+        ));
+        catalog.put("sim_compare_plan_fact", objectSchema(
+                props(
+                        "forecast", arrayProp("Planned KPI rows [{kpiId, value, uom?}]"),
+                        "fact", arrayProp("Actual KPI rows [{kpiId, value, uom?}]"),
+                        "spec", objectProp("Optional {relativeTolerance, absoluteTolerance}"),
+                        "modelPath", stringProp("Optional sim-model path for ACL")
+                ),
+                req("forecast", "fact"),
+                true
+        ));
+        catalog.put("sim_bind_preview", objectSchema(
+                props(
+                        "modelPath", stringProp("Sim-model object path (ACL + Object Query context)"),
+                        "document", objectProp("Optional sim-model-v1 document override (bindings/population)")
+                ),
+                req("modelPath"),
+                true
+        ));
         catalog.put("update_workflow_status", objectSchema(
                 props(
                         "path", stringProp("Object tree path"),

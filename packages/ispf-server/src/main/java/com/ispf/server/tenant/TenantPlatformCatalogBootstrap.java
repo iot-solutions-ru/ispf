@@ -53,6 +53,7 @@ public class TenantPlatformCatalogBootstrap {
             new CatalogFolder("reports", ObjectType.REPORTS, null),
             new CatalogFolder("correlators", ObjectType.CORRELATORS, null),
             new CatalogFolder("workflows", ObjectType.WORKFLOWS, null),
+            new CatalogFolder("sim-models", ObjectType.SIM_MODELS, null),
             new CatalogFolder(leaf(ObjectQueryCatalog.QUERIES_ROOT), ObjectType.QUERIES, null),
             new CatalogFolder(leaf(EventFilterObjectService.EVENT_FILTERS_ROOT), ObjectType.EVENT_FILTERS, null),
             new CatalogFolder(leaf(ProcessProgramPaths.PROCESS_PROGRAMS_ROOT), ObjectType.PROCESS_PROGRAMS, null),

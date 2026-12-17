@@ -27,6 +27,7 @@ export function isSpecializedEditorObject(
     || type === "BINDING"
     || type === "SCHEDULE"
     || type === "MIMIC"
+    || type === "SIM_MODEL"
     || (type === "APPLICATION" && isApplicationObjectPath(path))
   ) {
     return true;
@@ -40,6 +41,7 @@ export function isSpecializedEditorObject(
     || templateId === "sql-binding-v1"
     || templateId === "schedule-v1"
     || templateId === "mimic-v1"
+    || templateId === "sim-model-v1"
   ) {
     return true;
   }
@@ -56,6 +58,7 @@ export function isSpecializedEditorObject(
     || path.startsWith("root.platform.dashboards.")
     || path.startsWith("root.platform.workflows.")
     || path.startsWith("root.platform.mimics.")
+    || path.startsWith("root.platform.sim-models.")
     || isPlatformSqlObjectPath(path)
   );
 }
@@ -78,6 +81,7 @@ export function resolveEditorObjectType(
     || type === "BINDING"
     || type === "SCHEDULE"
     || type === "MIMIC"
+    || type === "SIM_MODEL"
     || (type === "APPLICATION" && isApplicationObjectPath(path))
   ) {
     return type;
@@ -90,6 +94,7 @@ export function resolveEditorObjectType(
   if (templateId === "sql-binding-v1") return "BINDING";
   if (templateId === "schedule-v1") return "SCHEDULE";
   if (templateId === "mimic-v1") return "MIMIC";
+  if (templateId === "sim-model-v1") return "SIM_MODEL";
   if (isBlueprintsPath(path)) return "BLUEPRINT";
   if (type != null) {
     return type;
@@ -98,6 +103,7 @@ export function resolveEditorObjectType(
   if (path.startsWith("root.platform.dashboards.")) return "DASHBOARD";
   if (path.startsWith("root.platform.workflows.")) return "WORKFLOW";
   if (path.startsWith("root.platform.mimics.")) return "MIMIC";
+  if (path.startsWith("root.platform.sim-models.")) return "SIM_MODEL";
   if (path.startsWith("root.platform.data-sources.")) return "DATA_SOURCE";
   if (path.startsWith("root.platform.migrations.")) return "MIGRATION";
   if (path.startsWith("root.platform.bindings.")) return "BINDING";

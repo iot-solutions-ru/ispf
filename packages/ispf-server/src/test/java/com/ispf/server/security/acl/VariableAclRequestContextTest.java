@@ -77,4 +77,20 @@ class VariableAclRequestContextTest {
         assertThatThrownBy(VariableAclRequestContext::requireAuthentication)
                 .isInstanceOf(ResponseStatusException.class);
     }
+
+    @Test
+    void callAsSystemForcesSystemEvenInsideMember() {
+        Authentication authentication =
+                UsernamePasswordAuthenticationToken.authenticated("operator", "n/a", List.of());
+        VariableAclRequestContext.callAsMember(authentication, () -> {
+            assertThat(VariableAclRequestContext.isMemberEnforced()).isTrue();
+            VariableAclRequestContext.callAsSystem(() -> {
+                assertThat(VariableAclRequestContext.isMemberEnforced()).isFalse();
+                return null;
+            });
+            assertThat(VariableAclRequestContext.isMemberEnforced()).isTrue();
+            return null;
+        });
+        assertThat(VariableAclRequestContext.isMemberEnforced()).isFalse();
+    }
 }

@@ -99,3 +99,11 @@ On a small cluster without a dedicated worker, all replicas are `all` — jobs r
 - [0032-replica-profiles-and-capabilities](0032-replica-profiles-and-capabilities.md) — supersedes role naming
 - [cluster](../cluster.md) — roles and jobs runbook
 - [roadmap](../roadmap.md) — replica roles + platform jobs
+
+## Attempts and cooperative cancellation (V107)
+
+Each claim receives a new attempt ID. The worker renews the lease every third of the configured TTL, bounded to 100 ms through 5 s. A zero-row renewal signals cancellation. Executors can check JobRequest.checkCancellation() between operations. The active claim is scoped to the synchronous worker call. Use the shared cancellation flag in child work. Store domain changes in short owned transactions. External effects still require idempotent handlers.
+
+GET /api/v1/platform/jobs/{jobId} includes progressPct, optional progressMessage and cancelRequested. The submitter can POST /api/v1/reports/by-path/run-async/cancel with path and jobId. This stops report delivery. A database call already in progress may finish. Sim retains its domain cancellation flow.
+
+Drain old consumers before the coordinated rollout. Earlier workers do not check attempt IDs. Expired attempts are reclaimed when consumers resume. Analytics and historian ticks keep their own replica capabilities and leader leases, with a local overlap guard per scheduled task.

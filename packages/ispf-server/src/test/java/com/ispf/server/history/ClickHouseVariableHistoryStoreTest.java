@@ -27,6 +27,7 @@ class ClickHouseVariableHistoryStoreTest {
     private int port;
     private final AtomicReference<String> lastBody = new AtomicReference<>("");
     private final CopyOnWriteArrayList<String> queries = new CopyOnWriteArrayList<>();
+    private String responseBody = "Ok.";
     private ClickHouseVariableHistoryStore store;
 
     @BeforeEach
@@ -36,7 +37,7 @@ class ClickHouseVariableHistoryStoreTest {
         server.createContext("/", exchange -> {
             queries.add(exchange.getRequestURI().getRawQuery());
             lastBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] response = "Ok.".getBytes(StandardCharsets.UTF_8);
+            byte[] response = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, response.length);
             exchange.getResponseBody().write(response);
             exchange.close();
@@ -47,6 +48,30 @@ class ClickHouseVariableHistoryStoreTest {
         properties.setStore("clickhouse");
         properties.getClickhouse().setUrl("http://localhost:" + port);
         store = new ClickHouseVariableHistoryStore(properties);
+    }
+
+    @Test
+    void filtersBeforeLimitingAndRestoresChronologicalOrder() {
+        responseBody = """
+                {"effective_ts":"2026-01-02 00:00:00","value_double":2}
+                {"effective_ts":"2026-01-01 00:00:00","value_double":1}
+                """;
+        Instant start = Instant.parse("2026-01-01T00:00:00Z");
+        Instant end = start.plusSeconds(86400);
+        for (int mask = 0; mask < 4; mask++) {
+            boolean lower = (mask & 1) != 0;
+            boolean upper = (mask & 2) != 0;
+            var rows = store.query("p", "t", "value", lower ? start : null, upper ? end : null, 2);
+            assertEquals(start, rows.getFirst().ts());
+            assertEquals(end, rows.getLast().ts());
+            assertEquals(lower, lastBody.get().contains("effective_ts >= {fromTs:"));
+            assertEquals(upper, lastBody.get().contains("effective_ts <= {toTs:"));
+            assertTrue(lastBody.get().contains("ORDER BY effective_ts DESC"));
+            assertTrue(lastBody.get().contains("LIMIT {limit:UInt32}"));
+            assertTrue(queries.getLast().contains("param_limit=2"));
+            assertEquals(lower, queries.getLast().contains("param_fromTs="));
+            assertEquals(upper, queries.getLast().contains("param_toTs="));
+        }
     }
 
     @AfterEach

@@ -477,6 +477,7 @@ val prFastBackendTestTasks = listOf(
     ":packages:ispf-server-workflow:test",
     ":packages:ispf-plugin-blueprint:test",
     ":packages:ispf-plugin-workflow:test",
+    ":packages:ispf-plugin-sim:test",
     ":packages:ispf-server:test",
     ":packages:ispf-ai-agent:test",
 )
@@ -562,4 +563,43 @@ tasks.register<Exec>("buildContextPack") {
     inputs.dir(layout.projectDirectory.dir("docs/en"))
     inputs.dir(layout.projectDirectory.dir("examples"))
     outputs.file(generatedContextPack)
+}
+
+tasks.register<Exec>("packageSimLibraryMarketplaceBundle") {
+    group = "sim"
+    description =
+        "Inline all six examples/sim-libraries templates into marketplace-pack + local-catalog"
+    workingDir = rootProject.projectDir
+    commandLine("python3", "tools/sim-libraries/package_marketplace_bundle.py")
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("examples/sim-libraries")) {
+            include("*/sim-model.json")
+        },
+    )
+    inputs.file(layout.projectDirectory.file("tools/sim-libraries/package_marketplace_bundle.py"))
+    outputs.file(layout.projectDirectory.file("examples/sim-libraries/marketplace-pack/bundle.json"))
+    outputs.file(layout.projectDirectory.file("examples/sim-libraries/marketplace-pack/listing.manifest.json"))
+    outputs.file(
+        layout.projectDirectory.file(
+            "examples/sim-libraries/local-catalog/ispf-sim-library-templates/bundle.json"
+        )
+    )
+}
+
+tasks.register<Exec>("checkSimLibraryMarketplaceBundle") {
+    group = "verification"
+    description =
+        "Fail if marketplace-pack / local-catalog artifacts are stale vs the six library templates"
+    workingDir = rootProject.projectDir
+    commandLine("python3", "tools/sim-libraries/package_marketplace_bundle.py", "--check")
+    inputs.files(
+        fileTree(layout.projectDirectory.dir("examples/sim-libraries")) {
+            include("*/sim-model.json")
+            include("marketplace-pack/bundle.json")
+            include("marketplace-pack/listing.manifest.json")
+            include("local-catalog/ispf-sim-library-templates/bundle.json")
+            include("local-catalog/ispf-sim-library-templates/listing.manifest.json")
+        },
+    )
+    inputs.file(layout.projectDirectory.file("tools/sim-libraries/package_marketplace_bundle.py"))
 }

@@ -1,0 +1,281 @@
+/* Shared shell and system navigation. Preserve theme colors in embedded editors. */
+.admin-shell {
+  --admin-active: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --admin-ink: #9dcaff;
+  --admin-ok: #93ecc1;
+  --admin-ok-bg: #13382d;
+}
+
+:root[data-theme="light"] .admin-shell {
+  --admin-ink: #144ca6;
+  --admin-ok: #12593d;
+  --admin-ok-bg: #def6e9;
+}
+
+.admin-shell :is(.panel-card, .system-metrics-card, .sidebar, .topbar) {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.admin-shell :is(.sidebar, .topbar) {
+  border-radius: 0;
+  background: var(--surface);
+}
+
+.admin-shell .workspace-tabs button,
+.admin-shell .tabs button {
+  min-height: 40px;
+  padding-inline: 14px;
+}
+
+.admin-shell :is(.workspace-tabs, .tabs) button.active,
+.admin-shell .tree-row.selected,
+.admin-shell .system-nav button[aria-current] {
+  background: var(--admin-active);
+  color: var(--admin-ink);
+  font-weight: 600;
+}
+
+.admin-shell .tree-row {
+  height: 34px;
+  min-height: 34px;
+  margin-block: 0;
+  grid-template-columns: 18px 22px minmax(0, 1fr) auto;
+}
+
+.admin-shell .tree-row.selected :is(.tree-label, .tree-type),
+.admin-shell .tree-row .tree-label {
+  color: var(--text);
+}
+
+.admin-shell .tree-type {
+  max-width: 90px;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.admin-shell :is(.tree-row, .system-nav button):hover {
+  background-color: var(--bg-hover);
+}
+
+.admin-shell :is(button, a, .tree-row, select, input, textarea):focus-visible,
+.modal-create-object :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.admin-shell .main.system-view {
+  display: grid;
+  grid-template-columns: clamp(216px, 18vw, 270px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+
+.system-nav {
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  padding: 20px 12px 76px;
+  overflow: auto;
+}
+
+.system-nav h2,
+.system-content > h2 {
+  margin: 0 0 16px;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 650;
+}
+
+.system-nav h2 {
+  padding-inline: 12px;
+}
+
+.system-nav button,
+.system-nav select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-bottom: 3px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.system-nav select {
+  display: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.system-content {
+  overflow: auto;
+  padding: 20px clamp(16px, 2vw, 32px) 88px;
+  scrollbar-gutter: stable;
+}
+
+.system-content :is(.ant-table-content, .ant-table-body) {
+  overflow-x: auto;
+}
+
+.system-content .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+
+.system-help,
+.system-content .system-embedded-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.admin-shell .system-content :is(.cluster-role-badge, .marketplace-kind-badge) {
+  color: var(--admin-ink);
+  background: var(--admin-active);
+  border-color: var(--border);
+}
+
+:root[data-theme] .admin-shell .ant-tag.ant-tag-filled.ant-tag-success {
+  color: var(--admin-ok);
+  background: var(--admin-ok-bg);
+}
+
+.modal-create-object .ant-form-item-label > label {
+  height: auto;
+  white-space: normal;
+}
+
+.ant-input-password .ant-input-password-icon {
+  display: inline-flex;
+  min-width: 24px;
+  min-height: 24px;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .admin-shell .main.system-view {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .system-nav {
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+  }
+
+  .system-nav button,
+  .system-nav h2,
+  .system-content > h2 {
+    display: none;
+  }
+
+  .system-nav select {
+    display: block;
+    margin: 0;
+    min-height: 44px;
+  }
+
+  .system-content {
+    padding: 12px 12px 84px;
+    scrollbar-gutter: auto;
+  }
+
+  .system-content .ant-table {
+    min-width: 0;
+  }
+
+  .system-content .ant-table-content > table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .system-content .ant-table-cell :is(code, span) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-shell .ant-btn:not(.ant-btn-sm),
+  .modal-create-object .ant-btn {
+    min-height: 40px;
+    height: auto;
+    white-space: normal;
+  }
+
+  .system-content .antd-control-grid,
+  .modal-create-object .antd-control-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.admin-shell .brand-mark,
+.admin-shell .journal-mode-tabs button.active {
+  background: #205bcb;
+  color: white;
+}
+
+.admin-shell .system-content :is(.solution-catalog-app-id, .solution-catalog-meta, .solution-catalog-meta span, .solution-catalog-app-id code) {
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .admin-shell .ant-btn-dangerous:not(:disabled, .ant-btn-primary) {
+  color: #ff918b;
+}
+
+.course-grip-dots {
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 4px 4px;
+}
+
+:root[data-theme="light"] .course-doc-md .course-doc-link {
+  color: #174eae;
+}
+
+.system-content .panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 16px;
+  min-width: 0;
+}
+
+.system-content .platform-schedules-form,
+.system-content .system-panel > header > h3 {
+  margin-top: 0;
+}
+
+.system-content .platform-schedules-form .ant-form-item {
+  margin-bottom: 16px;
+}
+
+@media (min-width: 1024px) {
+  .platform-schedules-form .ant-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+
+  .platform-schedules-form .ant-form > .full {
+    grid-column: 1 / -1;
+  }
+}
+
+body:has(.ant-modal-wrap:not([style*="display: none"]), .command-palette-backdrop) :is(.first-run-tutor-chip, .admin-copilot-fab) {
+  visibility: hidden;
+}
+
+.admin-shell .object-tree {
+  scroll-padding-bottom: 80px;
+  padding-bottom: 80px;
+}

@@ -804,7 +804,7 @@ export async function openSystemMetricsTab(page: Page) {
     { timeout: 15_000 },
   );
   await page.getByTestId("workspace-tab-system").click();
-  await page.locator("nav.tabs").getByRole("button", { name: "Metrics", exact: true }).click();
+  await page.locator("nav.system-nav").getByRole("button", { name: "Metrics", exact: true }).click();
   await metricsLoaded;
 }
 

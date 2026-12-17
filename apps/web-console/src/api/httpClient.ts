@@ -43,6 +43,15 @@ async function handlePossibleAuthFailure(status: number): Promise<void> {
   await authFailureCheck;
 }
 
+export class HttpResponseError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 type RequestOptions = RequestInit & { authToken?: string };
 
 /** Successful response, so callers can read headers before parsing JSON. */
@@ -72,7 +81,7 @@ export async function requestResponse(url: string, init?: RequestOptions): Promi
     } catch {
       // keep parsed message
     }
-    throw new Error(message);
+    throw new HttpResponseError(response.status, message);
   }
   return response;
 }

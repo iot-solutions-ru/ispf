@@ -55,7 +55,7 @@ final class PlatformSqlPathsTck {
                 .extracting(PlatformJobService.JobView::jobId)
                 .containsExactly(queued, unstarted);
 
-        jobs.completeJob(queued, Map.of("ok", true));
+        jobs.completeJob(claimed, Map.of("ok", true));
         assertThat(jobs.getJob(queued).orElseThrow().status()).isEqualTo("COMPLETED");
     }
 

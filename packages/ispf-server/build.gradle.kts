@@ -43,6 +43,7 @@ dependencies {
     implementation(project(":packages:ispf-driver-api"))
     implementation(project(":packages:ispf-plugin-blueprint"))
     implementation(project(":packages:ispf-plugin-workflow"))
+    implementation(project(":packages:ispf-plugin-sim"))
     implementation(project(":packages:ispf-ai-api"))
     implementation(project(":packages:ispf-ai-openai-compatible"))
     implementation(project(":packages:ispf-ai-ollama"))
@@ -154,7 +155,7 @@ fun shouldEmbedWebConsole(): Boolean {
     if (!indexHtml.exists()) {
         throw GradleException(
             "embedWebConsole=true but apps/web-console/dist/index.html is missing. " +
-                "Build the console first: cd apps/web-console && npm ci && npm run build"
+                "Build the console first: (cd packages/ispf-sim-viz && npm ci) && cd apps/web-console && npm ci && npm run build"
         )
     }
     return true

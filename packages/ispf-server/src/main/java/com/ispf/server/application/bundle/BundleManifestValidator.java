@@ -260,6 +260,7 @@ public class BundleManifestValidator {
                 || hasNonEmptyList(manifest.dashboards())
                 || hasNonEmptyList(manifest.objects())
                 || hasNonEmptyList(manifest.workflows())
+                || hasNonEmptyList(manifest.simModels())
                 || hasNonEmptyList(manifest.blueprints())
                 || hasNonEmptyList(manifest.bindings())
                 || hasNonEmptyList(manifest.reports())
@@ -273,7 +274,7 @@ public class BundleManifestValidator {
         }
         builder.addError(
                 "manifest must include at least one deployable section "
-                        + "(migrations, functions, dashboards, operatorUi, objects, workflows, blueprints, reports, events, ...)"
+                        + "(migrations, functions, dashboards, operatorUi, objects, workflows, simModels, blueprints, reports, events, ...)"
         );
     }
 
@@ -1086,6 +1087,9 @@ public class BundleManifestValidator {
         }
         if (manifest.workflows() != null && !manifest.workflows().isEmpty()) {
             builder.addWouldApply("workflows");
+        }
+        if (manifest.simModels() != null && !manifest.simModels().isEmpty()) {
+            builder.addWouldApply("simModels");
         }
         if (manifest.blueprints() != null && !manifest.blueprints().isEmpty()) {
             builder.addWouldApply("blueprints");

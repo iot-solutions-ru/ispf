@@ -16,7 +16,8 @@ export type ObjectEditorTab =
   | "computations"
   | "events"
   | "functions"
-  | "history";
+  | "history"
+  | "simulation";
 
 export const OBJECT_EDITOR_TABS: readonly ObjectEditorTab[] = [
   "general",
@@ -32,6 +33,7 @@ export const OBJECT_EDITOR_TABS: readonly ObjectEditorTab[] = [
   "events",
   "functions",
   "history",
+  "simulation",
 ] as const;
 
 export type ObjectEditorTabVisibility = {
@@ -41,7 +43,31 @@ export type ObjectEditorTabVisibility = {
   objectType?: string;
   hasHaystackMetadata: boolean;
   hasBrickMetadata: boolean;
+  /** True when an INSTANCE or SINGLETON blueprint is attached (twin / hub hosts). */
+  hasInstanceOrSingletonAttachment?: boolean;
 };
+
+/** Objects that can host twin / sim context (CUSTOM hubs, INSTANCE twins, SIM_MODEL). */
+export function canHostSimContext(ctx: Pick<ObjectEditorTabVisibility, "path" | "objectType" | "hasInstanceOrSingletonAttachment">): boolean {
+  const type = (ctx.objectType ?? "").toUpperCase();
+  if (type === "DEVICE" || type === "APPLICATION") {
+    return false;
+  }
+  if (type === "SIM_MODEL" || type === "SIM_MODELS") {
+    return true;
+  }
+  if (ctx.path === "root.platform.sim-models" || ctx.path.startsWith("root.platform.sim-models.")) {
+    return true;
+  }
+  // INSTANCE / SINGLETON blueprint hosts are CUSTOM in the tree; also accept literal type names.
+  if (type === "INSTANCE" || type === "SINGLETON") {
+    return true;
+  }
+  if (type === "CUSTOM") {
+    return true;
+  }
+  return Boolean(ctx.hasInstanceOrSingletonAttachment);
+}
 
 /** Registry: which inspector tabs are available for the current object. */
 export function visibleObjectEditorTabs(ctx: ObjectEditorTabVisibility): ObjectEditorTab[] {
@@ -81,5 +107,8 @@ export function visibleObjectEditorTabs(ctx: ObjectEditorTabVisibility): ObjectE
     return list;
   }
   list.push("variables", "computations", "events", "functions", "history");
+  if (canHostSimContext(ctx)) {
+    list.push("simulation");
+  }
   return list;
 }

@@ -124,7 +124,7 @@ export function readCoursePanelState(): PanelState {
   if (raw === "expanded" || raw === "minimized") {
     return raw;
   }
-  return "expanded";
+  return "minimized";
 }
 
 export function writeCoursePanelState(state: PanelState): void {
