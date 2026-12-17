@@ -133,7 +133,7 @@ public class AnalyticsEngineScheduler {
             return;
         }
         try {
-            leaderLockService.runIfLeader(LOCK_NAME, LOCK_TTL, this::evaluateDueTags);
+            leaderLockService.runExclusiveIfLeader(LOCK_NAME, LOCK_TTL, this::evaluateDueTags);
         } finally {
             reschedule();
         }

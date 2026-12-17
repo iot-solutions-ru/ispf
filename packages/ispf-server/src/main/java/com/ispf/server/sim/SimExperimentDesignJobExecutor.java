@@ -51,11 +51,11 @@ public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
         UUID experimentId = UUID.fromString(String.valueOf(job.payload().get("experimentId")));
         String design = String.valueOf(job.payload().getOrDefault("design", "monte_carlo"));
         Map<String, Double> params = SimExperimentService.toDoubleMap(job.payload().get("params"));
-        AtomicBoolean cancel = new AtomicBoolean(false);
+        AtomicBoolean cancel = job.cancellation();
 
         if (jobService.isCancelRequested(job.jobId())) {
-            jobService.cancelJob(job.jobId(), "cancelled by request");
             designService.markExperimentCancelled(experimentId, job.jobId());
+            jobService.cancelJob(job.jobId(), "cancelled by request");
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("status", "CANCELLED");
             out.put("experimentId", experimentId.toString());
@@ -63,29 +63,6 @@ public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
         }
 
         jobService.updateProgress(job.jobId(), 1, "running");
-        jobService.heartbeat(job.jobId());
-
-        Thread watchdog = new Thread(() -> {
-            while (!cancel.get()) {
-                try {
-                    Thread.sleep(5_000L);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                try {
-                    if (jobService.isCancelRequested(job.jobId())) {
-                        cancel.set(true);
-                        return;
-                    }
-                    jobService.heartbeat(job.jobId());
-                } catch (Exception ignored) {
-                    // Do not kill the experiment if heartbeat/cancel check fails transiently.
-                }
-            }
-        }, "sim-experiment-watchdog-" + job.jobId());
-        watchdog.setDaemon(true);
-        watchdog.start();
 
         try {
             Map<String, Object> result = designService.executeDesignJob(
@@ -110,8 +87,8 @@ public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
             if (cancel.get()
                     || jobService.isCancelRequested(job.jobId())
                     || "CANCELLED".equals(resultStatus)) {
-                jobService.cancelJob(job.jobId(), "cancelled by request");
                 designService.markExperimentCancelled(experimentId, job.jobId());
+                jobService.cancelJob(job.jobId(), "cancelled by request");
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("status", "CANCELLED");
                 out.put("experimentId", experimentId.toString());
@@ -125,7 +102,6 @@ public class SimExperimentDesignJobExecutor implements PlatformJobExecutor {
             return out;
         } finally {
             cancel.set(true);
-            watchdog.interrupt();
         }
     }
 }

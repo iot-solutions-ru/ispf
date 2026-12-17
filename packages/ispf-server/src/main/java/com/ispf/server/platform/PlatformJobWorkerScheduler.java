@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -73,7 +73,7 @@ public class PlatformJobWorkerScheduler {
             }
             activeJobs.incrementAndGet();
             PlatformJobService.ClaimedJob job = claimed.get();
-            var _ = executor.submit(() -> runJob(job));
+            var _ = executor.submit(() -> PlatformJobService.runAsAttempt(job, () -> runJob(job)));
             if (clusterProperties.jobElasticEnabled() && activeJobs.get() >= clusterProperties.jobElasticScaleUpThreshold()) {
                 max = resolvedMaxConcurrent();
             }
@@ -89,29 +89,52 @@ public class PlatformJobWorkerScheduler {
     }
 
     private void runJob(PlatformJobService.ClaimedJob job) {
-        UUID jobId = job.jobId();
+        AtomicBoolean cancellation = new AtomicBoolean();
+        Thread monitor = null;
         try {
-            Map<String, Object> result = execute(job);
-            jobService.completeJob(jobId, result);
+            if (!jobService.heartbeat(job)) return;
+            if (jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            monitor = Thread.ofVirtual().name("platform-job-lease-" + job.jobId())
+                    .start(() -> renew(job, cancellation));
+            var request = new PlatformJobExecutor.JobRequest(job.jobId(), job.jobType(), job.payload(), cancellation);
+            Map<String, Object> result = execute(request);
+            jobService.completeJob(job, result);
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            jobService.cancelJob(job.jobId(), cancelled.getMessage());
         } catch (Exception ex) {
-            log.warn("Platform job {} ({}) failed: {}", jobId, job.jobType(), ex.getMessage());
-            jobService.failJob(jobId, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+            log.warn("Platform job {} ({}) failed: {}", job.jobId(), job.jobType(), ex.getMessage());
+            jobService.failJob(job, ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
         } finally {
+            if (monitor != null) monitor.interrupt();
             activeJobs.decrementAndGet();
         }
     }
 
-    private Map<String, Object> execute(PlatformJobService.ClaimedJob job) {
-        PlatformJobExecutor.JobRequest request = new PlatformJobExecutor.JobRequest(
-                job.jobId(),
-                job.jobType(),
-                job.payload()
-        );
+    private void renew(PlatformJobService.ClaimedJob job, AtomicBoolean cancellation) {
+        long interval = Math.clamp(clusterProperties.jobRunningTtlSeconds() * 1000L / 3, 100L, 5000L);
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                Thread.sleep(interval);
+                if (!jobService.heartbeat(job)) {
+                    cancellation.set(true);
+                    return;
+                }
+                if (!cancellation.get() && jobService.isCancelRequested(job.jobId())) cancellation.set(true);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException failure) {
+                log.warn("Could not renew platform job {}: {}", job.jobId(), failure.getMessage());
+            }
+        }
+    }
+
+    private Map<String, Object> execute(PlatformJobExecutor.JobRequest request) {
         for (PlatformJobExecutor candidate : executors) {
-            if (candidate.supports(job.jobType())) {
+            if (candidate.supports(request.jobType())) {
                 return candidate.execute(request);
             }
         }
-        throw new IllegalArgumentException("Unsupported job type: " + job.jobType());
+        throw new IllegalArgumentException("Unsupported job type: " + request.jobType());
     }
 }

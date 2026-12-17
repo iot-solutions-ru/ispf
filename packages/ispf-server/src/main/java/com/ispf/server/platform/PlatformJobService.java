@@ -36,6 +36,20 @@ public class PlatformJobService {
         CANCELLED
     }
 
+    // The scheduler binds the claim for synchronous, nested executor writes.
+    private static final ScopedValue<ClaimedJob> ACTIVE = ScopedValue.newInstance();
+
+    static void runAsAttempt(ClaimedJob job, Runnable work) {
+        ScopedValue.where(ACTIVE, job).run(work);
+    }
+
+    private static String attemptId(UUID jobId) {
+        if (!ACTIVE.isBound() || !ACTIVE.get().jobId().equals(jobId)) {
+            throw new IllegalStateException("Missing platform job attempt for " + jobId);
+        }
+        return ACTIVE.get().attemptId();
+    }
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final ClusterProperties clusterProperties;
@@ -89,7 +103,8 @@ public class PlatformJobService {
         List<JobView> rows = jdbcTemplate.query(
                 """
                         SELECT job_id, job_type, status, payload, result, error_message,
-                               holder_id, created_at, started_at, completed_at, created_by
+                               holder_id, created_at, started_at, completed_at, created_by,
+                               progress_pct, progress_message, cancel_requested
                         FROM platform_jobs
                         WHERE job_id = ?
                         """,
@@ -104,7 +119,7 @@ public class PlatformJobService {
         return jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
-                        SET status = ?, holder_id = NULL, expires_at = NULL,
+                        SET status = ?, holder_id = NULL, attempt_id = NULL, expires_at = NULL,
                             started_at = NULL, error_message = NULL
                         WHERE status = ? AND expires_at IS NOT NULL AND expires_at <= ?
                         """,
@@ -134,16 +149,19 @@ public class PlatformJobService {
             return Optional.empty();
         }
         UUID jobId = candidates.getFirst();
+        String attempt = UUID.randomUUID().toString();
         int updated = jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
-                        SET status = ?, holder_id = ?, started_at = ?, expires_at = ?
+                        SET status = ?, holder_id = ?, started_at = ?, expires_at = ?, attempt_id = ?,
+                            progress_pct = 0, progress_message = NULL
                         WHERE job_id = ? AND status = ?
                         """,
                 JobStatus.RUNNING.name(),
                 instanceId,
                 Timestamp.from(now),
                 Timestamp.from(expiresAt),
+                attempt,
                 jobId,
                 JobStatus.QUEUED.name()
         );
@@ -153,50 +171,69 @@ public class PlatformJobService {
         return getJob(jobId).map(job -> new ClaimedJob(
                 job.jobId(),
                 job.jobType(),
-                readJsonMap(job.payload())
+                readJsonMap(job.payload()),
+                attempt
         ));
     }
 
     @Transactional
-    public void completeJob(UUID jobId, Map<String, Object> result) {
+    public boolean completeJob(ClaimedJob claim, Map<String, Object> result) {
         Instant now = Instant.now();
-        jdbcTemplate.update(
+        return jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
-                        SET status = ?, result = ?, error_message = NULL,
+                        SET status = ?, result = ?, error_message = NULL, progress_pct = 100,
                             completed_at = ?, expires_at = NULL
                         WHERE job_id = ? AND holder_id = ? AND status = ?
+                          AND attempt_id = ? AND expires_at > ?
                         """,
                 JobStatus.COMPLETED.name(),
                 writeJson(result),
                 Timestamp.from(now),
-                jobId,
+                claim.jobId(),
                 instanceId,
-                JobStatus.RUNNING.name()
-        );
+                JobStatus.RUNNING.name(), claim.attemptId(), Timestamp.from(now)
+        ) == 1;
     }
 
     @Transactional
-    public void failJob(UUID jobId, String errorMessage) {
+    public boolean failJob(ClaimedJob claim, String errorMessage) {
         Instant now = Instant.now();
         String message = truncate(errorMessage, 4000);
-        jdbcTemplate.update(
+        return jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
                         SET status = ?, error_message = ?, completed_at = ?, expires_at = NULL
                         WHERE job_id = ? AND holder_id = ? AND status = ?
+                          AND attempt_id = ? AND expires_at > ?
                         """,
                 JobStatus.FAILED.name(),
                 message,
                 Timestamp.from(now),
-                jobId,
+                claim.jobId(),
                 instanceId,
-                JobStatus.RUNNING.name()
-        );
+                JobStatus.RUNNING.name(), claim.attemptId(), Timestamp.from(now)
+        ) == 1;
     }
 
     public String instanceId() {
         return instanceId;
+    }
+
+    /** Stop report delivery even if the underlying database call is already in flight. */
+    @Transactional
+    public boolean cancelReport(UUID jobId, String canonicalPath, String requester) {
+        if (requester == null || requester.isBlank()) return false;
+        JobView job = getJob(jobId).orElse(null);
+        if (job == null || !TYPE_REPORT_RUN.equals(job.jobType()) || !requester.equals(job.createdBy())
+                || !canonicalPath.equals(readPayloadMap(job).get("path"))) return false;
+        return jdbcTemplate.update("""
+                UPDATE platform_jobs SET status = ?, cancel_requested = %s,
+                    progress_message = 'cancelled', completed_at = ?, expires_at = NULL
+                WHERE job_id = ? AND job_type = ? AND created_by = ? AND status IN (?, ?)
+                """.formatted(relationalDialect.booleanLiteral(true)), JobStatus.CANCELLED.name(),
+                Timestamp.from(Instant.now()), jobId, TYPE_REPORT_RUN, requester,
+                JobStatus.QUEUED.name(), JobStatus.RUNNING.name()) == 1;
     }
 
     /** Cooperative cancel for long-running jobs (ISPF Sim). */
@@ -222,8 +259,20 @@ public class PlatformJobService {
         return jdbcTemplate.update("""
                 UPDATE platform_jobs SET progress_pct = COALESCE(progress_pct, 0)
                 WHERE job_id = ? AND holder_id = ? AND status = ? AND cancel_requested = %s
+                  AND attempt_id = ? AND expires_at > ?
                 """.formatted(relationalDialect.booleanLiteral(cancellationRequested)),
-                jobId, instanceId, JobStatus.RUNNING.name()) == 1;
+                jobId, instanceId, JobStatus.RUNNING.name(), attemptId(jobId), Timestamp.from(Instant.now())) == 1;
+    }
+
+    /** Hold the attempt row only for the short domain write, never during computation. */
+    @Transactional
+    public int writeOwned(UUID jobId, java.util.function.IntSupplier write) {
+        int owned = jdbcTemplate.update("""
+                UPDATE platform_jobs SET progress_pct = COALESCE(progress_pct, 0)
+                WHERE job_id = ? AND holder_id = ? AND status = ? AND attempt_id = ? AND expires_at > ?
+                """, jobId, instanceId, JobStatus.RUNNING.name(), attemptId(jobId), Timestamp.from(Instant.now()));
+        if (owned != 1) throw new IllegalStateException("Lost platform job attempt for " + jobId);
+        return write.getAsInt();
     }
 
     public boolean isCancelRequested(UUID jobId) {
@@ -241,32 +290,32 @@ public class PlatformJobService {
                 """
                         UPDATE platform_jobs
                         SET progress_pct = ?, progress_message = ?
-                        WHERE job_id = ? AND status = ? AND holder_id = ?
+                        WHERE job_id = ? AND status = ? AND holder_id = ? AND attempt_id = ? AND expires_at > ?
                         """,
                 progressPct,
                 truncate(message, 500),
                 jobId,
                 JobStatus.RUNNING.name(),
-                instanceId
+                instanceId, attemptId(jobId), Timestamp.from(Instant.now())
         );
     }
 
     /** Refresh RUNNING reclaim lease (default TTL 1800s is too short for long sim horizons). */
     @Transactional
-    public void heartbeat(UUID jobId) {
+    public boolean heartbeat(ClaimedJob claim) {
         Instant now = Instant.now();
         Duration runningTtl = Duration.ofSeconds(clusterProperties.jobRunningTtlSeconds());
-        jdbcTemplate.update(
+        return jdbcTemplate.update(
                 """
                         UPDATE platform_jobs
                         SET expires_at = ?
-                        WHERE job_id = ? AND status = ? AND holder_id = ?
+                        WHERE job_id = ? AND status = ? AND holder_id = ? AND attempt_id = ? AND expires_at > ?
                         """,
                 Timestamp.from(now.plus(runningTtl)),
-                jobId,
+                claim.jobId(),
                 JobStatus.RUNNING.name(),
-                instanceId
-        );
+                instanceId, claim.attemptId(), Timestamp.from(now)
+        ) == 1;
     }
 
     @Transactional
@@ -277,14 +326,13 @@ public class PlatformJobService {
                         UPDATE platform_jobs
                         SET status = ?, error_message = ?, completed_at = ?, expires_at = NULL,
                             cancel_requested = %s
-                        WHERE job_id = ? AND status IN (?, ?)
+                        WHERE job_id = ? AND status = ? AND holder_id = ? AND attempt_id = ? AND expires_at > ?
                         """.formatted(relationalDialect.booleanLiteral(true)),
                 JobStatus.CANCELLED.name(),
                 truncate(message != null ? message : "cancelled", 4000),
                 Timestamp.from(now),
                 jobId,
-                JobStatus.QUEUED.name(),
-                JobStatus.RUNNING.name()
+                JobStatus.RUNNING.name(), instanceId, attemptId(jobId), Timestamp.from(now)
         );
     }
 
@@ -293,7 +341,8 @@ public class PlatformJobService {
         return jdbcTemplate.query(
                 """
                         SELECT job_id, job_type, status, payload, result, error_message,
-                               holder_id, created_at, started_at, completed_at, created_by
+                               holder_id, created_at, started_at, completed_at, created_by,
+                               progress_pct, progress_message, cancel_requested
                         FROM platform_jobs
                         WHERE status = ? AND holder_id = ?
                         ORDER BY %s, created_at
@@ -328,7 +377,8 @@ public class PlatformJobService {
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("started_at") != null ? rs.getTimestamp("started_at").toInstant() : null,
                 rs.getTimestamp("completed_at") != null ? rs.getTimestamp("completed_at").toInstant() : null,
-                rs.getString("created_by")
+                rs.getString("created_by"),
+                rs.getDouble("progress_pct"), rs.getString("progress_message"), rs.getBoolean("cancel_requested")
         );
     }
 
@@ -373,7 +423,10 @@ public class PlatformJobService {
             Instant createdAt,
             Instant startedAt,
             Instant completedAt,
-            String createdBy
+            String createdBy,
+            double progressPct,
+            String progressMessage,
+            boolean cancelRequested
     ) {
         public Map<String, Object> toApiMap(ObjectMapper objectMapper) {
             Map<String, Object> map = new LinkedHashMap<>();
@@ -381,6 +434,9 @@ public class PlatformJobService {
             map.put("jobType", jobType);
             map.put("status", status);
             map.put("holderId", holderId);
+            map.put("progressPct", progressPct);
+            map.put("cancelRequested", cancelRequested);
+            if (progressMessage != null) map.put("progressMessage", progressMessage);
             map.put("createdAt", createdAt.toString());
             if (startedAt != null) {
                 map.put("startedAt", startedAt.toString());
@@ -406,6 +462,9 @@ public class PlatformJobService {
         }
     }
 
-    public record ClaimedJob(UUID jobId, String jobType, Map<String, Object> payload) {
+    public record ClaimedJob(UUID jobId, String jobType, Map<String, Object> payload, String attemptId) {
+        public ClaimedJob(UUID jobId, String jobType, Map<String, Object> payload) {
+            this(jobId, jobType, payload, UUID.randomUUID().toString());
+        }
     }
 }
