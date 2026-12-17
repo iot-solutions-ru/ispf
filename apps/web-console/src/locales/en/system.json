@@ -1,4 +1,13 @@
 {
+  "table.search": "Search list",
+  "table.columns": "Columns",
+  "table.reset": "Restore all columns",
+  "table.clear": "Clear search",
+  "table.count": "{{shown}} of {{total}}",
+  "changeSets.draft": "Draft",
+  "changeSets.applied": "Applied",
+  "changeSets.confirm": "Apply “{{title}}”?",
+  "changeSets.confirmForce": "Apply “{{title}}” despite version conflicts ({{count}})?",
   "appSchedules.invalidInterval": "Enter a whole number of at least 1 ms.",
   "backup.invalidJson": "Invalid JSON. Check the file and select it again.",
   "backup.previewFailed": "Preview failed. Check the backup and server connection.",
