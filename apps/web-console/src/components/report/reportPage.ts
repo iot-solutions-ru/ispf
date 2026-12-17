@@ -80,11 +80,32 @@ export function chartData(block: PageBlock, summary?: ReportSummary) {
   };
 }
 
+// Compare decimal text without rounding the coefficient or expanding powers of ten.
+function decimal(value: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?(?:[Ee]([+-]?\d+))?$/.exec(String(value));
+  if (!match) return null;
+  const fraction = match[3] ?? "";
+  const scale = fraction.length - Number(match[4] ?? 0);
+  if (!Number.isInteger(scale) || scale < -2147483648 || scale > 2147483647) return null;
+  const digits = (match[2] + fraction).replace(/^0+/, "");
+  let end = digits.length;
+  while (end && digits[end - 1] === "0") end--;
+  return { sign: !end ? 0 : match[1] === "-" ? -1 : 1, power: digits.length - scale, digits: digits.slice(0, end) };
+}
+
+function compareDecimal(a: NonNullable<ReturnType<typeof decimal>>, b: NonNullable<ReturnType<typeof decimal>>) {
+  if (a.sign !== b.sign) return a.sign - b.sign;
+  const order = a.power - b.power || (a.digits === b.digits ? 0 : a.digits > b.digits ? 1 : -1);
+  return order * a.sign;
+}
+
 export function highlighted(b: PageBlock | undefined, value: unknown, field?: string) {
   if (!b?.condition || (b.kind === "details" && field !== b.field)) return false;
-  if (typeof value !== "number" && (typeof value !== "string" || !/^[+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?$/.test(value))) return false;
-  const n = Number(value);
-  return Number.isFinite(n) && (b.condition === "above" ? n > Number(b.threshold) : n < Number(b.threshold));
+  const number = decimal(value), threshold = decimal(b.threshold);
+  if (!number || !threshold) return false;
+  const order = compareDecimal(number, threshold);
+  return b.condition === "above" ? order > 0 : order < 0;
 }
 
 export function kpiData(b: PageBlock, count: number, summary?: ReportSummary) {
@@ -93,9 +114,13 @@ export function kpiData(b: PageBlock, count: number, summary?: ReportSummary) {
   let value = summary.total;
   if (b.metric !== "total") {
     value = "—";
+    let best: ReturnType<typeof decimal> = null;
     for (const row of summary.rows) {
-      if (!Number.isFinite(Number(row.value))) continue;
-      if (value === "—" || (b.metric === "max" ? Number(row.value) > Number(value) : Number(row.value) < Number(value))) {
+      const current = decimal(row.value);
+      if (!current) continue;
+      const order = best ? compareDecimal(current, best) : 0;
+      if (!best || (b.metric === "max" ? order > 0 : order < 0)) {
+        best = current;
         value = row.value;
       }
     }

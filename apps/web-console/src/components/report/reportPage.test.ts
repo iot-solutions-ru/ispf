@@ -74,3 +74,16 @@ it("plots elapsed time, keeps gaps and distinguishes threshold equality from an 
   expect(html).toContain("break-after:page");
   expect(html).not.toContain('stroke-width="2"');
 });
+
+it("compares exact signed decimal indicators and thresholds beyond double precision", () => {
+  const b = { ...block("kpi"), metric: "max" as const, condition: "above" as const, threshold: "9007199254740992" };
+  const totals = { label: "MW", totalLabel: "Total", groupLabel: "Time", total: "0", decimals: 6,
+    rows: ["9007199254740992", "9007199254740993", "-0.200000", "-0.200001"].map(value => ({ group: value, value })) };
+  expect(kpiData(b, 4, totals)?.value).toBe("9007199254740993");
+  expect(kpiData({ ...b, metric: "min" }, 4, totals)?.value).toBe("-0.200001");
+  expect(highlighted(b, "9007199254740992.000001")).toBe(true);
+  expect(highlighted(b, "9.007199254740992E15")).toBe(false);
+  expect(highlighted({ ...b, threshold: "-0.20" }, "-0.199999999999999999")).toBe(true);
+  expect(highlighted({ ...b, threshold: "-0.0" }, "0e-20")).toBe(false);
+  expect(highlighted(b, "1e1000")).toBe(true);
+});
