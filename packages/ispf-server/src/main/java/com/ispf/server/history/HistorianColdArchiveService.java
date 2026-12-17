@@ -87,8 +87,12 @@ public class HistorianColdArchiveService {
             String fieldName = "value";
             try {
                 if (exportedSeries + failedSeries >= seriesLimit) {
-                    if (queryStore.query(entity.getObjectPath(), entity.getName(), fieldName,
-                            exportDayStart, exportDayEnd.minusMillis(1), 1).isEmpty()) {
+                    if (failedSeries > 0) break;
+                    Instant last = exportDayEnd.minusMillis(1);
+                    var probe = queryStore instanceof VariableHistoryQueryStore.IngestionPaging store
+                            ? store.byIngestion(entity.getObjectPath(), entity.getName(), fieldName, exportDayStart, last, 1)
+                            : queryStore.query(entity.getObjectPath(), entity.getName(), fieldName, exportDayStart, last, 1);
+                    if (probe.isEmpty()) {
                         skippedEmpty++;
                         continue;
                     }

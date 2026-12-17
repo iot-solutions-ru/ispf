@@ -50,7 +50,11 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
         }
 
         // Both stores include their endpoints. ClickHouse timestamps have millisecond precision.
-        Instant cutoff = hotCutoff();
+        Instant boundary = hotCutoff();
+        // When mirrored, the entire boundary millisecond belongs to ClickHouse.
+        // Without dual writes JDBC remains authoritative from the exact cutoff.
+        Instant cutoff = tierProperties.hotTier().isDualWriteEnabled()
+                ? warmEnd(boundary).plusMillis(1) : boundary;
         if (from != null && !from.isBefore(cutoff)) {
             return hotStore.query(objectPath, variableName, fieldName, from, to, limit);
         }

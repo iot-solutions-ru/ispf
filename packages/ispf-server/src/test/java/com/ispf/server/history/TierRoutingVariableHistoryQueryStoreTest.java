@@ -46,6 +46,8 @@ class TierRoutingVariableHistoryQueryStoreTest {
         Instant ms = Instant.parse("2026-01-01T00:00:00.123Z");
         assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms)).isEqualTo(ms.minusMillis(1));
         assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1))).isEqualTo(ms);
+        assertThat(TierRoutingVariableHistoryQueryStore.warmEnd(ms.plusNanos(1)).plusMillis(1))
+                .isAfter(ms.plusNanos(999_999));
     }
 
     @Test
