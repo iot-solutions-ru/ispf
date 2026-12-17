@@ -336,6 +336,13 @@ export default function DashboardBuilder({
     return options;
   }, [layout.widgets, activeSlots, operatorMode, mode]);
 
+  useEffect(() => {
+    if (mode === "edit" && !operatorMode && selectedWidgetId &&
+        !widgetOptions.some(option => option.value === selectedWidgetId)) {
+      setSelectedWidgetId(null);
+    }
+  }, [mode, operatorMode, selectedWidgetId, widgetOptions]);
+
   const dashboardFocus = useMemo((): AdminClientFocus => {
     return {
       surface: "dashboard",
@@ -846,7 +853,7 @@ export default function DashboardBuilder({
                     className="dashboard-widget-picker"
                     aria-label={t("canvas.pick")}
                     placeholder={t("canvas.pick")}
-                    value={selectedWidget?.id}
+                    value={selectedWidget?.id ?? null}
                     onChange={id => selectWidget(id ?? null)}
                     options={widgetOptions}
                   />
