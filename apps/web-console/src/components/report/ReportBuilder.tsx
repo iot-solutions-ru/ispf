@@ -22,6 +22,7 @@ import type {
   ReportExportFormat,
   SaveReportDefinitionPayload,
 } from "../../api/reports";
+import ReportArchive from "./ReportArchive";
 import ReportResults from "./ReportResults";
 import ReportExportControls from "./ReportExportControls";
 import PlatformSqlEditorShell from "../platform/PlatformSqlEditorShell";
@@ -550,6 +551,8 @@ function ReportWorkspace({
           {saved?.strictTemplate && <Tag color="blue">{t("report:template.strictActive")}</Tag>}
           <ReportExportControls disabled={!canRun || paramsPending || runQuery.isFetching || runQuery.isError}
             busy={exportBusy} onExport={handleExport} />
+          <ReportArchive key={path} path={path} parameters={runParameters}
+            canCreate={canRun && !paramsPending && !runQuery.isFetching && !runQuery.isError} />
         </>
       )}
     </Space>

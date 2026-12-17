@@ -277,6 +277,46 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   }
 }
 
+export interface ArchiveEntry {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+  rowCount: number;
+  truncated: boolean;
+}
+
+export class ArchiveRequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const archiveUrl = "/api/v1/reports/by-path/archive";
+
+async function archiveRequest<T>(path: string, suffix = "", parameters?: Record<string, unknown>): Promise<T> {
+  const response = await fetch(archiveUrl + suffix + "?" + new URLSearchParams({ path }), {
+    method: parameters ? "POST" : "GET",
+    headers: { ...getAuthHeaders(), ...(parameters && { "Content-Type": "application/json" }) },
+    body: parameters ? JSON.stringify({ parameters }) : undefined,
+    cache: "no-store",
+  });
+  if (!response.ok) throw new ArchiveRequestError(response.status, await parseError(response, "Report archive: " + response.status));
+  return response.json();
+}
+
+export const listArchivedReports = (path: string) => archiveRequest<ArchiveEntry[]>(path);
+export const archiveReport = (path: string, parameters: Record<string, unknown>) =>
+  archiveRequest<ArchiveEntry>(path, "", parameters);
+export const readArchivedReport = (path: string, id: string) =>
+  archiveRequest<ReportRunResult>(path, "/" + encodeURIComponent(id));
+
+export function downloadArchivedReport(path: string, id: string, format: ReportExportFormat, fallback: () => void) {
+  const params = new URLSearchParams({ path, format });
+  return downloadExport(archiveUrl + "/" + encodeURIComponent(id) + "/export?" + params, path, format, fallback);
+}
+
 export function downloadReportExportByPath(
   path: string,
   format: ReportExportFormat,
@@ -286,11 +326,17 @@ export function downloadReportExportByPath(
   const params = new URLSearchParams(parameters ?? {});
   params.set("path", path);
   params.set("format", format);
-  return fetch(`/api/v1/reports/by-path/export?${params.toString()}`, {
+  return downloadExport("/api/v1/reports/by-path/export?" + params, path, format, onTemplateFallback);
+}
+
+function downloadExport(url: string, path: string, format: ReportExportFormat, onTemplateFallback?: () => void) {
+  return fetch(url, {
     headers: getAuthHeaders(),
   }).then(async (response) => {
     if (!response.ok) {
-      throw new Error(await parseError(response, `Report export failed: ${response.status}`));
+      const message = await parseError(response, `Report export failed: ${response.status}`);
+      if (url.startsWith(archiveUrl)) throw new ArchiveRequestError(response.status, message);
+      throw new Error(message);
     }
     const blob = await response.blob();
     triggerBlobDownload(

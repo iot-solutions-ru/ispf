@@ -91,6 +91,18 @@ Set `strict=true` on POST or PUT to `/api/v1/reports/by-path/template`. Omitting
 
 Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Export runs the query again without the search filter.
 
+### Personal run archive
+
+In view mode open **Archive**. Apply parameters before selecting **Run and archive**. The server executes the saved definition once with the applied parameters. Values may differ from the earlier on-screen run. Search, draft previews, background jobs and automatic refresh never create archive entries on their own.
+
+Select a run by time from the latest 100 available entries. Search and offline HTML snapshots work on the selected result. CSV, HTML, Excel and PDF exports use all archived rows without querying the source again. Excel and PDF use the current template and validation policy. PDF requires LibreOffice. Keep a copy of the exported file if the layout must remain unchanged.
+
+Entries belong to a username, tenant scope, report path, type, source and variable name. Opening a result checks current read access to the report, its source and each contributing device variable. Changing the source hides previous entries. The database holds result rows and supporting metadata. SQL and input parameters are not stored separately.
+
+After migration V109 configure the same settings on all nodes. Set retention at creation with `ispf.reports.archive.retention-days` (30 days) and the per-entry byte limit with `ispf.reports.archive.max-bytes` (8388608). Oversized results return HTTP 413. Expiry immediately excludes entries from reads. Cleanup runs with a delay of `ispf.reports.archive.cleanup-ms` (3600000 ms).
+
+All endpoints under `/api/v1/reports/by-path/archive` require the `path` query parameter. POST with `{"parameters":{}}` runs the report and returns metadata. GET lists entries, GET `/{id}` returns stored rows and GET `/{id}/export?path=…&format=xlsx` returns a file.
+
 ### Result snapshot
 
 Select **Save snapshot** next to search to download a standalone HTML table. It includes all matches across all pages of the received result. Clear search to include every returned row. The file records when the browser received the result in UTC, the row count and any truncation warning. Open it in a browser to read or print it offline.

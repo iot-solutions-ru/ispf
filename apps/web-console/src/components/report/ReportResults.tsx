@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { ReportRunResult } from "../../api/reports";
 import BffDataTable from "../operator/BffDataTable";
 
-export default function ReportResults({ result, draft = false, receivedAt }: { result: ReportRunResult; draft?: boolean; receivedAt?: number }) {
+export default function ReportResults({ result, draft = false, receivedAt, archived }: { archived?: boolean; result: ReportRunResult; draft?: boolean; receivedAt?: number }) {
   const { t } = useTranslation("report");
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
@@ -51,7 +51,7 @@ export default function ReportResults({ result, draft = false, receivedAt }: { r
         </Button>}
       </div>
       {failed && <div role="alert" className="banner error">{t("ui.snapshotError")}</div>}
-      {needle && !draft && <p className="hint">{t("ui.local")}</p>}
+      {needle && !draft && !archived && <p className="hint">{t("ui.local")}</p>}
       {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
       {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
       <BffDataTable rows={rows.slice((page - 1) * size, page * size)} labels={labels}

@@ -57,6 +57,20 @@ public class ReportExportService {
         Optional<ReportTemplateStore.StoredTemplate> stored = templateStore.find(path);
         // Keep one result even if the renderer fails. A second query could observe different rows.
         Map<String, Object> result = reportService.run(path, parameters);
+        return render(path, target, result, stored);
+    }
+
+    public ExportedFile exportArchived(String path, ReportExportFormat target, Map<String, Object> result) {
+        return switch (target) {
+            case CSV -> file(path, target, ReportTableExport.toCsv(result), false);
+            case HTML -> file(path, target, ReportTableExport.toHtmlTable(result), false);
+            case XLS, XLSX, PDF -> render(path, target, result, templateStore.find(path));
+            case DOCX -> throw docxTemplateUnsupported();
+        };
+    }
+
+    private ExportedFile render(String path, ReportExportFormat target, Map<String, Object> result,
+                                Optional<ReportTemplateStore.StoredTemplate> stored) {
         if (stored.isPresent()) {
             ReportTemplateStore.StoredTemplate template = stored.get();
             String format = template.format().toLowerCase(Locale.ROOT);
