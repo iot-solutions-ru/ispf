@@ -41,6 +41,7 @@ export default function CommandPalette({
   const { t } = useTranslation(["shell", "common", "explorer"]);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const executed = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const objectSearch = useObjectTreeSearch(query, open, { limit: 24 });
 
@@ -50,10 +51,12 @@ export default function CommandPalette({
     }
     setQuery("");
     setActiveIndex(0);
+    executed.current = false;
     const opener = document.activeElement;
     const id = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       window.cancelAnimationFrame(id);
+      if (executed.current) return;
       if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
         opener.focus();
       } else {
@@ -188,6 +191,7 @@ export default function CommandPalette({
       }
       if (event.key === "Enter" && items[activeIndex]) {
         event.preventDefault();
+        executed.current = true;
         items[activeIndex].run();
         onClose();
       }
@@ -243,6 +247,7 @@ export default function CommandPalette({
                   className={`command-palette-item${index === activeIndex ? " active" : ""}`}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => {
+                    executed.current = true;
                     item.run();
                     onClose();
                   }}

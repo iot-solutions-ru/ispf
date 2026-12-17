@@ -1,6 +1,6 @@
 import AdminTable from "../ui/AdminTable";
 import AdminSection from "../ui/AdminSection";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Form, Input, Select, Space, Typography } from "antd";
@@ -45,6 +45,7 @@ function patchActionJson(
 }
 
 export default function PlatformSchedulesPanel() {
+  const formId = useId();
   const { t } = useTranslation(["system", "platform"]);
   const tp = (key: string) => t(key, { ns: "platform" });
   const queryClient = useQueryClient();
@@ -176,17 +177,17 @@ export default function PlatformSchedulesPanel() {
       <div className="platform-schedules-form panel-card">
         <Typography.Title level={4}>{editing ? t("appSchedules.editTitle") : t("appSchedules.createTitle")}</Typography.Title>
         <Form layout="vertical">
-          <Form.Item htmlFor="PlatformSchedulesPanel-1" label={`${t("appSchedules.column.id")} *`}>
-            <Input id="PlatformSchedulesPanel-1" value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
+          <Form.Item htmlFor={`${formId}-1`} label={`${t("appSchedules.column.id")} *`}>
+            <Input id={`${formId}-1`} value={scheduleId} onChange={(e) => setScheduleId(e.target.value)} required />
           </Form.Item>
-          <Form.Item htmlFor="PlatformSchedulesPanel-2" label={`${t("appSchedules.column.app")} *`}>
-            <Input id="PlatformSchedulesPanel-2" value={appId} onChange={(e) => setAppId(e.target.value)} required />
+          <Form.Item htmlFor={`${formId}-2`} label={`${t("appSchedules.column.app")} *`}>
+            <Input id={`${formId}-2`} value={appId} onChange={(e) => setAppId(e.target.value)} required />
           </Form.Item>
-          <Form.Item validateStatus={invalidInterval ? "error" : undefined} help={invalidInterval ? t("appSchedules.invalidInterval") : undefined} htmlFor="PlatformSchedulesPanel-3" label={`${tp("schedule.intervalMs")} *`}>
-            <Input id="PlatformSchedulesPanel-3" type="number" aria-invalid={invalidInterval} min={1} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
+          <Form.Item validateStatus={invalidInterval ? "error" : undefined} help={invalidInterval ? t("appSchedules.invalidInterval") : undefined} htmlFor={`${formId}-3`} label={`${tp("schedule.intervalMs")} *`}>
+            <Input id={`${formId}-3`} type="number" aria-invalid={invalidInterval} min={1} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} />
           </Form.Item>
-          <Form.Item htmlFor="PlatformSchedulesPanel-4" label={tp("schedule.enabled")}>
-            <Select id="PlatformSchedulesPanel-4"
+          <Form.Item htmlFor={`${formId}-4`} label={tp("schedule.enabled")}>
+            <Select id={`${formId}-4`}
               value={enabled ? "true" : "false"}
               onChange={(value) => setEnabled(value === "true")}
               options={[
@@ -195,8 +196,8 @@ export default function PlatformSchedulesPanel() {
               ]}
             />
           </Form.Item>
-          <Form.Item htmlFor="PlatformSchedulesPanel-5" label={t("appSchedules.column.action")}>
-            <Input id="PlatformSchedulesPanel-5" value={actionType} onChange={(e) => setActionType(e.target.value)} />
+          <Form.Item htmlFor={`${formId}-5`} label={t("appSchedules.column.action")}>
+            <Input id={`${formId}-5`} value={actionType} onChange={(e) => setActionType(e.target.value)} />
           </Form.Item>
           {showObjectPathField && (
             <>
@@ -224,8 +225,8 @@ export default function PlatformSchedulesPanel() {
               />
             </>
           )}
-          <Form.Item htmlFor="PlatformSchedulesPanel-6" label={`${t("appSchedules.column.action")} JSON`} className="full">
-            <Input.TextArea id="PlatformSchedulesPanel-6"
+          <Form.Item htmlFor={`${formId}-6`} label={`${t("appSchedules.column.action")} JSON`} className="full">
+            <Input.TextArea id={`${formId}-6`}
               className="mono"
               rows={4}
               value={actionJson}

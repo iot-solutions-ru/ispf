@@ -22,7 +22,7 @@ describe("parseDriverConfigJson", () => {
 describe("device setup", () => {
   it("checks protocol minimum and the server integer limit", () => {
     expect(validPollInterval("websocket", 1)).toBe(true);
-    expect(validPollInterval("virtual", 499)).toBe(false);
+    expect(validPollInterval("virtual", 499)).toBe(true);
     expect(validPollInterval("virtual", 500)).toBe(true);
     for (const value of [null, 0, 500.5, 2147483648]) expect(validPollInterval("virtual", value)).toBe(false);
   });

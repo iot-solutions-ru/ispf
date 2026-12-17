@@ -144,17 +144,11 @@ public class ReportController {
         String resolved = ReportService.resolveReportPath(path);
         objectAccessService.requireRead(resolved, authentication);
         objectAccessService.requireWrite(resolved, authentication);
-        if (request.sql() != null) {
-            String source = request.sql().dataSourcePath();
-            if (source == null || source.isBlank()) {
-                throw new IllegalArgumentException("A data source is required for SQL preview");
-            }
-            objectAccessService.requireRead(source.trim(), authentication);
-        }
         return VariableAclRequestContext.callAsMember(authentication, () -> reportService.preview(
                 resolved, request.sql() == null ? null : sqlDefinition(request.sql()),
                 request.tree() == null ? null : treeDefinition(request.tree()),
-                request.parameters() == null ? Map.of() : request.parameters()));
+                request.parameters() == null ? Map.of() : request.parameters(),
+                source -> objectAccessService.requireRead(source, authentication)));
     }
 
     @PostMapping("/by-path/run")

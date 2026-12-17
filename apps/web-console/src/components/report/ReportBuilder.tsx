@@ -172,7 +172,7 @@ function ParametersEditor({
   parameters: string[];
   values: string[];
   setValues: (values: string[]) => void;
-  onChange: (parameters: string[]) => void;
+  onChange: (parameters: string[], removed?: number) => void;
 }) {
   const { t } = useTranslation("report");
   return (
@@ -209,7 +209,7 @@ function ParametersEditor({
               danger
               aria-label={t("common:action.delete") + " " + (name || index + 1)}
               onClick={() => {
-                onChange(parameters.filter((_, i) => i !== index));
+                onChange(parameters.filter((_, i) => i !== index), index);
                 setValues(values.filter((_, i) => i !== index));
               }}
             >
@@ -245,11 +245,13 @@ function ReportWorkspace({
   const [editKind, setEditKind] = useState<ReportKind>("sql");
   const [parameters, setParameters] = useState<string[]>([]);
   const [columns, setColumns] = useState<ReportColumn[]>([]);
+  const [originalDefaults, setOriginalDefaults] = useState<unknown[]>([]);
   const [defaults, setDefaults] = useState<string[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [applied, setApplied] = useState<Record<string, string> | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [templateError, setTemplateError] = useState<string | null>(null);
+  const exportVersion = useRef(0);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [templateBusy, setTemplateBusy] = useState(false);
@@ -281,6 +283,7 @@ function ReportWorkspace({
   function resetDefinition() {
     setColumns(savedColumns);
     setParameters(savedNames);
+    setOriginalDefaults(savedNames.map(name => saved?.defaultParameters?.[name]));
     setDefaults(savedNames.map(name => savedValues[name]));
     setEditKind(reportKind);
     setSqlDraft(null);
@@ -345,6 +348,7 @@ function ReportWorkspace({
   });
 
   function executeSaved() {
+    exportVersion.current++;
     setExportError(null);
     setActiveTab("data");
     setFallback(false);
@@ -397,7 +401,9 @@ function ReportWorkspace({
         query,
         parameters: paramNames,
         columns: columns.map(normalizeColumn),
-        defaultParameters: buildDefaultParameters(paramNames, Object.fromEntries(paramNames.map((name, i) => [name, defaults[i]])), saved?.defaultParameters),
+        defaultParameters: buildDefaultParameters(paramNames,
+          Object.fromEntries(paramNames.map((name, i) => [name, defaults[i]])),
+          Object.fromEntries(paramNames.map((name, i) => [name, originalDefaults[i]]))),
         maxRows: sqlDraft?.maxRows ?? reportQuery.data.maxRows,
         refreshIntervalMs: sqlDraft?.refreshIntervalMs ?? reportQuery.data.refreshIntervalMs,
       };
@@ -424,11 +430,13 @@ function ReportWorkspace({
     onSuccess: (definition) => {
       if (!definition) return;
       setSaveError(null);
+      exportVersion.current++;
       setExportError(null);
       preview.reset();
       const names = definition.parameters ?? [];
       const values = defaultParameterValues(names, definition.defaultParameters);
       setParameters(names);
+      setOriginalDefaults(names.map(name => definition.defaultParameters?.[name]));
       setColumns((definition.columns ?? []).map(normalizeColumn));
       setDefaults(names.map(name => values[name]));
       setEditKind(isTreeVariablesReport(definition.reportType) ? "tree-variables" : "sql");
@@ -445,14 +453,18 @@ function ReportWorkspace({
   });
 
   async function handleExport(format: ReportExportFormat) {
+    exportVersion.current++;
     setExportError(null);
     setFallback(false);
+    const version = exportVersion.current;
     setExportBusy(true);
     try {
       const exportParams = Object.fromEntries(Object.entries(runParameters).map(([name, value]) => [name, String(value)]));
-      await downloadReportExportByPath(path, format, exportParams, () => setFallback(true));
+      await downloadReportExportByPath(path, format, exportParams, () => {
+        if (version === exportVersion.current) setFallback(true);
+      });
     } catch (error) {
-      setExportError((error as Error).message);
+      if (version === exportVersion.current) setExportError((error as Error).message);
     } finally {
       setExportBusy(false);
     }
@@ -505,6 +517,7 @@ function ReportWorkspace({
             setMode(mode === "edit" ? "view" : "edit");
             setActiveTab("data");
             preview.reset();
+            exportVersion.current++;
             setExportError(null);
             setFallback(false);
           }}
@@ -546,7 +559,7 @@ function ReportWorkspace({
     >
       {isDirty && <div role="status" className="banner warning report-builder-banner">{t("report:ui.unsaved")}</div>}
       {fallback && <div role="alert" className="banner warning">{t("report:ui.fallback")}</div>}
-      {!canRun && saved && mode === "view" && (
+      {applied !== null && !canRun && saved && mode === "view" && (
         <div className="banner warning report-builder-banner">
           {activeKind === "tree-variables"
             ? t("report:hint.treeVariables")
@@ -711,7 +724,12 @@ function ReportWorkspace({
                   onChange={(e) => setSqlDraft((prev) => ({ ...prev, query: e.target.value }))}
                 />
               </label>
-              <ParametersEditor parameters={parameters} onChange={setParameters} values={defaults} setValues={setDefaults} />
+              <ParametersEditor parameters={parameters} onChange={(next, removed) => {
+                preview.reset();
+                setSaveError(null);
+                setParameters(next);
+                if (removed !== undefined) setOriginalDefaults(old => old.filter((_, i) => i !== removed));
+              }} values={defaults} setValues={setDefaults} />
             </>
           ) : (
             <>
@@ -743,7 +761,7 @@ function ReportWorkspace({
             </>
           )}
 
-          <ColumnsEditor columns={columns} onChange={setColumns} />
+          <ColumnsEditor columns={columns} onChange={next => { preview.reset(); setSaveError(null); setColumns(next); }} />
 
           <label>
             {t("report:ui.rows")}
@@ -806,12 +824,18 @@ function ReportWorkspace({
             <label key={name}>{name}
               <input value={paramValues[name] ?? ""} onChange={event => {
                 setParamValues({ ...paramValues, [name]: event.target.value });
+                exportVersion.current++;
                 setExportError(null);
                 setFallback(false);
               }} />
             </label>
           ))}
-          <Button onClick={() => setParamValues(savedValues)}>{t("report:ui.reset")}</Button>
+          <Button onClick={() => {
+            exportVersion.current++;
+            setParamValues(savedValues);
+            setExportError(null);
+            setFallback(false);
+          }}>{t("report:ui.reset")}</Button>
           {paramsPending && <p role="status" className="hint">{t("report:ui.apply")}</p>}
         </form>
       )}

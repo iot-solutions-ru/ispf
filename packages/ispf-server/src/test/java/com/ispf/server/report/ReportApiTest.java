@@ -104,10 +104,10 @@ class ReportApiTest {
                         .param("path", REPORT_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"sql":{"title":"Draft","dataSourcePath":"%s",
+                                {"sql":{"title":"Draft",
                                  "query":"SELECT 1 AS reading FROM SYSTEM_RANGE(1, 125)",
                                  "parameters":[],"columns":[{"field":"reading","label":"Reading"}],"maxRows":200}}
-                                """.formatted(DATA_SOURCE_PATH)))
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Draft"))
                 .andExpect(jsonPath("$.rowCount").value(100))

@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -505,6 +506,14 @@ export default function ObjectTree({
     Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
   );
   const visibleRows = flatRows.slice(startIndex, endIndex);
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const key = pendingFocus.current;
+    if (key === null) return;
+    pendingFocus.current = null;
+    const index = flatRows.findIndex(row => row.rowKey === key);
+    containerRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus();
+  });
   const [focusedKey, setFocusedKey] = useState<string>();
   const tabStop = visibleRows.find(row => row.rowKey === focusedKey)
     ?? visibleRows.find(row => row.node.object.path === selectedPath)
@@ -596,9 +605,9 @@ export default function ObjectTree({
               target.focus({ preventScroll: true });
               target.scrollIntoView({ block: "nearest" });
             } else {
+              pendingFocus.current = flatRows[next].rowKey;
               tree.scrollTop = next * ROW_HEIGHT;
               setScrollTop(tree.scrollTop);
-              requestAnimationFrame(() => tree.querySelector<HTMLElement>(selector)?.focus());
             }
           }}
           className={`object-tree ${draggingPath ? "is-dragging" : ""}`}

@@ -406,12 +406,13 @@ public class ReportService {
     @Transactional(readOnly = true)
     public Map<String, Object> preview(
             String path, SaveReportDefinitionRequest sql, SaveTreeVariablesDefinitionRequest tree,
-            Map<String, Object> parameters
+            Map<String, Object> parameters, java.util.function.Consumer<String> requireSourceRead
     ) {
         if ((sql == null) == (tree == null)) {
             throw new IllegalArgumentException("Specify exactly one SQL or tree report definition");
         }
         ReportView draft = sql != null ? prepareSql(path, sql) : prepareTree(getReport(path), tree);
+        if (sql != null) requireSourceRead.accept(draft.dataSourcePath());
         ReportView limited = new ReportView(draft.path(), draft.title(), draft.dataSourcePath(), draft.legacyAppId(),
                 draft.query(), draft.reportType(), draft.devicePathPattern(), draft.variableName(),
                 draft.parameters(), draft.columns(), draft.defaultParameters(), Math.min(100, draft.maxRows()),

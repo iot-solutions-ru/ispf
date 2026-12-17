@@ -50,5 +50,7 @@ test("apply parameters explicitly, export and preview without saving", async ({ 
   await panel.getByRole("button", { name: "Preview draft" }).click();
   expect((await request).postDataJSON().sql.query).toBe(definition.query);
   await expect(panel.getByText("South")).toBeVisible();
+  await panel.getByRole("button", { name: "+ Parameter" }).click();
+  await expect(panel.getByText("South")).toHaveCount(0);
   expect(saves).toBe(0);
 });
