@@ -65,10 +65,13 @@ public class ReportExportService {
                 try {
                     return fromTemplate(report, template, result, target, format);
                 } catch (IllegalArgumentException ex) {
-                    if (LibreOfficeSupport.isLibreOfficeRequiredError(ex.getMessage())) throw ex;
+                    if (template.strict() || LibreOfficeSupport.isLibreOfficeRequiredError(ex.getMessage())) throw ex;
                     // Preserve the established plain-table fallback and report it to the caller.
                 }
             }
+        }
+        if (stored.isPresent() && stored.get().strict()) {
+            throw new IllegalArgumentException("Strict report requires an XLS or XLSX template");
         }
         byte[] content = switch (target) {
             case XLS -> ReportTableExport.toXlsTable(result);

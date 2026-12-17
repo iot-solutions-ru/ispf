@@ -27,6 +27,17 @@ public class ReportTemplateEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "strict_mode", nullable = false)
+    private int strictMode;
+
+    public boolean isStrict() {
+        return strictMode != 0;
+    }
+
+    public void setStrict(boolean strict) {
+        strictMode = strict ? 1 : 0;
+    }
+
     public String getReportPath() {
         return reportPath;
     }

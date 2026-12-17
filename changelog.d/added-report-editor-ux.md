@@ -3,3 +3,4 @@
 - Preview SQL and tree report drafts without saving, search results and see when a table replaces a template. An export now reuses the same rows if template rendering fails. A missing literal in the rendered bytes no longer triggers a table fallback.
 - Tree reports visit visible devices in path order and stop after the first extra row, including nested table rows.
 - Plain XLSX exports above 1,000 data rows use compressed temporary files. XLS and XLSX dimensions are checked before creating the workbook.
+- Strict templates validate Band1 fields on upload, definition save and export. Excel and PDF errors stop export without table fallback. Migration V108 preserves normal mode for existing templates.

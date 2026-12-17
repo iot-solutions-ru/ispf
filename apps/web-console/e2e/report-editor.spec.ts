@@ -53,4 +53,14 @@ test("apply parameters explicitly, export and preview without saving", async ({ 
   await panel.getByRole("button", { name: "+ Parameter" }).click();
   await expect(panel.getByText("South")).toHaveCount(0);
   expect(saves).toBe(0);
+  await page.route("**/reports/by-path/template?*", route =>
+    route.fulfill({ status: 400, json: { message: "Invalid Band1 template. Unknown report fields: COST" } }));
+  await panel.getByText("Report template", { exact: true }).click();
+  await panel.getByRole("checkbox", { name: /strict validation/ }).check();
+  const upload = page.waitForRequest("**/reports/by-path/template?*");
+  await panel.locator('input[type="file"]').setInputFiles({
+    name: "form.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("test upload"),
+  });
+  expect(new URL((await upload).url()).searchParams.get("strict")).toBe("true");
+  await expect(panel.getByText(/Unknown report fields: COST/)).toBeVisible();
 });

@@ -77,6 +77,16 @@ Spreadsheet report templates are filled by the built-in **ISPF Template Filler**
 
 CSV and HTML always use a table. PDF and conversion between XLS and XLSX require LibreOffice. When a table replaces the template, the server returns `X-ISPF-Template-Fallback: true`. A single export reuses its rows. A separate export executes the query again and may display newer data.
 
+### Strict templates
+
+1. Save the report definition. Use technical column names such as `${Band1.ITEM_CODE}` inside Band1. Matching is case-insensitive.
+2. Select strict validation on the template tab and upload the workbook. The checkbox affects the next upload. The blue indicator shows the policy on the saved template.
+3. Export Excel or PDF. Unknown fields, malformed markers and text placeholders outside Band1 are rejected. Failed uploads leave the previous template intact. To change the schema, add new columns first, replace the template and then remove obsolete columns.
+
+Missing keys stop export with the row number and field names. A present key with a null value and an empty result are both allowed. Strict mode does not enforce completeness at the row limit or change HTML or CSV exports.
+
+Set `strict=true` on POST or PUT to `/api/v1/reports/by-path/template`. Omitting the parameter preserves the existing policy on replacement. Upload with `strict=false` to disable it. Removing the template removes its policy. V108 keeps existing templates in normal mode. Upgrade all nodes before using strict templates because older exporters ignore this flag.
+
 ### Draft preview
 
 Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Result search only filters the screen.

@@ -224,9 +224,10 @@ public class ReportController {
             @RequestParam String path,
             @RequestParam String format,
             @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) Boolean strict,
             Authentication authentication
     ) throws Exception {
-        return saveUploadedTemplate(path, format, file, authentication);
+        return saveUploadedTemplate(path, format, file, strict, authentication);
     }
 
     @PostMapping(value = "/by-path/template", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -234,15 +235,17 @@ public class ReportController {
             @RequestParam String path,
             @RequestParam String format,
             @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) Boolean strict,
             Authentication authentication
     ) throws Exception {
-        return saveUploadedTemplate(path, format, file, authentication);
+        return saveUploadedTemplate(path, format, file, strict, authentication);
     }
 
     private ReportService.ReportView saveUploadedTemplate(
             String path,
             String format,
             MultipartFile file,
+            Boolean strict,
             Authentication authentication
     ) throws Exception {
         String resolved = ReportService.resolveReportPath(path);
@@ -253,7 +256,7 @@ public class ReportController {
         byte[] content = file.getBytes();
         String resolvedFormat = ReportTemplateFormatDetector.resolve(format, file.getOriginalFilename(), content);
         templateRouter.validate(content, resolvedFormat);
-        return reportService.saveTemplate(resolved, resolvedFormat, content);
+        return reportService.saveTemplate(resolved, resolvedFormat, content, strict);
     }
 
     @GetMapping("/by-path/template")
