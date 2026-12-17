@@ -37,10 +37,6 @@ const NPM_LICENSE_OVERRIDES = {
   "@mapbox/jsonlint-lines-primitives": "MIT",
   buffers: "MIT",
   "parse-cache-control": "MIT",
-  /** First-party workspace package (file: link). */
-  "@ispf/sim-viz": "AGPL-3.0",
-  /** three.js — MIT; registered when pulled in via @ispf/sim-viz. */
-  three: "MIT",
 };
 
 const COPYLEFT_PATTERNS = [
@@ -424,6 +420,7 @@ const JAVA_LICENSE_HINTS = {
 };
 
 const SPDX_FROM_NAME = {
+  "The Apache License, Version 2.0": "Apache-2.0",
   "Apache License, Version 2.0": "Apache-2.0",
   "Apache License 2.0": "Apache-2.0",
   "Apache 2.0": "Apache-2.0",
@@ -499,6 +496,25 @@ function guessJavaLicense(group, artifact) {
   return "NOASSERTION";
 }
 
+// Only follow the reviewed project parents. A framework/BOM parent is not license evidence.
+export function reviewedParent(group, artifact, version, text, lookup) {
+  const parent = text.replace(/<!--[\s\S]*?-->/g, "").match(/<parent>([\s\S]*?)<\/parent>/)?.[1];
+  if (!parent) return null;
+  const expected = group === "org.springdoc" &&
+    ["springdoc-openapi-starter-common", "springdoc-openapi-starter-webmvc-api"].includes(artifact)
+    ? "springdoc-openapi"
+    : group === "io.swagger.core.v3" && ["swagger-core", "swagger-models", "swagger-annotations"].includes(artifact)
+      ? "swagger-project" : null;
+  if (!expected || !/^\d+\.\d+\.\d+$/.test(version) ||
+      parent.match(/<groupId>([^<]+)<\/groupId>/)?.[1].trim() !== group ||
+      parent.match(/<artifactId>([^<]+)<\/artifactId>/)?.[1].trim() !== expected ||
+      parent.match(/<version>([^<]+)<\/version>/)?.[1].trim() !== version) return null;
+  const pom = lookup(group, expected, version);
+  if (!pom) return null;
+  const license = parsePomLicenses(pom.replace(/<!--[\s\S]*?-->/g, ""));
+  return license ? { license, source: "parent-pom", parent: [group, expected, version].join(":") } : null;
+}
+
 function resolveJavaLicense(group, artifact, version) {
   const pom = findPomFile(group, artifact, version);
   if (pom) {
@@ -506,6 +522,11 @@ function resolveJavaLicense(group, artifact, version) {
       const text = fs.readFileSync(pom, "utf8");
       const fromPom = parsePomLicenses(text);
       if (fromPom) return { license: fromPom, source: "pom" };
+      const inherited = reviewedParent(group, artifact, version, text, (...coordinates) => {
+        const file = findPomFile(...coordinates);
+        return file && fs.readFileSync(file, "utf8");
+      });
+      if (inherited) return inherited;
     } catch {
       /* fall through */
     }
@@ -526,8 +547,8 @@ function generateJavaBom() {
   let hintResolved = 0;
 
   for (const { group, artifact, version } of deps) {
-    const { license: lic, source } = resolveJavaLicense(group, artifact, version);
-    if (source === "pom") pomResolved += 1;
+    const { license: lic, source, parent } = resolveJavaLicense(group, artifact, version);
+    if (source === "pom" || source === "parent-pom") pomResolved += 1;
     if (source === "hint") hintResolved += 1;
     const cls = licenseClass(lic);
     licenseCounts[lic] = (licenseCounts[lic] ?? 0) + 1;
@@ -540,7 +561,7 @@ function generateJavaBom() {
         version,
         license: lic,
         class: cls,
-        severity: "medium",
+        severity: "high",
         note: "No POM license / hint — verify before customer counsel sign-off",
       });
     } else if (cls === "strong-copyleft" || cls === "commercial-restricted") {
@@ -577,6 +598,7 @@ function generateJavaBom() {
       properties: [
         { name: "ispf:licenseClass", value: cls },
         { name: "ispf:licenseSource", value: source },
+        ...(parent ? [{ name: "ispf:licenseParent", value: parent }] : []),
       ],
     });
   }
@@ -867,21 +889,6 @@ function main() {
   // Durable copy for docs / commercial package prep (not under build/)
   const docsOut = path.join(repoRoot, "docs/en/sbom-legal-review.md");
   const docsOutRu = path.join(repoRoot, "docs/ru/sbom-legal-review.md");
-  fs.writeFileSync(docsOut, renderMarkdown(review), "utf8");
-  fs.writeFileSync(
-    docsOutRu,
-    renderMarkdown(review)
-      .replace(
-        "# ISPF commercial delivery — SBOM legal review",
-        "# Коммерческая поставка ISPF — юридическая проверка SBOM",
-      )
-      .replace(
-        "> **Language:**",
-        "> **Язык:** русская копия отчёта. Канонический EN: [sbom-legal-review.md](../en/sbom-legal-review.md).\n>\n> **Language:**",
-      ),
-    "utf8",
-  );
-
   // Prepend language headers for docs editions
   const enHeader =
     `> **Language:** Canonical English. Russian edition: [ru/sbom-legal-review.md](../ru/sbom-legal-review.md).\n` +
@@ -890,15 +897,28 @@ function main() {
     `> **Язык:** русская версия. Канонический английский: [en/sbom-legal-review.md](../en/sbom-legal-review.md).\n` +
     `> **Статус:** инженерная юридическая проверка (${REVIEW_DATE}). Не заключение юриста.\n\n`;
   fs.writeFileSync(docsOut, enHeader + renderMarkdown(review), "utf8");
-  fs.writeFileSync(
-    docsOutRu,
-    ruHeader +
-      renderMarkdown(review).replace(
-        "# ISPF commercial delivery — SBOM legal review",
-        "# Коммерческая поставка ISPF — юридическая проверка SBOM",
-      ),
-    "utf8",
-  );
+  const counts = review.counts;
+  fs.writeFileSync(docsOutRu, ruHeader + [
+    "# Коммерческая поставка ISPF",
+    "",
+    "Результат автоматической проверки — **" + review.verdict + "**.",
+    review.verdict === "HOLD"
+      ? "До поставки устраните блокирующие замечания."
+      : "Для закрытой поставки подтвердите права на код, оформите Enterprise и проверьте уведомления сторонних компонентов.",
+    "",
+    "| Состав | Количество |",
+    "|---|---:|",
+    "| npm | " + counts.npmComponents + " |",
+    "| Java runtimeClasspath | " + counts.javaRuntimeComponents + " |",
+    "| Драйверы в профиле permissive | " + counts.driverPacksPermissive + " из " + counts.driverPacks + " |",
+    "| Замечания высокого приоритета | " + counts.findingsHigh + " |",
+    "| Замечания среднего приоритета | " + counts.findingsMedium + " |",
+    "| Всего замечаний | " + counts.findingsTotal + " |",
+    "",
+    "Команда `node tools/license-audit/generate-sbom.mjs` создаёт три файла CycloneDX и legal-review.json в build/sbom/.",
+    "Сверьте [полный отчёт](../en/sbom-legal-review.md), [политику](license-compliance.md) и [уведомления](third-party-notices.md).",
+    "",
+  ].join("\n"), "utf8");
 
   console.log(`Legal review: ${review.verdict}`);
   console.log(`Wrote ${path.join(outDir, "LEGAL-REVIEW.md")}`);
@@ -906,4 +926,4 @@ function main() {
   if (review.verdict === "HOLD") process.exitCode = 2;
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

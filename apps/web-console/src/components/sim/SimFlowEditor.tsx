@@ -6,7 +6,7 @@ import {
   nextBlockId,
   toSimModel,
   type SimModelFlowSlice,
-} from "@ispf/sim-viz";
+} from "./modelLayout";
 
 type Props = {
   document: SimModelFlowSlice;

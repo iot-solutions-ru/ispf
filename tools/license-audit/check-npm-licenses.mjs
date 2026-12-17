@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fail CI when npm lockfile has packages with unknown/missing license metadata.
+ * Reject unknown licenses and standalone GPL/AGPL dependencies in the console.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,10 +15,6 @@ const LICENSE_OVERRIDES = {
   "@mapbox/jsonlint-lines-primitives": "MIT",
   buffers: "MIT",
   "parse-cache-control": "MIT",
-  /** First-party workspace package (file: link). */
-  "@ispf/sim-viz": "AGPL-3.0",
-  /** three.js — MIT; registered when pulled in via @ispf/sim-viz. */
-  three: "MIT",
 };
 
 const FORBIDDEN = new Set(["UNLICENSED", "UNKNOWN", "MISSING"]);
@@ -70,7 +66,7 @@ for (const [key, entry] of Object.entries(packages)) {
   if (!key) continue;
   const name = key.replace(/^node_modules\//, "");
   const license = resolveLicense(name, entry);
-  if (FORBIDDEN.has(license) || license === "MISSING") {
+  if (FORBIDDEN.has(license) || /^(A?GPL)-[\d.]+(?:-only|-or-later|\+)?$/i.test(license.trim())) {
     problems.push(`${name}: ${license}`);
   }
 }
