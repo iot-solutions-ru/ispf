@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
+/** Fixture assertions only. A missing literal in rendered output cannot establish template failure. */
 final class ReportExportContentGuard {
 
     private ReportExportContentGuard() {

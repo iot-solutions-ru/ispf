@@ -26,7 +26,7 @@ export interface DashboardEditorContextValue {
   deleteSelectedWidget: () => void;
   setDraggingWidgetId: (widgetId: string | null) => void;
   setDropTargetSlotKey: (slotKey: string | null) => void;
-  reparentToSlot: (widgetId: string, slot: WidgetSlotRef) => void;
+  reparentToSlot: (widgetId: string, slot: WidgetSlotRef, recordHistory?: boolean) => void;
   setActiveTab: (containerId: string, tabId: string) => void;
   setActiveSlide: (containerId: string, slideIndex: number) => void;
   setActiveStep: (containerId: string, stepId: string) => void;

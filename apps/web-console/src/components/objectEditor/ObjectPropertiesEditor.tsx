@@ -114,6 +114,33 @@ function historyEqual(
   return historyStateEqual(a, b);
 }
 
+function carryEdits(current: EditorState, base: EditorState, next: EditorState) {
+  const merged = { ...next, variables: { ...next.variables }, variableHistory: { ...next.variableHistory } };
+  let changed = false;
+  for (const key of ["displayName", "description", "iconId"] as const) {
+    if (current[key] === base[key] || current[key] === next[key]) continue;
+    if (next[key] !== base[key]) return null;
+    Object.assign(merged, { [key]: current[key] });
+    changed = true;
+  }
+  for (const key of Object.keys(next.variables)) {
+    if (!current.variables[key] || !base.variables[key]) continue;
+    const value = current.variables[key];
+    if (!recordsEqual(value, base.variables[key]) && !recordsEqual(value, next.variables[key])) {
+      if (!recordsEqual(next.variables[key], base.variables[key])) return null;
+      merged.variables[key] = value;
+      changed = true;
+    }
+    const history = current.variableHistory[key];
+    if (!historyEqual(history, base.variableHistory[key]) && !historyEqual(history, next.variableHistory[key])) {
+      if (!historyEqual(next.variableHistory[key], base.variableHistory[key])) return null;
+      merged.variableHistory[key] = history;
+      changed = true;
+    }
+  }
+  return changed ? merged : next;
+}
+
 function buildState(data: ObjectEditorDto): EditorState {
   const variables: Record<string, DataRecord> = {};
   const variableHistory: Record<string, VariableHistoryState> = {};
@@ -412,6 +439,33 @@ export default function ObjectPropertiesEditor({
     setState(change);
   };
 
+  const refreshEditor = useCallback((next: EditorState, rev: number, submitted?: EditorState, discard = false) => {
+    const pending = drafts?.get(path);
+    const merged = pending && !discard ? carryEdits(pending.state, submitted ?? pending.baseline, next) : next;
+    if (!merged) {
+      setRemoteRevision(rev);
+      return;
+    }
+    if (drafts) drafts.refresh(path, { state: merged, baseline: next, revision: rev });
+    else {
+      setState(merged);
+      setBaseline(next);
+      setRevision(rev);
+      setRemoteRevision(null);
+      setConflictMessage(null);
+    }
+  }, [path, drafts]);
+
+  useEffect(() => drafts?.onRefresh((target, value) => {
+    if (target !== path) return;
+    setState(value.state);
+    setBaseline(value.baseline);
+    setRevision(value.revision);
+    setRemoteRevision(null);
+    setConflictMessage(null);
+    syncedEditorPathRef.current = path;
+  }), [path, drafts]);
+
   const reloadFromEditor = useCallback(async (discard = false) => {
     const before = editVersion.current;
     const { data, isError } = await editorQuery.refetch();
@@ -420,21 +474,8 @@ export default function ObjectPropertiesEditor({
     if (!resolved) {
       return;
     }
-    // A related dialog can refresh descriptors while the main form has edits.
-    const pending = drafts?.get(path);
-    if (before !== editVersion.current || (pending && !discard)) {
-      setRemoteRevision(resolved.object.revision ?? null);
-      return;
-    }
-    const next = buildState(resolved);
-    if (discard) drafts?.update(path);
-    setState(next);
-    setBaseline(next);
-    setRevision(resolved.object.revision ?? 0);
-    setRemoteRevision(null);
-    setConflictMessage(null);
-    syncedEditorPathRef.current = path;
-  }, [editorQuery, path, drafts]);
+    refreshEditor(buildState(resolved), resolved.object.revision ?? 0, undefined, discard && before === editVersion.current);
+  }, [editorQuery, path, refreshEditor]);
 
   const isDirty = useMemo(() => {
     if (!state || !baseline) return false;
@@ -527,19 +568,16 @@ export default function ObjectPropertiesEditor({
           }, writeOpts);
         }
       }
+      return state;
     },
-    onSuccess: async () => {
-      if (drafts?.get(path)?.state === state) drafts.update(path);
+    onSuccess: async (submitted) => {
+      if (!submitted) return;
       setConflictMessage(null);
       await queryClient.invalidateQueries({ queryKey: ["objects"] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
       await queryClient.invalidateQueries({ queryKey: ["object-audit", path] });
       const fresh = await fetchObjectEditor(path);
-      const next = buildState(fresh);
-      setState(next);
-      setBaseline(next);
-      setRevision(fresh.object.revision ?? 0);
-      setRemoteRevision(null);
+      refreshEditor(buildState(fresh), fresh.object.revision ?? 0, submitted);
     },
     onError: (error: Error) => {
       if (error.message.startsWith("REVISION_CONFLICT:")) {
