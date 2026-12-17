@@ -10,6 +10,9 @@ def configurationNames = [
     "annotationProcessor",
     "testAnnotationProcessor",
     "errorprone",
+    // The JaCoCo agent is not on the test classpath. Each :test task resolves
+    // it on its own, so a cold matrix would download it in parallel.
+    "jacocoAgent",
 ]
 
 gradle.projectsLoaded {
