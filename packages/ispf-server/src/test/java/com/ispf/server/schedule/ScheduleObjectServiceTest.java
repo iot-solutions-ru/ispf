@@ -98,8 +98,24 @@ class ScheduleObjectServiceTest {
                 ObjectType.SCHEDULE,
                 "nightly",
                 "intervalMs=60000, action=invoke_function",
-                "application-schedule-v1"
+                ScheduleObjectService.APPLICATION_SCHEDULE_TEMPLATE
         ));
+        PlatformObject copyWithEnabled = new PlatformObject(
+                "enabled-copy",
+                "root.platform.applications.nmtp.schedules.enabled-copy",
+                ObjectType.SCHEDULE,
+                "enabled-copy",
+                "",
+                ScheduleObjectService.APPLICATION_SCHEDULE_TEMPLATE
+        );
+        copyWithEnabled.addVariable(variable("enabled", "true"));
+        copyWithEnabled.addVariable(variable("scheduleId", "enabled-copy"));
+        copyWithEnabled.addVariable(variable("lastTickAt", ""));
+        tree.register(copyWithEnabled);
+        PlatformObject halfBuilt = new PlatformObject(
+                "half", "root.platform.schedules.half", ObjectType.SCHEDULE, "half", "", null);
+        halfBuilt.addVariable(variable("enabled", "true"));
+        tree.register(halfBuilt);
         tree.register(new PlatformObject(
                 "legacy-copy",
                 "root.tenant.acme.platform.applications.demo.schedules.legacy-copy",

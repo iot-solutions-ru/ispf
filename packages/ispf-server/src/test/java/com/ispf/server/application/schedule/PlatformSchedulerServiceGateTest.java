@@ -379,6 +379,14 @@ class PlatformSchedulerServiceGateTest {
     }
 
     @Test
+    void exceptionTextKeepsTheTypeWhenTheMessageIsMissing() {
+        assertThat(PlatformSchedulerService.exceptionText(new NullPointerException()))
+                .isEqualTo("NullPointerException");
+        assertThat(PlatformSchedulerService.exceptionText(new IllegalArgumentException("Unknown variable: lastTickAt")))
+                .isEqualTo("IllegalArgumentException: Unknown variable: lastTickAt");
+    }
+
+    @Test
     void blankScheduleActionIsNotATick() {
         ObjectMapper mapper = new ObjectMapper();
         assertThat(PlatformSchedulerService.hasNoScheduleAction(mapper, "")).isTrue();

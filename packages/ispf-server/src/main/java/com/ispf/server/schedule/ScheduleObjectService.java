@@ -105,21 +105,8 @@ public class ScheduleObjectService {
         SystemObjectCatalogSupport.ensureFolder(objectManager, SCHEDULES_ROOT, ObjectType.SCHEDULES, null);
     }
 
-    /**
-     * Schedule-v1 fields. Application catalog copies ({@code application-schedule-v1} under
-     * {@code applications.*.schedules}) are {@link ObjectType#SCHEDULE} but have none of these.
-     */
-    private static final Set<String> SCHEDULE_CONTRACT_VARIABLES = Set.of(
-            "scheduleId",
-            "enabled",
-            "intervalMs",
-            "cronExpression",
-            "timeZone",
-            "actionType",
-            "actionJson",
-            "lastTickAt",
-            "lastError"
-    );
+    /** Template of the catalog mirror created by {@code ApplicationObjectTreeService.syncSchedules}. */
+    static final String APPLICATION_SCHEDULE_TEMPLATE = "application-schedule-v1";
 
     /** Hot path from platform scheduler tick — read-only; catalog ensured by {@link #ensureCatalog()} at bootstrap. */
     @Transactional(readOnly = true)
@@ -160,12 +147,14 @@ public class ScheduleObjectService {
         if (node == null || node.type() != ObjectType.SCHEDULE) {
             return false;
         }
-        for (String name : SCHEDULE_CONTRACT_VARIABLES) {
-            if (node.getVariable(name).isPresent()) {
-                return true;
-            }
+        // Catalog copies are SCHEDULE nodes for the object browser. A stray variable must not
+        // make the scheduler tick them: they are not schedule-v1 and have no lastTickAt.
+        if (node.templateId().filter(APPLICATION_SCHEDULE_TEMPLATE::equals).isPresent()) {
+            return false;
         }
-        return false;
+        // schedule-v1 adds scheduleId and lastTickAt together. One field such as enabled is not
+        // enough: recordTick would fail on every poll.
+        return node.getVariable("scheduleId").isPresent() && node.getVariable("lastTickAt").isPresent();
     }
 
     @Transactional

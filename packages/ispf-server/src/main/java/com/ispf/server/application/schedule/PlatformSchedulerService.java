@@ -185,9 +185,10 @@ public class PlatformSchedulerService {
         try {
             tickTreeSchedules();
         } catch (RuntimeException ex) {
-            // One bad tree pass must not skip legacy rows. Message only: a stack trace here
-            // is written on every poll and flooded the server log.
-            log.warn("Platform tree schedule pass failed: {}", ex.getMessage());
+            // One bad tree pass must not skip legacy rows. The stack stays at debug: a warn
+            // with a stack on every poll flooded the server log.
+            log.warn("Platform tree schedule pass failed: {}", exceptionText(ex));
+            log.debug("Platform tree schedule pass failed", ex);
         }
         tickLegacySchedules();
     }
@@ -219,8 +220,9 @@ public class PlatformSchedulerService {
                         log.warn(
                                 "Platform tree schedule {} could not store lastError: {}",
                                 schedule.path(),
-                                recordFailure.getMessage()
+                                exceptionText(recordFailure)
                         );
+                        log.debug("Platform tree schedule {} could not store lastError", schedule.path(), recordFailure);
                     }
                 }
             });
@@ -410,6 +412,15 @@ public class PlatformSchedulerService {
             }
         }
         driverRuntimeService.writePoint(objectPath, pointId, DataRecord.single(schemaBuilder.build(), row));
+    }
+
+    static String exceptionText(Throwable failure) {
+        String type = failure.getClass().getSimpleName();
+        String message = failure.getMessage();
+        if (message == null || message.isBlank()) {
+            return type;
+        }
+        return type + ": " + message;
     }
 
     private static Instant toInstant(Object value) {
