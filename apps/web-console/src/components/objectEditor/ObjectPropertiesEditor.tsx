@@ -623,14 +623,15 @@ export default function ObjectPropertiesEditor({
     ]);
     if (superseded()) return;
     // Keep this response outside the query cache until both request order and revision are checked.
-    const data = resolveInspectorEditor(path, await fetchObjectEditor(path));
-    if (!data || superseded()) return;
+    const fetched = resolveInspectorEditor(path, await fetchObjectEditor(path));
+    if (!fetched || superseded()) return;
+    const cached = resolveInspectorEditor(path, queryClient.getQueryData<ObjectEditorDto>(queryKey));
+    const data = cached && (cached.object.revision ?? 0) > (fetched.object.revision ?? 0) ? cached : fetched;
     const rev = data.object.revision ?? 0;
-    const cached = queryClient.getQueryData<ObjectEditorDto>(queryKey);
-    if (rev < (cached?.object.revision ?? 0) || rev < (drafts?.get(path)?.revision ?? 0)
+    if (rev < (drafts?.get(path)?.revision ?? 0)
         || (mountedPath.current === path && rev < committedRevision.current)) return;
     if (latestReload.current === request) latestReload.current = null;
-    queryClient.setQueryData(queryKey, data);
+    if (data === fetched) queryClient.setQueryData(queryKey, data);
     const next = buildState(data);
     if (drafts?.get(path)) drafts.reconcileDeletion(path, next, rev);
     else if (mountedPath.current === path) refreshEditor(next, rev);
