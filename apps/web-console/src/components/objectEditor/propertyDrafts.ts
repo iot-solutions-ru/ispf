@@ -138,3 +138,12 @@ export class PropertyDrafts {
 }
 
 export const PropertyDraftContext = createContext<PropertyDrafts | null>(null);
+
+// A replica and the local cache can both predate a confirmed deletion.
+export function editorAfterDeletion<T extends { object: { revision?: number | null }; variables: { name: string }[] }>(
+  fetched: T, cached: T | null, name: string,
+): T {
+  const newest = cached && (cached.object.revision ?? 0) > (fetched.object.revision ?? 0) ? cached : fetched;
+  if (!newest.variables.some(variable => variable.name === name)) return newest;
+  return { ...newest, variables: newest.variables.filter(variable => variable.name !== name) };
+}
