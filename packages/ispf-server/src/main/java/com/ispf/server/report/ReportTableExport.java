@@ -10,6 +10,7 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.ss.SpreadsheetVersion;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -229,6 +230,14 @@ final class ReportTableExport {
         }
     }
 
+    private static boolean fitsExcelNumber(Number number) {
+        double value = number.doubleValue();
+        if (!Double.isFinite(value)) return false;
+        BigDecimal decimal = number instanceof BigDecimal bd ? bd : new BigDecimal(number.toString());
+        // Fixed-scale padding does not consume Excel's 15 significant digits.
+        return decimal.stripTrailingZeros().precision() <= 15 && BigDecimal.valueOf(value).compareTo(decimal) == 0;
+    }
+
     static void setValue(Cell cell, Object value) {
         if (value instanceof Boolean flag) {
             cell.setCellValue(flag);
@@ -237,10 +246,7 @@ final class ReportTableExport {
         } else if (value instanceof Float decimal && Float.isFinite(decimal)) {
             // Widen the round-trippable decimal representation, not the binary fraction.
             cell.setCellValue(Double.parseDouble(decimal.toString()));
-        } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
-                && new java.math.BigDecimal(number.toString()).precision() <= 15
-                && java.math.BigDecimal.valueOf(number.doubleValue())
-                        .compareTo(new java.math.BigDecimal(number.toString())) == 0) {
+        } else if (value instanceof Number number && fitsExcelNumber(number)) {
             cell.setCellValue(number.doubleValue());
         } else {
             cell.setCellValue(value == null ? "" : String.valueOf(value));
@@ -269,7 +275,7 @@ final class ReportTableExport {
         row.createCell(0).setCellValue(label.toString());
         var cell = row.createCell(1);
         String text = value.toString();
-        setValue(cell, "—".equals(text) ? text : new java.math.BigDecimal(text));
+        setValue(cell, "—".equals(text) ? text : new BigDecimal(text));
         cell.setCellStyle(style);
     }
 
