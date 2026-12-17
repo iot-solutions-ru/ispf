@@ -157,3 +157,90 @@
   background-color: #b42328;
   color: #fff;
 }
+
+.tree-drafts,
+.tree-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  gap: var(--admin-gap-small);
+  font-size: 13px;
+  background: var(--admin-active);
+  color: var(--admin-ink);
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-drafts select {
+  max-width: 62%;
+  min-height: 32px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding-inline: 8px;
+}
+
+.tree-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.admin-shell .sidebar-head input[type="search"] {
+  min-height: 36px;
+  font-size: 14px;
+  background: var(--surface);
+}
+
+.admin-shell .properties-editor .inspector-title-row h2 {
+  font: var(--admin-heading);
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .properties-editor .form-section {
+  background: var(--surface);
+  padding: var(--admin-gap);
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .properties-editor .form-section-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.admin-shell .properties-editor .dirty-pill {
+  color: var(--admin-ink);
+  background: var(--admin-active);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.admin-shell .properties-editor .toolbar-actions {
+  flex-wrap: wrap;
+  flex: 0 1 auto;
+  gap: var(--admin-gap-small);
+}
+
+@media (max-width: 700px) {
+  .admin-shell .properties-editor .form-section {
+    padding: 10px;
+  }
+
+  .admin-shell .properties-editor .antd-control-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tree-context-menu {
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+
+.tree-context-menu .tree-context-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--bg-hover);
+}
