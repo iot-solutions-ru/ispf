@@ -73,25 +73,26 @@ public class ReportController {
     ) {
         String resolved = ReportService.resolveReportPath(path);
         objectAccessService.requireWrite(resolved, authentication);
-        return reportService.saveDefinition(
-                resolved,
-                new ReportService.SaveReportDefinitionRequest(
-                        request.title(),
-                        request.dataSourcePath(),
-                        request.appId(),
-                        request.query(),
-                        request.parameters(),
-                        request.columns() == null
-                                ? null
-                                : request.columns().stream()
-                                        .map(col -> new ReportService.ReportColumn(col.field(), col.label()))
-                                        .toList(),
-                        request.defaultParameters(),
-                        request.maxRows(),
-                        request.refreshIntervalMs(),
-                        request.layout()
-                )
-        );
+        return reportService.saveDefinition(resolved, sqlDefinition(request));
+    }
+
+    private static ReportService.SaveReportDefinitionRequest sqlDefinition(SaveDefinitionRequest request) {
+        return new ReportService.SaveReportDefinitionRequest(
+                    request.title(),
+                    request.dataSourcePath(),
+                    request.appId(),
+                    request.query(),
+                    request.parameters(),
+                    request.columns() == null
+                            ? null
+                            : request.columns().stream()
+                                    .map(col -> new ReportService.ReportColumn(col.field(), col.label()))
+                                    .toList(),
+                    request.defaultParameters(),
+                    request.maxRows(),
+                    request.refreshIntervalMs(),
+                    request.layout()
+            );
     }
 
     @PutMapping("/by-path/tree-variables-definition")
@@ -102,21 +103,22 @@ public class ReportController {
     ) {
         String resolved = ReportService.resolveReportPath(path);
         objectAccessService.requireWrite(resolved, authentication);
-        return reportService.saveTreeVariablesDefinition(
-                resolved,
-                new ReportService.SaveTreeVariablesDefinitionRequest(
-                        request.title(),
-                        request.devicePathPattern(),
-                        request.variableName(),
-                        request.columns() == null
-                                ? null
-                                : request.columns().stream()
-                                        .map(col -> new ReportService.ReportColumn(col.field(), col.label()))
-                                        .toList(),
-                        request.maxRows(),
-                        request.refreshIntervalMs()
-                )
-        );
+        return reportService.saveTreeVariablesDefinition(resolved, treeDefinition(request));
+    }
+
+    private static ReportService.SaveTreeVariablesDefinitionRequest treeDefinition(TreeVariablesDefinitionRequest request) {
+        return new ReportService.SaveTreeVariablesDefinitionRequest(
+                    request.title(),
+                    request.devicePathPattern(),
+                    request.variableName(),
+                    request.columns() == null
+                            ? null
+                            : request.columns().stream()
+                                    .map(col -> new ReportService.ReportColumn(col.field(), col.label()))
+                                    .toList(),
+                    request.maxRows(),
+                    request.refreshIntervalMs()
+            );
     }
 
     @PutMapping("/by-path/layout")
@@ -128,6 +130,31 @@ public class ReportController {
         String resolved = ReportService.resolveReportPath(path);
         objectAccessService.requireWrite(resolved, authentication);
         return reportService.saveLayout(resolved, request.layout());
+    }
+
+    public record PreviewRequest(
+            @Valid SaveDefinitionRequest sql, @Valid TreeVariablesDefinitionRequest tree,
+            Map<String, Object> parameters
+    ) {}
+
+    @PostMapping("/by-path/preview")
+    public Map<String, Object> preview(
+            @RequestParam String path, @Valid @RequestBody PreviewRequest request, Authentication authentication
+    ) {
+        String resolved = ReportService.resolveReportPath(path);
+        objectAccessService.requireRead(resolved, authentication);
+        objectAccessService.requireWrite(resolved, authentication);
+        if (request.sql() != null) {
+            String source = request.sql().dataSourcePath();
+            if (source == null || source.isBlank()) {
+                throw new IllegalArgumentException("A data source is required for SQL preview");
+            }
+            objectAccessService.requireRead(source.trim(), authentication);
+        }
+        return VariableAclRequestContext.callAsMember(authentication, () -> reportService.preview(
+                resolved, request.sql() == null ? null : sqlDefinition(request.sql()),
+                request.tree() == null ? null : treeDefinition(request.tree()),
+                request.parameters() == null ? Map.of() : request.parameters()));
     }
 
     @PostMapping("/by-path/run")
@@ -184,6 +211,7 @@ public class ReportController {
         );
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + exported.filename() + "\"")
+                .header("X-ISPF-Template-Fallback", Boolean.toString(exported.templateFallback()))
                 .contentType(MediaType.parseMediaType(exported.contentType()))
                 .body(exported.content());
     }

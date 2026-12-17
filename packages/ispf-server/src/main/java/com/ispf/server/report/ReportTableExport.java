@@ -109,7 +109,17 @@ final class ReportTableExport {
                 Map<String, Object> values = rows.get(rowIndex);
                 for (int columnIndex = 0; columnIndex < fields.size(); columnIndex++) {
                     Object value = values.get(fields.get(columnIndex));
-                    row.createCell(columnIndex).setCellValue(value == null ? "" : String.valueOf(value));
+                    var cell = row.createCell(columnIndex);
+                    if (value instanceof Boolean flag) {
+                        cell.setCellValue(flag);
+                    } else if (value instanceof Number number && Double.isFinite(number.doubleValue())
+                            && new java.math.BigDecimal(number.toString()).precision() <= 15
+                            && java.math.BigDecimal.valueOf(number.doubleValue())
+                                    .compareTo(new java.math.BigDecimal(number.toString())) == 0) {
+                        cell.setCellValue(number.doubleValue());
+                    } else {
+                        cell.setCellValue(value == null ? "" : String.valueOf(value));
+                    }
                 }
             }
             for (int columnIndex = 0; columnIndex < columns.size(); columnIndex++) {

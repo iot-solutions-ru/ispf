@@ -313,6 +313,21 @@ public class ReportService {
 
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
+        ReportView draft = prepareSql(path, request);
+        ReportView current = getReport(draft.path());
+        if (REPORT_TYPE_TREE_VARIABLES.equals(current.reportType())) {
+            structureService.ensureSqlReportStructure(draft.path());
+        }
+        saveDefinitionInternal(draft.path(), new ReportDefinition(
+                draft.title(), draft.dataSourcePath(), draft.query(), draft.parameters(), draft.columns(),
+                draft.defaultParameters(), draft.maxRows(), draft.refreshIntervalMs(), draft.layout()));
+        if (REPORT_TYPE_TREE_VARIABLES.equals(current.reportType())) {
+            setString(draft.path(), "reportType", "");
+        }
+        return getReport(draft.path());
+    }
+
+    private ReportView prepareSql(String path, SaveReportDefinitionRequest request) {
         String title = requireReportTitle(request.title());
         requireColumnFields(request.columns());
         List<String> parameterNames = requireParameterNames(request.parameters());
@@ -329,19 +344,16 @@ public class ReportService {
         String dataSourcePath = requireExistingDataSourceForSave(resolveDataSourcePathForSave(request, current));
         int maxRows = request.maxRows() != null ? request.maxRows() : current.maxRows();
         requirePositiveMaxRows(maxRows);
-        ReportDefinition definition = new ReportDefinition(
-                title != null ? title : current.title(),
-                dataSourcePath,
-                normalizedQuery,
+        return new ReportView(canonical, title != null ? title : current.title(),
+                dataSourcePath, "", normalizedQuery, "", "", "",
                 parameterNames != null ? parameterNames : current.parameters(),
                 request.columns() != null ? request.columns() : current.columns(),
                 request.defaultParameters() != null ? request.defaultParameters() : current.defaultParameters(),
                 maxRows,
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
-                request.layout() != null ? request.layout() : current.layout()
+                current.templateFormat(), request.layout() != null ? request.layout() : current.layout(),
+                current.hasTemplate()
         );
-        saveDefinitionInternal(canonical, definition);
-        return getReport(canonical);
     }
 
     @Transactional
@@ -349,7 +361,7 @@ public class ReportService {
             String path,
             SaveTreeVariablesDefinitionRequest request
     ) {
-        String title = requireReportTitle(request.title());
+        requireReportTitle(request.title());
         requireColumnFields(request.columns());
         requirePositiveRefreshInterval(request.refreshIntervalMs());
         String resolved = resolvePath(path);
@@ -359,7 +371,16 @@ public class ReportService {
         }
         String canonical = node.path() != null ? node.path() : resolved;
         ensureTreeVariablesReportStructure(canonical);
-        ReportView current = getReport(canonical);
+        ReportView draft = prepareTree(getReport(canonical), request);
+        saveTreeVariablesDefinitionInternal(canonical, draft.title(), draft.devicePathPattern(), draft.variableName(),
+                draft.columns(), draft.maxRows(), draft.refreshIntervalMs(), draft.layout());
+        return getReport(canonical);
+    }
+
+    private ReportView prepareTree(ReportView current, SaveTreeVariablesDefinitionRequest request) {
+        String title = requireReportTitle(request.title());
+        requireColumnFields(request.columns());
+        requirePositiveRefreshInterval(request.refreshIntervalMs());
         String devicePathPattern = request.devicePathPattern() != null
                 ? request.devicePathPattern().trim()
                 : "";
@@ -375,17 +396,27 @@ public class ReportService {
                 : current.columns();
         int maxRows = request.maxRows() != null ? request.maxRows() : current.maxRows();
         requirePositiveMaxRows(maxRows);
-        saveTreeVariablesDefinitionInternal(
-                canonical,
-                title != null ? title : current.title(),
-                devicePathPattern,
-                variableName,
-                columns,
-                maxRows,
+        return new ReportView(current.path(), title != null ? title : current.title(), "", "", "",
+                REPORT_TYPE_TREE_VARIABLES, devicePathPattern, variableName, List.of(), columns, Map.of(), maxRows,
                 request.refreshIntervalMs() != null ? request.refreshIntervalMs() : current.refreshIntervalMs(),
-                current.layout()
-        );
-        return getReport(canonical);
+                current.templateFormat(), current.layout(), current.hasTemplate());
+    }
+
+    /** Preview uses the normal query/binding path and never installs a blueprint or writes the draft. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> preview(
+            String path, SaveReportDefinitionRequest sql, SaveTreeVariablesDefinitionRequest tree,
+            Map<String, Object> parameters
+    ) {
+        if ((sql == null) == (tree == null)) {
+            throw new IllegalArgumentException("Specify exactly one SQL or tree report definition");
+        }
+        ReportView draft = sql != null ? prepareSql(path, sql) : prepareTree(getReport(path), tree);
+        ReportView limited = new ReportView(draft.path(), draft.title(), draft.dataSourcePath(), draft.legacyAppId(),
+                draft.query(), draft.reportType(), draft.devicePathPattern(), draft.variableName(),
+                draft.parameters(), draft.columns(), draft.defaultParameters(), Math.min(100, draft.maxRows()),
+                draft.refreshIntervalMs(), draft.templateFormat(), draft.layout(), draft.hasTemplate());
+        return runDefinition(limited, parameters);
     }
 
     @Transactional

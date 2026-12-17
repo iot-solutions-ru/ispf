@@ -1,0 +1,43 @@
+import { useMemo, useState } from "react";
+import { Input, Pagination } from "antd";
+import { useTranslation } from "react-i18next";
+import type { ReportRunResult } from "../../api/reports";
+import BffDataTable from "../operator/BffDataTable";
+
+export default function ReportResults({ result, draft = false }: { result: ReportRunResult; draft?: boolean }) {
+  const { t } = useTranslation("report");
+  const [search, setSearch] = useState("");
+  const [current, setCurrent] = useState(1);
+  const [size, setSize] = useState(50);
+  const columns = result.columns ?? [];
+  const labels = Object.fromEntries(columns.map(col => [col.field, col.label || col.field]));
+  const fields = columns.length ? columns.map(col => col.field) : Object.keys(result.rows[0] ?? {});
+  const missing = fields.filter(field => result.rows.length && !Object.hasOwn(result.rows[0], field));
+  const needle = search.trim().toLowerCase();
+  const rows = useMemo(() => {
+    const data = result.columns?.length
+      ? result.rows.map(row => Object.fromEntries(result.columns.map(col => [col.field, row[col.field]])))
+      : result.rows;
+    return needle ? data.filter(row => Object.values(row).some(value =>
+      String(value ?? "").toLowerCase().includes(needle))) : data;
+  }, [needle, result]);
+  const page = Math.min(current, Math.max(1, Math.ceil(rows.length / size)));
+  return (
+    <section className="report-results-block">
+      <div className="report-results-heading">
+        <strong>{draft ? t("ui.preview") : result.title}</strong>
+        <span role="status">{t("ui.count", { shown: rows.length, total: result.rows.length })}</span>
+        <Input allowClear value={search} placeholder={t("ui.search")} aria-label={t("ui.search")}
+          onChange={event => { setSearch(event.target.value); setCurrent(1); }} />
+      </div>
+      {needle && !draft && <p className="hint">{t("ui.local")}</p>}
+      {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
+      {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
+      <BffDataTable rows={rows.slice((page - 1) * size, page * size)} labels={labels}
+        columnOrder={fields} emptyMessage={t("emptyRows")} />
+      {rows.length > 25 && <Pagination size="small" current={page} total={rows.length}
+        pageSize={size} showSizeChanger pageSizeOptions={[25, 50, 100]}
+        onChange={(next, limit) => { setCurrent(next); setSize(limit); }} />}
+    </section>
+  );
+}

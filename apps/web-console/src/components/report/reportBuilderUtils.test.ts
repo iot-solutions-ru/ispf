@@ -34,6 +34,11 @@ describe("reportBuilderUtils", () => {
     expect(validateColumns([{ field: "", label: "X" }])).toBe("error.columnFieldRequired");
   });
 
+  it("preserves identifiers, unsafe integers and unchanged string defaults", () => {
+    const values = { id: "001", large: "9007199254740993", flag: "true", code: "42" };
+    expect(buildDefaultParameters(Object.keys(values), values, { flag: "true", code: "42" })).toEqual(values);
+  });
+
   it("builds default parameters with coercion", () => {
     expect(
       buildDefaultParameters(["n", "flag", "name"], { n: "42", flag: "true", name: "demo" })

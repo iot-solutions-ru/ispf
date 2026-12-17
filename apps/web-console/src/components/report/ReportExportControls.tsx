@@ -50,12 +50,12 @@ export default function ReportExportControls({
         value={format}
         disabled={disabled || busy}
         aria-label={t("export.formatLabel")}
-        title={selected.title}
+        title={selected.title ?? t(`ui.${selected.value}`)}
         onChange={(value) => setFormat(value)}
         options={options.map((option) => ({
           value: option.value,
           label: option.label,
-          title: option.title,
+          title: option.title ?? t(`ui.${option.value}`),
         }))}
         popupMatchSelectWidth={false}
       />
@@ -63,7 +63,7 @@ export default function ReportExportControls({
         size={controlSize}
         disabled={disabled || busy}
         loading={busy}
-        title={selected.title}
+        title={selected.title ?? t(`ui.${selected.value}`)}
         onClick={() => void onExport(format)}
       >
         {busy ? t("export.exporting") : t("export.export")}

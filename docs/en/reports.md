@@ -2,7 +2,7 @@
 
 # Reports (`REPORT`)
 
-> **Status:** Stable — read-only SQL reports, cross-device tree-variable reports, and XLSX/PDF/HTML/CSV template exports. Status tags: [doc-status.md](doc-status.md).
+> **Status:** Stable — read-only SQL reports, cross-device tree-variable reports, and XLS/XLSX templates and PDF/HTML/CSV exports. Status tags: [doc-status.md](doc-status.md).
 
 Reports in ISPF are stored as object tree nodes of type **`REPORT`** under `root.platform.reports.*` (model `report-v1`). SQL reports execute read-only queries (`SELECT` / `WITH`) against a linked **`DATA_SOURCE`** (`root.platform.data-sources.*`) — such as your application's isolated SQL schema or an external relational database.
 
@@ -29,7 +29,7 @@ Reports in ISPF are stored as object tree nodes of type **`REPORT`** under `root
 | `defaultParameters` | JSON object of default parameter values |
 | `maxRows` | Maximum rows returned (default `1000`) |
 | `refreshIntervalMs` | Auto-refresh interval in the UI in ms (default `30000`) |
-| `templateFormat` | Optional attached template format: `xlsx`, `docx`, `html` (empty = tabular output without a template) |
+| `templateFormat` | Optional attached template format: `xls`, `xlsx` (empty = tabular output without a template) |
 
 Binary print templates are stored in the `report_templates` table. Double-clicking a `REPORT` node in the Admin Console opens the visual **Report Builder** with live SQL preview, column configuration, and template upload.
 
@@ -49,8 +49,9 @@ Collects a summary table of a variable across multiple devices in the object tre
 GET    /api/v1/reports/by-path?path=root.platform.reports.ready-items
 PUT    /api/v1/reports/by-path/definition?path=...
 PUT    /api/v1/reports/by-path/tree-variables-definition?path=...
+POST   /api/v1/reports/by-path/preview?path=...
 POST   /api/v1/reports/by-path/run?path=root.platform.reports.ready-items
-GET    /api/v1/reports/by-path/export?path=...&format=csv|pdf|xlsx|html
+GET    /api/v1/reports/by-path/export?path=...&format=csv|pdf|xls|xlsx|html
 POST   /api/v1/reports/by-path/template?path=...&format=xlsx   (multipart file)
 GET    /api/v1/reports/by-path/template?path=...
 DELETE /api/v1/reports/by-path/template?path=...
@@ -72,9 +73,13 @@ Content-Type: application/json
 Spreadsheet report templates are filled by the built-in **ISPF Template Filler** (Apache POI):
 1. Create an `.xlsx` template with a named range **`Band1`** containing placeholders `${Band1.COLUMN_NAME}` (SQL column names in uppercase, e.g. `${Band1.ITEM_CODE}`).
 2. Upload the template on the **Report template** tab in the Report Builder (`POST .../template?format=xlsx`).
-3. Export the filled report via `GET .../export?format=xlsx|pdf|html`.
+3. Export the filled report via `GET .../export?format=xls|xlsx|pdf`.
 
-Even without an uploaded template, every report supports instant export to `CSV`, tabular `XLSX`, `HTML`, and `PDF`.
+CSV and HTML always use a table. PDF and conversion between XLS and XLSX require LibreOffice. When a table replaces the template, the server returns `X-ISPF-Template-Fallback: true`. A single export reuses its rows. A separate export executes the query again and may display newer data.
+
+### Draft preview
+
+Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Result search only filters the screen.
 
 ---
 

@@ -1,0 +1,54 @@
+import { test, expect } from "@playwright/test";
+import { expandTreeTo, mockAuthenticatedApi, seedAuthSession, selectTreeObjectByLabel } from "./fixtures/apiMocks";
+
+test("apply parameters explicitly, export and preview without saving", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await seedAuthSession(page);
+  const definition = {
+    path: "root.platform.reports.shift", title: "Shift report", reportType: "",
+    dataSourcePath: "root.platform.data-sources.demo", query: "SELECT name FROM stations WHERE status = ?",
+    columns: [{ field: "name", label: "Station" }], parameters: ["status"], defaultParameters: { status: "ok" },
+    maxRows: 1000, refreshIntervalMs: 60000, hasTemplate: false,
+  };
+  const result = { ...definition, rows: [{ name: "North" }, { name: "South" }], rowCount: 2, truncated: false };
+  const runs: string[] = [];
+  let exported = "";
+  let saves = 0;
+  await page.route("**/api/v1/info", route => route.fulfill({ json: { jobConsumerActive: false } }));
+  await page.route("**/reports/by-path?*", route => route.fulfill({ json: definition }));
+  await page.route("**/reports/by-path/definition?*", route => {
+    saves++;
+    return route.fulfill({ json: definition });
+  });
+  await page.route("**/reports/by-path/run?*", route => {
+    runs.push(route.request().postDataJSON().parameters.status);
+    return route.fulfill({ json: result });
+  });
+  await page.route("**/reports/by-path/export?*", route => {
+    exported = new URL(route.request().url()).searchParams.get("status") ?? "";
+    return route.fulfill({ body: "Station\nNorth\nSouth" });
+  });
+  await page.route("**/reports/by-path/preview?*", route => route.fulfill({ json: result }));
+  await page.goto("/?mode=admin&lang=en");
+  await expandTreeTo(page, "Reports");
+  await selectTreeObjectByLabel(page, "Shift report");
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  const panel = page.locator(".report-workspace");
+  await expect(panel.getByText("Station", { exact: true })).toBeVisible();
+  await panel.getByPlaceholder("Search results").fill("north");
+  await expect(panel.getByText("South")).toHaveCount(0);
+  await panel.locator(".report-params input").fill("offline");
+  expect(runs).toEqual(["ok"]);
+  const download = panel.locator(".report-export-controls button");
+  await expect(download).toBeDisabled();
+  await panel.getByRole("button", { name: "Run", exact: true }).click();
+  await download.click();
+  expect(runs).toEqual(["ok", "offline"]);
+  await expect.poll(() => exported).toBe("offline");
+  await panel.getByRole("button", { name: "Edit", exact: true }).click();
+  const request = page.waitForRequest("**/reports/by-path/preview?*");
+  await panel.getByRole("button", { name: "Preview draft" }).click();
+  expect((await request).postDataJSON().sql.query).toBe(definition.query);
+  await expect(panel.getByText("South")).toBeVisible();
+  expect(saves).toBe(0);
+});

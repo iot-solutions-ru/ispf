@@ -128,6 +128,18 @@ export function saveReportDefinition(
   });
 }
 
+export type ReportDraft = { sql: SaveReportDefinitionPayload } | { tree: SaveTreeVariablesReportPayload };
+
+export async function previewReport(path: string, draft: ReportDraft, parameters: Record<string, unknown>): Promise<ReportRunResult> {
+  const response = await fetch(`/api/v1/reports/by-path/preview?${new URLSearchParams({ path })}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ ...draft, parameters }),
+  });
+  if (!response.ok) throw new Error(await parseError(response, `Preview failed: ${response.status}`));
+  return response.json();
+}
+
 export function runReportByPath(
   path: string,
   parameters?: Record<string, unknown>
@@ -264,7 +276,8 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 export function downloadReportExportByPath(
   path: string,
   format: ReportExportFormat,
-  parameters?: Record<string, string>
+  parameters?: Record<string, string>,
+  onTemplateFallback?: () => void
 ): Promise<void> {
   const params = new URLSearchParams(parameters ?? {});
   params.set("path", path);
@@ -275,6 +288,7 @@ export function downloadReportExportByPath(
     if (!response.ok) {
       throw new Error(await parseError(response, `Report export failed: ${response.status}`));
     }
+    if (response.headers.get("X-ISPF-Template-Fallback") === "true") onTemplateFallback?.();
     const blob = await response.blob();
     triggerBlobDownload(
       blob,
