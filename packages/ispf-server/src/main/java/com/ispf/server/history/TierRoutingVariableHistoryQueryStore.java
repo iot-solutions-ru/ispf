@@ -102,7 +102,10 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
             return hotStore.aggregateBuckets(objectPath, variableName, fieldName, from, to, bucket, maxBuckets);
         }
 
-        Instant hotCutoff = hotCutoff();
+        Instant boundary = hotCutoff();
+        Instant warmEnd = boundary.minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
+        // A mirrored sample cannot contribute to both stores' aggregates.
+        Instant hotCutoff = tierProperties.hotTier().isDualWriteEnabled() ? warmEnd.plusMillis(1) : boundary;
         if (!from.isBefore(hotCutoff)) {
             return hotStore.aggregateBuckets(objectPath, variableName, fieldName, from, to, bucket, maxBuckets);
         }
@@ -112,7 +115,7 @@ class TierRoutingVariableHistoryQueryStore implements VariableHistoryQueryStore 
 
         var buckets = new TreeMap<Instant, VariableHistoryService.VariableHistoryBucket>();
         for (var part : warmStore.aggregateBuckets(objectPath, variableName, fieldName,
-                from, hotCutoff.minusNanos(1).truncatedTo(ChronoUnit.MILLIS), bucket, maxBuckets)) {
+                from, warmEnd, bucket, maxBuckets)) {
             buckets.put(part.ts(), part);
         }
         for (var part : hotStore.aggregateBuckets(objectPath, variableName, fieldName,

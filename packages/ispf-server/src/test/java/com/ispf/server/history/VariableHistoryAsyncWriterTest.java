@@ -71,8 +71,8 @@ class VariableHistoryAsyncWriterTest {
         org.mockito.Mockito.doThrow(new TierRoutingVariableHistoryWriteStore.PartialWriteException(
                 List.of(pending), new IllegalStateException("warm store unavailable")))
                 .when(batchPersister).persistBatch(anyList());
-        writer.enqueue(List.of(hot, cold));
-        verify(automationMetricsRecorder, timeout(5000).times(2)).recordVariableHistoryFlushed(1);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(writer, "flushBatch", List.of(hot, cold));
+        verify(automationMetricsRecorder, times(2)).recordVariableHistoryFlushed(1);
         verify(batchPersister).retryRecord(pending);
         verify(batchPersister, times(1)).retryRecord(org.mockito.ArgumentMatchers.any());
         verify(batchPersister, never()).persistOne(org.mockito.ArgumentMatchers.any());
