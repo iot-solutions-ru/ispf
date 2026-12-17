@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driverConnectionState, parseDriverConfigJson, validPollInterval } from "./driverDefaults";
+import { driverConnectionState, sameDriverConfig, parseDriverConfigJson, validPollInterval } from "./driverDefaults";
 
 describe("parseDriverConfigJson", () => {
   it("keeps string values and stringifies nested JSON", () => {
@@ -20,7 +20,12 @@ describe("parseDriverConfigJson", () => {
 });
 
 describe("device setup", () => {
-  it("checks protocol minimum and the server integer limit", () => {
+  it("compares normalized persisted bindings", () => {
+    expect(sameDriverConfig('{"port":502,"tls":true}', '{"tls":"true","port":"502"}')).toBe(true);
+    expect(sameDriverConfig("[", "{}")).toBe(false);
+  });
+
+  it("checks positive intervals and the server integer limit", () => {
     expect(validPollInterval("websocket", 1)).toBe(true);
     expect(validPollInterval("virtual", 499)).toBe(true);
     expect(validPollInterval("virtual", 500)).toBe(true);

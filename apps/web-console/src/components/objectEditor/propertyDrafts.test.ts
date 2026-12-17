@@ -23,3 +23,18 @@ describe("property drafts", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
+
+it("refreshes a reopened editor when an earlier save completes", () => {
+  const drafts = new PropertyDrafts();
+  const state = { displayName: "Saved", description: "", iconId: null, variables: {}, variableHistory: {} };
+  drafts.update("root.a", { state, baseline: { ...state, displayName: "Old" }, revision: 1 });
+  const listener = vi.fn();
+  const stop = drafts.onRefresh(listener);
+  const saved = { state, baseline: state, revision: 2 };
+  drafts.refresh("root.a", saved);
+  expect(listener).toHaveBeenCalledWith("root.a", saved);
+  expect(drafts.snapshot()).toEqual([]);
+  stop();
+  drafts.refresh("root.a", saved);
+  expect(listener).toHaveBeenCalledTimes(1);
+});

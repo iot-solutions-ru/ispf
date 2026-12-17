@@ -22,6 +22,18 @@ export class PropertyDrafts {
   private paths: string[] = [];
   private listeners = new Set<() => void>();
 
+  private refreshListeners = new Set<(path: string, value: Draft) => void>();
+
+  onRefresh(listener: (path: string, value: Draft) => void) {
+    this.refreshListeners.add(listener);
+    return () => { this.refreshListeners.delete(listener); };
+  }
+
+  refresh(path: string, value: Draft) {
+    this.update(path, value.state === value.baseline ? undefined : value);
+    this.refreshListeners.forEach(listener => listener(path, value));
+  }
+
   snapshot = () => this.paths;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

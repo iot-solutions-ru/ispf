@@ -1,7 +1,7 @@
-import DriverConfigurationFields from "../DriverConfigurationFields";
-import DeviceSetupResult from "./DeviceSetupResult";
 import { useId, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import DriverConfigurationFields from "../DriverConfigurationFields";
+import DeviceSetupResult from "./DeviceSetupResult";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Form, Steps, Input, InputNumber, Modal, Select, Space, Typography } from "antd";
 import { createObject, createEventFilter, fetchVariables, upsertFunction } from "../../api";
@@ -839,7 +839,7 @@ export default function CreateObjectDialog({
                     min={1000}
                     step={1000}
                     value={scheduleIntervalMs}
-                    onChange={(value) => setScheduleIntervalMs(Number(value) || 60_000)}
+                    onChange={(value) => { setEdited(true); setScheduleIntervalMs(Number(value) || 60_000); }}
                     required
                     style={{ width: "100%" }}
                   />

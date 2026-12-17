@@ -1,6 +1,6 @@
-import DriverConfigurationFields from "./DriverConfigurationFields";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import DriverConfigurationFields from "./DriverConfigurationFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Form, Input, Select, Space, Tag } from "antd";
 import { fetchVariables, setVariable } from "../api";
@@ -13,7 +13,7 @@ import {
   pollDriver,
   browseDriverNodes,
 } from "../api/drivers";
-import { driverConnectionState, formatDriverConfigJson, parseDriverConfigJson, validPollInterval } from "../utils/driverDefaults";
+import { driverConnectionState, sameDriverConfig, formatDriverConfigJson, parseDriverConfigJson, validPollInterval } from "../utils/driverDefaults";
 import DriverHonestyBadges from "./DriverHonestyBadges";
 import { formatDriverOptionLabel } from "./driverOptionLabel";
 import DriverWriteForm from "./DriverWriteForm";
@@ -297,7 +297,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   });
 
   const unsavedBinding = driverId !== serverDriverId || pollIntervalMs !== serverPollIntervalMs
-    || prettyJson(configJson, null) !== prettyJson(serverConfigJson, {})
+    || !sameDriverConfig(configJson, serverConfigJson || "{}")
     || prettyJson(mappingsJson, null) !== prettyJson(serverMappingsJson, {});
   const pollMutation = useMutation({
     mutationFn: (pointId: string) => pollDriver(devicePath, pointId || undefined),
