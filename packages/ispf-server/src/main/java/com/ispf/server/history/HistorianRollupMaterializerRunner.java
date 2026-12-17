@@ -42,6 +42,6 @@ public class HistorianRollupMaterializerRunner {
         if (!clusterProperties.isSchedulerActive()) {
             return;
         }
-        leaderLockService.runIfLeader(LOCK_NAME, LOCK_TTL, materializerService::materializeTick);
+        leaderLockService.runExclusiveIfLeader(LOCK_NAME, LOCK_TTL, materializerService::materializeTick);
     }
 }

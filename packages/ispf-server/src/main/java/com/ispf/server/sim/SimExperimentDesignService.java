@@ -286,7 +286,7 @@ public class SimExperimentDesignService {
      * No-ops when status is already COMPLETED or FAILED so a late cancel cannot overwrite a terminal result.
      */
     void markExperimentCancelled(UUID experimentId, UUID jobId) {
-        int updated = jdbcTemplate.update(
+        int updated = jobService.writeOwned(jobId, () -> jdbcTemplate.update(
                 """
                         UPDATE sim_experiments SET status = ?, updated_at = ?
                         WHERE experiment_id = ? AND status IN (?, ?)
@@ -296,8 +296,8 @@ public class SimExperimentDesignService {
                 experimentId,
                 "QUEUED",
                 "RUNNING"
-        );
-        if (jobId != null && updated > 0) {
+        ));
+        if (updated > 0) {
             jobService.updateProgress(jobId, 0, "cancelled");
         }
     }
@@ -316,6 +316,15 @@ public class SimExperimentDesignService {
         try {
             Map<String, Object> row = getExperiment(experimentId);
             Map<String, Object> plan = readJsonMap(String.valueOf(row.get("plan_json")));
+            // The previous worker may have committed the design before it lost the job lease.
+            String previous = String.valueOf(row.get("status"));
+            if ("COMPLETED".equals(previous) || "TRUNCATED".equals(previous)) {
+                Map<String, Object> saved = toObjectMap(plan.get("results"));
+                saved.put("status", previous);
+                return saved;
+            }
+            if ("CANCELLED".equals(previous)) return Map.of("status", previous);
+            if ("FAILED".equals(previous)) throw new IllegalStateException("Experiment already failed");
             ExperimentSpec spec = specFromPlan(plan);
 
             // Legacy queued designs predate snapshots.
@@ -326,12 +335,12 @@ public class SimExperimentDesignService {
             CompiledSimModel compiled = modelService.compileDocument(inputs.expandedDocument());
             ExperimentRunner runner = new ExperimentRunner(compiled, inputs.params(), inputs.initState());
 
-            jdbcTemplate.update(
+            jobService.writeOwned(jobId, () -> jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, updated_at = ? WHERE experiment_id = ?",
                     "RUNNING",
                     Timestamp.from(Instant.now()),
                     experimentId
-            );
+            ));
 
             Map<String, Object> resultsPayload = new LinkedHashMap<>();
             resultsPayload.put("design", design);
@@ -376,32 +385,35 @@ public class SimExperimentDesignService {
             }
             plan.put("results", resultsPayload);
             plan.put("status", terminalStatus);
-            jdbcTemplate.update(
+            String persistedStatus = terminalStatus;
+            jobService.writeOwned(jobId, () -> jdbcTemplate.update(
                     "UPDATE sim_experiments SET status = ?, plan_json = ?, updated_at = ? WHERE experiment_id = ?",
-                    terminalStatus,
+                    persistedStatus,
                     writeJson(plan),
                     Timestamp.from(Instant.now()),
                     experimentId
-            );
-            if (jobId != null && jobService != null) {
-                jobService.updateProgress(jobId, 100, terminalStatus.toLowerCase(Locale.ROOT));
-            }
+            ));
+            jobService.updateProgress(jobId, 100, terminalStatus.toLowerCase(Locale.ROOT));
             resultsPayload.put("status", terminalStatus);
             return resultsPayload;
         } catch (Exception ex) {
             // Never overwrite an already-terminal COMPLETED/TRUNCATED row (e.g. late updateProgress failure).
             String status = effectiveCancel.get() ? "CANCELLED" : "FAILED";
-            jdbcTemplate.update(
-                    """
-                            UPDATE sim_experiments SET status = ?, updated_at = ?
-                            WHERE experiment_id = ? AND status IN (?, ?)
-                            """,
-                    status,
-                    Timestamp.from(Instant.now()),
-                    experimentId,
-                    "QUEUED",
-                    "RUNNING"
-            );
+            try {
+                jobService.writeOwned(jobId, () -> jdbcTemplate.update(
+                        """
+                                UPDATE sim_experiments SET status = ?, updated_at = ?
+                                WHERE experiment_id = ? AND status IN (?, ?)
+                                """,
+                        status,
+                        Timestamp.from(Instant.now()),
+                        experimentId,
+                        "QUEUED",
+                        "RUNNING"
+                ));
+            } catch (RuntimeException statusFailure) {
+                if (statusFailure != ex) ex.addSuppressed(statusFailure);
+            }
             throw ex;
         }
     }

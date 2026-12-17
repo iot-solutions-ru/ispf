@@ -9,6 +9,7 @@ import com.ispf.plugin.sim.engine.SimResults;
 import com.ispf.server.platform.PlatformJobService;
 import com.ispf.server.spi.SimObjectAccess;
 import tools.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -356,38 +357,56 @@ public class SimExperimentService {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet kpi = wb.createSheet("KPI");
             Row h = kpi.createRow(0);
-            h.createCell(0).setCellValue("metric");
-            h.createCell(1).setCellValue("value");
+            setText(h, 0, "metric");
+            setText(h, 1, "value");
             Map<String, Object> kpiMap = readJsonMap(String.valueOf(run.getOrDefault("kpi_json", "{}")));
             int row = 1;
             for (var e : kpiMap.entrySet()) {
                 Row r = kpi.createRow(row++);
-                r.createCell(0).setCellValue(e.getKey());
-                r.createCell(1).setCellValue(String.valueOf(e.getValue()));
+                setText(r, 0, e.getKey());
+                setText(r, 1, String.valueOf(e.getValue()));
             }
+            Map<String, Object> entity = readJsonMap(String.valueOf(run.getOrDefault("entity_stats_json", "{}")));
+            TraceSheet poses = writePoseTrace(wb, entity.get("poseTrace"), excelMaxRows());
+            TraceSheet animation = writeAnimationFrames(wb, entity.get("animationFrames"), excelMaxRows());
             Sheet ent = wb.createSheet("EntityStats");
             Row eh = ent.createRow(0);
-            eh.createCell(0).setCellValue("key");
-            eh.createCell(1).setCellValue("value");
-            Map<String, Object> entity = readJsonMap(String.valueOf(run.getOrDefault("entity_stats_json", "{}")));
+            setText(eh, 0, "key");
+            setText(eh, 1, "value");
             int er = 1;
             for (var e : entity.entrySet()) {
                 if ("entities".equals(e.getKey()) || "zoneTrace".equals(e.getKey())) {
                     continue;
                 }
+                if ("poseTrace".equals(e.getKey()) && e.getValue() instanceof List<?>) {
+                    continue;
+                }
+                if ("animationFrames".equals(e.getKey()) && e.getValue() instanceof List<?>) {
+                    continue;
+                }
                 Row r = ent.createRow(er++);
-                r.createCell(0).setCellValue(e.getKey());
-                r.createCell(1).setCellValue(String.valueOf(e.getValue()));
+                setText(r, 0, e.getKey());
+                setText(r, 1, String.valueOf(e.getValue()));
+            }
+            if (entity.get("poseTrace") instanceof List<?>) {
+                Row r = ent.createRow(er++);
+                setText(r, 0, "poseTrace");
+                setText(r, 1, traceNote("PoseTrace", poses));
+            }
+            if (entity.get("animationFrames") instanceof List<?>) {
+                Row r = ent.createRow(er++);
+                setText(r, 0, "animationFrames");
+                setText(r, 1, traceNote("AnimationFrames", animation));
             }
             Sheet passports = wb.createSheet("EntityPassports");
             Row ph = passports.createRow(0);
-            ph.createCell(0).setCellValue("id");
-            ph.createCell(1).setCellValue("type");
-            ph.createCell(2).setCellValue("sojournMin");
-            ph.createCell(3).setCellValue("tons");
-            ph.createCell(4).setCellValue("createdTick");
-            ph.createCell(5).setCellValue("departTick");
-            ph.createCell(6).setCellValue("zone");
+            setText(ph, 0, "id");
+            setText(ph, 1, "type");
+            setText(ph, 2, "sojournMin");
+            setText(ph, 3, "tons");
+            setText(ph, 4, "createdTick");
+            setText(ph, 5, "departTick");
+            setText(ph, 6, "zone");
             Object entitiesRaw = entity.get("entities");
             if (entitiesRaw instanceof List<?> rows) {
                 int pr = 1;
@@ -395,25 +414,26 @@ public class SimExperimentService {
                     if (!(rowObj instanceof Map<?, ?> m)) {
                         continue;
                     }
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> passport = (Map<String, Object>) m;
+                    if (pr >= excelMaxRows()) {
+                        break;
+                    }
                     Row excelRow = passports.createRow(pr++);
-                    excelRow.createCell(0).setCellValue(String.valueOf(passport.getOrDefault("id", "")));
-                    excelRow.createCell(1).setCellValue(String.valueOf(passport.getOrDefault("type", "")));
-                    excelRow.createCell(2).setCellValue(String.valueOf(passport.getOrDefault("sojournMin", "")));
-                    excelRow.createCell(3).setCellValue(String.valueOf(passport.getOrDefault("tons", "")));
-                    excelRow.createCell(4).setCellValue(String.valueOf(passport.getOrDefault("createdTick", "")));
-                    excelRow.createCell(5).setCellValue(String.valueOf(passport.getOrDefault("departTick", "")));
-                    excelRow.createCell(6).setCellValue(String.valueOf(passport.getOrDefault("zone", "")));
+                    setText(excelRow, 0, cellStr(m, "id"));
+                    setText(excelRow, 1, cellStr(m, "type"));
+                    setText(excelRow, 2, cellStr(m, "sojournMin"));
+                    setText(excelRow, 3, cellStr(m, "tons"));
+                    setText(excelRow, 4, cellStr(m, "createdTick"));
+                    setText(excelRow, 5, cellStr(m, "departTick"));
+                    setText(excelRow, 6, cellStr(m, "zone"));
                 }
             }
             Sheet zones = wb.createSheet("ZoneTrace");
             Row zh = zones.createRow(0);
-            zh.createCell(0).setCellValue("t");
-            zh.createCell(1).setCellValue("entityId");
-            zh.createCell(2).setCellValue("type");
-            zh.createCell(3).setCellValue("zone");
-            zh.createCell(4).setCellValue("action");
+            setText(zh, 0, "t");
+            setText(zh, 1, "entityId");
+            setText(zh, 2, "type");
+            setText(zh, 3, "zone");
+            setText(zh, 4, "action");
             Object zoneRaw = entity.get("zoneTrace");
             if (zoneRaw instanceof List<?> zrows) {
                 int zr = 1;
@@ -421,12 +441,15 @@ public class SimExperimentService {
                     if (!(rowObj instanceof Map<?, ?> m)) {
                         continue;
                     }
+                    if (zr >= excelMaxRows()) {
+                        break;
+                    }
                     Row excelRow = zones.createRow(zr++);
-                    excelRow.createCell(0).setCellValue(cellStr(m, "t"));
-                    excelRow.createCell(1).setCellValue(cellStr(m, "entityId"));
-                    excelRow.createCell(2).setCellValue(cellStr(m, "type"));
-                    excelRow.createCell(3).setCellValue(cellStr(m, "zone"));
-                    excelRow.createCell(4).setCellValue(cellStr(m, "action"));
+                    setText(excelRow, 0, cellStr(m, "t"));
+                    setText(excelRow, 1, cellStr(m, "entityId"));
+                    setText(excelRow, 2, cellStr(m, "type"));
+                    setText(excelRow, 3, cellStr(m, "zone"));
+                    setText(excelRow, 4, cellStr(m, "action"));
                 }
             }
             wb.write(out);
@@ -434,6 +457,126 @@ public class SimExperimentService {
         } catch (Exception ex) {
             throw new IllegalStateException("Excel export failed", ex);
         }
+    }
+
+    /**
+     * Pose samples are one row each. A 15-day run stores up to 10,000 samples; writing that
+     * list into one cell exceeds Excel's 32,767-character limit and the export returns HTTP 409.
+     */
+    /**
+     * Rows written onto a trace sheet. {@code truncatedByRowLimit} is set only when another
+     * data row would not fit. Skipped non-map values are not a truncation.
+     */
+    record TraceSheet(int rows, boolean truncatedByRowLimit) {
+    }
+
+    static TraceSheet writePoseTrace(XSSFWorkbook wb, Object raw, int maxRows) {
+        Sheet sheet = wb.createSheet("PoseTrace");
+        Row header = sheet.createRow(0);
+        String[] columns = {"t", "entityId", "type", "x", "y", "node", "action", "segment"};
+        for (int i = 0; i < columns.length; i++) {
+            setText(header, i, columns[i]);
+        }
+        if (!(raw instanceof List<?> rows)) {
+            return new TraceSheet(0, false);
+        }
+        int written = 0;
+        boolean truncated = false;
+        for (Object rowObj : rows) {
+            if (!(rowObj instanceof Map<?, ?> m)) {
+                continue;
+            }
+            if (written + 1 >= maxRows) {
+                truncated = true;
+                break;
+            }
+            Row excelRow = sheet.createRow(++written);
+            setText(excelRow, 0, cellStr(m, "t"));
+            setText(excelRow, 1, cellStr(m, "entityId"));
+            setText(excelRow, 2, cellStr(m, "type"));
+            setText(excelRow, 3, cellStr(m, "x"));
+            setText(excelRow, 4, cellStr(m, "y"));
+            setText(excelRow, 5, cellStr(m, "node"));
+            setText(excelRow, 6, cellStr(m, "action"));
+            setText(excelRow, 7, cellStr(m, "segment"));
+        }
+        return new TraceSheet(written, truncated);
+    }
+
+    /** Animation frames are one row per entity in the frame, not one cell for the whole trace. */
+    static TraceSheet writeAnimationFrames(XSSFWorkbook wb, Object raw, int maxRows) {
+        Sheet sheet = wb.createSheet("AnimationFrames");
+        Row header = sheet.createRow(0);
+        String[] columns = {"t", "id", "type", "x", "y"};
+        for (int i = 0; i < columns.length; i++) {
+            setText(header, i, columns[i]);
+        }
+        if (!(raw instanceof List<?> frames)) {
+            return new TraceSheet(0, false);
+        }
+        int written = 0;
+        boolean truncated = false;
+        frames:
+        for (Object frameObj : frames) {
+            if (!(frameObj instanceof Map<?, ?> frame)) {
+                continue;
+            }
+            String t = cellStr(frame, "t");
+            Object entities = frame.get("entities");
+            if (!(entities instanceof List<?> entityRows)) {
+                if (written + 1 >= maxRows) {
+                    truncated = true;
+                    break;
+                }
+                Row excelRow = sheet.createRow(++written);
+                setText(excelRow, 0, t);
+                continue;
+            }
+            for (Object entityObj : entityRows) {
+                if (!(entityObj instanceof Map<?, ?> entity)) {
+                    continue;
+                }
+                if (written + 1 >= maxRows) {
+                    truncated = true;
+                    break frames;
+                }
+                Row excelRow = sheet.createRow(++written);
+                setText(excelRow, 0, t);
+                setText(excelRow, 1, cellStr(entity, "id"));
+                setText(excelRow, 2, cellStr(entity, "type"));
+                setText(excelRow, 3, cellStr(entity, "x"));
+                setText(excelRow, 4, cellStr(entity, "y"));
+            }
+        }
+        return new TraceSheet(written, truncated);
+    }
+
+    static String traceNote(String sheetName, TraceSheet sheet) {
+        if (sheet.truncatedByRowLimit()) {
+            return sheet.rows() + " rows on sheet " + sheetName + " (truncated)";
+        }
+        return sheet.rows() + " rows on sheet " + sheetName;
+    }
+
+    private static int excelMaxRows() {
+        return SpreadsheetVersion.EXCEL2007.getMaxRows();
+    }
+
+    /** Excel rejects a cell longer than 32,767 characters. Keep the export and mark the cut. */
+    static String excelText(String value) {
+        if (value == null) {
+            return "";
+        }
+        int max = SpreadsheetVersion.EXCEL2007.getMaxTextLength();
+        if (value.length() <= max) {
+            return value;
+        }
+        String note = "…[truncated]";
+        return value.substring(0, max - note.length()) + note;
+    }
+
+    private static void setText(Row row, int column, String value) {
+        row.createCell(column).setCellValue(excelText(value));
     }
 
     public void publishHubProgress(String modelPath, double pct, String message) {
