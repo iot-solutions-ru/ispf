@@ -271,6 +271,8 @@ export default function PlatformChangeSetsPanel() {
                       <Space wrap className="platform-change-sets-actions">
                         <Button
                           disabled={applyMutation.isPending || appliedHere}
+                          aria-label={t("changeSets.preview")}
+                          aria-busy={previewMutation.isPending}
                           loading={previewMutation.isPending}
                           onClick={() => {
                             applyMutation.reset();
