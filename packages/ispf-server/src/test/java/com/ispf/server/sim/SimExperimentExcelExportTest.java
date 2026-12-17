@@ -127,6 +127,40 @@ class SimExperimentExcelExportTest {
         }
     }
 
+    @Test
+    void rowLimitMarksTruncationAndSkippedValuesDoNot() throws Exception {
+        List<Object> poses = new ArrayList<>();
+        poses.add("not-a-map");
+        poses.add(Map.of("t", 1, "entityId", 1));
+        poses.add(Map.of("t", 2, "entityId", 2));
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            SimExperimentService.TraceSheet sheet = SimExperimentService.writePoseTrace(wb, poses, 100);
+            assertThat(sheet.rows()).isEqualTo(2);
+            assertThat(sheet.truncatedByRowLimit()).isFalse();
+            assertThat(SimExperimentService.traceNote("PoseTrace", sheet)).isEqualTo("2 rows on sheet PoseTrace");
+        }
+        poses.add(Map.of("t", 3, "entityId", 3));
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            // Header is row 0, so maxRows 3 leaves two data rows.
+            SimExperimentService.TraceSheet sheet = SimExperimentService.writePoseTrace(wb, poses, 3);
+            assertThat(sheet.rows()).isEqualTo(2);
+            assertThat(sheet.truncatedByRowLimit()).isTrue();
+            assertThat(SimExperimentService.traceNote("PoseTrace", sheet))
+                    .isEqualTo("2 rows on sheet PoseTrace (truncated)");
+        }
+        List<Map<String, Object>> frames = List.of(Map.of(
+                "t", 1,
+                "entities", List.of(Map.of("id", 1), Map.of("id", 2), Map.of("id", 3))
+        ));
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            SimExperimentService.TraceSheet sheet = SimExperimentService.writeAnimationFrames(wb, frames, 3);
+            assertThat(sheet.rows()).isEqualTo(2);
+            assertThat(sheet.truncatedByRowLimit()).isTrue();
+            assertThat(SimExperimentService.traceNote("AnimationFrames", sheet))
+                    .isEqualTo("2 rows on sheet AnimationFrames (truncated)");
+        }
+    }
+
     private static String cellValue(Sheet sheet, String key) {
         for (Row row : sheet) {
             Cell name = row.getCell(0);

@@ -367,8 +367,8 @@ public class SimExperimentService {
                 setText(r, 1, String.valueOf(e.getValue()));
             }
             Map<String, Object> entity = readJsonMap(String.valueOf(run.getOrDefault("entity_stats_json", "{}")));
-            int poseRows = writePoseTrace(wb, entity.get("poseTrace"));
-            int animationRows = writeAnimationFrames(wb, entity.get("animationFrames"));
+            TraceSheet poses = writePoseTrace(wb, entity.get("poseTrace"), excelMaxRows());
+            TraceSheet animation = writeAnimationFrames(wb, entity.get("animationFrames"), excelMaxRows());
             Sheet ent = wb.createSheet("EntityStats");
             Row eh = ent.createRow(0);
             setText(eh, 0, "key");
@@ -391,12 +391,12 @@ public class SimExperimentService {
             if (entity.get("poseTrace") instanceof List<?>) {
                 Row r = ent.createRow(er++);
                 setText(r, 0, "poseTrace");
-                setText(r, 1, traceNote("PoseTrace", poseRows, entity.get("poseTrace")));
+                setText(r, 1, traceNote("PoseTrace", poses));
             }
             if (entity.get("animationFrames") instanceof List<?>) {
                 Row r = ent.createRow(er++);
                 setText(r, 0, "animationFrames");
-                setText(r, 1, traceNote("AnimationFrames", animationRows, entity.get("animationFrames")));
+                setText(r, 1, traceNote("AnimationFrames", animation));
             }
             Sheet passports = wb.createSheet("EntityPassports");
             Row ph = passports.createRow(0);
@@ -463,7 +463,14 @@ public class SimExperimentService {
      * Pose samples are one row each. A 15-day run stores up to 10,000 samples; writing that
      * list into one cell exceeds Excel's 32,767-character limit and the export returns HTTP 409.
      */
-    private static int writePoseTrace(XSSFWorkbook wb, Object raw) {
+    /**
+     * Rows written onto a trace sheet. {@code truncatedByRowLimit} is set only when another
+     * data row would not fit. Skipped non-map values are not a truncation.
+     */
+    record TraceSheet(int rows, boolean truncatedByRowLimit) {
+    }
+
+    static TraceSheet writePoseTrace(XSSFWorkbook wb, Object raw, int maxRows) {
         Sheet sheet = wb.createSheet("PoseTrace");
         Row header = sheet.createRow(0);
         String[] columns = {"t", "entityId", "type", "x", "y", "node", "action", "segment"};
@@ -471,14 +478,16 @@ public class SimExperimentService {
             setText(header, i, columns[i]);
         }
         if (!(raw instanceof List<?> rows)) {
-            return 0;
+            return new TraceSheet(0, false);
         }
         int written = 0;
+        boolean truncated = false;
         for (Object rowObj : rows) {
             if (!(rowObj instanceof Map<?, ?> m)) {
                 continue;
             }
-            if (written + 1 >= excelMaxRows()) {
+            if (written + 1 >= maxRows) {
+                truncated = true;
                 break;
             }
             Row excelRow = sheet.createRow(++written);
@@ -491,11 +500,11 @@ public class SimExperimentService {
             setText(excelRow, 6, cellStr(m, "action"));
             setText(excelRow, 7, cellStr(m, "segment"));
         }
-        return written;
+        return new TraceSheet(written, truncated);
     }
 
     /** Animation frames are one row per entity in the frame, not one cell for the whole trace. */
-    private static int writeAnimationFrames(XSSFWorkbook wb, Object raw) {
+    static TraceSheet writeAnimationFrames(XSSFWorkbook wb, Object raw, int maxRows) {
         Sheet sheet = wb.createSheet("AnimationFrames");
         Row header = sheet.createRow(0);
         String[] columns = {"t", "id", "type", "x", "y"};
@@ -503,9 +512,11 @@ public class SimExperimentService {
             setText(header, i, columns[i]);
         }
         if (!(raw instanceof List<?> frames)) {
-            return 0;
+            return new TraceSheet(0, false);
         }
         int written = 0;
+        boolean truncated = false;
+        frames:
         for (Object frameObj : frames) {
             if (!(frameObj instanceof Map<?, ?> frame)) {
                 continue;
@@ -513,7 +524,8 @@ public class SimExperimentService {
             String t = cellStr(frame, "t");
             Object entities = frame.get("entities");
             if (!(entities instanceof List<?> entityRows)) {
-                if (written + 1 >= excelMaxRows()) {
+                if (written + 1 >= maxRows) {
+                    truncated = true;
                     break;
                 }
                 Row excelRow = sheet.createRow(++written);
@@ -524,8 +536,9 @@ public class SimExperimentService {
                 if (!(entityObj instanceof Map<?, ?> entity)) {
                     continue;
                 }
-                if (written + 1 >= excelMaxRows()) {
-                    return written;
+                if (written + 1 >= maxRows) {
+                    truncated = true;
+                    break frames;
                 }
                 Row excelRow = sheet.createRow(++written);
                 setText(excelRow, 0, t);
@@ -535,15 +548,14 @@ public class SimExperimentService {
                 setText(excelRow, 4, cellStr(entity, "y"));
             }
         }
-        return written;
+        return new TraceSheet(written, truncated);
     }
 
-    private static String traceNote(String sheetName, int writtenRows, Object raw) {
-        int sourceRows = raw instanceof List<?> list ? list.size() : writtenRows;
-        if (sourceRows > writtenRows) {
-            return writtenRows + " rows on sheet " + sheetName + " (truncated)";
+    static String traceNote(String sheetName, TraceSheet sheet) {
+        if (sheet.truncatedByRowLimit()) {
+            return sheet.rows() + " rows on sheet " + sheetName + " (truncated)";
         }
-        return writtenRows + " rows on sheet " + sheetName;
+        return sheet.rows() + " rows on sheet " + sheetName;
     }
 
     private static int excelMaxRows() {
