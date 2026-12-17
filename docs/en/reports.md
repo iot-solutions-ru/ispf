@@ -106,7 +106,18 @@ The page layout applies to the console, archive, HTML, snapshots, XLS, XLSX and 
 
 An uploaded Band1 template takes precedence, including for archive exports. In normal mode a template rendering failure uses the run's layout. Strict mode stops the export. Workbooks without a layout retain the separate Summary worksheet when totals are enabled.
 
-The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count`, `chart` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
+The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count`, `trend`, `kpi`, `break`, `chart` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
+
+### Designing a shift report
+
+1. Group the summary by timestamp and choose a numeric calculation. Add a **Line chart** and select **Time**. The chart sorts by time and respects elapsed intervals. It accepts Unix milliseconds, ISO dates and timestamps such as `2026-12-17 10:00` or `2026-12-17T10:00:00+03:00`. Times without an offset use UTC. For category names select **Group order** instead.
+2. Add a **KPI card** for the summary total, detail row count or minimum or maximum of the grouped results. Use the heading to specify units. For a peak above 110 MW select **Above threshold** and enter `110`.
+3. Select the detail table. Under **Highlight** select a rule, column and threshold. The rule compares numeric cells using strict greater-than or less-than. Equal, empty and nonnumeric cells are unchanged. A card compares the displayed value. Highlighting is calculated during rendering and is static in the exported workbook.
+4. Insert **Page break** above the detail table to start it on a new printed page. Apply the layout, preview and save the report. The break is a marker on screen. Check print preview for very wide tables.
+
+The line chart uses the last 120 groups after sorting. Missing values marked with a dash interrupt the line. An absent timestamp creates no point. The chart needs a valid horizontal coordinate for every group and a numeric value in the displayed window. The full summary remains available. Searching detail rows hides summary-based cards and charts. The row-count card reflects the search.
+
+The page supports one `trend` block with `axis` set to `time` or `order`, multiple `kpi` blocks with `metric` set to `total`, `rows`, `min` or `max`, and `break` markers. A card or the detail table can specify one `condition` (`above` or `below`) with a decimal string `threshold`. Details also require `field`, matching the configured column name.
 
 ### Comparing groups
 

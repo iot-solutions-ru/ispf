@@ -1,3 +1,5 @@
+import { ReportKpi, ReportTrend } from "./ReportWidgets";
+import { highlighted } from "./reportPage";
 import ReportChart from "./ReportChart";
 import { useRef, useState } from "react";
 import type { DragEvent } from "react";
@@ -5,7 +7,7 @@ import { Button, Modal, Space } from "antd";
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined, ArrowDownOutlined, ArrowUpOutlined,
   DeleteOutlined, DragOutlined, FileTextOutlined, FontSizeOutlined, LayoutOutlined, LineOutlined,
-  BarChartOutlined, NumberOutlined, RedoOutlined, TableOutlined, UndoOutlined,
+  LineChartOutlined, CreditCardOutlined, ScissorOutlined, BarChartOutlined, NumberOutlined, RedoOutlined, TableOutlined, UndoOutlined,
 } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import type { ReportColumn, ReportRunResult } from "../../api/reports";
@@ -23,7 +25,7 @@ interface Props {
 }
 
 const icons = { title: FontSizeOutlined, note: FileTextOutlined, count: NumberOutlined,
-  chart: BarChartOutlined, line: LineOutlined, summary: LayoutOutlined, details: TableOutlined };
+  trend: LineChartOutlined, kpi: CreditCardOutlined, break: ScissorOutlined, chart: BarChartOutlined, line: LineOutlined, summary: LayoutOutlined, details: TableOutlined };
 const alignment = { left: AlignLeftOutlined, center: AlignCenterOutlined, right: AlignRightOutlined };
 type Frame = { page: PageBlock[]; index: number };
 
@@ -53,6 +55,8 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
   const { page, index } = frame;
   const selected = page[index];
   const parsed = readLayout(layout);
+  const badField = page.some(b => b.kind === "details" && b.condition && !columns.some(col => col.field.trim() === b.field));
+  const complete = validPage(page) && !badField;
   const changed = JSON.stringify(page) !== JSON.stringify(initial);
 
   function select(next: number) {
@@ -61,7 +65,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
   }
 
   function commit(next: PageBlock[], i: number) {
-    if (next === page || !validPage(next)) return;
+    if (next === page || !validPage(next, true)) return;
     setPast([...past.slice(-49), frame]);
     setFuture([]);
     setFrame({ page: next, index: i });
@@ -113,6 +117,11 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
       case "note": return <p>{b.text || "—"}</p>;
       case "line": return <hr />;
       case "count": return <strong>{b.text} {preview?.rowCount ?? "—"}</strong>;
+      case "break": return <span>{t("page.break")}</span>;
+      case "trend": return <ReportTrend block={b} summary={parsed?.rule?.group ? preview?.summary : undefined} hint={t("page.trendHint")} />;
+      case "kpi": return preview && (b.metric === "rows" || preview.summary)
+        ? <ReportKpi block={b} count={preview.rowCount} summary={preview.summary} />
+        : <span className="hint">{t("page.kpiHint")}</span>;
       case "chart": return parsed?.rule?.group && preview?.summary?.rows.length
         ? <ReportChart block={b} summary={preview.summary} />
         : <span className="hint">{t("page.chartHint")}</span>;
@@ -126,7 +135,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
           <tr key={i}>{columns.map((col, j) => {
             const field = col.field.trim();
             const value = row[Object.hasOwn(row, field) ? field : field.toLowerCase()];
-            return <td key={j}>{preview ? String(value ?? "—") : <i />}</td>;
+            return <td key={j} className={highlighted(b, value, field) ? "rp-alert" : undefined}>{preview ? String(value ?? "—") : <i />}</td>;
           })}</tr>)}
       </tbody></table></div>;
     }
@@ -135,11 +144,11 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
   const cancel = () => { if (!changed || window.confirm(t("page.discard"))) close(); };
   return <Modal open width="min(1240px, 96vw)" centered title={t("page.open")} onCancel={cancel}
     className="rp-modal" mask={{ closable: false }} footer={<div className="rp-footer">
-      <span className="hint">{t("page.scope")}</span>
+      <span className="hint" role={complete ? undefined : "alert"}>{t(badField ? "page.badField" : complete ? "page.scope" : "page.badThreshold")}</span>
       <Space>
         <Button onClick={cancel}>{t("common:action.cancel")}</Button>
-        <Button type="primary" disabled={!parsed || (!changed && parsed.base.ispfPageV1 !== undefined)} onClick={() => {
-          if (!parsed) return;
+        <Button type="primary" disabled={!complete || !parsed || (!changed && parsed.base.ispfPageV1 !== undefined)} onClick={() => {
+          if (!parsed || !complete) return;
           onApply(JSON.stringify({ ...parsed.base, ispfPageV1: page }));
           close();
         }}>{t("page.apply")}</Button>
@@ -151,7 +160,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
         {kinds.map(kind => {
           const Icon = icons[kind];
           const locked = fixed(kind);
-          const disabled = (!locked && page.length >= blockLimit) || (kind === "chart" && page.some(b => b.kind === "chart"));
+          const disabled = (!locked && page.length >= blockLimit) || (["chart", "trend"].includes(kind) && page.some(b => b.kind === kind));
           return <button key={kind} type="button" disabled={disabled}
             draggable={!locked && !disabled} onDragStart={event => start(event, kind)} onDragEnd={clearDrag}
             onClick={() => locked ? select(page.findIndex(b => b.kind === kind)) : insert(kind, index + 1)}>
@@ -204,7 +213,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
       <aside className="rp-inspector">
         <h3>{t("page.properties")}</h3>
         <b>{t("page." + selected.kind)}</b>
-        {["title", "note", "count", "chart"].includes(selected.kind) && <label>{t("page.text")}
+        {["title", "note", "count", "chart", "trend", "kpi"].includes(selected.kind) && <label>{t("page.text")}
           <textarea maxLength={2000} rows={3} value={selected.text} placeholder={selected.kind === "title" ? title : ""}
             onChange={event => update({ text: event.target.value })} />
         </label>}
@@ -213,7 +222,43 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
             {["5", "10", "15"].map(n => <option key={n}>{n}</option>)}
           </select>
         </label>}
-        {selected.kind !== "line" && <>
+        {selected.kind === "trend" && <label>{t("page.axis")}
+          <select value={selected.axis} onChange={e => update({ axis: e.target.value as PageBlock["axis"] })}>
+            {["time", "order"].map(k => <option key={k} value={k}>{t("page." + k)}</option>)}
+          </select>
+        </label>}
+        {selected.kind === "kpi" && <label>{t("page.metric")}
+          <select value={selected.metric} onChange={e => {
+            const metric = e.target.value as PageBlock["metric"];
+            update({ metric, text: !selected.text || ["rows", "min", "max", "total"].some(k => t("page." + k) === selected.text)
+              ? t("page." + metric) : selected.text });
+          }}>
+            {["total", "rows", "min", "max"].map(k => <option key={k} value={k}>{t("page." + k)}</option>)}
+          </select>
+        </label>}
+        {(selected.kind === "kpi" || selected.kind === "details") && <>
+          <label>{t("page.condition")}
+            <select disabled={selected.kind === "details" && !selected.condition && !columns.some(col => col.field.trim())}
+              value={selected.condition ?? ""} onChange={e => update(e.target.value ? {
+              condition: e.target.value as PageBlock["condition"], threshold: selected.threshold ?? "0",
+              field: selected.kind === "details" ? selected.field ?? columns.find(col => col.field.trim())?.field.trim() : undefined,
+            } : { condition: undefined, field: undefined, threshold: undefined })}>
+              <option value="">{t("page.off")}</option>
+              {["above", "below"].map(k => <option key={k} value={k}>{t("page." + k)}</option>)}
+            </select>
+          </label>
+          {selected.condition && <>
+            {selected.kind === "details" && <label>{t("page.field")}
+              <select value={badField ? "" : selected.field} onChange={e => update({ field: e.target.value })}>
+                {badField && <option disabled value="">{t("page.badField")}</option>}
+                {columns.filter(col => col.field.trim()).map(col => <option key={col.field} value={col.field.trim()}>{col.label || col.field}</option>)}
+              </select>
+            </label>}
+            <label>{t("page.threshold")}<input type="number" step="any" required
+              value={selected.threshold ?? ""} onChange={e => update({ threshold: e.target.value })} /></label>
+          </>}
+        </>}
+        {selected.kind !== "break" && selected.kind !== "line" && <>
           <label>{t("page.size")}<select value={selected.size}
             onChange={e => update({ size: e.target.value as PageBlock["size"] })}>
             {sizes.map(size => <option key={size} value={size}>{t("page." + size)}</option>)}
@@ -226,7 +271,7 @@ function DesignerDialog({ title, columns, layout, preview, initial, close, onApp
             })}</div>
           </div>
         </>}
-        <div><span>{t("page.tone")}</span>
+        <div hidden={selected.kind === "break"}><span>{t("page.tone")}</span>
           <div className="rp-options">{tones.map(tone => <Button key={tone}
             aria-label={t("page." + tone)} title={t("page." + tone)} aria-pressed={selected.tone === tone}
             onClick={() => update({ tone })}><i className={"rp-dot rp-" + tone} /></Button>)}</div>

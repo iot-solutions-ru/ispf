@@ -113,6 +113,11 @@ record ReportChart(String title, List<Bar> bars, double zero) {
         } finally {
             g.dispose();
         }
+        place(sheet, row, columns, image);
+    }
+
+    static void place(Sheet sheet, int row, int columns, BufferedImage image) {
+        int height = image.getHeight();
         var book = sheet.getWorkbook();
         var anchor = book.getCreationHelper().createClientAnchor();
         anchor.setCol1(0);
@@ -128,7 +133,7 @@ record ReportChart(String title, List<Bar> bars, double zero) {
         }
     }
 
-    private static String fit(Graphics2D g, String text, int width) {
+    static String fit(Graphics2D g, String text, int width) {
         int end = Math.min(64, text.length());
         while (end > 0) {
             String value = end == text.length() ? text : text.substring(0, end) + "…";

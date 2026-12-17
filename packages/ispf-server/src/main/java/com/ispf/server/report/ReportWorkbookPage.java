@@ -43,6 +43,9 @@ final class ReportWorkbookPage {
         for (Object raw : blocks) {
             var block = (Map<?, ?>) raw;
             height += switch (block.get("kind").toString()) {
+                case "break" -> 0L;
+                case "trend" -> ReportTrend.from(block, result) == null ? 0L : 2L;
+                case "kpi" -> ReportIndicators.card(block, result) == null ? 0L : 1L;
                 case "chart" -> ReportChart.from(block, result) == null ? 0L : 2L;
                 case "details" -> 1L + rows(result).size();
                 case "summary" -> result.get("summary") instanceof Map<?, ?> summary ? 2L + rows(summary).size() : 0L;
@@ -99,9 +102,15 @@ final class ReportWorkbookPage {
         if (Boolean.TRUE.equals(result.get("truncated"))) {
             sheet.getFooter().setLeft("Truncated · " + rows(result).size());
         }
+        boolean pageBreak = false;
         for (Object raw : blocks) {
             checkCancelled();
             var b = (Map<?, ?>) raw;
+            if ("break".equals(b.get("kind"))) {
+                pageBreak = next > 0;
+                continue;
+            }
+            int start = next;
             String text = b.get("text").toString();
             switch (b.get("kind").toString()) {
                 case "title" -> fullWidth(b, text.isBlank() ? String.valueOf(result.get("title")) : text, true);
@@ -110,6 +119,22 @@ final class ReportWorkbookPage {
                 case "line" -> fullWidth(b, "", false);
                 case "summary" -> {
                     if (result.get("summary") instanceof Map<?, ?> summary) writeSummary(b, summary);
+                }
+                case "trend" -> {
+                    var trend = ReportTrend.from(b, result);
+                    if (trend != null) {
+                        fullWidth(b, trend.title(), true);
+                        trend.draw(sheet, next++, Math.min(7, widths.length), b);
+                    }
+                }
+                case "kpi" -> {
+                    var card = ReportIndicators.card(b, result);
+                    if (card != null) {
+                        fullWidth(b, card.label() + "     " + card.value(), true);
+                        var row = sheet.getRow(next - 1);
+                        row.setHeightInPoints(Math.max(34, row.getHeightInPoints()));
+                        row.getCell(0).setCellStyle(card.alert() ? alertStyle(b) : style(b, true, true));
+                    }
                 }
                 case "chart" -> {
                     var chart = ReportChart.from(b, result);
@@ -120,6 +145,10 @@ final class ReportWorkbookPage {
                 }
                 case "details" -> writeDetails(b);
                 default -> throw new IllegalArgumentException("Invalid report block");
+            }
+            if (pageBreak && next > start) {
+                sheet.setRowBreak(start - 1);
+                pageBreak = false;
             }
         }
         book.setPrintArea(0, 0, widths.length - 1, 0, next - 1);
@@ -231,7 +260,26 @@ final class ReportWorkbookPage {
         cell.setCellStyle(style);
     }
 
+    private CellStyle alertStyle(Map<?, ?> b) {
+        var alert = style(b, true, false);
+        var font = book.getFontAt(alert.getFontIndex());
+        alert.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        if (alert instanceof XSSFCellStyle xssf && font instanceof XSSFFont xfont) {
+            xfont.setColor(rgb(0x861D15));
+            xssf.setFillForegroundColor(rgb(0xFFE3DB));
+        } else {
+            if (book instanceof HSSFWorkbook legacy) {
+                legacy.getCustomPalette().setColorAtIndex(IndexedColors.ROSE.getIndex(),
+                        (byte) 255, (byte) 227, (byte) 219);
+            }
+            font.setColor(IndexedColors.DARK_RED.getIndex());
+            alert.setFillForegroundColor(IndexedColors.ROSE.getIndex());
+        }
+        return alert;
+    }
+
     private void writeDetails(Map<?, ?> b) {
+        var alert = b.containsKey("condition") ? alertStyle(b) : null;
         var heading = style(b, true, true);
         var body = style(b, false, false);
         int headerLines = 1;
@@ -255,7 +303,8 @@ final class ReportWorkbookPage {
                 var cell = row.createCell(i);
                 Object value = cellValue(values, columns.get(i).get("field"));
                 setValue(cell, value);
-                cell.setCellStyle(body);
+                cell.setCellStyle(alert != null && ReportIndicators.highlight(b, columns.get(i).get("field"), value)
+                        ? alert : body);
                 if (value instanceof String text) height = Math.max(height, lines(text, widths[i], points(b)));
             }
             if (height > 1) row.setHeightInPoints(Math.min(405, 8 + height * points(b) * 1.45f));

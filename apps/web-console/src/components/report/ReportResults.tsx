@@ -1,3 +1,5 @@
+import { ReportKpi, ReportTrend } from "./ReportWidgets";
+import { highlighted } from "./reportPage";
 import ReportChart from "./ReportChart";
 import { pageClass, validPage } from "./reportPage";
 import "./reportPage.css";
@@ -64,8 +66,10 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
             </table>
           </div>}
         </section>);
+  const detailBlock = pageBlocks?.find(b => b.kind === "details");
   const details = <>
       <BffDataTable rows={rows.slice((page - 1) * size, page * size)} labels={labels}
+        cellClassName={(field, value) => highlighted(detailBlock, value, field) ? "rp-alert" : undefined}
         columnOrder={fields} emptyMessage={t("emptyRows")} />
       {rows.length > 25 && <Pagination size="small" current={page} total={rows.length}
         pageSize={size} showSizeChanger pageSizeOptions={[25, 50, 100]}
@@ -87,6 +91,8 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
       {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
       {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
       {pageBlocks ? pageBlocks.map((b, i) => {
+        if (b.kind === "trend" && (needle || !result.summary?.rows.length)) return null;
+        if (b.kind === "kpi" && b.metric !== "rows" && (needle || !result.summary)) return null;
         if (b.kind === "chart" && (needle || !result.summary?.rows.length)) return null;
         if (b.kind === "summary" && !result.summary) return null;
         return <div key={i} className={pageClass(b)}>
@@ -94,6 +100,9 @@ export default function ReportResults({ result, draft = false, receivedAt, archi
           {b.kind === "note" && <p>{b.text}</p>}
           {b.kind === "line" && <hr />}
           {b.kind === "count" && <strong>{b.text} {rows.length}</strong>}
+          {b.kind === "break" && <span>{t("page.break")}</span>}
+          {b.kind === "trend" && <ReportTrend block={b} summary={result.summary} hint={t("page.trendHint")} />}
+          {b.kind === "kpi" && <ReportKpi block={b} count={rows.length} summary={result.summary} />}
           {b.kind === "chart" && <ReportChart block={b} summary={result.summary} />}
           {b.kind === "summary" && totals}
           {b.kind === "details" && details}

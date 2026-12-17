@@ -10,3 +10,4 @@
 - The layout designer supports drag and drop, block properties and undo. Archives and HTML keep block order and styling.
 - XLS, XLSX and PDF exports without a template lay out blocks on a single worksheet, including archived runs. Printed pages are numbered.
 - Add a bar chart to compare grouped totals in the designer, HTML, Excel and PDF.
+- Reports support time series, KPI cards, threshold highlighting and print page breaks.

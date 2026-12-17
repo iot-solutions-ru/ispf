@@ -84,7 +84,21 @@ final class ReportTableExport {
                     case "count" -> html.append("<b>").append(escapeHtml(text)).append(" ").append(rowCount).append("</b>");
                     case "chart" -> ReportChart.appendHtml(html, block, result);
                     case "summary" -> appendSummary(html, result);
-                    case "details" -> appendDetails(html, columns, rows);
+                    case "break" -> html.append("<div style='break-after:page'></div>");
+                    case "trend" -> {
+                        var trend = ReportTrend.from(block, result);
+                        if (trend != null) trend.html(html);
+                    }
+                    case "kpi" -> {
+                        var card = ReportIndicators.card(block, result);
+                        if (card != null) {
+                            html.append("<div style='padding:1em;border-left:4px solid;break-inside:avoid;")
+                                    .append(card.alert() ? "color:#861d15;background:#ffe3db" : "background:#edf4fb")
+                                    .append("'>").append(escapeHtml(card.label())).append("<br><b style='font-size:1.8em'>")
+                                    .append(escapeHtml(card.value())).append("</b></div>");
+                        }
+                    }
+                    case "details" -> appendDetails(html, columns, rows, block);
                     default -> throw new IllegalArgumentException("Invalid report block");
                 }
                 html.append("</section>");
@@ -92,7 +106,7 @@ final class ReportTableExport {
         } else {
             html.append("<h1>").append(escapeHtml(title)).append("</h1>");
             appendSummary(html, result);
-            appendDetails(html, columns, rows);
+            appendDetails(html, columns, rows, Map.of());
         }
         html.append("</body></html>");
         return html.toString().getBytes(StandardCharsets.UTF_8);
@@ -111,7 +125,7 @@ final class ReportTableExport {
         }
     }
 
-    private static void appendDetails(StringBuilder html, List<Map<String, String>> columns, List<Map<String, Object>> rows) {
+    private static void appendDetails(StringBuilder html, List<Map<String, String>> columns, List<Map<String, Object>> rows, Map<?, ?> block) {
         html.append("<table><thead><tr>");
         List<String> fields = columns.stream().map(col -> col.get("field")).toList();
         for (Map<String, String> column : columns) {
@@ -122,7 +136,8 @@ final class ReportTableExport {
             html.append("<tr>");
             for (String field : fields) {
                 Object value = cellValue(row, field);
-                html.append("<td>").append(escapeHtml(value == null ? "" : value.toString())).append("</td>");
+                html.append(ReportIndicators.highlight(block, field, value)
+                        ? "<td style='background:#ffe3db;color:#861d15;font-weight:bold'>" : "<td>").append(escapeHtml(value == null ? "" : value.toString())).append("</td>");
             }
             html.append("</tr>");
         }
