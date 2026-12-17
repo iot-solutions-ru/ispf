@@ -4,7 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -38,12 +39,12 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
                 """,
                 (rs, row) -> new Range(
                         rs.getString(1),
-                        rs.getTimestamp(2).toInstant(),
-                        rs.getTimestamp(3).toInstant()
+                        rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC)
                 ),
                 seriesKey,
-                Timestamp.from(windowTo),
-                Timestamp.from(windowFrom)
+                LocalDateTime.ofInstant(windowTo, ZoneOffset.UTC),
+                LocalDateTime.ofInstant(windowFrom, ZoneOffset.UTC)
         );
         Instant mergedFrom = start;
         Instant mergedTo = end;
@@ -56,10 +57,10 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
             }
         }
         jdbcTemplate.update("DELETE FROM historian_catchup_ranges WHERE series_key = ? AND from_ts <= ? AND to_ts >= ?",
-                seriesKey, Timestamp.from(windowTo), Timestamp.from(windowFrom));
+                seriesKey, LocalDateTime.ofInstant(windowTo, ZoneOffset.UTC), LocalDateTime.ofInstant(windowFrom, ZoneOffset.UTC));
         jdbcTemplate.update(
                 "INSERT INTO historian_catchup_ranges (series_key, from_ts, to_ts) VALUES (?, ?, ?)",
-                seriesKey, Timestamp.from(mergedFrom), Timestamp.from(mergedTo)
+                seriesKey, LocalDateTime.ofInstant(mergedFrom, ZoneOffset.UTC), LocalDateTime.ofInstant(mergedTo, ZoneOffset.UTC)
         );
     }
 
@@ -69,8 +70,8 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
                 "SELECT series_key, from_ts, to_ts FROM historian_catchup_ranges ORDER BY from_ts",
                 (rs, row) -> new Range(
                         rs.getString(1),
-                        rs.getTimestamp(2).toInstant(),
-                        rs.getTimestamp(3).toInstant()
+                        rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC)
                 )
         );
     }
@@ -84,7 +85,7 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
         }
         jdbcTemplate.update(
                 "INSERT INTO historian_catchup_ranges (series_key, from_ts, to_ts) VALUES (?, ?, ?)",
-                seriesKey, Timestamp.from(start), Timestamp.from(end)
+                seriesKey, LocalDateTime.ofInstant(start, ZoneOffset.UTC), LocalDateTime.ofInstant(end, ZoneOffset.UTC)
         );
     }
 
@@ -94,7 +95,7 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
         int deleted = jdbcTemplate.update("""
                 DELETE FROM historian_catchup_ranges
                 WHERE series_key = ? AND from_ts = ? AND to_ts = ?
-                """, original.seriesKey(), Timestamp.from(original.from()), Timestamp.from(original.to()));
+                """, original.seriesKey(), LocalDateTime.ofInstant(original.from(), ZoneOffset.UTC), LocalDateTime.ofInstant(original.to(), ZoneOffset.UTC));
         if (deleted > 0) {
             for (Range part : remaining) {
                 putExact(part.seriesKey(), part.from(), part.to());
@@ -111,7 +112,7 @@ public class JdbcHistorianCatchUpRangeStore implements HistorianCatchUpRangeStor
                 DELETE FROM historian_catchup_ranges
                 WHERE series_key = ? AND from_ts >= ? AND to_ts <= ?
                 """,
-                seriesKey, Timestamp.from(start), Timestamp.from(end)
+                seriesKey, LocalDateTime.ofInstant(start, ZoneOffset.UTC), LocalDateTime.ofInstant(end, ZoneOffset.UTC)
         );
     }
 }
