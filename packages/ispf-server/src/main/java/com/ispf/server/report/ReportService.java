@@ -331,7 +331,7 @@ public class ReportService {
 
     private void validatePresentation(ReportView draft) {
         ReportSummary.rule(objectMapper, draft);
-        ReportPage.read(objectMapper, draft.layout());
+        ReportPage.checkFields(ReportPage.read(objectMapper, draft.layout()), draft.columns());
         if (draft.strictTemplate()) {
             var template = templateStore.find(draft.path()).orElseThrow(
                     () -> new IllegalArgumentException("Report template changed. Reload the report."));
@@ -437,16 +437,18 @@ public class ReportService {
     public ReportView saveLayout(String path, String layoutJson) {
         String stored = layoutJson != null ? layoutJson : "";
         JsonNode parsed = null;
+        List<Map<String, String>> blocks = List.of();
         if (!stored.isBlank()) {
             try {
                 parsed = objectMapper.readTree(stored);
-                ReportPage.validate(parsed);
+                blocks = ReportPage.validate(parsed);
             } catch (JacksonException ex) {
                 throw new IllegalArgumentException("Invalid layout JSON", ex);
             }
         }
         String resolved = resolvePath(path);
         var current = getReport(resolved);
+        ReportPage.checkFields(blocks, current.columns());
         ReportSummary.validate(objectMapper, parsed, current.columns());
         String canonical = current.path();
         setString(canonical, "layout", stored);
@@ -562,7 +564,9 @@ public class ReportService {
                 ? write.layout() : readString(node, "layout").orElse("");
         if (layout != null && !layout.isBlank()) {
             try {
-                ReportSummary.validate(objectMapper, objectMapper.readTree(layout), columns);
+                var parsed = objectMapper.readTree(layout);
+                ReportPage.checkFields(ReportPage.validate(parsed), columns);
+                ReportSummary.validate(objectMapper, parsed, columns);
             } catch (JacksonException ex) {
                 // Older reports may contain opaque designer text rather than a JSON layout.
                 if (layout.contains("ispfSummaryV1")) throw new IllegalArgumentException("Invalid layout JSON", ex);
@@ -617,10 +621,11 @@ public class ReportService {
         }
         try {
             var parsed = objectMapper.readTree(text);
-            ReportPage.validate(parsed);
-            if (parsed.has("ispfSummaryV1")) {
-                ReportSummary.validate(objectMapper, parsed,
-                        deserializeReportColumns(readString(node, "columns").orElse("[]")));
+            var blocks = ReportPage.validate(parsed);
+            if (parsed.has("ispfSummaryV1") || blocks.stream().anyMatch(b -> b.containsKey("field"))) {
+                var columns = deserializeReportColumns(readString(node, "columns").orElse("[]"));
+                ReportPage.checkFields(blocks, columns);
+                ReportSummary.validate(objectMapper, parsed, columns);
             }
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Invalid layout JSON", ex);

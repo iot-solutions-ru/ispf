@@ -1,6 +1,6 @@
 import type { ReportSummary } from "../../api/reports";
 
-export const kinds = ["title", "note", "count", "line", "chart", "summary", "details"] as const;
+export const kinds = ["title", "note", "count", "line", "chart", "trend", "kpi", "break", "summary", "details"] as const;
 export type Kind = typeof kinds[number];
 export const tones = ["ink", "blue", "teal"] as const;
 export const sizes = ["small", "normal", "large"] as const;
@@ -8,6 +8,11 @@ export const aligns = ["left", "center", "right"] as const;
 export const blockLimit = 24;
 export interface PageBlock {
   kind: Kind;
+  axis?: "time" | "order";
+  metric?: "total" | "rows" | "min" | "max";
+  condition?: "above" | "below";
+  threshold?: string;
+  field?: string;
   limit?: "5" | "10" | "15";
   text: string;
   tone: typeof tones[number];
@@ -16,18 +21,26 @@ export interface PageBlock {
 }
 
 export function block(kind: Kind, text = ""): PageBlock {
-  return { kind, text, ...(kind === "chart" ? { limit: "10" as const } : {}), tone: "ink", size: "normal", align: "left" };
+  return { kind, text, ...(kind === "trend" ? { axis: "time" as const } : {}),
+    ...(kind === "kpi" ? { metric: "total" as const } : {}), ...(kind === "chart" ? { limit: "10" as const } : {}), tone: "ink", size: "normal", align: "left" };
 }
 
 export function defaultPage() {
   return [block("title"), block("summary"), block("details")];
 }
 
-export function validPage(value: unknown): value is PageBlock[] {
+export function validPage(value: unknown, editing = false): value is PageBlock[] {
   return Array.isArray(value) && value.length <= blockLimit &&
     value.every(b => b && kinds.includes(b.kind) && typeof b.text === "string" && b.text.length <= 2000 &&
       (b.kind !== "chart" || ["5", "10", "15"].includes(b.limit)) &&
+      (b.kind !== "trend" || ["time", "order"].includes(b.axis)) &&
+      (b.kind !== "kpi" || ["total", "rows", "min", "max"].includes(b.metric)) &&
+      (b.condition === undefined || (["kpi", "details"].includes(b.kind) &&
+        ["above", "below"].includes(b.condition) && typeof b.threshold === "string" &&
+        (editing || (b.threshold.length <= 40 && /^-?\d+(?:\.\d+)?$/.test(b.threshold))) &&
+        (b.kind !== "details" || (typeof b.field === "string" && !!b.field.trim())))) &&
       tones.includes(b.tone) && sizes.includes(b.size) && aligns.includes(b.align)) &&
+    value.filter(b => b.kind === "trend").length <= 1 &&
     value.filter(b => b.kind === "chart").length <= 1 &&
     value.filter(b => b.kind === "details").length === 1 && value.filter(b => b.kind === "summary").length === 1;
 }
@@ -65,4 +78,57 @@ export function chartData(block: PageBlock, summary?: ReportSummary) {
       return { ...row, left: zero + Math.min(0, length), width: Math.abs(length) };
     }),
   };
+}
+
+export function highlighted(b: PageBlock | undefined, value: unknown, field?: string) {
+  if (!b?.condition || (b.kind === "details" && field !== b.field)) return false;
+  if (typeof value !== "number" && (typeof value !== "string" || !/^[+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?$/.test(value))) return false;
+  const n = Number(value);
+  return Number.isFinite(n) && (b.condition === "above" ? n > Number(b.threshold) : n < Number(b.threshold));
+}
+
+export function kpiData(b: PageBlock, count: number, summary?: ReportSummary) {
+  if (b.metric === "rows") return { label: b.text, value: String(count) };
+  if (!summary) return null;
+  let value = summary.total;
+  if (b.metric !== "total") {
+    value = "—";
+    for (const row of summary.rows) {
+      if (!Number.isFinite(Number(row.value))) continue;
+      if (value === "—" || (b.metric === "max" ? Number(row.value) > Number(value) : Number(row.value) < Number(value))) {
+        value = row.value;
+      }
+    }
+  }
+  return { label: b.text.trim() ? b.text : summary.label, value };
+}
+
+function timestamp(group: string) {
+  if (/^-?\d{1,15}$/.test(group)) return Number(group);
+  if (!/^\d{4}-\d\d-\d\d(?:[T ](?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d)?)?$/.test(group)) return NaN;
+  const iso = group.replace(" ", "T");
+  const date = new Date(iso.slice(0, 10));
+  if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== iso.slice(0, 10)) return NaN;
+  return Date.parse(iso.length === 10 || /(?:Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : iso + "Z");
+}
+
+export function trendData(b: PageBlock, summary?: ReportSummary) {
+  if (!summary?.rows.length) return null;
+  const all = summary.rows.map((row, i) => ({ ...row, time: b.axis === "time" ? timestamp(row.group) : i }));
+  if (all.some(p => !Number.isFinite(p.time))) return null;
+  if (b.axis === "time") all.sort((a, z) => a.time - z.time);
+  const rows = all.slice(-120);
+  const values = rows.map(p => Number(p.value)).filter(Number.isFinite);
+  if (!values.length) return null;
+  const min = Math.min(...values), max = Math.max(...values);
+  const scale = Math.max(Math.abs(min), Math.abs(max)) || 1;
+  const first = rows[0], last = rows[rows.length - 1];
+  const points = rows.map(p => {
+    const n = Number(p.value);
+    const x = first.time === last.time ? 350 : 100 + 500 * (p.time - first.time) / (last.time - first.time);
+    const y = min === max ? 90 : 20 + 140 * (max / scale - n / scale) / (max / scale - min / scale);
+    return Number.isFinite(n) ? { ...p, x, y } : null;
+  });
+  const title = (b.text.trim() ? b.text : summary.label) + (all.length > 120 ? " · 120/" + all.length : "");
+  return { title, points, first: first.group, last: last.group, min, max };
 }

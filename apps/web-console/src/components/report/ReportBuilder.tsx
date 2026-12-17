@@ -1,3 +1,4 @@
+import { validPage } from "./reportPage";
 import { Button, Checkbox, Space, Tag } from "antd";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -381,7 +382,11 @@ function ReportWorkspace({
 
   function draftPayload(): ReportDraft {
       if (!reportQuery.data) throw new Error(t("report:loading"));
-      const rule = readLayout(layout)?.rule;
+      const parsed = readLayout(layout);
+      const blocks = parsed?.base.ispfPageV1;
+      if (validPage(blocks) && blocks.some(b => b.kind === "details" && b.condition &&
+          !columns.some(col => col.field.trim() === b.field))) throw new Error(t("report:page.badField"));
+      const rule = parsed?.rule;
       if (rule && !validRule(rule, columns)) throw new Error(t("report:design.invalid"));
       const limits = editKind === "tree-variables" ? effectiveTree : effectiveSql;
       if (!limits?.title.trim()) throw new Error(t("report:ui.titleRequired"));

@@ -18,6 +18,7 @@ interface BffDataTableProps {
   filterable?: boolean;
   /** Columns with filters; default = all data columns */
   filterColumns?: string[];
+  cellClassName?: (column: string, value: unknown) => string | undefined;
   tableStyle?: CSSProperties;
 }
 
@@ -74,7 +75,7 @@ export default function BffDataTable({
   statusColumns = [],
   filterable = false,
   filterColumns,
-  tableStyle,
+  tableStyle, cellClassName,
 }: BffDataTableProps) {
   const { t } = useTranslation(["operator", "common"]);
   const [filterDraft, setFilterDraft] = useState<Record<string, string>>({});
@@ -176,7 +177,7 @@ export default function BffDataTable({
                   </td>
                 )}
                 {columns.map((column) => (
-                  <td key={column}>{formatCell(row[column], t, column, statusColumns)}</td>
+                  <td key={column} className={cellClassName?.(column, row[column])}>{formatCell(row[column], t, column, statusColumns)}</td>
                 ))}
               </tr>
             );

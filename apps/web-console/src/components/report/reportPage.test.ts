@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { block, chartData, defaultPage, moveBlock, validPage } from "./reportPage";
+import { block, chartData, highlighted, kpiData, trendData, defaultPage, moveBlock, validPage } from "./reportPage";
 import { reportSnapshot } from "./reportSnapshot";
 
 it("keeps a single detail table and summary slot and limits arbitrary blocks", () => {
@@ -45,4 +45,32 @@ it("charts only the selected groups, scales around zero and keeps escaped labels
   expect(html).toContain("&lt;heading&gt; · 5/6");
   expect(html).not.toContain("<site>");
   expect(html.match(/<svg/g)).toHaveLength(5);
+});
+
+it("plots elapsed time, keeps gaps and distinguishes threshold equality from an alert", async () => {
+  const totals = { label: "MW", totalLabel: "Total", groupLabel: "Time", total: "5", decimals: 0,
+    rows: [{ group: "2026-01-01 04:00", value: "7" }, { group: "2026-01-01T01:00Z", value: "—" },
+      { group: "2026-01-01T00:00Z", value: "-2" }] };
+  const b = block("trend", "<trend>");
+  const plot = trendData(b, totals)!;
+  expect(plot.points.map(p => p?.x)).toEqual([100, undefined, 600]);
+  expect(plot.points[0]?.y).toBe(160);
+  expect(trendData(b, { ...totals, rows: [{ group: "not time", value: "1" }] })).toBeNull();
+  const card = { ...block("kpi"), metric: "max" as const, condition: "above" as const, threshold: "6" };
+  expect(kpiData(card, 2, totals)?.value).toBe("7");
+  expect(highlighted(card, 6)).toBe(false);
+  expect(highlighted(card, "7")).toBe(true);
+  const detail = { ...block("details"), field: "n", condition: "below" as const, threshold: "0" };
+  expect(highlighted(detail, -1, "other")).toBe(false);
+  expect(highlighted(detail, null, "n")).toBe(false);
+  const page = [card, b, block("summary"), block("break"), detail];
+  expect(validPage(page)).toBe(true);
+  expect(validPage([...page, b])).toBe(false);
+  expect(validPage([{ ...card, threshold: "NaN" }, ...defaultPage()])).toBe(false);
+  const html = await reportSnapshot({ page, totals, title: "Test", receivedAt: 12, summary: "", warning: "",
+    fields: ["n"], labels: {}, rows: [{ n: -2 }] }).blob.text();
+  expect(html).toContain("&lt;trend&gt;");
+  expect(html).toContain('class="rp-alert">-2');
+  expect(html).toContain("break-after:page");
+  expect(html).not.toContain('stroke-width="2"');
 });

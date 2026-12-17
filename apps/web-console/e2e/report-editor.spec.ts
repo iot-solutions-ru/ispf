@@ -175,6 +175,26 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   await dialog.locator(".rp-palette").getByRole("button", { name: "Bar chart" }).click();
   await dialog.getByLabel("First groups").selectOption("5");
   await expect(dialog.locator(".rp-bar")).toHaveCount(2);
+  const palette = dialog.locator(".rp-palette");
+  await palette.getByRole("button", { name: "Line chart" }).click();
+  await dialog.getByLabel("X axis").selectOption("order");
+  await expect(dialog.locator(".rp-plot circle")).toHaveCount(2);
+  await palette.getByRole("button", { name: "KPI card" }).click();
+  await dialog.getByLabel("Indicator").selectOption("max");
+  await dialog.getByLabel("Highlight").selectOption("above");
+  await dialog.getByRole("spinbutton").clear();
+  await expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await dialog.getByRole("spinbutton").fill("2");
+  await dialog.getByRole("button", { name: "Undo" }).click();
+  await expect(dialog.getByRole("spinbutton")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Redo" }).click();
+  await expect(dialog.getByRole("spinbutton")).toHaveValue("2");
+  await expect(dialog.locator(".rp-card.rp-alert")).toContainText("2.25");
+  await palette.getByRole("button", { name: "Page break" }).click();
+  await dialog.locator(".rp-tile[data-kind=details]").click();
+  await dialog.getByLabel("Highlight").selectOption("above");
+  await dialog.getByRole("spinbutton").fill("2");
+  await expect(dialog.locator("td.rp-alert")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Apply" }).click();
   await expect(dialog).toBeHidden();
   expect(definition.layout).toBe('{"pageSize":"A4"}');
@@ -183,10 +203,20 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   expect(JSON.parse(definition.layout)).toMatchObject({ ...JSON.parse(draft.layout),
     ispfPageV1: expect.arrayContaining([expect.objectContaining({ kind: "chart", limit: "5" })]) });
   await expect(panel.locator(".rp-bar")).toHaveCount(2);
+  await expect(panel.locator(".rp-plot circle")).toHaveCount(2);
+  await expect(panel.locator(".rp-card.rp-alert")).toContainText("2.25");
+  await expect(panel.locator(".rp-break")).toHaveCount(1);
+  await expect(panel.locator("td.rp-alert")).toHaveCount(1);
   await expect(panel.getByText("3.50")).toBeVisible();
   await panel.getByPlaceholder("Search results").fill("North");
   await expect(panel.getByText("3.50")).toHaveCount(0);
   await expect(panel.locator(".rp-bar")).toHaveCount(0);
+  await expect(panel.locator(".rp-card,.rp-plot")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Edit", exact: true }).click();
+  await panel.getByRole("button", { name: "Layout designer" }).click();
+  await dialog.locator(".rp-tile[data-kind=kpi]").click();
+  await expect(dialog.getByRole("spinbutton")).toHaveValue("2");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("design a page by dragging blocks and reopen the saved layout", async ({ page }) => {

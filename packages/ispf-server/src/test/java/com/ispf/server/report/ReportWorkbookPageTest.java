@@ -66,6 +66,56 @@ class ReportWorkbookPageTest {
     }
 
     @Test
+    void timelineAndCardsRetainGapsThresholdsAndManualPageBreaks() throws Exception {
+        var result = data();
+        var trend = new LinkedHashMap<>(block("trend", "<MW>", "blue", "left"));
+        trend.put("axis", "time");
+        var kpi = new LinkedHashMap<>(block("kpi", "Peak", "blue", "left"));
+        kpi.putAll(Map.of("metric", "max", "condition", "above", "threshold", "110"));
+        var detail = new LinkedHashMap<>(block("details", "", "ink", "left"));
+        detail.putAll(Map.of("field", "Power", "condition", "above", "threshold", "110"));
+        var split = block("break", "", "ink", "left");
+        var page = List.of(trend, kpi, split, detail, block("summary", "", "teal", "left"));
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        result.put("page", ReportPage.validate(mapper.valueToTree(Map.of("ispfPageV1", page))));
+        result.put("summary", Map.of("label", "Power", "groupLabel", "Time", "decimals", 2,
+                "rows", List.of(Map.of("group", "2026-01-01 04:00", "value", "112"),
+                        Map.of("group", "2026-01-01T00:00Z", "value", "90"),
+                        Map.of("group", "2026-01-01T01:00Z", "value", "—")), "totalLabel", "Total", "total", "202"));
+        var validated = ReportPage.validate(mapper.valueToTree(Map.of("ispfPageV1", page)));
+        assertThrows(IllegalArgumentException.class, () -> ReportPage.checkFields(validated, List.of()));
+        ReportPage.checkFields(validated, List.of(new ReportService.ReportColumn("Power", "Power")));
+        var plot = ReportTrend.from(trend, result);
+        assertEquals(225, plot.points().get(1).x());
+        assertEquals(-1, plot.points().get(1).y());
+        assertEquals("112", ReportIndicators.card(kpi, result).value());
+        assertFalse(ReportIndicators.highlight(detail, "Power", 110));
+        assertFalse(ReportIndicators.highlight(detail, "Power", null));
+        String html = new String(ReportTableExport.toHtmlTable(result), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(html.contains("&lt;MW&gt;"));
+        assertTrue(html.contains("break-after:page"));
+        assertFalse(html.contains("stroke-width='2'"));
+        for (byte[] bytes : List.of(ReportTableExport.toXlsTable(result), ReportTableExport.toXlsxTable(result))) {
+            try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                var sheet = book.getSheetAt(0);
+                assertEquals(1, book.getAllPictures().size());
+                assertArrayEquals(new int[]{2}, sheet.getRowBreaks());
+                for (var cell : List.of(sheet.getRow(2).getCell(0), sheet.getRow(4).getCell(1))) {
+                    var color = cell.getCellStyle().getFillForegroundColorColor();
+                    if (color instanceof org.apache.poi.xssf.usermodel.XSSFColor xssf) {
+                        assertEquals("FFFFE3DB", xssf.getARGBHex());
+                    } else {
+                        assertEquals(IndexedColors.ROSE.getIndex(), cell.getCellStyle().getFillForegroundColor());
+                    }
+                }
+                assertEquals(142.5, sheet.getRow(4).getCell(1).getNumericCellValue());
+            }
+        }
+        kpi.put("threshold", "NaN");
+        assertThrows(IllegalArgumentException.class, () -> ReportPage.validate(mapper.valueToTree(Map.of("ispfPageV1", page))));
+    }
+
+    @Test
     void rendersOnePrintableSheetInCanvasOrderForBothFormats() throws Exception {
         for (byte[] bytes : List.of(ReportTableExport.toXlsTable(data()), ReportTableExport.toXlsxTable(data()))) {
             try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
