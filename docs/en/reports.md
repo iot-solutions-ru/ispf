@@ -91,6 +91,19 @@ Set `strict=true` on POST or PUT to `/api/v1/reports/by-path/template`. Omitting
 
 Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Export runs the query again without the search filter.
 
+### Layout designer
+
+In the SQL or tree report editor select **Layout designer**. Preview the draft first to populate the canvas with up to three sample rows. Without a preview the canvas shows column headings and placeholders.
+
+- Drag a heading, text block, row count or divider from the palette to the page. The plus button inserts a block after the selection.
+- Select a block to change its text, color, size and alignment under **Properties**. An empty heading uses the report title. The arrow buttons move blocks. Undo and redo are available while the designer is open.
+- The table and summary slots can move but cannot be deleted. Enable a calculation to display the summary. Use the column editor for field order and captions.
+- Select **Apply** to update the draft, preview it and save the report. Close without applying to discard changes. On narrow screens scroll the palette horizontally.
+
+The page layout applies to the console, archive, HTML exports and snapshots. Snapshots count only rows matching the search. Archives retain the page as it was at run time. Older runs use the standard layout. CSV, Excel, PDF and Band1 templates keep their existing formats.
+
+The `ispfPageV1` array in the `layout` JSON object holds up to 24 blocks including exactly one `details` and one `summary` slot. Other kinds are `title`, `note`, `count` and `line`. Each block supplies `kind`, `text` (up to 2000 characters), `align` (left, center, right), `tone` (ink, blue, teal) and `size` (small, normal, large). Text is always displayed as plain text.
+
 ### Summary and totals
 
 1. In Edit mode enter field names and captions. Move columns with the arrows and check their order in the header strip.

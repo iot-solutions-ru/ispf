@@ -35,6 +35,7 @@ export interface ReportSummary {
 }
 
 export interface ReportRunResult {
+  page?: import("../components/report/reportPage").PageBlock[];
   summary?: ReportSummary;
   path?: string;
   reportId: string;

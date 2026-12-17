@@ -314,7 +314,7 @@ public class ReportService {
     @Transactional
     public ReportView saveDefinition(String path, SaveReportDefinitionRequest request) {
         ReportView draft = prepareSql(path, request);
-        checkStrictColumns(draft);
+        validatePresentation(draft);
         ReportView current = getReport(draft.path());
         if (REPORT_TYPE_TREE_VARIABLES.equals(current.reportType())) {
             structureService.ensureSqlReportStructure(draft.path());
@@ -328,8 +328,9 @@ public class ReportService {
         return getReport(draft.path());
     }
 
-    private void checkStrictColumns(ReportView draft) {
+    private void validatePresentation(ReportView draft) {
         ReportSummary.rule(objectMapper, draft);
+        ReportPage.read(objectMapper, draft.layout());
         if (draft.strictTemplate()) {
             var template = templateStore.find(draft.path()).orElseThrow(
                     () -> new IllegalArgumentException("Report template changed. Reload the report."));
@@ -382,7 +383,7 @@ public class ReportService {
         String canonical = node.path() != null ? node.path() : resolved;
         ensureTreeVariablesReportStructure(canonical);
         ReportView draft = prepareTree(getReport(canonical), request);
-        checkStrictColumns(draft);
+        validatePresentation(draft);
         saveTreeVariablesDefinitionInternal(canonical, draft.title(), draft.devicePathPattern(), draft.variableName(),
                 draft.columns(), draft.maxRows(), draft.refreshIntervalMs(), draft.layout());
         return getReport(canonical);
@@ -436,7 +437,7 @@ public class ReportService {
         String stored = layoutJson != null ? layoutJson : "";
         if (!stored.isBlank()) {
             try {
-                objectMapper.readTree(stored);
+                ReportPage.validate(objectMapper.readTree(stored));
             } catch (JacksonException ex) {
                 throw new IllegalArgumentException("Invalid layout JSON", ex);
             }
@@ -589,7 +590,7 @@ public class ReportService {
             return text;
         }
         try {
-            objectMapper.readTree(text);
+            ReportPage.validate(objectMapper.readTree(text));
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Invalid layout JSON", ex);
         }

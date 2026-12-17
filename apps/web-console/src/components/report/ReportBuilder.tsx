@@ -22,6 +22,7 @@ import type {
   ReportExportFormat,
   SaveReportDefinitionPayload,
 } from "../../api/reports";
+import ReportDesigner from "./ReportDesigner";
 import ReportLayoutEditor from "./ReportLayoutEditor";
 import { readLayout, validRule } from "./reportLayout";
 import ReportArchive from "./ReportArchive";
@@ -556,6 +557,14 @@ function ReportWorkspace({
           {mode === "edit" ? t("report:mode.view") : t("report:mode.edit")}
         </Button>
       )}
+      {mode === "edit" && activeTab === "data" && <ReportDesigner
+        title={title} columns={columns} layout={layout} preview={preview.data} disabled={busy || !saved}
+        onApply={value => {
+          preview.reset();
+          setSaveError(null);
+          setLayoutDraft(value);
+        }}
+      />}
       {mode === "edit" ? (
         <Button type="primary" loading={preview.isPending} disabled={busy || activeTab !== "data"}
           onClick={() => { setSaveError(null); preview.mutate(); }}>
