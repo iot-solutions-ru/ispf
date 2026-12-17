@@ -81,12 +81,14 @@ export default function PlatformChangeSetsPanel() {
 
   function selectChangeSet(id: string) {
     previewMutation.reset();
-    applyMutation.reset();
+    if (!applyMutation.isPending) applyMutation.reset();
     setSelectedId(id);
   }
 
   const preview = previewMutation.data?.changeSetId === selectedId ? previewMutation.data : null;
-  const actionError = previewMutation.error?.message ?? applyMutation.error?.message;
+  const appliesHere = applyMutation.variables?.id === selectedId;
+  const appliedHere = appliesHere && applyMutation.isSuccess;
+  const actionError = previewMutation.error?.message ?? (appliesHere ? applyMutation.error?.message : undefined);
   const conflicts = (preview?.conflictCount ?? 0) > 0;
   const statusLabel = (status: string) => {
     if (status === "DRAFT") return t("changeSets.draft");
@@ -266,7 +268,7 @@ export default function PlatformChangeSetsPanel() {
                     {detailQuery.data.status === "DRAFT" && (
                       <Space wrap className="platform-change-sets-actions">
                         <Button
-                          disabled={applyMutation.isPending || applyMutation.isSuccess}
+                          disabled={applyMutation.isPending || appliedHere}
                           loading={previewMutation.isPending}
                           onClick={() => {
                             applyMutation.reset();
@@ -275,7 +277,7 @@ export default function PlatformChangeSetsPanel() {
                         >
                           {t("changeSets.preview")}
                         </Button>
-                        {preview && !applyMutation.isSuccess && (
+                        {preview && !appliedHere && (
                           <Popconfirm
                             key={selectedId}
                             title={t(conflicts ? "changeSets.confirmForce" : "changeSets.confirm", {
@@ -295,7 +297,7 @@ export default function PlatformChangeSetsPanel() {
                   </>
                 ) : null}
 
-                {preview && !applyMutation.isSuccess && (
+                {preview && !appliedHere && (
                   <div className="platform-change-sets-preview">
                     <Typography.Title level={4}>{t("changeSets.previewResult")}</Typography.Title>
                     <Typography.Paragraph>
@@ -319,7 +321,7 @@ export default function PlatformChangeSetsPanel() {
                   </div>
                 )}
                 {actionError && <Alert type="error" showIcon title={actionError} />}
-                {applyMutation.isSuccess && (
+                {appliedHere && (
                   <Alert type="success" showIcon title={t("changeSets.appliedSuccess")} />
                 )}
               </>

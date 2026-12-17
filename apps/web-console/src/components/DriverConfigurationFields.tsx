@@ -41,7 +41,8 @@ export default function DriverConfigurationFields({ json, onChange, defaults }: 
       ) : (
         <div className="device-config-grid">
           {keys.map((key, index) => {
-            const value = config?.[key] ?? defaults?.[key] ?? "";
+            // Defaults seed new configurations. Only display values actually present in the JSON.
+            const value = config?.[key] ?? "";
             const update = (next: string) => onChange(JSON.stringify({ ...config, [key]: next }, null, 2));
             const inputId = id + "-" + index;
             if (typeof value === "boolean" || value === "true" || value === "false") {

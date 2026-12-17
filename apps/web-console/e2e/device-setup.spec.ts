@@ -25,7 +25,7 @@ test("device setup validates settings and separates creation from connectivity",
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/Name \(path segment\)/).fill("unit-test");
   const next = dialog.getByRole("button", { name: "Next" });
-  await next.click();
+  await next.dblclick();
   await dialog.getByLabel("periodSec").fill("15");
   await dialog.getByRole("button", { name: "JSON", exact: true }).click();
   const json = dialog.getByRole("textbox", { name: "Driver settings" });

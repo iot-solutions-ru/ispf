@@ -406,8 +406,14 @@ export default function ObjectPropertiesEditor({
     setBaseline(merged.baseline);
   }, [variablesQuery.data, path]);
 
+  const editVersion = useRef(0);
+  const editState: typeof setState = (change) => {
+    editVersion.current++;
+    setState(change);
+  };
+
   const reloadFromEditor = useCallback(async (discard = false) => {
-    const before = drafts?.get(path)?.state;
+    const before = editVersion.current;
     const { data, isError } = await editorQuery.refetch();
     if (isError) return;
     const resolved = resolveInspectorEditor(path, data);
@@ -416,11 +422,12 @@ export default function ObjectPropertiesEditor({
     }
     // A related dialog can refresh descriptors while the main form has edits.
     const pending = drafts?.get(path);
-    if (pending && (!discard || before !== pending.state)) {
+    if (before !== editVersion.current || (pending && !discard)) {
       setRemoteRevision(resolved.object.revision ?? null);
       return;
     }
     const next = buildState(resolved);
+    if (discard) drafts?.update(path);
     setState(next);
     setBaseline(next);
     setRevision(resolved.object.revision ?? 0);
@@ -559,10 +566,21 @@ export default function ObjectPropertiesEditor({
     },
   });
 
+  function withoutVariable(current: EditorState | null, name: string) {
+    if (!current) return null;
+    const variables = { ...current.variables };
+    const variableHistory = { ...current.variableHistory };
+    delete variables[name];
+    delete variableHistory[name];
+    return { ...current, variables, variableHistory };
+  }
+
   const deleteVariableMutation = useMutation({
     mutationFn: (name: string) => deleteVariable(path, name),
-    onSuccess: async () => {
+    onSuccess: async (_, name) => {
       setSettingsVariable(null);
+      setState(current => withoutVariable(current, name));
+      setBaseline(current => withoutVariable(current, name));
       await queryClient.invalidateQueries({ queryKey: ["variables", path] });
       await queryClient.invalidateQueries({ queryKey: ["object-editor", path] });
       await reloadFromEditor();
@@ -677,7 +695,15 @@ export default function ObjectPropertiesEditor({
   usePublishAdminFocus(`object-properties:${path}`, propertiesFocus, Boolean(path));
 
   if (editorQuery.error && !editorData) {
-    return <div className="editor-loading error">{t("objectEditor.loadError")}</div>;
+    return <div className="editor-loading error">{t("objectEditor.loadError")}
+      {drafts?.get(path) && <button type="button" onClick={() => {
+        if (!window.confirm(t("shell:admin.discardDrafts"))) return;
+        drafts.update(path);
+        setState(null);
+        setBaseline(null);
+        syncedEditorPathRef.current = null;
+      }}>{t("common:action.revert")}</button>}
+    </div>;
   }
 
   if (!editorData && inspectorQueryLoading(editorQuery)) {
@@ -906,7 +932,7 @@ export default function ObjectPropertiesEditor({
                 {t("common:field.displayName")}
                 <Input
                   value={state.displayName}
-                  onChange={(e) => setState((s) => s && { ...s, displayName: e.target.value })}
+                  onChange={(e) => editState((s) => s && { ...s, displayName: e.target.value })}
                 />
               </label>
               <label className="full">
@@ -914,7 +940,7 @@ export default function ObjectPropertiesEditor({
                 <Input.TextArea
                   rows={3}
                   value={state.description}
-                  onChange={(e) => setState((s) => s && { ...s, description: e.target.value })}
+                  onChange={(e) => editState((s) => s && { ...s, description: e.target.value })}
                 />
               </label>
               <label className="full">
@@ -924,7 +950,7 @@ export default function ObjectPropertiesEditor({
                   type={ctx.type}
                   value={state.iconId}
                   disabled={isRoot}
-                  onChange={(iconId) => setState((s) => s && { ...s, iconId })}
+                  onChange={(iconId) => editState((s) => s && { ...s, iconId })}
                 />
               </label>
             </div>
@@ -1115,7 +1141,7 @@ export default function ObjectPropertiesEditor({
                     deleteVariableMutation.variables === variable.name
                   }
                   onChange={(next) =>
-                    setState((s) =>
+                    editState((s) =>
                       s ? { ...s, variables: { ...s.variables, [variable.name]: next } } : s
                     )
                   }

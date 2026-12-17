@@ -55,7 +55,7 @@ function variableInt(variables: VariableDto[] | undefined, name: string, fallbac
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function prettyJson(raw: string, fallback: Record<string, unknown>): string {
+function prettyJson(raw: string, fallback: Record<string, unknown> | null): string {
   if (!raw.trim()) {
     return JSON.stringify(fallback, null, 2);
   }
@@ -218,16 +218,19 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   };
 
   const startMutation = useMutation({
+    onMutate: () => pollMutation.reset(),
     mutationFn: () => startDriver(devicePath),
     onSuccess: invalidate,
   });
 
   const stopMutation = useMutation({
+    onMutate: () => pollMutation.reset(),
     mutationFn: () => stopDriver(devicePath),
     onSuccess: invalidate,
   });
 
   const restartMutation = useMutation({
+    onMutate: () => pollMutation.reset(),
     mutationFn: async () => {
       await stopDriver(devicePath);
       return startDriver(devicePath);
@@ -255,6 +258,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   });
 
   const saveMutation = useMutation({
+    onMutate: () => pollMutation.reset(),
     mutationFn: (autoStart: boolean) => {
       setFormError(null);
       const mappingsLabel = t("inspector:driver.mappingsLabel");
@@ -265,7 +269,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
         throw new Error(t("explorer:dialog.driverConfigInvalid"));
       }
       if (!validPollInterval(driverId, pollIntervalMs)) {
-        throw new Error(t("explorer:setup.interval", { min: driverId === "websocket" ? 1 : 500 }));
+        throw new Error(t("explorer:setup.interval", { min: 1 }));
       }
       if (hasDriverMappingErrors(mappingValidation)) {
         throw new Error(t("inspector:driver.mappingsValidationFailed"));
@@ -293,7 +297,8 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
   });
 
   const unsavedBinding = driverId !== serverDriverId || pollIntervalMs !== serverPollIntervalMs
-    || configJson !== prettyJson(serverConfigJson, {}) || mappingsJson !== prettyJson(serverMappingsJson, {});
+    || prettyJson(configJson, null) !== prettyJson(serverConfigJson, {})
+    || prettyJson(mappingsJson, null) !== prettyJson(serverMappingsJson, {});
   const pollMutation = useMutation({
     mutationFn: (pointId: string) => pollDriver(devicePath, pointId || undefined),
     onSuccess: result => {
@@ -474,7 +479,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
                 {t("inspector:driver.pollIntervalMs")}
                 <Input
                   type="number"
-                  min={driverId === "websocket" ? 1 : 500}
+                  min={1}
                   step={1}
                   value={pollIntervalMs || ""}
                   required
@@ -593,7 +598,7 @@ export default function DeviceDriverPanel({ devicePath, canManage }: DeviceDrive
               {hasBinding && unsavedBinding && <p className="hint full">{t("explorer:setup.savedOnly")}</p>}
               {hasBinding && !unsavedBinding && (pollMutation.isError || (pollState && pollIsCurrent)) && (
                 <div role="status" className="full">
-                  <Alert showIcon type={pollState === "connected" ? "success" : "warning"}
+                  <Alert showIcon type={pollMutation.isError ? "error" : pollState === "connected" ? "success" : "warning"}
                     title={pollMutation.isError ? t("explorer:setup.pollError") : t(`explorer:setup.${pollState}`)} />
                 </div>
               )}
