@@ -43,7 +43,7 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeWhoIs(), configuredRemote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receiveDiscovery(deadline);
+            BacnetPacketCodec.Message message = receive(deadline);
             if (message instanceof BacnetPacketCodec.IAmMessage iAm && iAm.deviceId() == remoteDeviceId) {
                 return iAm.deviceId();
             }
@@ -63,7 +63,7 @@ public final class BacnetIpClient implements AutoCloseable {
             long slice = found.isEmpty() ? deadline : Math.min(deadline, System.currentTimeMillis() + 400);
             BacnetPacketCodec.Message message;
             try {
-                message = receiveDiscovery(slice);
+                message = receive(slice);
             } catch (BacnetException e) {
                 if (e.getCause() instanceof SocketTimeoutException) {
                     break;
@@ -101,7 +101,7 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeReadPropertyRequest(invokeId, objectId, property), remote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receiveExchange(deadline);
+            BacnetPacketCodec.Message message = receive(deadline);
             if (message == null) {
                 continue;
             }
@@ -131,7 +131,7 @@ public final class BacnetIpClient implements AutoCloseable {
         send(BacnetPacketCodec.encodeWritePropertyRequest(invokeId, objectId, property, value), remote);
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            BacnetPacketCodec.Message message = receiveExchange(deadline);
+            BacnetPacketCodec.Message message = receive(deadline);
             if (message == null) {
                 continue;
             }
@@ -179,30 +179,14 @@ public final class BacnetIpClient implements AutoCloseable {
     }
 
     /**
-     * Next datagram of a confirmed exchange. A foreign or malformed packet is skipped so the wait
-     * continues for the matching reply. Timeout and I/O errors still throw. Null means the datagram
-     * was skipped.
+     * Decode one datagram. A reply this codec cannot parse becomes an
+     * {@link BacnetPacketCodec.UnparsedMessage} when its invoke id is readable, so the waiting
+     * request fails at once. A foreign datagram, with no such invoke id, is skipped.
      */
-    private BacnetPacketCodec.Message receiveExchange(long deadline) throws BacnetException {
-        try {
-            return receive(deadline);
-        } catch (BacnetException e) {
-            if (e.getCause() instanceof IOException) {
-                throw e;
-            }
-            return null;
-        }
-    }
-
-    /**
-     * Decode one datagram. An unknown object type or property on some other reply becomes an
-     * {@link BacnetPacketCodec.UnparsedMessage} when its invoke id is readable, and null when it is not.
-     * Who-Is and confirmed exchanges both skip that result.
-     */
-    private static BacnetPacketCodec.Message decodeOrSkip(byte[] packet, int length) throws BacnetException {
+    private static BacnetPacketCodec.Message decodeOrSkip(byte[] packet, int length) {
         try {
             return BacnetPacketCodec.decode(packet, length);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | BacnetException e) {
             Integer invokeId = BacnetPacketCodec.replyInvokeId(packet, length);
             if (invokeId == null) {
                 return null;
@@ -226,24 +210,6 @@ public final class BacnetIpClient implements AutoCloseable {
                 && unparsed.invokeId() != null
                 && unparsed.invokeId() == invokeId) {
             throw new BacnetException(failure);
-        }
-    }
-
-    /**
-     * Next datagram during Who-Is. A foreign or malformed packet is skipped, including when decode
-     * throws {@link IllegalArgumentException} for an object type or property this codec does not know.
-     * Timeout and I/O errors still throw.
-     */
-    private BacnetPacketCodec.Message receiveDiscovery(long deadline) throws BacnetException {
-        try {
-            return receive(deadline);
-        } catch (BacnetException e) {
-            if (e.getCause() instanceof IOException) {
-                throw e;
-            }
-            return null;
-        } catch (RuntimeException e) {
-            return null;
         }
     }
 

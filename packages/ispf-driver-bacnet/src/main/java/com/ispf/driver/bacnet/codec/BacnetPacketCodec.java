@@ -488,8 +488,14 @@ public final class BacnetPacketCodec {
      * Invoke id of a complex-ack or error whose APDU starts at the fixed offset this codec uses.
      * Empty when the datagram is not one of those replies.
      */
-    static Integer replyInvokeId(byte[] packet, int length) {
-        if (length < 9 || (packet[5] & 0xFF) != 0) {
+    public static Integer replyInvokeId(byte[] packet, int length) {
+        if (packet == null || length < 9 || packet.length < length) {
+            return null;
+        }
+        if ((packet[0] & 0xFF) != BVLC_TYPE_BACNET_IP || (packet[4] & 0xFF) != NPDU_VERSION) {
+            return null;
+        }
+        if ((packet[5] & 0xFF) != 0) {
             return null;
         }
         int pduType = packet[6] & 0xF0;
