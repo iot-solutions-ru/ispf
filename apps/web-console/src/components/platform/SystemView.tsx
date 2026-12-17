@@ -45,7 +45,7 @@ function DraftPanel({ active, children }: { active: boolean; children: ReactNode
 
 export default function SystemView() {
   const { t } = useTranslation("system");
-  const [tab, setTab] = usePersistentTab<SystemTab>("system", "metrics", SYSTEM_TABS);
+  const [tab, setTab] = usePersistentTab<SystemTab>("system", "metrics", SYSTEM_TABS, "section");
 
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
