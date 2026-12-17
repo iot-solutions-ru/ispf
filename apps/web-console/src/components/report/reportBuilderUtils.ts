@@ -126,3 +126,10 @@ export function inferTemplateFormat(filename: string, fallback = "xls"): string 
       return fallback;
   }
 }
+
+export function reconcileParameters(
+  values: Record<string, string>, defaults: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(defaults).map(([name, value]) =>
+    [name, Object.hasOwn(values, name) ? values[name] : value]));
+}

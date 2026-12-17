@@ -89,7 +89,13 @@ Set `strict=true` on POST or PUT to `/api/v1/reports/by-path/template`. Omitting
 
 ### Draft preview
 
-Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Result search only filters the screen.
+Select **Preview draft** in edit mode. Send exactly one of `sql` or `tree` containing the corresponding definition PUT body, plus an optional `parameters` object, to `POST /api/v1/reports/by-path/preview?path=...`. This requires read and write access to the report and, for SQL, read access to its source. Preview returns up to 100 rows without saving. In view mode, select **Run** to apply parameters before exporting. Export runs the query again without the search filter.
+
+### Result snapshot
+
+Select **Save snapshot** next to search to download a standalone HTML table. It includes all matches across all pages of the received result. Clear search to include every returned row. The file records when the browser received the result in UTC, the row count and any truncation warning. Open it in a browser to read or print it offline.
+
+Snapshots are available for saved reports after a run. Run again after changing parameters. The browser builds the file locally without querying the source again or applying a template. The copy remains readable after sign-out. Store it according to your data export policy.
 
 ---
 

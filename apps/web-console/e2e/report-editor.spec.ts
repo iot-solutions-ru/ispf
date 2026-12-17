@@ -37,7 +37,16 @@ test("apply parameters explicitly, export and preview without saving", async ({ 
   await expect(panel.getByText("Station", { exact: true })).toBeVisible();
   await panel.getByPlaceholder("Search results").fill("north");
   await expect(panel.getByText("South")).toHaveCount(0);
+  const receive = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Save snapshot" }).click();
+  const file = await receive;
+  expect(file.suggestedFilename()).toMatch(/^report-.*\.html$/);
+  const html = await (await import("node:fs/promises")).readFile(await file.path(), "utf8");
+  expect(html).toContain("<td>North</td>");
+  expect(html).not.toContain("South");
+  expect(exported).toBe("");
   await panel.locator(".report-params input").fill("offline");
+  await expect(panel.getByRole("button", { name: "Save snapshot" })).toHaveCount(0);
   expect(runs).toEqual(["ok"]);
   const download = panel.locator(".report-export-controls button");
   await expect(download).toBeDisabled();

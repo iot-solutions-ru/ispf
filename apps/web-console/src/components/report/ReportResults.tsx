@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { Input, Pagination } from "antd";
+import { reportSnapshot } from "./reportSnapshot";
+import { triggerBlobDownload } from "../../api/reports";
+import { Button, Input, Pagination } from "antd";
 import { useTranslation } from "react-i18next";
 import type { ReportRunResult } from "../../api/reports";
 import BffDataTable from "../operator/BffDataTable";
 
-export default function ReportResults({ result, draft = false }: { result: ReportRunResult; draft?: boolean }) {
+export default function ReportResults({ result, draft = false, receivedAt }: { result: ReportRunResult; draft?: boolean; receivedAt?: number }) {
   const { t } = useTranslation("report");
+  const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [current, setCurrent] = useState(1);
   const [size, setSize] = useState(50);
@@ -22,14 +25,32 @@ export default function ReportResults({ result, draft = false }: { result: Repor
       String(value ?? "").toLowerCase().includes(needle))) : data;
   }, [needle, result]);
   const page = Math.min(current, Math.max(1, Math.ceil(rows.length / size)));
+  const summary = t("ui.count", { shown: rows.length, total: result.rows.length });
+  function saveSnapshot() {
+    if (!receivedAt) return;
+    setFailed(false);
+    try {
+      const file = reportSnapshot({
+        title: result.title, receivedAt, summary, fields, labels, rows,
+        warning: result.truncated ? t("truncatedRows", { count: result.rowCount }) : "",
+      });
+      triggerBlobDownload(file.blob, file.filename);
+    } catch {
+      setFailed(true);
+    }
+  }
   return (
     <section className="report-results-block">
       <div className="report-results-heading">
         <strong>{draft ? t("ui.preview") : result.title}</strong>
-        <span role="status">{t("ui.count", { shown: rows.length, total: result.rows.length })}</span>
+        <span role="status">{summary}</span>
         <Input allowClear value={search} placeholder={t("ui.search")} aria-label={t("ui.search")}
           onChange={event => { setSearch(event.target.value); setCurrent(1); }} />
+        {!draft && !!receivedAt && <Button onClick={saveSnapshot} title={t("ui.snapshotHint")}>
+          {t("ui.snapshot")}
+        </Button>}
       </div>
+      {failed && <div role="alert" className="banner error">{t("ui.snapshotError")}</div>}
       {needle && !draft && <p className="hint">{t("ui.local")}</p>}
       {missing.length > 0 && <div className="banner warning" role="alert">{t("ui.missing", { fields: missing.join(", ") })}</div>}
       {result.truncated && <div className="banner warning">{t("truncatedRows", { count: result.rowCount })}</div>}
