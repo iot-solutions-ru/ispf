@@ -99,6 +99,8 @@ test("mimic editing keeps dashboard shortcuts isolated and preserves group offse
   await page.mouse.up();
   expect(await position(a)).not.toBe(x);
   expect((await position(b)) - (await position(a))).toBeCloseTo(distance);
+  // A click without movement must end the gesture and release the undo guard.
+  await a.click();
   await page.keyboard.press("Control+z");
   await expect.poll(() => position(a)).toBe(x);
   await page.keyboard.press("Delete");
