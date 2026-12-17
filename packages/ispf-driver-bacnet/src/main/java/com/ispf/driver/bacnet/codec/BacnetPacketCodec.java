@@ -21,6 +21,7 @@ public final class BacnetPacketCodec {
     private static final int PDU_CONFIRMED_REQUEST = 0x00;
     private static final int PDU_SIMPLE_ACK = 0x20;
     private static final int PDU_COMPLEX_ACK = 0x30;
+    private static final int PDU_ERROR = 0x50;
     private static final int PDU_UNCONFIRMED_REQUEST = 0x10;
     private static final int MAX_SEGMENTS_APDU_1476 = 0x05;
 
@@ -92,6 +93,21 @@ public final class BacnetPacketCodec {
         return wrapNpdu(apdu.toByteArray(), true);
     }
 
+    /**
+     * Confirmed-service Error PDU. Error class is property (2) and error code is unknown-property (32).
+     */
+    public static byte[] encodeError(int invokeId, int serviceChoice) {
+        ByteArrayOutputStream apdu = new ByteArrayOutputStream();
+        apdu.write(PDU_ERROR);
+        apdu.write(invokeId & 0xFF);
+        apdu.write(serviceChoice & 0xFF);
+        apdu.write(0x91);
+        apdu.write(2);
+        apdu.write(0x91);
+        apdu.write(32);
+        return wrapNpdu(apdu.toByteArray(), false);
+    }
+
     public static byte[] encodeSimpleAck(int invokeId, int serviceChoice) {
         ByteArrayOutputStream apdu = new ByteArrayOutputStream();
         apdu.write(PDU_SIMPLE_ACK);
@@ -144,6 +160,12 @@ public final class BacnetPacketCodec {
         }
         if (pduType == PDU_SIMPLE_ACK) {
             return new SimpleAckMessage(packet[apduOffset + 1] & 0xFF, packet[apduOffset + 2] & 0xFF);
+        }
+        if (pduType == PDU_ERROR) {
+            if (declaredLength < apduOffset + 3) {
+                throw new BacnetException("BACnet error PDU is truncated");
+            }
+            return new ErrorMessage(packet[apduOffset + 1] & 0xFF, packet[apduOffset + 2] & 0xFF);
         }
         throw new BacnetException("Unsupported BACnet APDU");
     }
@@ -248,16 +270,18 @@ public final class BacnetPacketCodec {
             }
             case BacnetValue.BinaryValue binary -> writeApplicationEnumerated(out, binary.active() ? 1 : 0);
             case BacnetValue.UnsignedValue unsigned -> writeApplicationUnsigned(out, unsigned.value());
+            case BacnetValue.EnumeratedValue enumerated -> writeApplicationEnumerated(out, enumerated.value());
+            case BacnetValue.CharacterStringValue text -> writeApplicationCharacterString(out, text.encoding(), text.octets());
         }
     }
 
     private static BacnetValue readApplicationValue(byte[] packet, Cursor cursor) throws BacnetException {
         int tagByte = readByte(packet, cursor);
         int tag = (tagByte >>> 4) & 0x0F;
-        int length = tagByte & 0x07;
         if ((tagByte & 0x08) != 0) {
             throw new BacnetException("Expected BACnet application tag");
         }
+        int length = readTagLength(packet, cursor, tagByte & 0x07);
         return switch (tag) {
             case 2 -> new BacnetValue.UnsignedValue(readUnsigned(packet, cursor, length));
             case 4 -> {
@@ -266,9 +290,64 @@ public final class BacnetPacketCodec {
                 }
                 yield new BacnetValue.RealValue(Float.intBitsToFloat(readInt(packet, cursor)));
             }
-            case 9 -> new BacnetValue.BinaryValue(readUnsigned(packet, cursor, length) == 1);
+            case 7 -> readCharacterString(packet, cursor, length);
+            case 9 -> new BacnetValue.EnumeratedValue(length == 0 ? 0 : readUnsigned(packet, cursor, length));
             default -> throw new BacnetException("Unsupported BACnet application tag: " + tag);
         };
+    }
+
+    private static int readTagLength(byte[] packet, Cursor cursor, int lengthNibble) throws BacnetException {
+        int length = lengthNibble;
+        if (lengthNibble == 5) {
+            int extended = readByte(packet, cursor);
+            if (extended < 254) {
+                length = extended;
+            } else if (extended == 254) {
+                length = readUnsigned(packet, cursor, 2);
+            } else {
+                length = readUnsigned(packet, cursor, 4);
+            }
+        }
+        // The length is taken from the datagram. A 4-byte value can also be negative
+        // once it is wider than Integer.MAX_VALUE. Reject both before any caller allocates.
+        if (length < 0 || length > cursor.end - cursor.offset) {
+            throw new BacnetException("BACnet value length is outside the packet: " + length);
+        }
+        return length;
+    }
+
+    private static BacnetValue.CharacterStringValue readCharacterString(byte[] packet, Cursor cursor, int length)
+            throws BacnetException {
+        if (length < 1) {
+            throw new BacnetException("BACnet character string is missing its encoding");
+        }
+        if (length > cursor.end - cursor.offset) {
+            throw new BacnetException("BACnet character string length is outside the packet: " + length);
+        }
+        int encoding = readByte(packet, cursor);
+        int octetCount = length - 1;
+        byte[] octets = new byte[octetCount];
+        for (int i = 0; i < octetCount; i++) {
+            octets[i] = (byte) readByte(packet, cursor);
+        }
+        return new BacnetValue.CharacterStringValue(encoding, octets);
+    }
+
+    private static void writeApplicationCharacterString(ByteArrayOutputStream out, int encoding, byte[] octets) {
+        int length = 1 + octets.length;
+        if (length <= 4) {
+            out.write(0x70 | length);
+        } else if (length < 254) {
+            out.write(0x75);
+            out.write(length);
+        } else {
+            out.write(0x75);
+            out.write(254);
+            out.write((length >>> 8) & 0xFF);
+            out.write(length & 0xFF);
+        }
+        out.write(encoding & 0xFF);
+        out.writeBytes(octets);
     }
 
     private static void writeApplicationUnsigned(ByteArrayOutputStream out, int value) {
@@ -367,7 +446,7 @@ public final class BacnetPacketCodec {
     }
 
     public sealed interface Message permits WhoIsMessage, IAmMessage, ReadPropertyRequestMessage,
-            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage {
+            ReadPropertyAckMessage, WritePropertyRequestMessage, SimpleAckMessage, ErrorMessage, UnparsedMessage {
     }
 
     public record WhoIsMessage() implements Message {
@@ -393,6 +472,37 @@ public final class BacnetPacketCodec {
     }
 
     public record SimpleAckMessage(int invokeId, int serviceChoice) implements Message {
+    }
+
+    public record ErrorMessage(int invokeId, int serviceChoice) implements Message {
+    }
+
+    /**
+     * A confirmed reply whose invoke id was readable but whose body this codec does not understand.
+     * A null invoke id means the datagram was not a complex-ack or error.
+     */
+    public record UnparsedMessage(Integer invokeId) implements Message {
+    }
+
+    /**
+     * Invoke id of a complex-ack or error whose APDU starts at the fixed offset this codec uses.
+     * Empty when the datagram is not one of those replies.
+     */
+    public static Integer replyInvokeId(byte[] packet, int length) {
+        if (packet == null || length < 9 || packet.length < length) {
+            return null;
+        }
+        if ((packet[0] & 0xFF) != BVLC_TYPE_BACNET_IP || (packet[4] & 0xFF) != NPDU_VERSION) {
+            return null;
+        }
+        if ((packet[5] & 0xFF) != 0) {
+            return null;
+        }
+        int pduType = packet[6] & 0xF0;
+        if (pduType != PDU_COMPLEX_ACK && pduType != PDU_ERROR) {
+            return null;
+        }
+        return packet[7] & 0xFF;
     }
 
     private static final class Cursor {

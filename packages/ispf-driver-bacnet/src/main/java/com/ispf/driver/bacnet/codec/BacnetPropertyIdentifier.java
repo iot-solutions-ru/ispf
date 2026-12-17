@@ -6,7 +6,10 @@ import java.util.Locale;
  * BACnet property identifiers used by the driver.
  */
 public enum BacnetPropertyIdentifier {
+    DESCRIPTION(28, "description"),
+    OBJECT_NAME(77, "object-name"),
     PRESENT_VALUE(85, "present-value"),
+    RELIABILITY(103, "reliability"),
     UNITS(117, "units");
 
     private final int id;
