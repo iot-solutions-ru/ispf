@@ -56,6 +56,10 @@ const TREE_CHILDREN: Record<string, ReturnType<typeof mockObject>[]> = {
   "root.platform": [
     mockObject("root.platform.devices", "DEVICES", "Devices"),
     mockObject("root.platform.dashboards", "DASHBOARDS", "Dashboards"),
+    mockObject("root.platform.workflows", "WORKFLOWS", "Workflows"),
+  ],
+  "root.platform.workflows": [
+    mockObject("root.platform.workflows.review", "WORKFLOW", "Order review"),
   ],
   "root.platform.devices": [
     mockObject(MOCK_DEVICE_PATH, "DEVICE", "Lab sensor", { variableNames: ["temperature"] }),

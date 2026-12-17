@@ -1,3 +1,4 @@
+import { connectionIssue } from "../../bpmn/model/diagramChecks";
 import {
   useCallback,
   useEffect,
@@ -44,7 +45,7 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
-  const dragRef = useRef<{ id: string; ox: number; oy: number; mx: number; my: number } | null>(
+  const dragRef = useRef<{ id: string; ox: number; oy: number; mx: number; my: number; inverse: DOMMatrix; moved: boolean } | null>(
     null
   );
   const lastEmittedXml = useRef<string | null>(null);
@@ -61,6 +62,8 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
     try {
       const next = deserializeWorkflowDiagram(xml);
       setDiagram(next);
+      setSelection(null);
+      setConnectFrom(null);
       setError(null);
       setImportWarnings([]);
     } catch {
@@ -81,6 +84,20 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
     [onChange]
   );
 
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape" || !(selection || tool === "connect" || error)) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable=true]")) return;
+      event.preventDefault();
+      setSelection(null);
+      setTool("select");
+      setConnectFrom(null);
+      setError(null);
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [selection, tool, error]);
+
   const selectedNode = selection?.kind === "node" ? selection.node : null;
 
   const viewBox = useMemo(() => {
@@ -96,12 +113,24 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
 
   function addPreset(preset: PalettePreset) {
     const size = NODE_DEFAULT_SIZE[preset.type];
+    let x = 56;
+    let y = 60;
+    while (diagram.nodes.some(n => x < n.x + n.width + 36 && x + size.width + 36 > n.x &&
+      y < n.y + n.height + 40 && y + size.height + 40 > n.y)) {
+      x += 160;
+      if (x + size.width > 760) {
+        x = 56;
+        y += 132;
+      }
+    }
+    setConnectFrom(null);
+    setError(null);
     const node: FlowNode = {
       id: newNodeId(preset.type),
       type: preset.type,
       name: preset.name,
-      x: 120 + diagram.nodes.length * 24,
-      y: 80 + (diagram.nodes.length % 5) * 20,
+      x,
+      y,
       width: size.width,
       height: size.height,
       ispf: { ...(preset.ispf || {}) },
@@ -149,7 +178,13 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
 
   function onNodeClick(node: FlowNode, e: ReactMouseEvent) {
     e.stopPropagation();
+    setError(null);
     if (tool === "connect") {
+      const problem = connectionIssue(diagram, connectFrom ?? node.id, connectFrom ? node.id : undefined);
+      if (problem && connectFrom !== node.id) {
+        setError(t(`checks.${problem}`));
+        return;
+      }
       if (!connectFrom) {
         setConnectFrom(node.id);
         return;
@@ -173,13 +208,17 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
   }
 
   function onPointerDownNode(node: FlowNode, e: ReactPointerEvent) {
-    if (tool !== "select") return;
+    if (tool !== "select" || e.button !== 0) return;
+    const matrix = svgRef.current?.getScreenCTM();
+    if (!matrix) return;
     e.stopPropagation();
     (e.target as Element).setPointerCapture?.(e.pointerId);
     dragRef.current = {
       id: node.id,
       ox: node.x,
       oy: node.y,
+      inverse: matrix.inverse(),
+      moved: false,
       mx: e.clientX,
       my: e.clientY,
     };
@@ -189,19 +228,25 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
   function onPointerMove(e: React.PointerEvent) {
     const drag = dragRef.current;
     if (!drag) return;
-    const dx = e.clientX - drag.mx;
-    const dy = e.clientY - drag.my;
+    const mx = e.clientX - drag.mx;
+    const my = e.clientY - drag.my;
+    if (!drag.moved && Math.hypot(mx, my) < 3) return;
+    drag.moved = true;
+    const dx = Math.round(drag.inverse.a * mx + drag.inverse.c * my);
+    const dy = Math.round(drag.inverse.b * mx + drag.inverse.d * my);
     const nodes = diagram.nodes.map((n) =>
       n.id === drag.id ? { ...n, x: Math.max(0, drag.ox + dx), y: Math.max(0, drag.oy + dy) } : n
     );
-    setDiagram({ ...diagram, nodes });
+    diagramRef.current = { ...diagram, nodes };
+    setDiagram(diagramRef.current);
     const node = nodes.find((n) => n.id === drag.id);
     if (node) setSelection({ kind: "node", node });
   }
 
   function onPointerUp() {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
     dragRef.current = null;
+    if (!drag?.moved) return;
     const out = serializeWorkflowDiagram(diagramRef.current);
     lastEmittedXml.current = out;
     onChange(out);
@@ -212,10 +257,18 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
     reader.onload = () => {
       const text = String(reader.result || "");
       const adapted = adaptForeignBpmn(text);
+      if (!text.trim() || adapted.warnings.some(w => w.code === "parse.failed")) {
+        setError(t("checks.invalidXml"));
+        return;
+      }
+      setError(null);
+      setTool("select");
+      setConnectFrom(null);
       setImportWarnings(adapted.warnings.map((w) => w.message));
       emit(adapted.diagram);
       setSelection(null);
     };
+    reader.onerror = () => setError(t("checks.invalidXml"));
     reader.readAsText(file);
   }
 
@@ -225,8 +278,10 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
         <div className="ispf-bpmn-tools">
           <button
             type="button"
+            aria-pressed={tool === "select"}
             className={tool === "select" ? "active" : ""}
             onClick={() => {
+              setError(null);
               setTool("select");
               setConnectFrom(null);
             }}
@@ -237,7 +292,13 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
           <button
             type="button"
             className={tool === "connect" ? "active" : ""}
-            onClick={() => setTool("connect")}
+            aria-pressed={tool === "connect"}
+            onClick={() => {
+              setSelection(null);
+              setConnectFrom(null);
+              setError(null);
+              setTool("connect");
+            }}
             title={t("bpmn.tools.connect")}
           >
             {t("bpmn.tools.connect")}
@@ -269,7 +330,7 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
       </div>
 
       <div className="bpmn-editor-wrap">
-        {error && <p className="hint error bpmn-editor-error">{error}</p>}
+        {error && <p role="alert" className="hint error bpmn-editor-error">{error}</p>}
         {importWarnings.length > 0 && (
           <div className="ispf-bpmn-import-report">
             <strong>{t("bpmn.importReport")}</strong>
@@ -294,9 +355,11 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
           viewBox={viewBox}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerLeave={onPointerUp}
+          onPointerCancel={onPointerUp}
           onClick={() => {
-            if (tool === "select") setSelection(null);
+            setSelection(null);
+            setConnectFrom(null);
+            setError(null);
           }}
         >
           <defs>
@@ -321,12 +384,16 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
               <BpmnSequenceFlow
                 key={edge.id}
                 edge={edge}
+                nodes={diagram.nodes}
                 source={s}
                 target={tgt}
                 selected={selected}
                 markerId="ispf-arrow"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setTool("select");
+                  setConnectFrom(null);
+                  setError(null);
                   setSelection({ kind: "edge", edge });
                 }}
               />
@@ -386,6 +453,9 @@ export default function IspfBpmnEditor({ xml, onChange }: Props) {
                 }
               : null
         }
+        edges={diagram.edges}
+        endpoints={selection?.kind === "edge" ? [selection.edge.sourceRef, selection.edge.targetRef]
+          .map(id => diagram.nodes.find(n => n.id === id)?.name || id).join(" → ") : undefined}
         onChangeNode={updateNode}
         onChangeEdge={updateEdge}
         onDelete={deleteSelection}

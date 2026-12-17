@@ -80,3 +80,53 @@ export function isConditionalEdge(edge: FlowEdge, source: FlowNode): boolean {
     source.type === "subProcess"
   );
 }
+
+// Clip a segment to the padded bounds of a node.
+function crosses(a: Point, b: Point, node: FlowNode): boolean {
+  let start = 0;
+  let end = 1;
+  for (const axis of ["x", "y"] as const) {
+    const min = node[axis] - 6;
+    const max = node[axis] + (axis === "x" ? node.width : node.height) + 6;
+    const delta = b[axis] - a[axis];
+    if (!delta) {
+      if (a[axis] < min || a[axis] > max) return false;
+      continue;
+    }
+    const p = (min - a[axis]) / delta;
+    const q = (max - a[axis]) / delta;
+    start = Math.max(start, Math.min(p, q));
+    end = Math.min(end, Math.max(p, q));
+    if (start > end) return false;
+  }
+  return true;
+}
+
+/** Prefer a straight arrow. Try simple orthogonal detours within the diagram margins. */
+export function flowRoute(source: FlowNode, target: FlowNode, nodes: FlowNode[]): Point[] {
+  const { from, to } = edgeEndpoints(source, target);
+  const others = nodes.filter(n => n.id !== source.id && n.id !== target.id);
+  const blocked = others.filter(n => crosses(from, to, n));
+  if (!blocked.length) return [from, to];
+
+  const span = [source, target, ...blocked];
+  const a = center(source);
+  const b = center(target);
+  const horizontal = [Math.min(...span.map(n => n.y)) - 44, Math.max(...span.map(n => n.y + n.height)) + 56];
+  const vertical = [Math.min(...span.map(n => n.x)) - 44, Math.max(...span.map(n => n.x + n.width)) + 44];
+  const candidates: [Point, Point][] = [];
+  if (Math.abs(a.x - b.x) > source.width / 2 + target.width / 2) {
+    for (const y of horizontal) if (y >= 24) candidates.push([{ x: a.x, y }, { x: b.x, y }]);
+  }
+  if (Math.abs(a.y - b.y) > source.height / 2 + target.height / 2) {
+    for (const x of vertical) if (x >= 24) candidates.push([{ x, y: a.y }, { x, y: b.y }]);
+  }
+  for (const [first, last] of candidates) {
+    const start = borderPoint(source, first);
+    const end = borderPoint(target, last);
+    if (!others.some(n => crosses(start, first, n) || crosses(first, last, n) || crosses(last, end, n))) {
+      return [start, first, last, end];
+    }
+  }
+  return [from, to];
+}

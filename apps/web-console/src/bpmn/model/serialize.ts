@@ -1,3 +1,4 @@
+import { flowRoute } from "../edgeGeometry";
 import type { FlowEdge, FlowNode, WorkflowDiagram } from "./types";
 
 function esc(value: string): string {
@@ -97,13 +98,10 @@ function shapeXml(node: FlowNode): string {
 function edgeDiXml(edge: FlowEdge, nodes: FlowNode[]): string {
   const source = nodes.find((n) => n.id === edge.sourceRef);
   const target = nodes.find((n) => n.id === edge.targetRef);
-  const x1 = source ? source.x + source.width / 2 : 0;
-  const y1 = source ? source.y + source.height / 2 : 0;
-  const x2 = target ? target.x + target.width / 2 : 100;
-  const y2 = target ? target.y + target.height / 2 : 100;
+  const points = source && target ? flowRoute(source, target, nodes) : [{ x: 0, y: 0 }, { x: 100, y: 100 }];
+  const waypoints = points.map(p => `<di:waypoint x="${Math.round(p.x)}" y="${Math.round(p.y)}"/>`);
   return `<bpmndi:BPMNEdge id="${esc(edge.id)}_di" bpmnElement="${esc(edge.id)}">
-        <di:waypoint x="${Math.round(x1)}" y="${Math.round(y1)}"/>
-        <di:waypoint x="${Math.round(x2)}" y="${Math.round(y2)}"/>
+        ${waypoints.join("\n        ")}
       </bpmndi:BPMNEdge>`;
 }
 
