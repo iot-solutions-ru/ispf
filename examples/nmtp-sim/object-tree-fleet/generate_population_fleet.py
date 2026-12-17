@@ -590,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     bundle = {
-        "version": "1.0.0-population",
+        "version": "1.0.0",
         "displayName": "NMTP population fleet twins (SYNTHETIC)",
         "tablePrefix": "",
         "schemaName": "app_nmtp_sim_fleet",

@@ -38,9 +38,9 @@ public class SimRunSessionRegistry {
         active.put(runId, control);
     }
 
-    public void unregister(UUID runId) {
+    public void unregister(UUID runId, RunControl control) {
         if (runId != null) {
-            active.remove(runId);
+            active.remove(runId, control);
         }
     }
 

@@ -167,6 +167,15 @@ public class ReportController {
         ));
     }
 
+    @PostMapping("/by-path/run-async/cancel")
+    public Map<String, Boolean> cancelAsync(@RequestParam String path, @RequestParam java.util.UUID jobId,
+                                            Authentication authentication) {
+        String resolved = ReportService.resolveReportPath(path);
+        objectAccessService.requireRead(resolved, authentication);
+        String canonical = reportService.getReport(resolved).path();
+        return Map.of("cancelled", platformJobService.cancelReport(jobId, canonical, currentUserName()));
+    }
+
     @GetMapping("/by-path/export")
     public ResponseEntity<byte[]> export(
             @RequestParam String path,

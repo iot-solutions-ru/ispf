@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PropertyDrafts } from "./propertyDrafts";
+import { comparisonBase, PropertyDrafts } from "./propertyDrafts";
 
 describe("property drafts", () => {
   it("isolates sessions and only publishes path changes", () => {
@@ -37,4 +37,29 @@ it("refreshes a reopened editor when an earlier save completes", () => {
   stop();
   drafts.refresh("root.a", saved);
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+it("separates telemetry during a save from deliberate changes after submission", () => {
+  const reading = (value: number) => ({
+    schema: { name: "v", fields: [{ name: "value", type: "DOUBLE" as const }] }, rows: [{ value }],
+  });
+  const initial = { displayName: "A", description: "", iconId: null, variableHistory: {},
+    variables: { live: reading(1), edited: reading(10) } };
+  const submission = { baseline: initial, state: { ...initial, variables: { live: reading(1), edited: reading(11) } } };
+  const latest = { ...initial, variables: { live: reading(2), edited: reading(10) } };
+  const pending = { state: latest, baseline: latest, revision: 1 };
+  expect(comparisonBase(pending, submission).variables).toEqual({ live: reading(2), edited: reading(11) });
+  expect(comparisonBase(pending)).toBe(latest);
+});
+
+it("removes a whole deleted subtree without selecting similarly named siblings", () => {
+  const store = new PropertyDrafts();
+  const state = { displayName: "A", description: "", iconId: null, variableHistory: {}, variables: {} };
+  for (const path of ["root.a", "root.a.b.c", "root.ab", "root.x"]) store.update(path, { state, baseline: state, revision: 1 });
+  const notify = vi.fn();
+  store.subscribe(notify);
+  store.removeSubtrees(["root.a", "root.x"]);
+  expect(store.snapshot()).toEqual(["root.ab"]);
+  expect(store.get("root.a.b.c")).toBeUndefined();
+  expect(notify).toHaveBeenCalledTimes(1);
 });

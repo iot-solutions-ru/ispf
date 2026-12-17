@@ -46,6 +46,7 @@ public class PlatformLeaderLockService implements LeaderLock {
     private final Clock clock;
     private final LongSupplier nanoTime;
     private final String instanceId = UUID.randomUUID().toString();
+    private final java.util.Set<String> executing = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Lease> held = new ConcurrentHashMap<>();
     private final AtomicLong lastRenewFailureWarnAt;
     private ScheduledExecutorService renewer;
@@ -98,6 +99,16 @@ public class PlatformLeaderLockService implements LeaderLock {
             } catch (RuntimeException ex) {
                 log.debug("Leader lock {} not released on shutdown: {}", lockName, ex.getMessage());
             }
+        }
+    }
+
+    /** Skip overlapping ticks on the same replica, including reschedules while the lease is still valid. */
+    public boolean runExclusiveIfLeader(String lockName, Duration ttl, Runnable task) {
+        if (!executing.add(lockName)) return false;
+        try {
+            return runIfLeader(lockName, ttl, task);
+        } finally {
+            executing.remove(lockName);
         }
     }
 
