@@ -502,6 +502,12 @@ rest:
     reason: Sim experiment ids are server-generated UUIDs; probed with a random id.
 
   # --- no tenant-B fixture for the identifier -------------------------------------------------------
+  - key: GET /api/v1/reports/by-path/archive/{id}
+    kind: unseeded
+    reason: Report archive ids are server-generated UUIDs scoped to the owner; probed with a random id.
+  - key: GET /api/v1/reports/by-path/archive/{id}/export
+    kind: unseeded
+    reason: Report archive ids are server-generated UUIDs scoped to the owner; probed with a random id.
   - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}
     kind: unseeded
     reason: The rule id is resolved under the path query parameter, which the probe aims at tenant B's device.
