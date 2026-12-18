@@ -170,7 +170,8 @@ public final class HistorianSampleWal {
                 + "\t" + (record.valueDouble() == null ? "" : record.valueDouble())
                 + "\t" + escape(record.valueText())
                 + "\t" + escape(record.quality())
-                + "\t" + (record.observedAt() == null ? "" : record.observedAt().toEpochMilli());
+                + "\t" + (record.observedAt() == null ? "" : record.observedAt().toEpochMilli())
+                + ("".equals(record.valueText()) ? "\tEMPTY_TEXT" : "");
     }
 
     static VariableHistoryWriteRecord decode(String line) {
@@ -188,7 +189,7 @@ public final class HistorianSampleWal {
                 sampledAt,
                 observedAt,
                 value,
-                unescape(parts[5]),
+                parts.length > 8 && "EMPTY_TEXT".equals(parts[8]) ? "" : unescape(parts[5]),
                 unescape(parts[6])
         );
     }

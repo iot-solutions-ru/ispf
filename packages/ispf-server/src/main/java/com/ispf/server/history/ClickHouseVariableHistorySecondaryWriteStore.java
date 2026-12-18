@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 
-/** Write-only ClickHouse backend for BL-116 dual-write (secondary). */
+/** Read-back and write ClickHouse backend for BL-116 dual-write (secondary). */
 @Service
 @ConditionalOnProperty(name = "ispf.variable-history.dual-write-enabled", havingValue = "true")
 @ConditionalOnProperty(name = "ispf.variable-history.store", havingValue = "jdbc", matchIfMissing = true)
@@ -101,6 +101,43 @@ public class ClickHouseVariableHistorySecondaryWriteStore implements VariableHis
         appendBatch(List.of(record));
     }
 
+    /** Read this secondary, even when the warm tier points at a different database. */
+    java.util.Set<VariableHistoryWriteRecord> readWindow(
+            String path, String variable, String field, Instant start, Instant end) {
+        int limit = HistorianRangeCatchUpService.REPLAY_CHUNK * 2;
+        String sql = """
+                SELECT DISTINCT toUnixTimestamp64Milli(sampled_at) AS sampled_ms,
+                    toUnixTimestamp64Milli(observed_at) AS observed_ms, value_double, value_text, quality
+                FROM %s WHERE object_path = %s AND variable_name = %s AND field_name = %s
+                    AND sampled_at >= fromUnixTimestamp64Milli(toInt64(%d), 'UTC')
+                    AND sampled_at <= fromUnixTimestamp64Milli(toInt64(%d), 'UTC')
+                LIMIT %d FORMAT JSONEachRow
+                """.formatted(qualifiedTable(), literal(path), literal(variable), literal(field),
+                start.toEpochMilli(), end.toEpochMilli(), limit + 1);
+        String response = post(sql, "", properties.getClickhouse().getDatabase());
+        var result = new java.util.HashSet<VariableHistoryWriteRecord>();
+        try {
+            var lines = response.lines().filter(line -> !line.isBlank()).toList();
+            if (lines.size() > limit) throw new IllegalStateException("Secondary window exceeds read limit");
+            for (String line : lines) {
+                var row = objectMapper.readTree(line);
+                var number = row.required("value_double");
+                result.add(new VariableHistoryWriteRecord(path, variable, field,
+                        Instant.ofEpochMilli(Long.parseLong(row.required("sampled_ms").asText())),
+                        Instant.ofEpochMilli(Long.parseLong(row.required("observed_ms").asText())),
+                        number.isNull() ? null : Double.valueOf(number.asText()),
+                        row.required("value_text").asText(null), row.required("quality").asText(null)));
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Invalid ClickHouse reconciliation response", ex);
+        }
+        return result;
+    }
+
+    private static String literal(String text) {
+        return "unhex('" + java.util.HexFormat.of().formatHex(text.getBytes(StandardCharsets.UTF_8)) + "')";
+    }
+
     private String toJsonLine(VariableHistoryWriteRecord record) {
         try {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -127,13 +164,14 @@ public class ClickHouseVariableHistorySecondaryWriteStore implements VariableHis
         post(query, body, properties.getClickhouse().getDatabase());
     }
 
-    private void post(String query, String body, String database) {
+    private String post(String query, String body, String database) {
         HttpResponse<String> response = send(buildRequest(query, body, database));
-        if (response.statusCode() >= 400) {
+        if (response.statusCode() != 200) {
             throw new IllegalStateException(
                     "ClickHouse request failed (" + response.statusCode() + "): " + response.body()
             );
         }
+        return response.body();
     }
 
     private HttpResponse<String> send(HttpRequest request) {

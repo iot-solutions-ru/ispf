@@ -350,10 +350,10 @@ public final class Replication {
         entityStats.put("inProcess", inProcess);
         entityStats.put("resourceUnits", ctx.units.snapshot(flushTick));
         // Cap persisted zone playback for DB/Excel (full in-memory trace stays on SimResults).
-        int zoneCap = Math.min(zoneTrace.size(), 5_000);
+        int zoneCap = Math.min(zoneTrace.size(), traceLimit("zoneTraceLimit", 5_000));
         entityStats.put("zoneTrace", List.copyOf(zoneTrace.subList(0, zoneCap)));
         entityStats.put("zoneTraceTruncated", zoneTrace.size() > zoneCap);
-        int poseCap = Math.min(poseTrace.size(), 10_000);
+        int poseCap = Math.min(poseTrace.size(), traceLimit("poseTraceLimit", 10_000));
         entityStats.put("poseTrace", List.copyOf(poseTrace.subList(0, poseCap)));
         entityStats.put("poseTraceTruncated", poseTrace.size() > poseCap);
         entityStats.put("animationFrames", des.traces().buildAnimationFrames(poseTrace, 500));
@@ -410,4 +410,16 @@ public final class Replication {
         return CelIdentQualifier.qualify(expression, prefix);
     }
 
+
+    private int traceLimit(String key, int fallback) {
+        Object value = model.outputs().get(key);
+        if (value == null) {
+            return fallback;
+        }
+        if (!(value instanceof Number n) || n.doubleValue() != n.intValue()
+                || n.intValue() < 1 || n.intValue() > 150_000) {
+            throw new IllegalArgumentException("outputs." + key + " must be an integer in [1, 150000]");
+        }
+        return n.intValue();
+    }
 }

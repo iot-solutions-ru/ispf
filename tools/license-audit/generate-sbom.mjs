@@ -496,9 +496,19 @@ function guessJavaLicense(group, artifact) {
   return "NOASSERTION";
 }
 
+function stripXmlComments(xml) {
+  let result = xml;
+  let previous;
+  do {
+    previous = result;
+    result = result.replace(/<!--[\s\S]*?-->/g, "");
+  } while (result !== previous);
+  return result;
+}
+
 // Only follow the reviewed project parents. A framework/BOM parent is not license evidence.
 export function reviewedParent(group, artifact, version, text, lookup) {
-  const parent = text.replace(/<!--[\s\S]*?-->/g, "").match(/<parent>([\s\S]*?)<\/parent>/)?.[1];
+  const parent = stripXmlComments(text).match(/<parent>([\s\S]*?)<\/parent>/)?.[1];
   if (!parent) return null;
   const expected = group === "org.springdoc" &&
     ["springdoc-openapi-starter-common", "springdoc-openapi-starter-webmvc-api"].includes(artifact)
@@ -511,7 +521,7 @@ export function reviewedParent(group, artifact, version, text, lookup) {
       parent.match(/<version>([^<]+)<\/version>/)?.[1].trim() !== version) return null;
   const pom = lookup(group, expected, version);
   if (!pom) return null;
-  const license = parsePomLicenses(pom.replace(/<!--[\s\S]*?-->/g, ""));
+  const license = parsePomLicenses(stripXmlComments(pom));
   return license ? { license, source: "parent-pom", parent: [group, expected, version].join(":") } : null;
 }
 

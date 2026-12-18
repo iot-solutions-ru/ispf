@@ -19,3 +19,17 @@ test("rejects missing evidence, mismatched coordinates and comments", () => {
     assert.equal(resolve(xml, "Apache License 2.0"), null);
   }
 });
+
+test("strips nested comment markers that would leave <!-- after a single pass", () => {
+  assert.equal(resolve("<!<!--x-->--" + parent + "-->", "Apache License 2.0"), null);
+  assert.equal(
+    reviewedParent(
+      "org.springdoc",
+      "springdoc-openapi-starter-common",
+      "3.2.1",
+      parent,
+      () => "<!<!--x-->--<licenses><license><name>Apache License 2.0</name></license></licenses>-->",
+    ),
+    null,
+  );
+});
