@@ -1,3 +1,4 @@
+import { StudioScenarios } from "./StudioScenarios";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -128,7 +129,7 @@ export default function AiStudioModelsTab() {
       wait("");
     }
   }
-  async function load(path: string) {
+  async function load(path: string, manage = false) {
     if (!path) {
       reset();
       return;
@@ -137,9 +138,13 @@ export default function AiStudioModelsTab() {
     const recipe = asRecord(doc.inputs) && doc.inputs.studioRecipe;
     reset();
     select(path);
-    if (kind === "variants" || (json(doc).length > 26000 && !recipe)) {
+    if (
+      manage ||
+      kind === "variants" ||
+      (json(doc).length > 26000 && !recipe)
+    ) {
       choose("variants");
-      if (!parameterSet(doc).fields.length) throw Error(l("noParams"));
+      parameterSet(doc);
       remember(doc);
       return;
     }
@@ -246,15 +251,41 @@ export default function AiStudioModelsTab() {
     ]);
     say(l("saved"));
   }
-  async function run(s: Scenario) {
-    if (!saved) return;
+  async function persist(doc: RecordData) {
+    let ok = false;
+    await action("checking", async () => {
+      const v = await post<{ valid: boolean; errors: unknown[] }>(
+        "models/validate",
+        doc,
+      );
+      if (!v.valid) throw Error(json(v.errors));
+      await post("models/compile", { document: doc });
+      if (JSON.stringify(original) !== JSON.stringify(await getModel(source)))
+        throw Error(l("reload"));
+      await request(
+        "/api/v1/sim/models/by-path?path=" + encodeURIComponent(source),
+        { method: "PUT", body: JSON.stringify(doc) },
+      );
+      const current = await getModel(source);
+      if (JSON.stringify(current.scenarios) !== JSON.stringify(doc.scenarios))
+        throw Error(l("reload"));
+      remember(current);
+      save(null);
+      record([]);
+      say(l("caseSaved"));
+      ok = true;
+    });
+    return ok;
+  }
+  async function run(s: Scenario, savedPath = saved?.path) {
+    if (!savedPath) return;
     if (
       original &&
-      JSON.stringify(original) !== JSON.stringify(await getModel(saved.path))
+      JSON.stringify(original) !== JSON.stringify(await getModel(savedPath))
     )
       throw Error(l("reload"));
     const result = await post<{ runId: string }>("experiments", {
-      modelPath: saved.path,
+      modelPath: savedPath,
       seed: s.seed ?? 19,
       params: s.params || {},
       async: true,
@@ -438,9 +469,27 @@ export default function AiStudioModelsTab() {
           </section>
           <section>
             <h3>{l("project")}</h3>
+            {source && !original && !saved && (
+              <button
+                onClick={() => void action("loading", () => load(source, true))}
+              >
+                {l("library")}
+              </button>
+            )}
             {busy && <p role="status">{busy}</p>}
             {notice && <p role="status">{notice}</p>}
             {error && <p role="alert">{error}</p>}
+            {original && (
+              <StudioScenarios
+                key={source}
+                doc={original}
+                l={l}
+                preview={saved?.scenarios}
+                persist={persist}
+                reload={() => void action("loading", () => load(source))}
+                run={(s) => void action("running", () => run(s, source))}
+              />
+            )}
             {recipe && (
               <>
                 <strong>
@@ -580,6 +629,15 @@ export default function AiStudioModelsTab() {
                       {l("run")} · {s.name}
                     </button>
                   ))}
+                  {!original && (
+                    <button
+                      onClick={() =>
+                        void action("loading", () => load(saved.path, true))
+                      }
+                    >
+                      {l("library")}
+                    </button>
+                  )}
                   {!original && (
                     <button onClick={() => show(!showEditor)}>
                       {l("editor")}

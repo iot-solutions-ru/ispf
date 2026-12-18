@@ -1,4 +1,13 @@
 {
+  "models.library": "模型场景",
+  "models.caseName": "场景名称",
+  "models.duplicate": "场景名称已存在",
+  "models.storeCase": "保存场景",
+  "models.discardCase": "取消",
+  "models.editCase": "编辑",
+  "models.addCase": "+ 新建场景",
+  "models.refreshCase": "刷新列表",
+  "models.caseSaved": "场景已保存到模型",
   "studio.tab.models": "模型",
   "models.task": "Model description",
   "models.kind": "Model format",

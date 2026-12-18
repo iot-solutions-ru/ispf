@@ -1,4 +1,13 @@
 {
+  "models.library": "Modellszenarien",
+  "models.caseName": "Szenarioname",
+  "models.duplicate": "Dieser Name ist bereits vergeben",
+  "models.storeCase": "Szenario speichern",
+  "models.discardCase": "Abbrechen",
+  "models.editCase": "Bearbeiten",
+  "models.addCase": "+ Neues Szenario",
+  "models.refreshCase": "Liste aktualisieren",
+  "models.caseSaved": "Szenario gespeichert",
   "studio.tab.models": "Modelle",
   "models.task": "Model description",
   "models.kind": "Model format",

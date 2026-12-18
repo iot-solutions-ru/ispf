@@ -1,4 +1,13 @@
 {
+  "models.library": "Model scenarios",
+  "models.caseName": "Scenario name",
+  "models.duplicate": "This scenario name is already in use",
+  "models.storeCase": "Save scenario",
+  "models.discardCase": "Cancel",
+  "models.editCase": "Edit",
+  "models.addCase": "+ New scenario",
+  "models.refreshCase": "Refresh list",
+  "models.caseSaved": "Scenario saved to the ISPF model",
   "studio.tab.models": "Models",
   "models.task": "Model description",
   "models.kind": "Model format",

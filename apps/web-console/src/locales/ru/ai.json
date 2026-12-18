@@ -1,4 +1,13 @@
 {
+  "models.library": "Сценарии модели",
+  "models.caseName": "Название сценария",
+  "models.duplicate": "Такое название уже есть в модели",
+  "models.storeCase": "Сохранить сценарий",
+  "models.discardCase": "Отмена",
+  "models.editCase": "Изменить",
+  "models.addCase": "+ Новый сценарий",
+  "models.refreshCase": "Обновить список",
+  "models.caseSaved": "Сценарий сохранён в модели ISPF",
   "studio.tab.models": "Модели",
   "models.task": "Задача",
   "models.kind": "Режим",
