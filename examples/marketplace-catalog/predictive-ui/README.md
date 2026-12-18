@@ -5,7 +5,7 @@ Hosted React SPA for `appId=predictive` (ADR-0054).
 | File | Role |
 |------|------|
 | `ui-pack.json` | Pack manifest |
-| `predictive-ui-1.2.0.zip` | Static SPA (index.html + assets) |
+| `predictive-ui-1.2.1.zip` | Static SPA (index.html + assets) |
 | `listing.manifest.json` | Marketplace listing |
 
 ## Install
@@ -17,3 +17,5 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ```
 
 Open `https://<ispf-host>/apps/predictive/`.
+
+Version 1.2.1 keeps lighting and type on the same origin: procedural environment lighting for the 3D scene, and system fonts. The page is built for the `/apps/` Content-Security-Policy (`connect-src 'self'`, `style-src 'self' 'unsafe-inline'`).

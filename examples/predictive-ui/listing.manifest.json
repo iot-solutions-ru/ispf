@@ -14,9 +14,9 @@
   "vendorContactEmail": "info@vendor.example.invalid",
   "vendorContactPhone": "+7 980 630-93-33",
   "priceCents": 0,
-  "latestVersion": "1.2.0",
+  "latestVersion": "1.2.1",
   "minIspfVersion": "0.9.30",
-  "bundleArtifact": "predictive-ui-1.2.0.zip",
+  "bundleArtifact": "predictive-ui-1.2.1.zip",
   "tags": [
     "predictive",
     "ui-pack",
@@ -24,5 +24,5 @@
     "spa",
     "marketplace"
   ],
-  "changelog": "1.2.0 — Initial marketplace ui-pack (Vite base /apps/predictive/); overlays → hub actions."
+  "changelog": "1.2.1 — Same-origin 3D lighting and system fonts so /apps/predictive/ renders under the hosted ui-pack CSP. 1.2.0 — Initial marketplace ui-pack (Vite base /apps/predictive/); overlays → hub actions."
 }

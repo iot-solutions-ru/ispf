@@ -6,7 +6,7 @@
 |----------|------|
 | `bundle.json` | Schema, seed, hub functions, reports, operatorUi |
 | `ui-backend.json` | UI screen → hub function contract |
-| Companion | `predictive-ui` → `/apps/predictive/` |
+| Companion | `predictive-ui` 1.2.1 → `/apps/predictive/` |
 
 ## Install
 
