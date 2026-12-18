@@ -1,4 +1,11 @@
 {
+  "models.again": "Erneut starten",
+  "models.archive": "Archiv",
+  "models.openRun": "Ergebnis öffnen",
+  "models.moreRuns": "Mehr anzeigen",
+  "models.noHistory": "Keine abgeschlossenen Läufe",
+  "models.reused": "Ergebnis geöffnet",
+  "models.createdRun": "Neuer Lauf gespeichert",
   "models.library": "Modellszenarien",
   "models.caseName": "Szenarioname",
   "models.duplicate": "Dieser Name ist bereits vergeben",

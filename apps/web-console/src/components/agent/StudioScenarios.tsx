@@ -6,7 +6,7 @@ type Props = {
   l: (key: string) => string;
   preview?: Scenario[];
   persist: (next: RecordData) => Promise<boolean>;
-  run: (s: Scenario) => void;
+  run: (s: Scenario, force?: boolean) => void;
   reload: () => void;
 };
 export function StudioScenarios({
@@ -125,6 +125,7 @@ export function StudioScenarios({
               <strong>{s.name}</strong>
               <button onClick={() => start(i, s)}>{l("editCase")}</button>
               <button onClick={() => run(s)}>{l("run")}</button>
+              <button onClick={() => run(s, true)}>{l("again")}</button>
             </div>
           ))}
           <div className="ssRow">

@@ -1,4 +1,11 @@
 {
+  "models.again": "重新运行",
+  "models.archive": "运行档案",
+  "models.openRun": "打开结果",
+  "models.moreRuns": "加载更多",
+  "models.noHistory": "暂无已完成的运行",
+  "models.reused": "已打开保存的结果",
+  "models.createdRun": "新运行已保存",
   "models.library": "模型场景",
   "models.caseName": "场景名称",
   "models.duplicate": "场景名称已存在",

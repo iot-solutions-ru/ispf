@@ -100,7 +100,22 @@ export default function AiStudioModelsTab() {
       alive = false;
     };
   }, []);
+  const [historyRows, setHistory] = useState<RecordData[]>([]);
+  const [more, setMore] = useState(false);
+  async function archive(path: string, offset = 0) {
+    const rows = await request<RecordData[]>(
+      "/api/v1/sim/runs?modelPath=" +
+        encodeURIComponent(path) +
+        "&offset=" +
+        offset,
+    );
+    setHistory((a) => (offset ? [...a, ...rows] : rows));
+    setMore(rows.length === 50);
+    if (!offset && !rows.length) say(l("noHistory"));
+  }
   function change(raw: string) {
+    setHistory([]);
+    setMore(false);
     write(raw);
     review(null);
     save(null);
@@ -277,13 +292,28 @@ export default function AiStudioModelsTab() {
     });
     return ok;
   }
-  async function run(s: Scenario, savedPath = saved?.path) {
+  async function run(s: Scenario, savedPath = saved?.path, force = false) {
     if (!savedPath) return;
     if (
       original &&
       JSON.stringify(original) !== JSON.stringify(await getModel(savedPath))
     )
       throw Error(l("reload"));
+    if (!force) {
+      for (let offset = 0; ; offset += 50) {
+        const match = await post<{ runId?: string; more?: boolean }>(
+          "runs/lookup",
+          {
+            modelPath: savedPath,
+            params: s.params || {},
+            seed: s.seed ?? 19,
+            offset,
+          },
+        );
+        if (match.runId) return openRun(match.runId, s.name, true);
+        if (!match.more) break;
+      }
+    }
     const result = await post<{ runId: string }>("experiments", {
       modelPath: savedPath,
       seed: s.seed ?? 19,
@@ -292,12 +322,17 @@ export default function AiStudioModelsTab() {
     });
     const runId = result.runId;
     if (!runId) throw Error(l("noRun"));
+    setHistory([]);
+    setMore(false);
+    return openRun(runId, s.name, false);
+  }
+  async function openRun(runId: string, name: string, reused: boolean) {
     say(runId);
     for (let n = 0; n < 150; n++) {
       const r = await request<RecordData>(
         "/api/v1/sim/runs/" + encodeURIComponent(runId),
       );
-      if (r.status === "COMPLETED") {
+      if (r.status === "COMPLETED" || r.status === "SUCCEEDED") {
         const stats = JSON.parse(String(r.entity_stats_json || "{}"));
         const list = Array.isArray(stats.entities) ? stats.entities : [];
         const finished = list.filter(
@@ -339,8 +374,11 @@ export default function AiStudioModelsTab() {
             list.filter((x: RecordData) => x.disposition === "sink").length +
             timing
           : String(r.kpi_json || r.status).slice(0, 300);
-        record((a) => [{ id: runId, name: s.name, result }, ...a]);
-        say("");
+        record((a) => [
+          { id: runId, name, result },
+          ...a.filter((x) => x.id !== runId),
+        ]);
+        say(l(reused ? "reused" : "createdRun"));
         return;
       }
       if (!["QUEUED", "PENDING", "RUNNING"].includes(String(r.status)))
@@ -487,7 +525,9 @@ export default function AiStudioModelsTab() {
                 preview={saved?.scenarios}
                 persist={persist}
                 reload={() => void action("loading", () => load(source))}
-                run={(s) => void action("running", () => run(s, source))}
+                run={(s, force) =>
+                  void action("running", () => run(s, source, force))
+                }
               />
             )}
             {recipe && (
@@ -622,12 +662,20 @@ export default function AiStudioModelsTab() {
                 <small>{saved.path}</small>
                 <div className="ssRow">
                   {saved.scenarios.map((s, i) => (
-                    <button
-                      key={i}
-                      onClick={() => void action("running", () => run(s))}
-                    >
-                      {l("run")} · {s.name}
-                    </button>
+                    <div key={i} className="ssRow">
+                      <button
+                        onClick={() => void action("running", () => run(s))}
+                      >
+                        {l("run")} · {s.name}
+                      </button>
+                      <button
+                        onClick={() =>
+                          void action("running", () => run(s, saved.path, true))
+                        }
+                      >
+                        {l("again")}
+                      </button>
+                    </div>
                   ))}
                   {!original && (
                     <button
@@ -645,6 +693,57 @@ export default function AiStudioModelsTab() {
                   )}
                 </div>
               </>
+            )}
+            {(original || saved) && (
+              <div className="ssFlow">
+                <button
+                  onClick={() =>
+                    void action("loading", () => archive(saved?.path || source))
+                  }
+                >
+                  {l("archive")}
+                </button>
+                {historyRows.map((row) => (
+                  <details key={String(row.run_id)}>
+                    <summary>
+                      {new Date(String(row.created_at)).toLocaleString(
+                        i18n.language,
+                      )}{" "}
+                      · {String(row.run_id).slice(0, 8)} · Seed{" "}
+                      {String(row.master_seed)}
+                    </summary>
+                    <small style={{ overflowWrap: "anywhere" }}>
+                      {String(row.params_json)}
+                    </small>
+                    <button
+                      onClick={() =>
+                        void action("loading", () =>
+                          openRun(
+                            String(row.run_id),
+                            new Date(String(row.created_at)).toLocaleString(
+                              i18n.language,
+                            ),
+                            true,
+                          ),
+                        )
+                      }
+                    >
+                      {l("openRun")}
+                    </button>
+                  </details>
+                ))}
+                {more && (
+                  <button
+                    onClick={() =>
+                      void action("loading", () =>
+                        archive(saved?.path || source, historyRows.length),
+                      )
+                    }
+                  >
+                    {l("moreRuns")}
+                  </button>
+                )}
+              </div>
             )}
             {runs.map((r) => (
               <div key={r.id} className="ssFlow">

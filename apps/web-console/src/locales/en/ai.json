@@ -1,4 +1,11 @@
 {
+  "models.again": "Run again",
+  "models.archive": "Run archive",
+  "models.openRun": "Open result",
+  "models.moreRuns": "Load more",
+  "models.noHistory": "No completed runs",
+  "models.reused": "Saved result opened",
+  "models.createdRun": "New run saved",
   "models.library": "Model scenarios",
   "models.caseName": "Scenario name",
   "models.duplicate": "This scenario name is already in use",

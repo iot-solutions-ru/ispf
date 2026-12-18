@@ -1,4 +1,11 @@
 {
+  "models.again": "Рассчитать заново",
+  "models.archive": "Архив расчётов",
+  "models.openRun": "Открыть результат",
+  "models.moreRuns": "Показать ещё",
+  "models.noHistory": "В архиве пока нет завершённых расчётов",
+  "models.reused": "Открыт сохранённый результат",
+  "models.createdRun": "Новый расчёт сохранён",
   "models.library": "Сценарии модели",
   "models.caseName": "Название сценария",
   "models.duplicate": "Такое название уже есть в модели",
