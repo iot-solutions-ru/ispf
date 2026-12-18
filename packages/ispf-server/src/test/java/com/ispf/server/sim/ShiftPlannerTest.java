@@ -30,6 +30,19 @@ class ShiftPlannerTest {
         assertThrows(IllegalArgumentException.class,()->validate(input("count",List.of(down,down))));
     }
 
+    @Test void unionsOrderedWindowsWithoutLosingTheirTail() {
+        var task = new Task(0, 0, 10, 2, 1,
+                List.of(new Window(0, 4), new Window(2, 7), new Window(3, 5)),
+                List.of(new Use("station", 0, 2, 1)), List.of());
+        var input = new Input(10, Map.of("station", 1), List.of(task),
+                List.of(new Outage("station", 0, 6, 1)), "count");
+        assertEquals(List.of(Map.of("id", 0, "start", 6L, "end", 8L)), solve(input).get("rows"));
+        var unordered = new Task(0, 0, 10, 2, 1, List.of(new Window(2, 7), new Window(0, 4)),
+                task.uses(), List.of());
+        assertThrows(IllegalArgumentException.class, () -> validate(new Input(10, Map.of("station", 1),
+                List.of(unordered), List.of(), "count")));
+    }
+
     @Test void rejectsCycles() {
         assertThrows(IllegalArgumentException.class,()->validate(new Input(10,Map.of("station",1),
                 List.of(task(1,5,1,List.of(1))),List.of(),"count")));

@@ -39,7 +39,7 @@ public final class ShiftPlanner {
             int last=-1;
             for (Window w:t.starts) {
                 check(w!=null && w.start>=0 && w.start>=last && w.end>w.start && w.end<=in.horizon);
-                last=w.end;
+                last=w.start;
             }
             for (Use u:t.uses) check(u!=null && u.key!=null && in.capacities.containsKey(u.key)
                     && u.offset>=0 && u.duration>0 && (long)u.offset+u.duration<=t.duration
@@ -74,7 +74,14 @@ public final class ShiftPlanner {
             for (Window w:task.starts) {
                 int lo=Math.max(w.start,task.release);
                 int hi=Math.min(w.end-1,task.deadline-task.duration);
-                if (lo<=hi) ranges.add(new long[]{lo,hi});
+                if (lo>hi) continue;
+                // Convert ordered half-open windows to disjoint inclusive CP-SAT intervals.
+                if (!ranges.isEmpty() && lo<=ranges.getLast()[1]+1) {
+                    var previous=ranges.getLast();
+                    previous[1]=Math.max(previous[1],hi);
+                } else {
+                    ranges.add(new long[]{lo,hi});
+                }
             }
             if (ranges.isEmpty() || !choices.keySet().containsAll(task.after)) {
                 omitted.add(Map.of("id",task.id,"reason",ranges.isEmpty()?"NO_WINDOW":"DEPENDENCY"));
