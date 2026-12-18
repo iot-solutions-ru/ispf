@@ -1,4 +1,12 @@
 {
+  "appSchedules.period": "Data period (min)",
+  "appSchedules.offset": "Offset from UTC (min)",
+  "appSchedules.windowHint": "Leave the period empty to run on every tick. Use $periodStart and $periodEnd in parameters for the last completed period. The offset must be smaller than the period.",
+  "appSchedules.report": "Archive a report",
+  "appSchedules.reportPath": "Report path",
+  "appSchedules.format": "File format",
+  "appSchedules.notify": "Notify by webhook",
+  "appSchedules.reportHint": "Runs as the owner. Set report parameters in parameters. The server administrator configures the webhook.",
   "table.search": "Search list",
   "table.columns": "Columns",
   "table.reset": "Restore all columns",
