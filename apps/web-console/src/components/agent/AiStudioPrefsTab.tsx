@@ -1,4 +1,4 @@
-import { Button } from "antd";
+import { Button, Checkbox, Input, Popconfirm } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAgentChat } from "../../context/useAgentChat";
@@ -7,7 +7,7 @@ import type { AiStudioPrefs } from "../../utils/agent/agentChatStorage";
 
 export default function AiStudioPrefsTab() {
   const { t } = useTranslation(["ai", "common"]);
-  const { chatIndex, clearLocalChatIndex, defaultRootPath } = useAgentChat();
+  const { chatIndex, clearLocalChatIndex, defaultRootPath, isPending } = useAgentChat();
   const [prefs, setPrefs] = useState<AiStudioPrefs>(() => loadAiStudioPrefs());
   const [savedHint, setSavedHint] = useState<string | null>(null);
 
@@ -20,8 +20,8 @@ export default function AiStudioPrefsTab() {
   }, [savedHint]);
 
   const updatePrefs = (patch: Partial<AiStudioPrefs>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
+    const next = { ...loadAiStudioPrefs(), ...patch };
+    setPrefs(current => ({ ...current, ...patch }));
     saveAiStudioPrefs(next);
     setSavedHint(t("common:action.saved"));
   };
@@ -38,7 +38,7 @@ export default function AiStudioPrefsTab() {
         <div className="ai-studio-prefs-fields">
           <label className="ai-studio-prefs-field">
             <span>{t("settings.defaultRootPath")}</span>
-            <input
+            <Input
               value={prefs.defaultRootPath}
               onChange={(e) => updatePrefs({ defaultRootPath: e.target.value })}
               placeholder="root"
@@ -46,25 +46,21 @@ export default function AiStudioPrefsTab() {
           </label>
           <label className="ai-studio-prefs-field">
             <span>{t("settings.defaultAppId")}</span>
-            <input
+            <Input
               value={prefs.defaultAppId}
               onChange={(e) => updatePrefs({ defaultAppId: e.target.value })}
             />
           </label>
-          <label className="ai-studio-prefs-toggle">
-            <input
-              type="checkbox"
-              checked={prefs.restoreLastChat}
-              onChange={(e) => updatePrefs({ restoreLastChat: e.target.checked })}
-            />
-            <span>{t("settings.restoreLastChat")}</span>
-          </label>
+          <Checkbox className="studio-restore" checked={prefs.restoreLastChat}
+            onChange={e => updatePrefs({ restoreLastChat: e.target.checked })}>
+            {t("settings.restoreLastChat")}
+          </Checkbox>
         </div>
         <p className="hint ai-studio-prefs-hint">
           {t("settings.activeRootHint", { path: defaultRootPath })}{" "}
           {t("settings.persistenceHint")}
         </p>
-        {savedHint && <p className="hint success">{savedHint}</p>}
+        {savedHint && <p role="status" className="hint success">{savedHint}</p>}
       </section>
 
       <section className="ai-studio-prefs-card ai-studio-prefs-card--danger-zone">
@@ -75,9 +71,10 @@ export default function AiStudioPrefsTab() {
           </div>
           <span className="ai-studio-session-count">{chatIndex.chats.length}</span>
         </div>
-        <Button className="ai-studio-clear-btn" onClick={() => clearLocalChatIndex()}>
-          {t("settings.clearLocalChats")}
-        </Button>
+        <Popconfirm title={t("settings.clearLocalChats")} description={t("settings.clearConfirm")}
+          onConfirm={() => clearLocalChatIndex()} disabled={isPending || !chatIndex.chats.length}>
+          <Button danger disabled={isPending || !chatIndex.chats.length}>{t("settings.clearLocalChats")}</Button>
+        </Popconfirm>
       </section>
     </div>
   );

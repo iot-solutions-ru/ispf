@@ -202,10 +202,14 @@ export function useDraggableFab(
   }, [open, pos, placeDrawer]);
 
   useLayoutEffect(() => {
-    const onResize = () => setPos((current) => clampFabPos(current, currentViewport(), size));
+    // Keep an untouched launcher anchored to its default corner when the viewport grows.
+    // User-positioned buttons still use their stored coordinates.
+    const onResize = () => {
+      if (!dragRef.current) setPos(readFabPos(currentViewport(), storageKey, fallback, size));
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [size]);
+  }, [size, storageKey, fallback]);
 
   const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
