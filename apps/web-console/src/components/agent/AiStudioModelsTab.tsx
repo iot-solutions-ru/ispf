@@ -1,3 +1,4 @@
+import { DecisionBuilder } from "./DecisionBuilder";
 import { StudioScenarios } from "./StudioScenarios";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -744,6 +745,18 @@ export default function AiStudioModelsTab() {
                   </button>
                 )}
               </div>
+            )}
+            {(original || saved) && (
+              <DecisionBuilder
+                key={saved?.path || source}
+                model={saved?.path || source}
+                ru={i18n.language.startsWith("ru")}
+                openRun={(id) =>
+                  void action("loading", () =>
+                    openRun(id, id.slice(0, 8), true),
+                  )
+                }
+              />
             )}
             {runs.map((r) => (
               <div key={r.id} className="ssFlow">
