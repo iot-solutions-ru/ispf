@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { parameterSet, type RecordData, type Scenario } from "./studioModel";
 
 type Props = {
   doc: RecordData;
   l: (key: string) => string;
   preview?: Scenario[];
-  persist: (next: RecordData) => Promise<boolean>;
+  persist: (next: RecordData, deleted?: boolean) => Promise<boolean>;
   run: (s: Scenario, force?: boolean) => void;
   reload: () => void;
 };
@@ -20,6 +20,14 @@ export function StudioScenarios({
   const list: Scenario[] = Array.isArray(doc.scenarios) ? doc.scenarios : [];
   const { fields, params, seed } = parameterSet(doc);
   const [draft, set] = useState<Scenario | null>(null);
+  const confirmRef = useRef<HTMLDialogElement>(null);
+  const [target, remove] = useState<number | null>(null);
+  function confirmDelete() {
+    confirmRef.current?.close();
+    if (target === null || !list[target]) return;
+    const scenarios = list.filter((_, i) => i !== target);
+    void persist({ ...doc, scenarios }, true);
+  }
   const [index, pick] = useState(-1);
   function start(i: number, s?: Scenario) {
     pick(i);
@@ -120,12 +128,41 @@ export function StudioScenarios({
         </form>
       ) : (
         <>
+          <dialog
+            className="ssConfirm"
+            ref={confirmRef}
+            aria-labelledby="deleteCaseTitle"
+            onClose={() => remove(null)}
+          >
+            <h3 id="deleteCaseTitle">{l("confirmDelete")}</h3>
+            <p>
+              <strong>{target !== null ? list[target]?.name : ""}</strong>
+            </p>
+            <p>{l("keptRuns")}</p>
+            <div className="ssRow">
+              <button onClick={() => confirmRef.current?.close()}>
+                {l("discardCase")}
+              </button>
+              <button className="ssDelete" onClick={confirmDelete}>
+                {l("deleteCase")}
+              </button>
+            </div>
+          </dialog>
           {list.map((s, i) => (
             <div className="ssRow" key={i}>
               <strong>{s.name}</strong>
               <button onClick={() => start(i, s)}>{l("editCase")}</button>
               <button onClick={() => run(s)}>{l("run")}</button>
               <button onClick={() => run(s, true)}>{l("again")}</button>
+              <button
+                className="ssDelete"
+                onClick={() => {
+                  remove(i);
+                  confirmRef.current?.showModal();
+                }}
+              >
+                {l("deleteCase")}
+              </button>
             </div>
           ))}
           <div className="ssRow">

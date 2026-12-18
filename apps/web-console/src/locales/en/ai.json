@@ -1,4 +1,8 @@
 {
+  "models.deleteCase": "Delete",
+  "models.confirmDelete": "Delete scenario from model?",
+  "models.keptRuns": "This removes the scenario for all model users. Completed runs remain in the archive.",
+  "models.deletedCase": "Scenario deleted. Archived runs retained.",
   "models.again": "Run again",
   "models.archive": "Run archive",
   "models.openRun": "Open result",

@@ -1,4 +1,8 @@
 {
+  "models.deleteCase": "删除",
+  "models.confirmDelete": "从模型中删除场景？",
+  "models.keptRuns": "将为所有用户删除该场景。已完成的运行保留在归档中。",
+  "models.deletedCase": "场景已删除，历史运行已保留。",
   "models.again": "重新运行",
   "models.archive": "运行档案",
   "models.openRun": "打开结果",

@@ -266,7 +266,7 @@ export default function AiStudioModelsTab() {
     ]);
     say(l("saved"));
   }
-  async function persist(doc: RecordData) {
+  async function persist(doc: RecordData, deleted = false) {
     let ok = false;
     await action("checking", async () => {
       const v = await post<{ valid: boolean; errors: unknown[] }>(
@@ -287,7 +287,7 @@ export default function AiStudioModelsTab() {
       remember(current);
       save(null);
       record([]);
-      say(l("caseSaved"));
+      say(l(deleted ? "deletedCase" : "caseSaved"));
       ok = true;
     });
     return ok;

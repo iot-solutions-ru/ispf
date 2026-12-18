@@ -102,3 +102,9 @@
 }
 
 .studioSim .ssFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:8px 14px;margin:12px 0}
+
+.studioSim .ssConfirm{width:min(420px,90vw);border:1px solid var(--border);border-radius:14px;background:var(--bg-elevated,var(--bg));color:var(--text);padding:24px;overflow-wrap:anywhere}
+.studioSim .ssConfirm::backdrop{background:#10263e80}
+.studioSim .ssConfirm p{margin:14px 0}
+.studioSim button.ssDelete{color:var(--danger,#b42332)}
+.studioSim .ssConfirm button.ssDelete{color:white;background:#ad2836;border-color:#ad2836}

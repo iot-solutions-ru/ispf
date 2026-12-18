@@ -1,4 +1,8 @@
 {
+  "models.deleteCase": "Löschen",
+  "models.confirmDelete": "Szenario aus dem Modell löschen?",
+  "models.keptRuns": "Das Szenario wird für alle Benutzer entfernt. Abgeschlossene Läufe bleiben im Archiv.",
+  "models.deletedCase": "Szenario gelöscht. Die Läufe bleiben im Archiv.",
   "models.again": "Erneut starten",
   "models.archive": "Archiv",
   "models.openRun": "Ergebnis öffnen",
