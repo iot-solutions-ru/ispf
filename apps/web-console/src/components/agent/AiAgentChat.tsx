@@ -1,10 +1,11 @@
-import { Alert, Button } from "antd";
+import { Alert, Button, Select } from "antd";
+import { ArrowRightOutlined, PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { downloadAgentAuditCsv } from "../../api/ai";
 import type { AgentInteractionMode } from "../../api/ai";
 import { useAgentChat } from "../../context/useAgentChat";
-import AgentChatArtifacts, { AgentStarterSuggestions } from "./AgentChatArtifacts";
+import AgentChatArtifacts from "./AgentChatArtifacts";
 import AgentChatComposeAttachments, {
   AgentMessageAttachmentPreview,
 } from "./AgentChatComposeAttachments";
@@ -47,7 +48,7 @@ function AgentModeBadge({ mode }: { mode: AgentInteractionMode }) {
   );
 }
 
-export default function AiAgentChat() {
+export default function AiAgentChat({ onStatus }: { onStatus: () => void }) {
   const { t } = useTranslation("ai");
   const [auditExportBusy, setAuditExportBusy] = useState(false);
   const [input, setInput] = useState("");
@@ -55,6 +56,7 @@ export default function AiAgentChat() {
   const [attachmentRejectHint, setAttachmentRejectHint] = useState<string | null>(null);
   const {
     provider,
+    providerLoading,
     agentApiReady,
     agentApiBanner,
     chatIndex,
@@ -149,18 +151,18 @@ export default function AiAgentChat() {
 
   return (
     <div className="ai-agent-chat">
-      {agentApiBanner && (
-        <Alert type="error" showIcon title={agentApiBanner} />
-      )}
-
-      {!providerReady && !agentApiBanner && (
-        <Alert type="error" showIcon title={t("agent.llmNotConfigured")} />
+      {(agentApiBanner || (!providerLoading && !providerReady)) && (
+        <Alert type={agentApiBanner || !provider ? "error" : "warning"} showIcon
+          title={agentApiBanner || t(provider ? "agent.llmNotConfigured" : "status.incomplete")}
+          action={<Button size="small" onClick={onStatus}>{t("studio.tab.status")}</Button>} />
       )}
 
       <div className="ai-agent-toolbar" role="toolbar" aria-label={t("agent.toolbarAria")}>
         <Button
           type="primary"
           className="ai-agent-new-chat"
+          icon={<PlusOutlined />}
+          aria-label={t("agent.newChatTitle")}
           disabled={sending || !chatEnabled}
           onClick={() => {
             setInput("");
@@ -169,7 +171,7 @@ export default function AiAgentChat() {
           }}
           title={t("agent.newChatTitle")}
         >
-          <span className="ai-agent-new-chat-label">{t("agent.newChat")}</span>
+          <span className="ai-agent-new-chat-label">{t("agent.newChatTitle")}</span>
         </Button>
         {activeSessionId && (
           <Button
@@ -263,17 +265,20 @@ export default function AiAgentChat() {
       <div className="ai-agent-chat-main">
         <div className="ai-agent-chat-log">
           {!hasUserTurns && !isPending && (
-            <AgentStarterSuggestions
-              i18nNs="ai"
-              suggestionKeys={[
-                "agent.suggest.explore",
-                "agent.suggest.snmp",
-                "agent.suggest.report",
-                "agent.suggest.scada",
-                "agent.suggest.bundle",
-              ]}
-              onPick={(text) => void submitMessage(text)}
-            />
+            <div className="studio-starters">
+              <h3>{t("agent.startTitle")}</h3>
+              <p>{t("agent.emptyHint")}</p>
+              <div className="studio-prompts">
+                {(["explore", "snmp", "report", "scada", "bundle", "workflow"] as const).map((topic) => {
+                  const text = t(`agent.suggest.${topic}`);
+                  return (
+                    <button type="button" key={topic} onClick={() => appendToInput(text)}>
+                      {text}<ArrowRightOutlined aria-hidden />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
           {messages.map((message, index) => (
             <div
@@ -351,42 +356,37 @@ export default function AiAgentChat() {
           className="ai-agent-chat-compose"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!chatEnabled || sending || (!input.trim() && !pendingAttachments.length)) return;
             const text = input;
             setInput("");
             void submitMessage(text);
           }}
           onPaste={(e) => {
-            if (sending || !chatEnabled) {
-              return;
-            }
             const imageFiles = filesFromClipboardData(e.clipboardData);
             if (imageFiles.length === 0) {
               return;
             }
             // Keep screenshot paste from also dumping binary/file names into the textarea.
             e.preventDefault();
+            if (sending || !chatEnabled) {
+              return;
+            }
             clearAttachmentRejectHint();
             setPendingAttachments((current) =>
               addAttachmentsFromFiles(current, imageFiles, provider, rejectAttachment)
             );
           }}
         >
-          <label className={`ai-agent-mode-select ai-agent-mode-select--compose ai-agent-mode-select--${interactionMode}`}>
-            <span className="ai-agent-mode-label">{t("agent.mode.label")}</span>
-            <select
-              className={`ai-agent-mode-select-input ai-agent-mode-select-input--${interactionMode}`}
-              value={interactionMode}
-              disabled={sending || !chatEnabled}
-              aria-label={t("agent.mode.label")}
-              onChange={(event) => setInteractionMode(event.target.value as AgentInteractionMode)}
-            >
-              {modeOptions.map((mode) => (
-                <option key={mode} value={mode} title={t(`agent.mode.hint.${mode}`)}>
-                  {t(`agent.mode.${mode}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            className="studio-mode"
+            aria-label={t("agent.mode.label")}
+            value={interactionMode}
+            disabled={sending}
+            onChange={setInteractionMode}
+            options={modeOptions.map(mode => ({
+              value: mode, label: t(`agent.mode.${mode}`), title: t(`agent.mode.hint.${mode}`),
+            }))}
+          />
           {attachmentRejectHint && (
             <Alert
               type="warning"
@@ -412,20 +412,22 @@ export default function AiAgentChat() {
               ref={inputRef}
               rows={1}
               value={input}
+              aria-label={t("agent.placeholder")}
               placeholder={t("agent.placeholder")}
               onChange={(e) => {
                 setInput(e.target.value);
                 resizeChatInput(e.target);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && chatEnabled) {
                   e.preventDefault();
                   e.currentTarget.form?.requestSubmit();
                 }
               }}
-              disabled={sending || !chatEnabled}
+              disabled={sending}
             />
             <Button
+              icon={<SendOutlined />}
               type="primary"
               htmlType="submit"
               disabled={sending || !chatEnabled || (!input.trim() && pendingAttachments.length === 0)}

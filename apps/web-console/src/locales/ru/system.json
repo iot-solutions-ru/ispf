@@ -1,4 +1,12 @@
 {
+  "appSchedules.period": "Период данных, мин",
+  "appSchedules.offset": "Смещение от UTC, мин",
+  "appSchedules.windowHint": "Без периода отчёт запускается при каждом срабатывании. Для последнего завершённого периода укажите в parameters значения $periodStart и $periodEnd. Смещение должно быть меньше периода.",
+  "appSchedules.report": "Отчёт в архив",
+  "appSchedules.reportPath": "Путь к отчёту",
+  "appSchedules.format": "Формат файла",
+  "appSchedules.notify": "Уведомить через вебхук",
+  "appSchedules.reportHint": "Задание выполняется от имени владельца. Параметры отчёта задаются в parameters. Вебхук настраивает администратор сервера.",
   "table.search": "Поиск по списку",
   "table.columns": "Столбцы",
   "table.reset": "Вернуть все столбцы",

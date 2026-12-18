@@ -1,0 +1,295 @@
+/* Studio shares the admin shell's surfaces and reserves the launcher row. */
+.admin-shell .ai-studio-main {
+  padding: 0 16px 76px;
+}
+
+.ai-studio-panel .ai-studio-tabs {
+  flex: 1;
+  min-height: 0;
+  color: var(--text);
+}
+
+.ai-studio-tabs > .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+
+.ai-studio-tabs > .ant-tabs-body-holder {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+
+.ai-studio-tabs .ant-tabs-tab .anticon {
+  margin-inline-end: 7px;
+}
+
+.ai-studio-tabs > .ant-tabs-body-holder > .ant-tabs-body,
+.ai-studio-tabs .ant-tabs-content-active:has(> .ai-studio-body),
+.ai-studio-body {
+  height: 100%;
+}
+
+.ai-studio-panel .ai-studio-body {
+  max-width: 1440px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.ai-studio-body > * {
+  min-width: 0;
+  scroll-padding: 12px;
+}
+
+.ai-studio-panel :is(.ai-agent-chat-log, .ai-agent-chat-compose, .studio-package > section,
+  .ai-studio-prefs-card, .ai-studio-status-hero, .ai-studio-metric-card,
+  .ai-studio-tools-panel, .ai-agent-metrics-panel) {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  min-width: 0;
+}
+
+.ai-studio-panel .ai-agent-toolbar {
+  padding: 0;
+  border: 0;
+}
+
+.ai-studio-panel .ai-agent-chat-main {
+  gap: 10px;
+}
+
+.ai-studio-panel .ai-agent-chat-log {
+  padding: 16px;
+  min-height: 112px;
+}
+
+.studio-starters {
+  max-width: 880px;
+  margin: clamp(0px, 3vh, 32px) auto;
+}
+
+.studio-starters h3 {
+  font-size: 20px;
+  margin: 0;
+}
+
+.studio-starters p {
+  margin: 4px 0 16px;
+  color: var(--text-muted);
+}
+
+.studio-prompts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+}
+
+.studio-prompts button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  text-align: start;
+}
+
+.studio-prompts .anticon {
+  color: var(--admin-ink);
+}
+
+.studio-prompts button:is(:hover, :focus-visible) {
+  background: var(--admin-active);
+  border-color: var(--accent);
+}
+
+.ai-studio-panel .ai-agent-chat-compose {
+  padding: 10px;
+  grid-template-columns: 134px minmax(0, 1fr);
+}
+
+.ai-studio-panel .ai-agent-chat-compose-row textarea {
+  background: var(--surface-0);
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.ai-studio-panel .ai-agent-chat-compose-row textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.ai-studio-panel .ai-agent-chat-compose-row .ant-btn {
+  height: 44px;
+}
+
+.studio-package {
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(0, 2fr);
+  align-content: start;
+  align-items: start;
+  gap: 14px;
+}
+
+.studio-package > section {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.studio-package :is(h4, p, pre) {
+  margin: 0;
+}
+
+.studio-package label {
+  display: grid;
+  gap: 5px;
+  font-weight: 500;
+}
+
+.studio-manifest {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.studio-manifest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-package .studio-json {
+  font-family: ui-monospace, Consolas, monospace;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.studio-package pre {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.ai-studio-panel .ai-studio-prefs {
+  width: 100%;
+  max-width: 940px;
+  margin: 0 auto;
+}
+
+.ai-studio-panel .ai-studio-prefs-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.studio-restore {
+  grid-column: 1 / -1;
+}
+
+.ai-studio-panel :is(.ai-studio-metric-card-head, .deploy-history-list li) {
+  flex-wrap: wrap;
+}
+
+.ai-studio-panel .ai-studio-status {
+  gap: 12px;
+}
+
+.ai-studio-panel .ai-studio-status-hero {
+  padding: 14px 16px;
+}
+
+.ai-studio-panel .ai-studio-tools-search {
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .studio-package, .ai-studio-panel .ai-studio-prefs-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-manifest {
+    grid-area: auto;
+  }
+}
+
+@media (max-width: 650px) {
+  .admin-shell .ai-studio-main {
+    padding-inline: 8px;
+  }
+
+  .ai-studio-tabs .ant-tabs-tab {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+
+  .ai-studio-tabs .ant-tabs-tab .anticon {
+    display: none;
+  }
+
+  .ai-studio-tabs .ant-tabs-tab + .ant-tabs-tab {
+    margin-inline-start: 8px;
+  }
+
+  .ai-studio-panel .ai-agent-chat-compose {
+    grid-template-columns: minmax(92px, 1fr) minmax(0, 1.5fr);
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .ai-studio-panel .ai-agent-chat-compose > .ai-agent-compose-attachments {
+    grid-column: 2;
+  }
+
+  .ai-studio-panel .ai-agent-attach-hint,
+  .ai-studio-panel .ai-agent-new-chat-label::before {
+    display: none;
+  }
+
+  .ai-studio-panel .ai-agent-chat-compose-row {
+    flex-direction: row;
+    align-items: end;
+  }
+
+  .ai-studio-panel .ai-agent-chat-compose-row .ant-btn {
+    width: auto;
+  }
+
+  .studio-starters {
+    margin: 0;
+  }
+
+  .studio-starters h3 {
+    font-size: 16px;
+  }
+
+  .studio-package > section, .ai-studio-panel .ai-agent-chat-log {
+    padding: 10px;
+  }
+}
+
+/* If the keyboard or a long prompt takes up the viewport, keep both panes reachable. */
+.ai-studio-panel .ai-agent-chat,
+.ai-studio-panel .ai-agent-chat-main {
+  overflow-y: auto;
+}
+
+.ai-studio-panel .ai-agent-chat-main {
+  flex: 1 1 0;
+  min-height: 150px;
+}

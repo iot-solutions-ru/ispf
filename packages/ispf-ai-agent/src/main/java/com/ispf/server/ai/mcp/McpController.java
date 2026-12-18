@@ -46,14 +46,24 @@ public class McpController {
         if (body instanceof List<?> list) {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> requests = (List<Map<String, Object>>) list;
-            return requests.stream()
+            var responses = requests.stream()
                     .map(req -> handleOne(req, authentication, actor, sessionHeader, httpResponse))
+                    .filter(java.util.Objects::nonNull)
                     .toList();
+            if (!requests.isEmpty() && responses.isEmpty()) {
+                httpResponse.setStatus(HttpServletResponse.SC_ACCEPTED);
+                return null;
+            }
+            return responses;
         }
         if (body instanceof Map<?, ?> map) {
             @SuppressWarnings("unchecked")
             Map<String, Object> request = (Map<String, Object>) map;
-            return handleOne(request, authentication, actor, sessionHeader, httpResponse);
+            var response = handleOne(request, authentication, actor, sessionHeader, httpResponse);
+            if (response == null) {
+                httpResponse.setStatus(HttpServletResponse.SC_ACCEPTED);
+            }
+            return response;
         }
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected JSON-RPC object or array");
     }
