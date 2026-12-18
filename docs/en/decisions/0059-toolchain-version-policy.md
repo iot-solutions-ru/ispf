@@ -8,7 +8,7 @@ Accepted (2026-09-20)
 
 The September 2026 code analysis flagged the stack as "bleeding edge": Spring Boot 4.1, Java 25, TypeScript 7.0, Vite 8, React 19, antd 6, Gradle 9.7. Symptoms already visible in the build:
 
-- `build.gradle.kts` force-pins `protobuf-java` 4.36.x (CEL vs OTel gencode), `kafka` 4.3.1 and a `netty-bom` for tests — each pin is a workaround for an upstream mismatch.
+- `build.gradle.kts` force-pins `protobuf-java` 4.37.0 (CEL vs OTel gencode), `kafka` 4.3.1 and a `netty-bom` for tests — each pin is a workaround for an upstream mismatch.
 - `hadoop-common` 3.5.0 is pulled into `ispf-server` only for Parquet export; it is the single largest transitive dependency tree and CVE surface in the JAR.
 - TypeScript 7.0 (Go compiler) ships no programmatic API, so `typescript-eslint` cannot run against it; the console needs the `@typescript/typescript6` side-by-side alias.
 - No written rule tells contributors whether to take a major upgrade the week it ships or wait.
@@ -39,7 +39,7 @@ The registry below is the single list of live pins. A PR that adds a pin adds a 
 
 | Pin | Where | Why | Remove when | Owner | Re-check |
 |-----|-------|-----|-------------|-------|----------|
-| `protobuf-java(-util,-javalite)` **4.36.1** (`force`) | root `build.gradle.kts` | CEL 0.14+ gencode needs runtime ≥ gencode; Micrometer/OTel transitively bring 4.34.x | Micrometer OTLP + CEL both ship the same protobuf line in the Boot BOM | platform/core | each Spring Boot minor |
+| `protobuf-java(-util,-javalite)` **4.37.0** (`force`) | root `build.gradle.kts` | CEL 0.14+ gencode needs runtime ≥ gencode; Micrometer/OTel transitively bring 4.34.x | Micrometer OTLP + CEL both ship the same protobuf line in the Boot BOM | platform/core | each Spring Boot minor |
 | `kafka.version` **4.4.0** (`extra`) + explicit `kafka-clients` / `embedded-kafka_2.13` 4.4.0 | `ispf-server`, `ispf-driver-kafka` | Boot BOM forces 4.2.1 → `CompressionType` CNFE against EmbeddedKafka 4.4.0 | Spring Boot BOM moves to Kafka 4.4+ | drivers/messaging | each Spring Boot minor |
 | `netty-bom` **4.2.18.Final** (`enforcedPlatform`) | `ispf-driver-opcua(-server)`, `ispf-driver-mqtt`, `ispf-driver-sparkplug-b`, `ispf-driver-graph-db`, `ispf-server` tests | Milo 0.6.x and Moquette 0.17 declare Netty 4.1.x; the bom lifts those modules to the patched 4.2 line | Milo / Neo4j releases declare Netty ≥ 4.2.18 themselves; then drop the boms | drivers/OPC UA | quarterly |
 | Netty **4.1.137.Final** / **4.2.18.Final** (`eachDependency`) | root `build.gradle.kts` | Dependabot GHSA on 4.1.13x (SNI, codec loops). Do not collapse 4.2 down to 4.1. `netty-tcnative` 2.0.x is left alone | parents declare patched Netty | platform/core | each Dependabot sweep |
