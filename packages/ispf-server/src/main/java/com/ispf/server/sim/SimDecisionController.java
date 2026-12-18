@@ -18,6 +18,7 @@ import static com.ispf.server.sim.DecisionAnalysis.*;
 @RestController
 @RequestMapping("/api/v1/sim/decisions")
 public class SimDecisionController {
+    private final DecisionPolicy policy;
     private final RelationalDialect dialect;
     private final JdbcTemplate db;
     private final SimRunAccessGuard guard;
@@ -27,7 +28,8 @@ public class SimDecisionController {
     private final ObjectMapper json;
 
     public SimDecisionController(JdbcTemplate db, SimRunAccessGuard guard, ObjectAccessService acl,
-                                 SimModelService models, SimTwinBindingService bindings, ObjectMapper json, RelationalDialect dialect) {
+                                 SimModelService models, SimTwinBindingService bindings, ObjectMapper json, RelationalDialect dialect,DecisionPolicy policy) {
+        this.policy=policy;
         this.dialect = dialect;
         this.db=db;
         this.guard=guard;
@@ -66,7 +68,7 @@ public class SimDecisionController {
         require(offset>=0,"Invalid page");
         return db.query("""
                 SELECT experiment_id, name, created_at, updated_at, created_by, status FROM sim_experiments
-                WHERE model_path=? AND status IN ('REVIEW','ACCEPTED','REJECTED','VERIFIED')
+                WHERE model_path=? AND status IN ('REVIEW','SUBMITTED','ACCEPTED','REJECTED','VERIFIED','RESOLVED')
                 ORDER BY updated_at DESC, experiment_id DESC
                 """ + SimSql.page(dialect, 30), SimSql.ROW, checked(modelPath,auth,false),offset);
     }
@@ -81,7 +83,9 @@ public class SimDecisionController {
 
     @GetMapping("/{id}")
     public Object detail(@PathVariable UUID id,@RequestParam String modelPath, Authentication auth) {
-        return read(id,checked(modelPath,auth,false));
+        String path=checked(modelPath,auth,false);
+        var plan=read(id,path);
+        return Map.of("type",plan.type(),"spec",plan.spec(),"rows",plan.rows(),"events",plan.events(),"access",policy.access(path,plan,auth));
     }
 
     private Map<String,Object> run(String path, UUID id, boolean port) {
@@ -146,6 +150,11 @@ public class SimDecisionController {
     @PostMapping
     public Object create(@RequestBody Spec spec, Authentication auth) {
         String path=checked(spec.modelPath(),auth,true);
+        if(!policy.source(path,spec).isBlank()) DecisionPolicy.allow(policy.can(auth,"prepare"));
+        if(spec.settings()!=null && spec.settings().get("revisionOf")!=null) {
+            var parent=read(UUID.fromString(spec.settings().get("revisionOf").toString()),path);
+            require(!parent.events().isEmpty(),"Invalid revision");
+        }
         require(spec.name()!=null&&!spec.name().isBlank()&&spec.name().length()<=200,"Invalid title");
         require(spec.goals()!=null&&!spec.goals().isEmpty()&&spec.goals().size()<=16,"Invalid goals");
         var keys=new HashSet<String>();
@@ -202,51 +211,150 @@ public class SimDecisionController {
         return Map.of("id",id,"plan",plan);
     }
 
+    @GetMapping("/work")
+    public Object work(@RequestParam String modelPath, @RequestParam(defaultValue="0") int offset, Authentication auth) {
+        String path=checked(modelPath,auth,false);
+        require(offset>=0,"Invalid page");
+        var rows=db.query("""
+                SELECT experiment_id,name,status,created_by,updated_at,plan_json FROM sim_experiments
+                WHERE model_path=? AND status IN ('REVIEW','SUBMITTED','REJECTED','ACCEPTED','VERIFIED','RESOLVED')
+                ORDER BY updated_at DESC,experiment_id DESC
+                """ + SimSql.page(dialect,30),SimSql.ROW,path,offset);
+        List<Map<String,Object>> records=new ArrayList<>();
+        for(var item:rows) {
+            var plan=json.readValue(item.get("plan_json").toString(),Plan.class);
+            if(!TYPE.equals(plan.type())) continue;
+            var last=plan.events().getLast().change();
+            var chosen=plan.rows().get(Math.max(0,last.selected()));
+            var out=new LinkedHashMap<String,Object>();
+            out.put("id",item.get("experiment_id").toString());
+            out.put("title",plan.spec().name());
+            out.put("state",last.state());
+            out.put("author",plan.events().getFirst().user());
+            out.put("updated",plan.events().getLast().at());
+            out.put("owner",last.owner());
+            out.put("due",last.due());
+            out.put("actual",last.actual());
+            out.put("reason",last.reason());
+            out.put("goals",plan.spec().goals());
+            out.put("chosen",chosen.option().name());
+            out.put("mean",chosen.means());
+            out.put("rate",chosen.rate());
+            out.put("lower",chosen.lower95());
+            out.put("n",chosen.trials().size());
+            out.put("cost",chosen.option().cost());
+            out.put("extra",chosen.option().extra());
+            out.put("feasible",chosen.feasible());
+            out.put("priced",plan.spec().settings()!=null && Boolean.TRUE.equals(plan.spec().settings().get("priced")));
+            out.put("corrective","VERIFIED".equals(last.state()) && DecisionPolicy.deviation(plan));
+            out.put("parent",plan.spec().settings()==null?null:plan.spec().settings().get("revisionOf"));
+            out.put("mine",auth.getName().equalsIgnoreCase(last.owner()));
+            out.put("overdue",("ACCEPTED".equals(last.state()) || Boolean.TRUE.equals(out.get("corrective")))
+                    && last.due()!=null && !last.due().isBlank() && last.due().compareTo(policy.today().toString())<0);
+            records.add(out);
+        }
+        return Map.of("items",records,"more",rows.size()==30,"username",auth.getName(),"today",policy.today().toString());
+    }
+
+    private void assignment(Authentication auth,Change change) {
+        require(change.owner()!=null && !change.owner().isBlank() && change.owner().length()<=180
+                && policy.validOwner(auth,change.owner()),"Invalid responsible user");
+        try {
+            require(change.due()!=null && !java.time.LocalDate.parse(change.due()).isBefore(policy.today()),"Invalid due date");
+        } catch(java.time.DateTimeException e) { throw new IllegalArgumentException("Invalid due date"); }
+    }
+
     @PostMapping("/{id}/events")
+    @org.springframework.transaction.annotation.Transactional
     public Object event(@PathVariable UUID id,@RequestParam String modelPath,@RequestBody Change change,Authentication auth) {
         String path=checked(modelPath,auth,true);
         Plan plan=read(id,path);
         var previous=plan.events().getLast().change();
         boolean review="REVIEW".equals(previous.state());
-        if(!(review&&("ACCEPTED".equals(change.state())||"REJECTED".equals(change.state()))
-                ||"ACCEPTED".equals(previous.state())&&"VERIFIED".equals(change.state())))
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        boolean pending="SUBMITTED".equals(previous.state());
+        boolean submit="SUBMITTED".equals(change.state());
+        boolean accept="ACCEPTED".equals(change.state());
+        boolean reject="REJECTED".equals(change.state());
+        boolean verify="VERIFIED".equals(change.state());
+        boolean close="RESOLVED".equals(change.state());
+        String source=policy.source(path,plan.spec());
+        boolean gated=!source.isBlank();
+        if(!(review&&(reject||(gated?submit:accept)) || pending&&(accept||reject)
+                || "ACCEPTED".equals(previous.state())&&verify
+                || "VERIFIED".equals(previous.state())&&DecisionPolicy.deviation(plan)&&close))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Invalid decision transition");
         require(change.reason()!=null&&!change.reason().isBlank()&&change.reason().length()<=2000,"Reason required");
-        if("ACCEPTED".equals(change.state())) {
-            require(change.selected()>=0&&change.selected()<plan.rows().size()&&change.owner()!=null
-                    &&!change.owner().isBlank()&&change.owner().length()<=180,"Select an option and responsible person");
-            require(change.due()!=null&&change.due().matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),"Due date required");
-            try {java.time.LocalDate.parse(change.due());} catch(java.time.DateTimeException ex){throw new IllegalArgumentException("Invalid date");}
+        if (submit || accept) {
+            if (gated) {
+                if (submit) DecisionPolicy.allow(policy.can(auth,"prepare"));
+                else {
+                    DecisionPolicy.allow(policy.can(auth,"approve") && DecisionPolicy.independent(plan,auth.getName()));
+                    require(previous.selected()==change.selected() && Objects.equals(previous.replayId(),change.replayId()),"Version mismatch");
+                }
+            }
+            require(change.selected()>=0 && change.selected()<plan.rows().size(),"Invalid selection");
+            if(accept && gated) assignment(auth,change);
+            if(accept && !gated) {
+                require(change.owner()!=null&&!change.owner().isBlank()&&change.owner().length()<=180,"Missing owner");
+                try { java.time.LocalDate.parse(Objects.toString(change.due(),"")); }
+                catch(java.time.DateTimeException e){throw new IllegalArgumentException("Invalid due date");}
+            }
+            if (submit) change=new Change("SUBMITTED",change.selected(),change.reason(),"","",Map.of(),change.replayId());
+            else change=new Change("ACCEPTED",change.selected(),change.reason(),change.owner(),change.due(),Map.of(),change.replayId());
             var row=plan.rows().get(change.selected());
             require(row.feasible(),"Unmet targets");
             checkCurrent(path,run(path,row.trials().getFirst().id(),false));
-            String source = plan.spec().settings() == null ? "" :
-                    Objects.toString(plan.spec().settings().get("replaySource"), "");
-            if (!source.isBlank() || change.replayId() != null) {
-                require(change.replayId() != null, "Replay required");
-                var links = db.queryForList("""
+            if (gated || change.replayId()!=null) {
+                require(change.replayId()!=null,"Replay required");
+                var links=db.queryForList("""
                         SELECT e.plan_json FROM sim_runs r JOIN sim_experiments e ON e.experiment_id=r.experiment_id
                         WHERE r.run_id=? AND r.model_path=? AND e.model_path=? AND r.status IN ('COMPLETED','SUCCEEDED')
                         """,String.class,change.replayId(),path,path);
                 require(links.size()==1,"Replay not completed");
                 var link=json.readTree(links.getFirst());
                 require("schedule-replay".equals(link.path("type").asString("")) &&
-                        (source.isBlank() || source.equals(link.path("source").asString(""))),"Wrong replay source");
+                        (!gated || source.equals(link.path("source").asString(""))),"Wrong replay source");
                 UUID original=UUID.fromString(link.path("original").asString());
-                require(row.trials().stream().anyMatch(t -> t.id().equals(original)),"Wrong alternative");
+                require(row.trials().stream().anyMatch(t->t.id().equals(original)),"Wrong alternative");
                 var goals=plan.spec().goals();
                 boolean port=goals.stream().anyMatch(g->g.key().startsWith("port."));
-                var metrics=values(run(path,change.replayId(),port),snapshot(run(path,original,false)),goals,port);
+                var record=run(path,change.replayId(),port||policy.trace(path));
+                var originalInput=snapshot(run(path,original,false));
+                var metrics=values(record,originalInput,goals,port);
                 for (var goal:goals)
                     require(metrics.containsKey(goal.key()) && goal.met(metrics.get(goal.key())), "Replay missed target");
+                if(policy.trace(path)){
+                    var schedule=db.queryForObject("""
+                            SELECT plan_json FROM sim_experiments WHERE experiment_id=? AND model_path=? AND status='SCHEDULE'
+                            """,String.class,UUID.fromString(link.path("scheduleId").asString()),path);
+                    String type="";
+                    for(var block:json.valueToTree(originalInput.document().get("flow")))
+                        if(source.equals(block.path("id").asString(""))) type=block.path("agent").asString("");
+                    require(!type.isBlank(),"Missing source");
+                    DecisionTrace.validate(json.readTree(schedule),json.readTree(record.get("entity_stats_json").toString()),type);
+                }
             }
-        } else if(!review) {
-            require(change.selected()==previous.selected()&&change.actual()!=null&&change.actual().size()==plan.spec().goals().size(),"Invalid follow-up");
+        } else if(reject) {
+            if(gated) DecisionPolicy.allow(pending?policy.can(auth,"approve")||auth.getName().equals(plan.events().getLast().user())
+                    :policy.can(auth,"prepare")||policy.can(auth,"approve"));
+            change=new Change("REJECTED",pending?previous.selected():-1,change.reason(),plan.events().getFirst().user(),"",Map.of(),previous.replayId());
+        } else if(verify) {
+            if(gated) DecisionPolicy.allow(policy.can(auth,"dispatch") ||
+                    policy.can(auth,"execute") && auth.getName().equalsIgnoreCase(previous.owner()));
+            require(change.selected()==previous.selected() && change.actual()!=null && change.actual().size()==plan.spec().goals().size(),"Invalid follow-up");
+            boolean gap=false;
             for(var g:plan.spec().goals()) {
                 Double x=change.actual().get(g.key());
                 require(x!=null&&Double.isFinite(x)&&(!g.key().startsWith("port.")||x>=0)
                         &&(!"port.ships".equals(g.key())||x<=100),"Invalid actual KPI");
+                gap|=!g.met(x);
             }
+            if(gated && gap) assignment(auth,change);
+            change=new Change("VERIFIED",previous.selected(),change.reason(),
+                    gated&&gap?change.owner():previous.owner(),gated&&gap?change.due():previous.due(),change.actual(),previous.replayId());
+        } else {
+            DecisionPolicy.allow(policy.can(auth,"dispatch") || policy.can(auth,"approve"));
+            change=new Change("RESOLVED",previous.selected(),change.reason(),previous.owner(),previous.due(),previous.actual(),previous.replayId());
         }
         var events=new ArrayList<>(plan.events());
         events.add(new Event(auth.getName(),Instant.now().toString(),change));
