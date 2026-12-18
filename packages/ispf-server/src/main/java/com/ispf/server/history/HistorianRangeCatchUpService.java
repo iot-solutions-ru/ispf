@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -41,6 +43,13 @@ public class HistorianRangeCatchUpService {
     private final HistorianSampleWal wal;
     private final HistorianCatchUpRangeStore ranges;
     private final ObjectProvider<ClickHouseVariableHistorySecondaryWriteStore> secondary;
+    private HistorianReconciler reconciler;
+
+    @Autowired(required = false)
+    void useReconciler(HistorianReconciler reconciler) {
+        this.reconciler = reconciler;
+    }
+
     private final Object walLock = new Object();
 
     /** Snapshot for Micrometer scrapes — refreshed after failure note / replay (no JDBC per scrape). */
@@ -121,6 +130,12 @@ public class HistorianRangeCatchUpService {
     public void seedCatchUpSnapshot() {
         synchronized (walLock) {
             refreshSnapshotLocked();
+            ZoneId zone = ZoneId.systemDefault();
+            if (openRangeCount > 0 && !ZoneOffset.UTC.equals(zone.normalized())) {
+                log.warn("Found {} historian_catchup_ranges with JVM zone {}. Bounds are interpreted as UTC. "
+                        + "Verify legacy ranges were drained or converted and all writers upgraded together (ADR-0035).",
+                        openRangeCount, zone);
+            }
         }
     }
 
@@ -138,6 +153,27 @@ public class HistorianRangeCatchUpService {
         ClickHouseVariableHistorySecondaryWriteStore writer = secondary.getIfAvailable();
         if (writer == null) {
             return 0;
+        }
+        if (reconciler != null) {
+            List<VariableHistoryWriteRecord> snapshot;
+            synchronized (walLock) {
+                snapshot = dedupe(wal.readAll());
+            }
+            var result = reconciler.repair(writer, snapshot);
+            synchronized (walLock) {
+                if (!result.verified().isEmpty() && !snapshot.isEmpty()) {
+                    // A concurrent arrival can also be present in the JDBC snapshot. Only
+                    // acknowledge entries observed in this replica's initial WAL snapshot.
+                    var acknowledged = new HashSet<>(snapshot);
+                    acknowledged.retainAll(result.verified());
+                    if (!acknowledged.isEmpty()) {
+                        var remaining = dedupe(wal.readAll());
+                        if (remaining.removeAll(acknowledged)) wal.rewrite(remaining);
+                    }
+                }
+                refreshSnapshotLocked();
+            }
+            return result.copied();
         }
         List<VariableHistoryWriteRecord> pending;
         synchronized (walLock) {
@@ -235,7 +271,7 @@ public class HistorianRangeCatchUpService {
         }
     }
 
-    private static List<VariableHistoryWriteRecord> normalize(List<VariableHistoryWriteRecord> records) {
+    static List<VariableHistoryWriteRecord> normalize(List<VariableHistoryWriteRecord> records) {
         if (records == null || records.isEmpty()) {
             return List.of();
         }

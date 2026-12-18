@@ -20,6 +20,7 @@ import com.ispf.plugin.sim.sd.SdIntegrator;
 import com.ispf.plugin.sim.sd.SdModel;
 import com.ispf.plugin.sim.stats.SimStatistics;
 
+import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -305,7 +306,22 @@ final class DesBlockEngine {
         case "Retrieve" -> {
             String sid = block.storeId() != null ? block.storeId() : block.id();
             double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-            ctx.storeTons.put(sid, Math.max(0, ctx.storeTons.getOrDefault(sid, 0.0) - tons));
+            if (Boolean.TRUE.equals(block.raw().get("waitForStock"))) {
+                if (!Double.isFinite(tons) || tons < 0) {
+                    throw new IllegalArgumentException("Invalid withdrawal at " + block.id());
+                }
+                if (ctx.storeTons.getOrDefault(sid, 0.0) < tons) {
+                    ctx.retrieveWaiters.computeIfAbsent(sid, k -> new ArrayDeque<>()).addLast(entity.id());
+                    entity.set("waitingBlock", block.id());
+                    entity.set("waitingKind", "retrieve");
+                    entity.set("waitingBlockIdx", idx);
+                    // A previously blocked delivery may now fit by supplying this order directly.
+                    wakeStore(sid, ctx, now);
+                    return;
+                }
+            }
+            ctx.storeTons.put(sid, BigDecimal.valueOf(ctx.storeTons.getOrDefault(sid, 0.0))
+                    .subtract(BigDecimal.valueOf(tons)).max(BigDecimal.ZERO).doubleValue());
             ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
             wakeStore(sid, ctx, now);
             enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
@@ -493,22 +509,66 @@ final class DesBlockEngine {
     }
 }
 
+    private record Admission(CompiledSimModel.BlockDef block, Entity delivery, List<Entity> orders) {}
+
     void store(CompiledSimModel.BlockDef block, Entity entity, int idx, ReplicationContext ctx, long now) {
-    String sid = block.storeId() != null ? block.storeId() : block.id();
-    double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
-    double cap = ctx.storeCap.getOrDefault(sid, block.storeCapacityTons());
-    double cur = ctx.storeTons.getOrDefault(sid, 0.0);
-    if (cap > 0 && cur + tons > cap) {
-        ctx.storeWaiters.computeIfAbsent(sid, k -> new ArrayDeque<>()).addLast(entity.id());
-        entity.set("waitingBlock", block.id());
-        entity.set("waitingKind", "store");
-        entity.set("waitingBlockIdx", idx);
-        return;
+        String sid = block.storeId() != null ? block.storeId() : block.id();
+        Admission accepted = admit(sid, block, entity, idx, ctx, now);
+        if (accepted == null) return;
+        if (!accepted.orders().isEmpty()) wakeStore(sid, ctx, now);
+        finishAdmission(accepted, ctx, now);
     }
-    ctx.storeTons.put(sid, cur + tons);
-    ctx.stats.timeWeighted("store." + sid).setLevel(now, ctx.storeTons.get(sid));
-    enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
-}
+
+    private Admission admit(String sid, CompiledSimModel.BlockDef block, Entity entity, int idx,
+                            ReplicationContext ctx, long now) {
+        double tons = entity.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
+        double cap = ctx.storeCap.getOrDefault(sid, block.storeCapacityTons());
+        // Plan the exchange before mutating stock. A delivery can satisfy a waiting
+        // withdrawal in the same event, so only the remainder needs storage space.
+        BigDecimal remaining = BigDecimal.valueOf(ctx.storeTons.getOrDefault(sid, 0.0)).add(BigDecimal.valueOf(tons));
+        Deque<Integer> orders = ctx.retrieveWaiters.get(sid);
+        List<Entity> filled = new ArrayList<>();
+        if (orders != null) {
+            for (var it = orders.iterator(); it.hasNext();) {
+                Entity order = ctx.entities.get(it.next());
+                if (order == null || order.isDisposed()) {
+                    it.remove();
+                    continue;
+                }
+                double demand = order.get("tons") instanceof Number n ? n.doubleValue() : 1.0;
+                BigDecimal requested = BigDecimal.valueOf(demand);
+                if (remaining.compareTo(requested) >= 0) {
+                    remaining = remaining.subtract(requested);
+                    filled.add(order);
+                }
+            }
+        }
+        if (cap > 0 && remaining.doubleValue() > cap) {
+            ctx.storeWaiters.computeIfAbsent(sid, k -> new ArrayDeque<>()).addLast(entity.id());
+            entity.set("waitingBlock", block.id());
+            entity.set("waitingKind", "store");
+            entity.set("waitingBlockIdx", idx);
+            return null;
+        }
+        ctx.storeTons.put(sid, remaining.doubleValue());
+        ctx.stats.timeWeighted("store." + sid).setLevel(now, remaining.doubleValue());
+        // Detach all successful orders before entering downstream blocks, which can reenter this store.
+        for (Entity order : filled) orders.removeFirstOccurrence(order.id());
+        return new Admission(block, entity, filled);
+    }
+
+    private void finishAdmission(Admission accepted, ReplicationContext ctx, long now) {
+        Entity entity = accepted.delivery();
+        var block = accepted.block();
+        for (Entity order : accepted.orders()) {
+            var take = model.blocks().get((Integer) order.get("waitingBlockIdx"));
+            order.set("waitingBlock", null);
+            order.set("waitingKind", null);
+            order.set("waitingBlockIdx", null);
+            enter(resolveNext(take, order, ctx, now), order, ctx, now);
+        }
+        enter(resolveNext(block, entity, ctx, now), entity, ctx, now);
+    }
 
     void splitEntity(CompiledSimModel.BlockDef block, Entity entity, ReplicationContext ctx, long now) {
     int copies = Math.max(1, block.splitCount());
@@ -1794,11 +1854,12 @@ final class DesBlockEngine {
         if (q == null || q.isEmpty()) {
             return;
         }
-        List<Integer> pending = new ArrayList<>();
-        while (!q.isEmpty()) {
-            pending.add(q.removeFirst());
-        }
-        for (Integer id : pending) {
+        // Plan all admissions iteratively before resuming downstream blocks.
+        // Retry rejected deliveries only when another exchange frees capacity.
+        Deque<Admission> accepted = new ArrayDeque<>();
+        int attempts = q.size();
+        while (attempts-- > 0 && !q.isEmpty()) {
+            int id = q.removeFirst();
             Entity waiter = ctx.entities.get(id);
             if (waiter == null || waiter.isDisposed()) {
                 continue;
@@ -1808,8 +1869,12 @@ final class DesBlockEngine {
                 continue;
             }
             waiter.set("waitingKind", null);
-            store(model.blocks().get(idx), waiter, idx, ctx, now);
+            Admission transfer = admit(storeId, model.blocks().get(idx), waiter, idx, ctx, now);
+            if (transfer == null) continue;
+            accepted.addLast(transfer);
+            if (!transfer.orders().isEmpty()) attempts = q.size();
         }
+        for (Admission transfer : accepted) finishAdmission(transfer, ctx, now);
     }
 
     void wakeSegment(SimNetwork net, SimNetwork.Segment seg, ReplicationContext ctx, long now) {

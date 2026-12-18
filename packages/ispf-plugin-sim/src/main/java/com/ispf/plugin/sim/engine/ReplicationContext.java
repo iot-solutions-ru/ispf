@@ -56,6 +56,7 @@ final class ReplicationContext {
     Map<String, ShiftCalendar> calendars = Map.of();
     UnitRoster units = UnitRoster.empty();
     final Set<Integer> weatherWaiters = new LinkedHashSet<>();
+    final Map<String, Deque<Integer>> retrieveWaiters = new HashMap<>();
     final Map<String, Deque<Integer>> storeWaiters = new HashMap<>();
     final Map<String, Deque<Integer>> segmentWaiters = new HashMap<>();
     final Map<String, Long> batchEpoch = new HashMap<>();

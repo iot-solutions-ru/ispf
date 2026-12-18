@@ -297,6 +297,10 @@
 
   function resetChat() {
     sessionId = null;
+    if (root) {
+      var input = root.querySelector(".ispf-op-agent-compose textarea");
+      if (input) input.value = "";
+    }
     messages = [];
     pending = false;
     status = null;
@@ -491,6 +495,14 @@
     fab.addEventListener("pointercancel", endDrag);
   }
 
+  // A hosted application can offer a local preview. Only application code
+  // supplies the review callback. Agent output is always rendered as text.
+  function draftProvider() {
+    var detail = { appId: appId, locale: lang };
+    window.dispatchEvent(new CustomEvent("ispf:operator-draft", { detail: detail }));
+    return detail.label && typeof detail.prepare === "function" ? detail : null;
+  }
+
   function render() {
     if (!root) {
       return;
@@ -502,6 +514,8 @@
       }
       return;
     }
+    var provider = draftProvider();
+    var unsent = existing ? existing.querySelector("textarea").value : "";
     var drawer = existing || document.createElement("div");
     drawer.className = "ispf-op-agent-drawer";
     drawer.setAttribute("role", "dialog");
@@ -512,12 +526,16 @@
         : "";
     var title = (status && status.title) || appId;
     var log = messages
-      .map(function (message) {
+      .map(function (message, index) {
         return (
           '<div class="ispf-op-agent-bubble ' +
           message.role +
           '">' +
           escapeHtml(message.text) +
+          (message.review && index === messages.length - 1
+            ? '<button type="button" class="ispf-op-agent-review" data-review="' + index + '">' +
+              escapeHtml(message.reviewLabel) + "</button>"
+            : "") +
           "</div>"
         );
       })
@@ -570,7 +588,32 @@
       (pending ? " disabled" : "") +
       ">" +
       escapeHtml(text.send) +
-      "</button></div></form>";
+      "</button>" +
+      (provider
+        ? '<button type="submit" data-draft' + (pending ? " disabled" : "") + ">" +
+          escapeHtml(provider.label) + "</button>"
+        : "") +
+      "</div></form>";
+    drawer.querySelector("textarea").value = unsent;
+    var review = drawer.querySelector("[data-review]");
+    if (review) {
+      review.addEventListener("click", function () {
+        var item = messages[Number(review.dataset.review)];
+        if (!item || !item.review) return;
+        try {
+          item.review();
+          item.review = null;
+          open = false;
+          fab.classList.remove("open");
+          fab.textContent = "AI";
+          fab.setAttribute("aria-expanded", "false");
+        } catch (error) {
+          item.text = error.message || text.failed;
+          item.review = null;
+        }
+        render();
+      });
+    }
     if (!existing) {
       root.appendChild(drawer);
     }
@@ -602,8 +645,13 @@
     drawer.querySelector("form").addEventListener("submit", function (event) {
       event.preventDefault();
       var field = drawer.querySelector("textarea");
-      send(field.value);
+      if (pending || !field.value.trim()) return;
+      var raw = field.value;
+      var draft = draftProvider();
+      var explicit = event.submitter && event.submitter.hasAttribute("data-draft");
+      if (explicit && !draft) return;
       field.value = "";
+      send(raw, draft && (explicit || (draft.matches && draft.matches(raw))) ? draft : null);
     });
     var logEl = drawer.querySelector(".ispf-op-agent-log");
     logEl.scrollTop = logEl.scrollHeight;
@@ -675,7 +723,7 @@
     );
   }
 
-  function send(raw) {
+  function send(raw, draft) {
     var message = String(raw || "").trim();
     var identity = currentIdentity();
     if (!message || pending || !identity) {
@@ -685,21 +733,36 @@
     pending = true;
     render();
     var locale = lang;
+    var conversation = messages;
     ensureSession(identity)
       .then(function (id) {
+        if (messages !== conversation) return;
         sessionId = id;
-        return agent("/sessions/" + encodeURIComponent(id) + "/messages", {
-          method: "POST",
-          body: JSON.stringify({ message: message + pageContext(), uiLocale: locale }),
+        function ask(prompt) {
+          if (messages !== conversation || !pending) return Promise.reject(new Error(text.failed));
+          return agent("/sessions/" + encodeURIComponent(id) + "/messages", {
+            method: "POST",
+            body: JSON.stringify({ message: prompt, uiLocale: locale }),
+          }).then(function (body) {
+            return (body && (body.summary || body.assistantSummary)) || "";
+          });
+        }
+        if (draft) return draft.prepare(message, ask);
+        return ask(message + pageContext()).then(function (answer) {
+          return { text: answer };
         });
       })
-      .then(function (body) {
+      .then(function (result) {
+        if (messages !== conversation) return;
         messages.push({
           role: "agent",
-          text: (body && (body.summary || body.assistantSummary)) || "",
+          text: String(result.text || ""),
+          review: typeof result.review === "function" ? result.review : null,
+          reviewLabel: String(result.reviewLabel || ""),
         });
       })
       .catch(function (error) {
+        if (messages !== conversation) return;
         if (error && error.status === 401) {
           forgetToken();
           return;
@@ -710,6 +773,7 @@
         });
       })
       .then(function () {
+        if (messages !== conversation) return;
         pending = false;
         render();
       });
