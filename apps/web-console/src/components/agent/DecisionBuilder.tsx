@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { DecisionJournal, type DecisionApi } from "./DecisionJournal";
 import { request } from "../../api/httpClient";
 import type { RecordData } from "./studioModel";
@@ -16,14 +17,13 @@ type Run = {
 const parse = (x: unknown) => (typeof x === "string" ? JSON.parse(x) : x);
 export function DecisionBuilder({
   model,
-  ru,
   openRun,
 }: {
   model: string;
-  ru: boolean;
   openRun: (id: string) => void;
 }) {
-  const t = (r: string, en: string) => (ru ? r : en);
+  const { t: tr } = useTranslation("ai");
+  const t = (k: string) => tr(k);
   const [rows, list] = useState<RecordData[]>([]),
     [more, next] = useState(false),
     [selected, select] = useState<Run[]>([]),
@@ -52,7 +52,7 @@ export function DecisionBuilder({
       list([...(offset ? rows : []), ...items]);
       next(items.length === 50);
       if (!items.length && !offset)
-        fail(t("Сначала выполните расчёт.", "Run the model first."));
+        fail(t("decision.runFirst"));
     });
   }
   function toggle(id: string) {
@@ -90,7 +90,7 @@ export function DecisionBuilder({
         if (!options.has(k))
           options.set(k, {
             name:
-              t("Вариант ", "Option ") +
+              t("decision.optionPrefix") +
               (options.size + 1) +
               " · " +
               (values
@@ -127,17 +127,14 @@ export function DecisionBuilder({
     <div className="dj ssFlow">
       <details>
         <summary>
-          {t("Сравнить по целям KPI", "Compare against KPI targets")}
+          {t("decision.compare")}
         </summary>
         <fieldset disabled={busy}>
           <p>
-            {t(
-              "Выберите запуски с одинаковым набором зёрен для каждого варианта. Показатели доступны из результатов модели. Приоритет — доля выполненных целей, затем первый показатель.",
-              "Select matching seeds per alternative. Metrics come from model runs. Joint success rate takes priority, followed by the first KPI.",
-            )}
+            {t("decision.compareHelp")}
           </p>
           <button onClick={() => load(0)}>
-            {t("Выбрать расчёты", "Choose runs")}
+            {t("decision.chooseRuns")}
           </button>
           <div style={{ maxHeight: 210, overflow: "auto" }}>
             {rows.map((r) => (
@@ -158,13 +155,13 @@ export function DecisionBuilder({
           </div>
           {more && (
             <button onClick={() => load(rows.length)}>
-              {t("Показать ещё", "More")}
+              {t("decision.moreRuns")}
             </button>
           )}
           {selected.length > 0 && (
             <>
               <label>
-                {t("Название решения", "Decision name")}
+                {t("decision.decisionName")}
                 <input
                   value={name}
                   onChange={(e) => title(e.target.value)}
@@ -172,7 +169,7 @@ export function DecisionBuilder({
                 />
               </label>
               {!keys.length && (
-                <p>{t("Нет общих числовых KPI.", "No shared numeric KPIs.")}</p>
+                <p>{t("decision.noSharedKpi")}</p>
               )}
               {goals.map((g, i) => (
                 <div className="djLine" key={i}>
@@ -199,7 +196,7 @@ export function DecisionBuilder({
                     ))}
                   </select>
                   <label>
-                    {t("Условие", "Direction")}
+                    {t("decision.direction")}
                     <select
                       value={g.direction}
                       onChange={(e) =>
@@ -215,7 +212,7 @@ export function DecisionBuilder({
                     </select>
                   </label>
                   <label>
-                    {t("Порог", "Target")}
+                    {t("decision.target")}
                     <input
                       type="number"
                       step="any"
@@ -244,10 +241,10 @@ export function DecisionBuilder({
                   set([...goals, { key: "", direction: "MIN", target: "" }])
                 }
               >
-                {t("Добавить цель", "Add target")}
+                {t("decision.addTarget")}
               </button>
               <label>
-                {t("Требуемая доля успехов, %", "Required success rate, %")}
+                {t("decision.requiredRate")}
                 <input
                   type="number"
                   min={0}
@@ -265,7 +262,7 @@ export function DecisionBuilder({
                 }
                 onClick={create}
               >
-                {t("Сравнить и записать", "Compare and record")}
+                {t("decision.compareRecord")}
               </button>
             </>
           )}
@@ -278,7 +275,6 @@ export function DecisionBuilder({
         model={model}
         api={api}
         openRun={openRun}
-        ru={ru}
       />
     </div>
   );

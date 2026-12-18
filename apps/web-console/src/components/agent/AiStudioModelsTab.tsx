@@ -750,7 +750,6 @@ export default function AiStudioModelsTab() {
               <DecisionBuilder
                 key={saved?.path || source}
                 model={saved?.path || source}
-                ru={i18n.language.startsWith("ru")}
                 openRun={(id) =>
                   void action("loading", () =>
                     openRun(id, id.slice(0, 8), true),

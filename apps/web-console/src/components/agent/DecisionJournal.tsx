@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import "./decisionJournal.css";
 type Goal = { key: string; direction: string; target: number };
 type Data = Record<string, number>;
@@ -42,7 +43,6 @@ export type DecisionApi = <T>(path: string, body?: unknown) => Promise<T>;
 type Props = {
   model: string;
   api: DecisionApi;
-  ru: boolean;
   initial?: string;
   openRun: (id: string) => void;
   reuse?: (settings: Record<string, unknown>) => void;
@@ -50,29 +50,30 @@ type Props = {
 export function DecisionJournal({
   model,
   api,
-  ru,
   initial,
   openRun,
   reuse,
 }: Props) {
-  const t = (r: string, en: string) => (ru ? r : en);
+  const { t: tr, i18n } = useTranslation("ai");
+  const t = (k: string) => tr(k);
+  const locale = i18n.language;
   const names: Record<string, string> = {
-    REVIEW: t("На рассмотрении", "In review"),
-    ACCEPTED: t("Принято", "Accepted"),
-    REJECTED: t("На доработку", "Returned"),
-    VERIFIED: t("Факт внесён", "Actuals recorded"),
+    REVIEW: t("decision.stateReview"),
+    ACCEPTED: t("decision.stateAccepted"),
+    REJECTED: t("decision.stateRejected"),
+    VERIFIED: t("decision.stateVerified"),
   };
   const labels: Record<string, string> = {
-    "port.ships": t("Судозаходы, %", "Ship calls, %"),
-    "port.plan": t("План, %", "Plan, %"),
-    "port.tons": t("Догрузка, т", "Loaded, t"),
-    "port.wagons": t("Вагоны", "Wagons"),
-    "port.trucks": t("Автомобили", "Trucks"),
+    "port.ships": t("decision.portShips"),
+    "port.plan": t("decision.portPlan"),
+    "port.tons": t("decision.portTons"),
+    "port.wagons": t("decision.portWagons"),
+    "port.trucks": t("decision.portTrucks"),
   };
   const fmt = (n: number) =>
-    n.toLocaleString(ru ? "ru-RU" : "en-US", { maximumFractionDigits: 2 });
+    n.toLocaleString(locale, { maximumFractionDigits: 2 });
   const date = (v: string) =>
-    new Date(v).toLocaleString(ru ? "ru-RU" : "en-US");
+    new Date(v).toLocaleString(locale);
   const [items, setItems] = useState<Item[]>([]),
     [more, next] = useState(false),
     [selected, select] = useState(initial || ""),
@@ -149,16 +150,13 @@ export function DecisionJournal({
         ))
     ) {
       fail(
-        t(
-          "Заполните обязательные поля и обоснование.",
-          "Complete the required fields and reason.",
-        ),
+        t("decision.fillRequired"),
       );
       return;
     }
     if (
       !window.confirm(
-        t("Записать в журнал", "Record in journal") +
+        t("decision.recordInJournal") +
           " «" +
           names[state] +
           "»? " +
@@ -182,10 +180,7 @@ export function DecisionJournal({
       reload((x) => x + 1);
     } catch (e) {
       fail(
-        t(
-          "Запись не выполнена. Проверьте поля и актуальность модели. Обновите журнал.",
-          "Could not save. Review the fields and model state. Refresh the journal.",
-        ) +
+        t("decision.saveFailed") +
           " " +
           String(e),
       );
@@ -195,7 +190,7 @@ export function DecisionJournal({
   return (
     <div className="dj">
       <div className="djLine">
-        <h3>{t("Журнал решений", "Decision journal")}</h3>
+        <h3>{t("decision.journal")}</h3>
         <button
           disabled={busy}
           onClick={() => {
@@ -203,12 +198,12 @@ export function DecisionJournal({
             reload((x) => x + 1);
           }}
         >
-          {t("Обновить журнал", "Refresh journal")}
+          {t("decision.refreshJournal")}
         </button>
       </div>
       <div className="djLine">
         <select
-          aria-label={t("Решение", "Decision")}
+          aria-label={t("decision.decision")}
           value={selected}
           disabled={busy}
           onChange={(e) => {
@@ -218,8 +213,8 @@ export function DecisionJournal({
         >
           <option value="">
             {items.length
-              ? t("Выберите решение", "Select decision")
-              : t("Нет записей по этой модели", "No records for this model")}
+              ? t("decision.selectDecision")
+              : t("decision.noRecords")}
           </option>
           {selected && !items.some((x) => x.experiment_id === selected) && (
             <option value={selected}>{plan?.spec.name || selected}</option>
@@ -248,11 +243,11 @@ export function DecisionJournal({
               }
             }}
           >
-            {t("Ещё", "More")}
+            {t("decision.more")}
           </button>
         )}
       </div>
-      {busy && <p role="status">{t("Загрузка…", "Loading…")}</p>}
+      {busy && <p role="status">{t("decision.loading")}</p>}
       {error && <p role="alert">{error}</p>}
       {plan && last && row && (
         <>
@@ -261,8 +256,8 @@ export function DecisionJournal({
             <b>{names[last.state]}</b>
           </div>
           <p>
-            {t("Порог успешных запусков", "Required success rate")} ·{" "}
-            {plan.spec.threshold}% · {t("вариантов", "options")}{" "}
+            {t("decision.requiredSuccessRate")} ·{" "}
+            {plan.spec.threshold}% · {t("decision.optionsCount")}{" "}
             {plan.rows.length}
           </p>
           <div className="djRows">
@@ -275,20 +270,20 @@ export function DecisionJournal({
                 <strong>
                   {i === 0
                     ? (r.feasible
-                        ? t("Рекомендуется", "Recommended")
-                        : t("Ближе к цели", "Closest")) + " · "
+                        ? t("decision.recommended")
+                        : t("decision.closest")) + " · "
                     : ""}
                   {r.option.name}
                 </strong>
                 <span>
                   {r.hits}/{r.trials.length} · {fmt(r.rate)}% ·{" "}
                   {r.feasible
-                    ? t("Порог выполнен", "Meets threshold")
-                    : t("Ниже порога", "Below threshold")}
+                    ? t("decision.meetsThreshold")
+                    : t("decision.belowThreshold")}
                 </span>
                 <span>
                   {plan.spec.settings?.goal != null
-                    ? t("Доп. единиц", "Extra units") + " " + r.option.extra
+                    ? t("decision.extraUnits") + " " + r.option.extra
                     : null}
                   {plan.spec.settings?.priced || r.option.cost
                     ? " · " + fmt(r.option.cost) + " ₽"
@@ -298,7 +293,7 @@ export function DecisionJournal({
                   (e) =>
                     e.change.state === "ACCEPTED" && e.change.selected === i,
                 ) && (
-                  <strong>{t("Принятый вариант", "Accepted option")}</strong>
+                  <strong>{t("decision.acceptedOption")}</strong>
                 )}
               </button>
             ))}
@@ -308,13 +303,13 @@ export function DecisionJournal({
               <thead>
                 <tr>
                   {[
-                    t("Показатель", "KPI"),
-                    t("Цель", "Goal"),
-                    t("Среднее", "Mean"),
-                    t("Разброс", "Range"),
-                    t("Не выполнено", "Misses"),
+                    t("decision.kpi"),
+                    t("decision.goal"),
+                    t("decision.mean"),
+                    t("decision.range"),
+                    t("decision.misses"),
                     ...(measured && last.selected === index
-                      ? [t("Факт", "Actual"), t("Факт − прогноз", "Deviation")]
+                      ? [t("decision.actual"), t("decision.deviation")]
                       : []),
                   ].map((h) => (
                     <th key={h}>{h}</th>
@@ -356,28 +351,19 @@ export function DecisionJournal({
           </div>
           {row.trials.length > 1 ? (
             <p>
-              {t(
-                "Интервал Уилсона 95% для доли успехов при независимых повторах",
-                "95% Wilson interval assuming independent trials",
-              )}{" "}
+              {t("decision.wilson")}{" "}
               · {fmt(row.lower95)}–{fmt(row.upper95)}%.{" "}
               {row.lower95 < plan.spec.threshold
-                ? t(
-                    "Нижняя граница ниже порога. Надёжность не подтверждена.",
-                    "Lower bound below target. Reliability unconfirmed.",
-                  )
+                ? t("decision.wilsonBelow")
                 : ""}
             </p>
           ) : (
             <p>
-              {t(
-                "Один запуск не оценивает надёжность.",
-                "One run cannot establish reliability.",
-              )}
+              {t("decision.oneRun")}
             </p>
           )}
           <div className="djLine">
-            {t("Архив · зерно", "Archive · seed")}
+            {t("decision.archiveSeed")}
             {row.trials.map((r) => (
               <button key={r.id} title={r.id} onClick={() => openRun(r.id)}>
                 {r.seed}
@@ -385,17 +371,17 @@ export function DecisionJournal({
             ))}
             {reuse && plan.spec.settings?.goal != null && (
               <button onClick={() => reuse(plan.spec.settings ?? {})}>
-                {t("Повторить условия поиска", "Reuse search settings")}
+                {t("decision.reuseSearch")}
               </button>
             )}
           </div>
           <details>
             <summary>
-              {t("Условия и параметры", "Settings and parameters")}
+              {t("decision.settingsParams")}
             </summary>
             <pre>{JSON.stringify(plan.spec.settings, null, 2)}</pre>
           </details>
-          <h4>{t("История", "History")}</h4>
+          <h4>{t("decision.history")}</h4>
           {plan.events.map((e, i) => (
             <div key={i} className="djEvent">
               <strong>{names[e.change.state]}</strong> · {e.user} · {date(e.at)}
@@ -415,7 +401,7 @@ export function DecisionJournal({
               {editing && row.feasible && (
                 <div className="djLine">
                   <label>
-                    {t("Ответственный", "Owner")}
+                    {t("decision.owner")}
                     <input
                       value={owner}
                       maxLength={180}
@@ -423,7 +409,7 @@ export function DecisionJournal({
                     />
                   </label>
                   <label>
-                    {t("Срок", "Due date")}
+                    {t("decision.dueDate")}
                     <input
                       type="date"
                       value={due}
@@ -436,7 +422,7 @@ export function DecisionJournal({
                 <div className="djLine">
                   {plan.spec.goals.map((g) => (
                     <label key={g.key}>
-                      {t("Факт", "Actual")} · {labels[g.key] || g.key}
+                      {t("decision.actual")} · {labels[g.key] || g.key}
                       <input
                         type="number"
                         step="any"
@@ -451,11 +437,8 @@ export function DecisionJournal({
               )}
               <label>
                 {accepted
-                  ? t(
-                      "Источник факта и комментарий",
-                      "Actuals source and comment",
-                    )
-                  : t("Обоснование решения", "Reason")}
+                  ? t("decision.actualsSource")
+                  : t("decision.reason")}
                 <textarea
                   value={reason}
                   maxLength={2000}
@@ -463,10 +446,7 @@ export function DecisionJournal({
                 />
               </label>
               <p>
-                {t(
-                  "Запись в журнале не отправляет команд оборудованию.",
-                  "Recording a decision does not control equipment.",
-                )}
+                {t("decision.noControl")}
               </p>
               <div className="djLine">
                 {editing ? (
@@ -476,11 +456,11 @@ export function DecisionJournal({
                         className="primary"
                         onClick={() => submit("ACCEPTED")}
                       >
-                        {t("Принять вариант", "Accept option")}
+                        {t("decision.acceptOption")}
                       </button>
                     )}
                     <button onClick={() => submit("REJECTED")}>
-                      {t("Вернуть на доработку", "Return for revision")}
+                      {t("decision.returnRevision")}
                     </button>
                   </>
                 ) : (
@@ -488,7 +468,7 @@ export function DecisionJournal({
                     className="primary"
                     onClick={() => submit("VERIFIED")}
                   >
-                    {t("Записать факт", "Record actuals")}
+                    {t("decision.recordActuals")}
                   </button>
                 )}
               </div>
