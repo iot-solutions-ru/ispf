@@ -68,6 +68,9 @@ public class McpJsonRpcHandler {
                 );
             }
         }
+        if (isInitializedNotification(request)) {
+            return new HttpHandleResult(null, null);
+        }
         String connectionKey = sessionHeader != null && !sessionHeader.isBlank()
                 ? McpConnectionKeys.forHttpActor(actor, sessionHeader.trim())
                 : McpConnectionKeys.forHttpActor(actor, "noop");
@@ -96,6 +99,12 @@ public class McpJsonRpcHandler {
             case "ping" -> success(id, Map.of());
             default -> error(id, -32601, "Method not found: " + method);
         };
+    }
+
+    static boolean isInitializedNotification(Map<String, Object> request) {
+        return "2.0".equals(request.get("jsonrpc"))
+                && !request.containsKey("id")
+                && "notifications/initialized".equals(request.get("method"));
     }
 
     private Map<String, Object> initializeResult(String sessionId) {
