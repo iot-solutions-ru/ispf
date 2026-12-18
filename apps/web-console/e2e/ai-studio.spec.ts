@@ -12,6 +12,18 @@ const studio = "/?mode=admin&lang=en&workspace=ai-studio";
 test("a starter edits the draft and keeps it across studio tabs", async ({ page }) => {
   await page.goto(studio);
   const input = page.getByRole("textbox", { name: "Message to agent…" });
+  const prevented = await input.evaluate(element => {
+    const paste = (image: boolean) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "paste");
+      if (image) data.items.add(new File(["image"], "shot.png", { type: "image/png" }));
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data });
+      element.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    return [paste(true), paste(false)];
+  });
+  expect(prevented).toEqual([true, false]);
   await input.fill("Draft");
   await page.getByRole("button", { name: "What devices and dashboards are on the platform?" }).click();
   await expect(input).toHaveValue("Draft\nWhat devices and dashboards are on the platform?");
@@ -30,7 +42,7 @@ test("validation belongs to the current manifest and publishing requires confirm
   const editor = page.locator("#studio-manifest");
   const original = await editor.inputValue();
   await file.setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: Buffer.from("[]") });
-  await expect(page.getByText("Expected a JSON object.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Expected a JSON object.", { exact: true })).toBeVisible();
   await expect(editor).toHaveValue(original);
   await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();
   await file.setInputFiles({ name: "demo.json", mimeType: "application/json", buffer: Buffer.from('{"version":"2"}') });
@@ -94,4 +106,20 @@ test("tools can be filtered and clearing local sessions can be cancelled", async
   await clear.click();
   await page.getByRole("button", { name: "OK", exact: true }).click();
   await expect(clear).toBeDisabled();
+});
+
+test("generation hint waits for the provider response", async ({ page }) => {
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/v1/ai/provider", async route => {
+    await ready;
+    await route.fulfill({ json: { available: false, providerId: "none" } });
+  });
+  await page.goto(studio);
+  await page.getByRole("tab", { name: "App package" }).click();
+  await expect(page.locator("#studio-manifest")).toBeVisible();
+  const hint = page.getByText("Generation requires a language model.", { exact: false });
+  await expect(hint).toHaveCount(0);
+  release();
+  await expect(hint).toBeVisible();
 });

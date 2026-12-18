@@ -362,15 +362,15 @@ export default function AiAgentChat({ onStatus }: { onStatus: () => void }) {
             void submitMessage(text);
           }}
           onPaste={(e) => {
-            if (sending || !chatEnabled) {
-              return;
-            }
             const imageFiles = filesFromClipboardData(e.clipboardData);
             if (imageFiles.length === 0) {
               return;
             }
             // Keep screenshot paste from also dumping binary/file names into the textarea.
             e.preventDefault();
+            if (sending || !chatEnabled) {
+              return;
+            }
             clearAttachmentRejectHint();
             setPendingAttachments((current) =>
               addAttachmentsFromFiles(current, imageFiles, provider, rejectAttachment)

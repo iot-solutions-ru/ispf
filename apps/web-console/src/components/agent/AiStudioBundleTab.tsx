@@ -39,7 +39,7 @@ export default function AiStudioBundleTab({
   setDryRunText,
 }: AiStudioBundleTabProps) {
   const { t } = useTranslation("ai");
-  const { provider } = useAgentChat();
+  const { provider, providerLoading } = useAgentChat();
   const queryClient = useQueryClient();
 
   const historyQuery = useQuery({
@@ -136,7 +136,7 @@ export default function AiStudioBundleTab({
           onClick={() => { clearResults(); generateMutation.mutate(); }}>
           {t("bundle.generate")}
         </Button>
-        {!provider?.available && <p className="op-muted">{t("bundle.manualHint")}</p>}
+        {!providerLoading && provider && !provider.available && <p className="op-muted">{t("bundle.manualHint")}</p>}
       </section>
 
       <section className="studio-manifest">
@@ -166,7 +166,7 @@ export default function AiStudioBundleTab({
                   setAppId(op.trim());
                 }
               } catch (err) {
-                setFileError(err instanceof SyntaxError ? t("bundle.invalidFile") : String(err));
+                setFileError(err instanceof SyntaxError ? t("bundle.invalidFile") : err instanceof Error ? err.message : String(err));
               } finally {
                 setReading(false);
                 event.target.value = "";
