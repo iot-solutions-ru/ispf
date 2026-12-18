@@ -62,12 +62,18 @@ public class McpStdioTransport implements ApplicationRunner {
                         @SuppressWarnings("unchecked")
                         List<Map<String, Object>> batch = (List<Map<String, Object>>) list;
                         for (Map<String, Object> request : batch) {
+                            if (McpJsonRpcHandler.isInitializedNotification(request)) {
+                                continue;
+                            }
                             writer.println(objectMapper.writeValueAsString(
                                     jsonRpcHandler.handle(request, authentication, actor, connectionKey)));
                         }
                     } else if (parsed instanceof Map<?, ?> map) {
                         @SuppressWarnings("unchecked")
                         Map<String, Object> request = (Map<String, Object>) map;
+                        if (McpJsonRpcHandler.isInitializedNotification(request)) {
+                            continue;
+                        }
                         writer.println(objectMapper.writeValueAsString(
                                 jsonRpcHandler.handle(request, authentication, actor, connectionKey)));
                     }

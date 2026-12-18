@@ -23,6 +23,26 @@ class McpToolApiTest {
     private MockMvc mockMvc;
 
     @Test
+    void initializedNotificationHasNoRpcResponseAndSessionRemainsUsable() throws Exception {
+        String session = initializeSession();
+        String notification = """
+                {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
+                """;
+        mockMvc.perform(post("/api/v1/ai/mcp")
+                        .header(McpController.SESSION_HEADER, session)
+                        .contentType(MediaType.APPLICATION_JSON).content(notification))
+                .andExpect(status().isAccepted())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+        mockMvc.perform(post("/api/v1/ai/mcp")
+                        .header(McpController.SESSION_HEADER, session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[" + notification + ",{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].result.tools").isArray());
+    }
+
+    @Test
     void initializeReturnsServerInfoAndSessionId() throws Exception {
         mockMvc.perform(post("/api/v1/ai/mcp")
                         .contentType(MediaType.APPLICATION_JSON)
