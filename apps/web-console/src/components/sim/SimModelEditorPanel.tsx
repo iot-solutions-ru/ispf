@@ -1,11 +1,6 @@
-import {
-  SimCanvas2D,
-  SimViewer3D,
-  framesFromEntityStats,
-  scaleEntitiesToCanvas,
-  stylePoseEntities,
-  type SimModelFlowSlice,
-} from "@ispf/sim-viz";
+import { framesFromEntityStats } from "./sceneData";
+import { RunScene } from "./RunScene";
+import type { SimModelFlowSlice } from "./modelLayout";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { request, requestResponse } from "../../api/httpClient";
@@ -119,10 +114,6 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
   const pollAbort = useRef<AbortController | null>(null);
   const poseFrames = posePlayback.frames;
   const poseFrameIndex = posePlayback.index;
-  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
-  const viewer3dRef = useRef<HTMLDivElement | null>(null);
-  const simCanvasRef = useRef<SimCanvas2D | null>(null);
-  const simViewer3dRef = useRef<SimViewer3D | null>(null);
 
   const applyScenariosFromText = useCallback((documentText: string) => {
     const next = parseScenariosFromDocument(documentText);
@@ -375,59 +366,6 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
       window.clearInterval(id);
     };
   }, [activeRunId, activeTab]);
-
-  // Leaving the Run tab unmounts canvas/3D hosts — dispose so a later re-enter rebinds cleanly.
-  useEffect(() => {
-    if (activeTab === "run") {
-      return;
-    }
-    simViewer3dRef.current?.dispose();
-    simViewer3dRef.current = null;
-    simCanvasRef.current = null;
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (activeTab !== "run") return;
-    const canvas = canvas2dRef.current;
-    if (!canvas) return;
-    if (!simCanvasRef.current) {
-      try {
-        simCanvasRef.current = new SimCanvas2D(canvas);
-      } catch {
-        return;
-      }
-    }
-    const frame = poseFrames[Math.min(poseFrameIndex, Math.max(0, poseFrames.length - 1))];
-    if (!frame) {
-      simCanvasRef.current.setEntities([]);
-      return;
-    }
-    const styled = stylePoseEntities(frame.entities, { wagonsOnly });
-    const scaled = scaleEntitiesToCanvas(styled, canvas.width, canvas.height);
-    simCanvasRef.current.setEntities(scaled);
-  }, [activeTab, poseFrames, poseFrameIndex, wagonsOnly]);
-
-  useEffect(() => {
-    if (activeTab !== "run") return;
-    const host = viewer3dRef.current;
-    if (!host) return;
-    if (!simViewer3dRef.current) {
-      const viewer = new SimViewer3D();
-      viewer.create(host);
-      simViewer3dRef.current = viewer;
-    }
-    const frame = poseFrames[Math.min(poseFrameIndex, Math.max(0, poseFrames.length - 1))];
-    const styled = stylePoseEntities(frame?.entities ?? [], { wagonsOnly });
-    simViewer3dRef.current.setEntities(styled.map((e) => ({ id: e.id, x: e.x, y: e.y, z: 0 })));
-  }, [activeTab, poseFrames, poseFrameIndex, wagonsOnly]);
-
-  useEffect(() => {
-    return () => {
-      simViewer3dRef.current?.dispose();
-      simViewer3dRef.current = null;
-      simCanvasRef.current = null;
-    };
-  }, []);
 
   async function runQueued() {
     setBusy(true);
@@ -687,14 +625,8 @@ export function SimModelEditorPanel({ path, title, onClose, onOpenProperties }: 
               {t("sim.editor.wagonsOnly")}
             </label>
           </div>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
-            <canvas ref={canvas2dRef} width={420} height={240} style={{ border: "1px solid #ccc", background: "#1a1a2e" }} />
-            <div
-              ref={viewer3dRef}
-              style={{ width: 320, height: 240, border: "1px solid #ccc", background: "#0f172a" }}
-              title={t("sim.editor.viewer3dBeta")}
-            />
-          </div>
+          <RunScene frames={poseFrames} index={poseFrameIndex} wagonsOnly={wagonsOnly}
+            title={t("sim.editor.viewer3dBeta")} />
           {poseFrames.length > 0 ? (
             <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
               <strong>{t("sim.editor.posePlayback")}</strong>

@@ -8,11 +8,11 @@ E2 builds on the **own DES kernel** (E1). No JaamSim dependency. No industry Jav
 
 | Area | What ships |
 |------|------------|
-| **Flow ↔ JSON** | `@ispf/sim-viz` round-trip keeps empty structural diff (`id`/`block`/`next`); Flow tab palette adds `KNOWN_BLOCKS` types; layout drag preserves non-string `next`. |
+| **Flow ↔ JSON** | Console layout edits retain branching links, custom block fields and viewport metadata. |
 | **ABM v1 in DES** | `statecharts{}` compiled into `CompiledSimModel`; agents bind via `statechart` id; `Replication` attaches `StatechartRuntime` on create, steps on block `deliverMessage` / `postMessage` (and spontaneous). |
 | **Networks** | `SimNetwork` Dijkstra + occupancy; JSON Schema for `nodes`/`segments`; path cache on `shortestPath`; unit tests. |
-| **2D Run** | MoveTo/Transporter emit `poseTrace` + downsampled `animationFrames` into `entity_stats`; Run tab draws them with `SimCanvas2D` (live poses while job active, post-run playback). Multi-entity frames preserve `type`; Wagon entities can be filtered/styled (amber rects) via `stylePoseEntities` — **synthetic network coordinates**, not port telemetry. NMTP example sets `outputs.poseTrace: true`. |
-| **3D beta** | `SimViewer3D` uses three.js WebGL (spheres); labeled **beta**; jsdom may report `beta-no-webgl`. **No 30fps claim in CI.** |
+| **2D Run** | Canvas displays live coordinates and replays `poseTrace` or `animationFrames` with wagon highlighting and filtering. |
+| **Projection** | Canvas renders planar coordinates in perspective with adjustable azimuth. There is no free WebGL camera. The console dependency graph excludes `@ispf/sim-viz` and Three.js. |
 | **Interactive run** | `SimRunJobExecutor` registers `RunControl` per active run; REST `GET/POST/PUT /api/v1/sim/runs/{id}/control\|pause\|resume\|speed\|inspect` (ACL: read for control status, write for mutate — same pattern as cancel). Run tab calls those APIs. Live poses/inspect publish at most every ~250 ms wall-clock and only while `/control` is being polled (or inspect is set). |
 | **Sim WebSocket (stub)** | Auth’d `/ws/sim` (same bearer/capability interceptors as `/ws/objects`) sends hello + optional one-shot `subscribe` snapshot from in-memory `SimRunSessionRegistry` after the same model **READ ACL / tenant scope** as REST `/control`. **REST `/control` polling remains primary** for live poses/control. |
 

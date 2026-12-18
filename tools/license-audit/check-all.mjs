@@ -12,6 +12,8 @@ function run(script) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+run("parent-pom.test.mjs");
+run("package-notices.test.mjs");
 run("check-npm-licenses.mjs");
 run("check-driver-packs-json.mjs");
 console.log("All license audits passed.");

@@ -8,11 +8,11 @@
 
 | Область | Что вошло |
 |---------|-----------|
-| **Flow ↔ JSON** | Round-trip `@ispf/sim-viz` даёт пустой structural diff; палитра Flow добавляет типы из `KNOWN_BLOCKS`; drag сохраняет нестроковый `next`. |
+| **Flow ↔ JSON** | Встроенный редактор сохраняет переходы, произвольные поля блоков и масштаб при перемещении узлов. |
 | **ABM v1 в DES** | `statecharts{}` компилируются; агенты через `statechart`; `Replication` вешает `StatechartRuntime` и шагает по `deliverMessage` / `postMessage`. |
 | **Сети** | Dijkstra + occupancy; JSON Schema для `nodes`/`segments`; path cache; unit-тесты. |
-| **2D Run** | MoveTo/Transporter пишут `poseTrace` и `animationFrames`; вкладка Run рисует `SimCanvas2D` (live + post-run). Кадры с несколькими сущностями сохраняют `type`; вагоны (Wagon) можно фильтровать/стилизовать через `stylePoseEntities` — **синтетические координаты сети**, не телеметрия порта. В примере НМТП задано `outputs.poseTrace: true`. |
-| **3D beta** | `SimViewer3D` на three.js (сферы); метка **beta**; в jsdom возможен `beta-no-webgl`. **30fps в CI не заявляется.** |
+| **2D Run** | Canvas показывает текущие координаты и воспроизводит `poseTrace` или `animationFrames`. Вагоны выделяются цветом, доступен фильтр. |
+| **Проекция** | Canvas рисует перспективную проекцию плоских координат с поворотом вокруг вертикальной оси. Свободной камеры WebGL нет. Пакеты `@ispf/sim-viz` и Three.js исключены из зависимостей консоли. |
 | **Интерактивный прогон** | `RunControl` на живых jobs; REST pause/resume/speed/inspect (+ GET control); ACL как у cancel; Run-вкладка бьёт в API. Live poses/inspect — не чаще ~250 мс wall-clock и только пока опрашивают `/control` (или задан inspect). |
 | **Sim WebSocket (stub)** | Авторизованный `/ws/sim` (те же interceptor’ы, что `/ws/objects`): hello + опциональный one-shot snapshot из in-memory `SimRunSessionRegistry` после той же **READ ACL / tenant scope**, что у REST `/control`. **Основной путь — polling REST `/control`.** |
 

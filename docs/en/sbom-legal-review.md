@@ -1,9 +1,9 @@
 > **Language:** Canonical English. Russian edition: [ru/sbom-legal-review.md](../ru/sbom-legal-review.md).
-> **Status:** Engineering legal review (2026-08-02). Not counsel opinion.
+> **Status:** Engineering legal review (2026-12-17). Not counsel opinion.
 
 # ISPF commercial delivery — SBOM legal review
 
-> **Date:** 2026-08-02
+> **Date:** 2026-12-17
 > **Verdict:** CONDITIONAL_GO
 > **Type:** engineering-legal-inventory
 
@@ -17,12 +17,12 @@ No GPL/commercial protocol libraries remain in driver packs (ISPF clean-room cod
 
 | Inventory | Count |
 |-----------|------:|
-| npm (web-console lockfile) | 931 |
-| Java (ispf-server runtimeClasspath) | 260 |
-| Driver packs (catalog) | 63 |
-| Driver packs in permissive profile | 63 |
+| npm (web-console lockfile) | 967 |
+| Java (ispf-server runtimeClasspath) | 265 |
+| Driver packs (catalog) | 163 |
+| Driver packs in permissive profile | 163 |
 | Driver packs restricted | 0 |
-| Findings (high / medium / total) | 0 / 0 / 26 |
+| Findings (high / medium / total) | 0 / 0 / 18 |
 
 ## Commercial delivery posture
 
@@ -50,6 +50,7 @@ No GPL/commercial protocol libraries remain in driver packs (ISPF clean-room cod
 
 | Component | License | Class |
 |-----------|---------|-------|
+| `org.mariadb.jdbc:mariadb-java-client` | LGPL-2.1-or-later | weak-copyleft |
 | `ch.qos.logback:logback-classic` | EPL-1.0 OR LGPL-2.1 | weak-copyleft |
 | `ch.qos.logback:logback-core` | EPL-1.0 OR LGPL-2.1 | weak-copyleft |
 | `jakarta.annotation:jakarta.annotation-api` | EPL 2.0 OR GPL2 w/ CPE | weak-copyleft |
@@ -67,15 +68,6 @@ No GPL/commercial protocol libraries remain in driver packs (ISPF clean-room cod
 | `org.glassfish.hk2.external:aopalliance-repackaged` | EPL-2.0 OR GPL-2.0-with-classpath-exception | weak-copyleft-cpe |
 | `org.glassfish.hk2:hk2-api` | EPL-2.0 OR GPL-2.0-with-classpath-exception | weak-copyleft-cpe |
 | `org.glassfish.hk2:hk2-utils` | EPL-2.0 OR GPL-2.0-with-classpath-exception | weak-copyleft-cpe |
-| `org.eclipse.jetty:jetty-server` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-http` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-io` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-util` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-servlet` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-security` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-util-ajax` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-webapp` | EPL-2.0 | weak-copyleft |
-| `org.eclipse.jetty:jetty-xml` | EPL-2.0 | weak-copyleft |
 
 ## Ship checklist
 
