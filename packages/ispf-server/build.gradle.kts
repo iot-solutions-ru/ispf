@@ -28,6 +28,7 @@ val aiAgentMainResources = aiAgentProject.layout.buildDirectory.dir("resources/m
 val aiAgentJar = aiAgentProject.tasks.named("jar")
 
 dependencies {
+    implementation("com.google.ortools:ortools-java:9.14.6206")
     implementation(project(":packages:ispf-core"))
     implementation(project(":packages:ispf-persistence"))
     implementation(project(":packages:ispf-server-spi"))
@@ -162,6 +163,7 @@ fun shouldEmbedWebConsole(): Boolean {
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    requiresUnpack("**/ortools-*.jar")
     archiveBaseName.set("ispf-server")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     dependsOn(aiAgentJar)

@@ -500,6 +500,21 @@ rest:
   - key: GET /api/v1/sim/experiments/{experimentId}
     kind: unseeded
     reason: Sim experiment ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/decisions/{id}
+    kind: unseeded
+    reason: Decision ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/decisions/{id}/events
+    kind: unseeded
+    reason: Decision ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/schedules/replays/{replayId}
+    kind: unseeded
+    reason: Replay run ids are server-generated UUIDs; probed with a random id.
+  - key: GET /api/v1/sim/schedules/{scheduleId}/replay
+    kind: unseeded
+    reason: Schedule ids are server-generated UUIDs; probed with a random id.
+  - key: POST /api/v1/sim/schedules/{scheduleId}/replay
+    kind: unseeded
+    reason: Schedule ids are server-generated UUIDs; probed with a random id.
 
   # --- no tenant-B fixture for the identifier -------------------------------------------------------
   - key: DELETE /api/v1/objects/by-path/binding-rules/{ruleId}

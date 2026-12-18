@@ -1,0 +1,115 @@
+.dj {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 14px;
+}
+.dj .djLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.dj .djLine h3 {
+  margin-right: auto;
+}
+.dj :is(h3, h4, p) {
+  margin: 0;
+}
+.dj p {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.dj p[role="alert"] {
+  color: var(--danger, #b42332);
+}
+.dj select,
+.dj input,
+.dj textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  box-sizing: border-box;
+}
+.dj textarea {
+  min-height: 74px;
+}
+.dj fieldset {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.dj .djLine label {
+  flex: 1 1 155px;
+  min-width: 0;
+}
+.dj .djRows {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  max-height: 300px;
+  overflow: auto;
+}
+.dj .djRows button {
+  display: grid;
+  padding: 12px;
+  text-align: left;
+  gap: 6px;
+  white-space: normal;
+  height: auto;
+}
+.dj .djRows button[aria-pressed="true"] {
+  background: var(--bg-hover);
+  box-shadow: inset 3px 0 var(--accent);
+  border-color: var(--accent);
+}
+.dj .djScroll {
+  overflow: auto;
+}
+.dj .djScroll table {
+  border-collapse: collapse;
+  min-width: 100%;
+  white-space: nowrap;
+}
+.dj .djScroll :is(th, td) {
+  padding: 9px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.dj .djEvent {
+  border-left: 3px solid var(--accent);
+  padding: 8px 12px;
+  background: var(--surface-2);
+  white-space: pre-wrap;
+}
+.dj pre {
+  max-height: 250px;
+  overflow: auto;
+  font-size: 12px;
+}
+.dj summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.dj .djRun {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dj .djRun input[type="checkbox"] {
+  width: 17px;
+  flex-shrink: 0;
+}

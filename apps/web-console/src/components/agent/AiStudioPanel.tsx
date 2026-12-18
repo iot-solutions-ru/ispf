@@ -1,7 +1,8 @@
 import { Tabs } from "antd";
-import { CommentOutlined, DeploymentUnitOutlined, SettingOutlined, HeartOutlined } from "@ant-design/icons";
-import { useEffect, useMemo, useState } from "react";
+import { CommentOutlined, DeploymentUnitOutlined, ExperimentOutlined, HeartOutlined, SettingOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import AiStudioModelsTab from "./AiStudioModelsTab";
 import AiAgentChat from "./AiAgentChat";
 import AiStudioBundleTab from "./AiStudioBundleTab";
 import { defaultBundleManifest } from "./aiStudioBundleDefaults";
@@ -12,14 +13,16 @@ import { loadAiStudioPrefs, saveAiStudioPrefs } from "../../utils/agent/agentCha
 import { usePublishAdminFocus } from "../../hooks/usePublishAdminFocus";
 import type { AdminClientFocus } from "../../context/useAdminFocus";
 
-export type StudioMode = "agent" | "bundle" | "status" | "prefs";
+export type StudioMode = "agent" | "models" | "bundle" | "status" | "prefs";
 
-const STUDIO_TABS: StudioMode[] = ["agent", "bundle", "status", "prefs"];
+const STUDIO_TABS: StudioMode[] = ["agent", "models", "bundle", "status", "prefs"];
 
 export default function AiStudioPanel() {
   const { t } = useTranslation("ai");
   const { isPending } = useAgentRunStatus();
-  const [mode, setMode] = useState<StudioMode>(() => loadAiStudioPrefs().lastTab);
+  const [mode, setMode] = useState<StudioMode>(() =>
+    new URLSearchParams(location.search).get("studio") === "models" ? "models" : loadAiStudioPrefs().lastTab
+  );
   const [appId, setAppId] = useState(() => loadAiStudioPrefs().defaultAppId);
   const [prompt, setPrompt] = useState(() => t("bundle.examplePrompt"));
   const [manifestText, setManifestText] = useState(defaultBundleManifest);
@@ -44,18 +47,21 @@ export default function AiStudioPanel() {
         screenHint:
           mode === "agent"
             ? "Build/plan agent chat for creating solutions (separate from Admin Copilot)"
-            : mode === "bundle"
-              ? "Bundle/manifest generation and validation"
-              : mode === "status"
-                ? "LLM provider status, context pack, agent tools catalog"
-                : "Local AI Studio preferences and chat index",
+            : mode === "models"
+              ? "Design simulation models, scenarios and enterprise change proposals"
+              : mode === "bundle"
+                ? "Bundle/manifest generation and validation"
+                : mode === "status"
+                  ? "LLM provider status, context pack, agent tools catalog"
+                  : "Local AI Studio preferences and chat index",
       },
     };
   }, [mode]);
   usePublishAdminFocus("ai-studio-panel", studioFocus, true);
 
-  const content = {
+  const content: Record<StudioMode, ReactNode> = {
     agent: <AiAgentChat onStatus={() => setMode("status")} />,
+    models: <AiStudioModelsTab />,
     bundle: (
       <AiStudioBundleTab
         appId={appId}
@@ -73,9 +79,12 @@ export default function AiStudioPanel() {
     status: <AiStudioStatusTab />,
     prefs: <AiStudioPrefsTab />,
   };
-  const icons = {
-    agent: <CommentOutlined aria-hidden />, bundle: <DeploymentUnitOutlined aria-hidden />,
-    status: <HeartOutlined aria-hidden />, prefs: <SettingOutlined aria-hidden />,
+  const icons: Record<StudioMode, ReactNode> = {
+    agent: <CommentOutlined aria-hidden />,
+    models: <ExperimentOutlined aria-hidden />,
+    bundle: <DeploymentUnitOutlined aria-hidden />,
+    status: <HeartOutlined aria-hidden />,
+    prefs: <SettingOutlined aria-hidden />,
   };
 
   return (
@@ -94,9 +103,14 @@ export default function AiStudioPanel() {
         items={STUDIO_TABS.map((tab) => ({
           key: tab,
           icon: icons[tab],
-          label: <>{t(`studio.tab.${tab}`)}
-            {tab === "agent" && backgroundBusy && <span className="tab-pending-dot" title={t("agent.pendingTitle")} />}
-          </>,
+          label: (
+            <>
+              {t(`studio.tab.${tab}`)}
+              {tab === "agent" && backgroundBusy && (
+                <span className="tab-pending-dot" title={t("agent.pendingTitle")} />
+              )}
+            </>
+          ),
           children: <div className="ai-studio-body">{content[tab]}</div>,
         }))}
       />

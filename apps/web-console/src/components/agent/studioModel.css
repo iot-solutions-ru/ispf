@@ -1,0 +1,110 @@
+.studioSim fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.studioSim .ssGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  gap: 16px;
+  padding: 12px;
+  align-items: start;
+}
+.studioSim section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border, #788a9b50);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.studioSim h3,
+.studioSim p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.studioSim label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.studioSim summary {
+  cursor: pointer;
+}
+.studioSim textarea,
+.studioSim input,
+.studioSim select {
+  background: var(--panel, transparent);
+  color: inherit;
+  border: 1px solid #8795a780;
+  border-radius: 6px;
+  padding: 9px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+.studioSim textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.studioSim details textarea {
+  font: 12px/1.5 monospace;
+  margin-top: 8px;
+}
+.studioSim small {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.studioSim .ssRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.studioSim button,
+.studioSim a {
+  padding: 7px 12px;
+  min-height: 34px;
+  border-radius: 6px;
+}
+.studioSim button.primary,
+.studioSim a {
+  background: #086f71;
+  color: white;
+}
+.studioSim [role="alert"] {
+  color: var(--danger, #d65c47);
+}
+.studioSim .ssFlow,
+.studioSim [role="status"] {
+  padding: 10px;
+  border-inline-start: 3px solid #149492;
+  background: #14949212;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.studioSim table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.studioSim td input {
+  width: 80px;
+  padding: 5px;
+}
+.studioSim details {
+  min-width: 0;
+}
+
+.studioSim .ssFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:8px 14px;margin:12px 0}
+
+.studioSim .ssConfirm{width:min(420px,90vw);border:1px solid var(--border);border-radius:14px;background:var(--bg-elevated,var(--bg));color:var(--text);padding:24px;overflow-wrap:anywhere}
+.studioSim .ssConfirm::backdrop{background:#10263e80}
+.studioSim .ssConfirm p{margin:14px 0}
+.studioSim button.ssDelete{color:var(--danger,#b42332)}
+.studioSim .ssConfirm button.ssDelete{color:white;background:#ad2836;border-color:#ad2836}

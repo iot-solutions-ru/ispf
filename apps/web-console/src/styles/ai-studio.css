@@ -233,12 +233,17 @@
     padding-inline: 8px;
   }
 
+  .ai-studio-tabs .ant-tabs-tab {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+
   .ai-studio-tabs .ant-tabs-tab .anticon {
     display: none;
   }
 
   .ai-studio-tabs .ant-tabs-tab + .ant-tabs-tab {
-    margin-inline-start: 14px;
+    margin-inline-start: 8px;
   }
 
   .ai-studio-panel .ai-agent-chat-compose {
