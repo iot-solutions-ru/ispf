@@ -299,26 +299,6 @@
   display: none !important;
 }
 
-.ai-studio-panel label:not(.ai-agent-mode-select) {
-  display: block;
-  margin-top: 0.75rem;
-}
-
-.ai-studio-panel label.full {
-  width: 100%;
-}
-
-.ai-studio-panel input:not(.ai-agent-attach-input),
-.ai-studio-panel textarea:not(.ai-agent-chat-compose textarea) {
-  width: 100%;
-  margin-top: 0.25rem;
-}
-
-.ai-studio-panel .ai-agent-mode-select {
-  display: inline-flex;
-  margin-top: 0;
-}
-
 .ai-studio-meta {
   display: flex;
   gap: 1.5rem;

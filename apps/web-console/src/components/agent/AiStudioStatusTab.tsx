@@ -1,4 +1,5 @@
-import { Button } from "antd";
+import { Alert, Button, Input } from "antd";
+import { DatabaseOutlined, ApiOutlined } from "@ant-design/icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -65,6 +66,7 @@ export default function AiStudioStatusTab() {
   }, [toolQuery, tools]);
 
   const loading = providerQuery.isLoading || contextPackQuery.isLoading || toolsQuery.isLoading;
+  const failed = [providerQuery, contextPackQuery, toolsQuery, modelsQuery, scenariosQuery].filter(query => query.isError);
   const ready = Boolean(provider?.available && tools.length > 0);
 
   return (
@@ -77,7 +79,7 @@ export default function AiStudioStatusTab() {
           />
           <div>
             <h4 className="ai-studio-status-hero-title">
-              {ready ? t("status.overallReady") : t("status.overallNotReady")}
+              {loading ? t("common:action.loading") : ready ? t("status.overallReady") : t("status.overallNotReady")}
             </h4>
             <p className="ai-studio-status-hero-sub">{t("status.subtitle")}</p>
           </div>
@@ -98,13 +100,14 @@ export default function AiStudioStatusTab() {
 
       <AgentMetricsPanel />
 
-      {loading && <p className="op-muted ai-studio-status-loading">{t("common:action.loading")}</p>}
+      {failed.length > 0 && <Alert type="warning" showIcon title={t("status.incomplete")}
+        action={<Button onClick={() => failed.forEach(query => void query.refetch())}>{t("common:action.retry")}</Button>} />}
 
       <div className="ai-studio-metric-grid">
         <section className="ai-studio-metric-card">
           <div className="ai-studio-metric-card-head">
             <span className="ai-studio-metric-icon" aria-hidden>
-              ◆
+              <ApiOutlined />
             </span>
             <h5>{t("settings.llmProvider")}</h5>
             {provider && (
@@ -181,7 +184,7 @@ export default function AiStudioStatusTab() {
         <section className="ai-studio-metric-card">
           <div className="ai-studio-metric-card-head">
             <span className="ai-studio-metric-icon context" aria-hidden>
-              ▣
+              <DatabaseOutlined />
             </span>
             <h5>{t("settings.contextPack")}</h5>
           </div>
@@ -234,11 +237,12 @@ export default function AiStudioStatusTab() {
               {contextPack.topReadinessGaps.slice(0, 3).map((gap) => (
                 <li key={String(gap.dimension)}>
                   <span>{gap.dimension}</span>
-                  <strong>gap {gap.gap}</strong>
+                  <strong>{gap.gap}</strong>
                 </li>
               ))}
             </ul>
           )}
+          {refreshPackMutation.error && <Alert type="error" showIcon title={String(refreshPackMutation.error)} />}
           <Button
             loading={refreshPackMutation.isPending}
             onClick={() => refreshPackMutation.mutate()}
@@ -282,7 +286,7 @@ export default function AiStudioStatusTab() {
             <h5>{t("settings.agentTools")}</h5>
             <p className="op-muted">{t("status.toolsIntro")}</p>
           </div>
-          <input
+          <Input allowClear disabled={!tools.length}
             type="search"
             className="ai-studio-tools-search"
             value={toolQuery}
@@ -291,8 +295,8 @@ export default function AiStudioStatusTab() {
             aria-label={t("status.searchTools")}
           />
         </div>
-        {filteredTools.length === 0 && !toolsQuery.isLoading && (
-          <p className="op-muted">{t("status.noToolsMatch")}</p>
+        {filteredTools.length === 0 && toolsQuery.isSuccess && (
+          <p className="op-muted">{t(toolQuery.trim() ? "status.noToolsMatch" : "status.emptyTools")}</p>
         )}
         <ul className="ai-studio-tool-grid">
           {filteredTools.map((tool) => (
