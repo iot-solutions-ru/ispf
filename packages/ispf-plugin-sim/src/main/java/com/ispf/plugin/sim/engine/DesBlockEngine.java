@@ -59,6 +59,16 @@ final class DesBlockEngine {
     if (arrivalTable(source) != null) {
         return; // historical table is scheduled once up front
     }
+    // Optional gate for stochastic sources. Historical tables retain their explicit schedule.
+    if (source.raw().get("enabledByParam") instanceof String key) {
+        Double value = ctx.params.get(key);
+        if (value == null || !Double.isFinite(value) || value < 0) {
+            throw new IllegalArgumentException("Invalid enabledByParam " + key + " at " + source.id());
+        }
+        if (value == 0.0) {
+            return;
+        }
+    }
     RandomGenerator r = ctx.rng.stream(source.id());
     String distId = source.delayDist();
     if (distId == null && source.raw().get("interarrival") instanceof String ia) {
