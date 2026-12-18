@@ -1,4 +1,12 @@
 {
+  "appSchedules.period": "Zeitraum (Min.)",
+  "appSchedules.offset": "Versatz ab UTC (Min.)",
+  "appSchedules.windowHint": "Ohne Zeitraum erfolgt die Ausführung bei jedem Termin. Für den letzten vollständigen Zeitraum $periodStart und $periodEnd in parameters verwenden. Der Versatz muss kleiner sein als der Zeitraum.",
+  "appSchedules.report": "Bericht archivieren",
+  "appSchedules.reportPath": "Berichtspfad",
+  "appSchedules.format": "Dateiformat",
+  "appSchedules.notify": "Webhook benachrichtigen",
+  "appSchedules.reportHint": "Läuft als Eigentümer. Berichtsparameter unter parameters eintragen. Der Serveradministrator konfiguriert den Webhook.",
   "table.search": "Liste durchsuchen",
   "table.columns": "Spalten",
   "table.reset": "Alle Spalten anzeigen",

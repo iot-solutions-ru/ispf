@@ -1,4 +1,10 @@
 {
+  "archive.retryFile": "Datei aus gespeicherten Daten erstellen",
+  "archive.reload": "Archiv aktualisieren",
+  "archive.savedFile": "Geplant · {{format}} gespeichert",
+  "archive.notRendered": "Daten gespeichert, {{format}} nicht verfügbar",
+  "archive.notify": "Erneut benachrichtigen",
+  "archive.sent": "Webhook hat die Nachricht angenommen",
   "columns.add": "+ Spalte",
   "columns.empty": "Keine Spalten — Feld und Beschriftung hinzufügen.",
   "columns.field": "Feld",

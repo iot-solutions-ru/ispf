@@ -80,7 +80,12 @@ public class PlatformJobService {
 
     @Transactional
     public UUID submit(String jobType, Map<String, Object> payload, String createdBy) {
-        UUID jobId = UUID.randomUUID();
+        return submitWithId(UUID.randomUUID(), jobType, payload, createdBy);
+    }
+
+    /** The job primary key arbitrates concurrent submissions of the same scheduled occurrence. */
+    @Transactional
+    public UUID submitWithId(UUID jobId, String jobType, Map<String, Object> payload, String createdBy) {
         Instant now = Instant.now();
         jdbcTemplate.update(
                 """

@@ -1,5 +1,6 @@
 package com.ispf.server.api;
 
+import com.ispf.server.report.ScheduledReportJobs;
 import com.ispf.server.report.ReportArchive;
 import com.ispf.server.report.ReportExportFormat;
 import com.ispf.server.report.ReportExportService;
@@ -21,7 +22,11 @@ public class ReportArchiveController {
     private final ReportArchive archive;
     private final ReportExportService exports;
 
-    public ReportArchiveController(ReportArchive archive, ReportExportService exports) {
+    private final ScheduledReportJobs scheduled;
+
+    public ReportArchiveController(ReportArchive archive, ReportExportService exports,
+                                   ScheduledReportJobs scheduled) {
+        this.scheduled = scheduled;
         this.archive = archive;
         this.exports = exports;
     }
@@ -43,11 +48,22 @@ public class ReportArchiveController {
         return archive.read(path, id, user);
     }
 
+    @PostMapping("/{id}/render")
+    public Map<String, Boolean> retryExport(@RequestParam String path, @PathVariable UUID id, Authentication user) {
+        archive.retryExport(path, id, user, exports);
+        return Map.of("ready", true);
+    }
+
+    @PostMapping("/{id}/notify")
+    public Map<String, Boolean> notifyOwner(@RequestParam String path, @PathVariable UUID id, Authentication user) {
+        scheduled.send(path, id, user);
+        return Map.of("notified", true);
+    }
+
     @GetMapping("/{id}/export")
     public ResponseEntity<byte[]> export(@RequestParam String path, @PathVariable UUID id,
                                           @RequestParam String format, Authentication user) {
-        var result = archive.read(path, id, user);
-        var file = exports.exportArchived((String) result.get("path"), ReportExportFormat.parse(format), result);
+        var file = archive.export(path, id, user, ReportExportFormat.parse(format), exports);
         var response = ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.filename()).build().toString())
                 .contentType(MediaType.parseMediaType(file.contentType()));

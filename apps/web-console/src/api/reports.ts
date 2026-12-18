@@ -35,6 +35,7 @@ export interface ReportSummary {
 }
 
 export interface ReportRunResult {
+  scheduled?: { format: string; ready: boolean; canNotify: boolean };
   page?: import("../components/report/reportPage").PageBlock[];
   summary?: ReportSummary;
   path?: string;
@@ -323,6 +324,10 @@ async function archiveRequest<T>(path: string, suffix = "", parameters?: Record<
 export const listArchivedReports = (path: string) => archiveRequest<ArchiveEntry[]>(path);
 export const archiveReport = (path: string, parameters: Record<string, unknown>) =>
   archiveRequest<ArchiveEntry>(path, "", parameters);
+export const retryArchivedExport = (path: string, id: string) =>
+  archiveRequest<{ ready: boolean }>(path, "/" + encodeURIComponent(id) + "/render", {});
+export const notifyArchivedReport = (path: string, id: string) =>
+  archiveRequest<{ notified: boolean }>(path, "/" + encodeURIComponent(id) + "/notify", {});
 export const readArchivedReport = (path: string, id: string) =>
   archiveRequest<ReportRunResult>(path, "/" + encodeURIComponent(id));
 

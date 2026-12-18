@@ -1,5 +1,7 @@
 package com.ispf.server.application.schedule;
 
+import com.ispf.server.report.ScheduledReportAction;
+import com.ispf.server.report.ScheduledReportJobs;
 import tools.jackson.databind.ObjectMapper;
 import com.ispf.core.model.DataRecord;
 import com.ispf.core.model.DataSchema;
@@ -55,8 +57,14 @@ public class PlatformSchedulerService {
     private final ScheduleObjectService scheduleObjectService;
     private final ClusterProperties clusterProperties;
     private final ObjectManager objectManager;
+    private ObjectProvider<ScheduledReportJobs> scheduledReports;
     private ObjectProvider<AuthorPrincipalResolver> authorPrincipalResolver;
     private ObjectProvider<ObjectAccessService> objectAccessService;
+
+    @Autowired
+    void setScheduledReports(ObjectProvider<ScheduledReportJobs> scheduledReports) {
+        this.scheduledReports = scheduledReports;
+    }
 
     public PlatformSchedulerService(
             JdbcTemplate jdbcTemplate,
@@ -108,6 +116,13 @@ public class PlatformSchedulerService {
      * {@code schedule_id} owned by someone the caller cannot see is refused; an update keeps the row's owner.
      */
     public void upsert(PlatformSchedule schedule) {
+        if (ScheduleObjectService.ACTION_REPORT.equals(schedule.actionType())) {
+            try {
+                ScheduledReportAction.parse(objectMapper.readValue(schedule.actionJson(), Map.class));
+            } catch (tools.jackson.core.JacksonException ex) {
+                throw new IllegalArgumentException("Invalid archive_report action", ex);
+            }
+        }
         AuthorPrincipalResolver resolver = authorPrincipalResolver != null
                 ? authorPrincipalResolver.getIfAvailable()
                 : null;
@@ -208,7 +223,7 @@ public class PlatformSchedulerService {
             ObjectTreeTenantContext.runForOwnerPath(schedule.path(), () -> {
                 try {
                     runAsAuthor(schedule.owner(), schedule.path(), () ->
-                            executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now));
+                            executeAction(schedule.actionType(), schedule.actionJson(), schedule.path(), now, schedule.lastTickAt(), schedule.owner(), schedule.generation()));
                     scheduleObjectService.recordTick(schedule.path(), now, null);
                 } catch (Exception ex) {
                     log.warn("Platform tree schedule {} failed: {}", schedule.path(), ex.getMessage());
@@ -264,7 +279,7 @@ public class PlatformSchedulerService {
                     String.valueOf(schedule.get("action_type")),
                     String.valueOf(schedule.get("action_json")),
                     scheduleId,
-                    now
+                    now, toInstant(schedule.get("last_tick_at")), rowOwner, "legacy:" + schedule.get("created_at")
             ));
             jdbcTemplate.update(
                     "UPDATE platform_schedules SET last_tick_at = ?, last_error = NULL WHERE schedule_id = ?",
@@ -304,9 +319,12 @@ public class PlatformSchedulerService {
         });
     }
 
-    private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt)
+    private void executeAction(String actionType, String actionJson, String scheduleRef, Instant tickAt,
+                               Instant previousTick, String owner, String generation)
             throws Exception {
-        if (hasNoScheduleAction(objectMapper, actionJson)) {
+        if (hasNoScheduleAction(objectMapper, actionJson)) return;
+        if (ScheduleObjectService.ACTION_REPORT.equals(actionType)) {
+            scheduledReports.getObject().enqueue(scheduleRef, generation, previousTick, tickAt, owner, objectMapper.readValue(actionJson, Map.class));
             return;
         }
         if (ScheduleObjectService.ACTION_INVOKE_FUNCTION.equals(actionType)) {

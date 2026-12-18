@@ -136,7 +136,7 @@ The SQL and tree report editors store a rule under `ispfSummaryV1` in the `layou
 
 ### Personal run archive
 
-In view mode open **Archive**. Apply parameters before selecting **Run and archive**. The server executes the saved definition once with the applied parameters. Values may differ from the earlier on-screen run. Search, draft previews, background jobs and automatic refresh never create archive entries on their own.
+In view mode open **Archive**. Apply parameters before selecting **Run and archive**. The server executes the saved definition once with the applied parameters. Values may differ from the earlier on-screen run. Search, draft previews, ordinary report_run jobs and automatic refresh never create archive entries on their own.
 
 Select a run by time from the latest 100 available entries. Search and offline HTML snapshots work on the selected result. CSV, HTML, Excel and PDF exports use all archived rows without querying the source again. Excel and PDF use the current template and validation policy or, without a template, the archived layout. PDF requires LibreOffice. Keep a copy of the exported file if the layout must remain unchanged.
 
@@ -145,6 +145,29 @@ Entries belong to a username, tenant scope, report path, type, source and variab
 After migration V109 configure the same settings on all nodes. Set retention at creation with `ispf.reports.archive.retention-days` (30 days) and the per-entry byte limit with `ispf.reports.archive.max-bytes` (8388608). Oversized results return HTTP 413. Expiry immediately excludes entries from reads. Cleanup runs with a delay of `ispf.reports.archive.cleanup-ms` (3600000 ms).
 
 All endpoints under `/api/v1/reports/by-path/archive` require the `path` query parameter. POST with `{"parameters":{}}` runs the report and returns metadata. GET lists entries, GET `/{id}` returns stored rows and GET `/{id}/export?path=…&format=xlsx` returns a file.
+
+### Scheduled archive and delivery
+
+In **System → App schedules**, choose **Archive a report** and enter the saved report path. Set the polling interval in milliseconds and select XLSX (default), XLS, HTML, CSV or PDF. The platform scheduler and a job consumer must be active. Configure LibreOffice on workers for PDF and workbook format conversion. Enable the action only after all participating nodes have been upgraded.
+
+For object-tree schedules set `actionType` to `archive_report` and use the following `actionJson`. The same JSON is available in the interval form. The example assumes a report with parameters named `from` and `to`.
+
+```json
+{
+  "objectPath": "root.platform.reports.shift",
+  "format": "XLSX",
+  "periodMinutes": 720,
+  "offsetMinutes": 300,
+  "parameters": { "from": "$periodStart", "to": "$periodEnd" },
+  "notify": false
+}
+```
+
+- Polling controls when the scheduler checks the report. With no period, every due tick queues a job. With a period, the action requests only the latest completed fixed window. The boundaries are ISO UTC instants. Use an inclusive start and exclusive end in the report query. The window offset is measured in minutes from midnight UTC and must be smaller than the period. For shifts at 08:00 and 20:00 Moscow time, poll every five minutes (300000 ms) or use a tree schedule with `0 5 8,20 * * *` and `Europe/Moscow`. A run at 08:05 covers the shift starting at 20:00 the previous day. Fixed windows do not follow daylight-saving changes. Missed windows are not backfilled.
+- A deterministic queue ID covers the tenant, schedule, owner, path and period or previous tick. An existing job for that key is reused, including a failed job. A tick records queue submission. Check the worker result separately. The worker resolves the current owner and checks access to the report and its source. Use a named active account in the same tenant. The job includes resolved parameters, so do not put secrets in them.
+- Open the owner's **Archive** to download the saved file. The selected format preserves the first successful rendering even if the template later changes. Other formats use the stored rows and current template. The archive size limit covers both rows and the encoded file. If rendering fails after capture, retry from the snapshot. Before capture succeeds, a worker recovery can repeat the query.
+- Notifications default to off. Set `ispf.reports.archive.notification-webhook` on all scheduler and worker nodes and choose `notify: true` to send a JSON event to a trusted relay. It receives `event=report.ready`, `archiveId`, `owner`, `tenant`, `reportPath` and `format`. It receives no file, rows or query parameters. The relay should deduplicate retries by archive ID. An HTTP success confirms acceptance only. The platform does not send an email attachment here.
+- Use **Render file from snapshot** or **Resend notification** in the archive. The corresponding POST endpoints are `/{id}/render` and `/{id}/notify` under the archive API with the same path and account. Neither operation runs the query. A manual retry does not change the original job status.
 
 ### Result snapshot
 

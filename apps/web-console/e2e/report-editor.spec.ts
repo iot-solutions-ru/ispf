@@ -101,8 +101,18 @@ test("archive runs once with applied parameters and reopens stored rows for expo
     }
     return route.fulfill({ json: archives ? [entry] : [] });
   });
+  let deliveries = 0;
+  let renders = 0;
+  await page.route("**/reports/by-path/archive/stored/render?*", route => {
+    renders++;
+    return route.fulfill({ json: { ready: true } });
+  });
+  await page.route("**/reports/by-path/archive/stored/notify?*", route => {
+    deliveries++;
+    return route.fulfill({ json: { notified: true } });
+  });
   await page.route("**/reports/by-path/archive/stored?*", route =>
-    route.fulfill({ json: { ...definition, rows: [{ name: "Archived station" }], rowCount: 1 } }));
+    route.fulfill({ json: { ...definition, scheduled: { format: "XLSX", ready: renders > 0, canNotify: renders > 0 }, rows: [{ name: "Archived station" }], rowCount: 1 } }));
   await page.route("**/reports/by-path/archive/stored/export?*", route => {
     exports++;
     return route.fulfill({ body: "stored" });
@@ -125,7 +135,10 @@ test("archive runs once with applied parameters and reopens stored rows for expo
   const file = page.waitForEvent("download");
   await drawer.locator(".report-export-controls button").click();
   await file;
-  expect([runs, archives, exports]).toEqual([1, 1, 1]);
+  await drawer.getByRole("button", { name: "Render file from snapshot" }).click();
+  await drawer.getByRole("button", { name: "Resend notification" }).click();
+  await expect(drawer.getByText("Webhook accepted the notification")).toBeVisible();
+  expect([runs, archives, exports, deliveries, renders]).toEqual([1, 1, 1, 1, 1]);
 });
 
 test("reorder columns, preview a grouped total, save and filter details", async ({ page }) => {
@@ -285,4 +298,32 @@ test("design a page by dragging blocks and reopen the saved layout", async ({ pa
     const rect = node.getBoundingClientRect();
     return rect.left >= 0 && rect.right <= window.innerWidth && node.scrollWidth <= node.clientWidth;
   })).toBe(true);
+});
+
+test("configure a report using an existing platform schedule and keep JDBC field names readable", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await seedAuthSession(page);
+  await page.route("**/api/v1/schedules", route => route.fulfill({ json: route.request().method() === "GET" ? [{
+    schedule_id: "shift-1", app_id: "demo", enabled: true, interval_ms: 3600000, action_type: "invoke_function",
+    action_json: '{"objectPath":"root.platform.demo","functionName":"run"}',
+  }] : { status: "saved" } }));
+  await page.goto("/?mode=admin&lang=en&workspace=system&section=schedules");
+  await page.getByRole("row").filter({ hasText: "shift-1" }).getByRole("button", { name: "Edit" }).click();
+  const panel = page.locator(".platform-schedules-form");
+  await panel.getByText("invoke_function", { exact: true }).click();
+  await page.locator(".ant-select-item-option-content").filter({ hasText: "Archive a report" }).click();
+  await panel.locator("textarea").fill('{"objectPath":"root.platform.reports.shift","format":"PDF","notify":false}');
+  await panel.getByLabel("Data period (min)").fill("0");
+  await expect(panel.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await panel.getByLabel("Data period (min)").fill("");
+  await expect(panel.getByRole("button", { name: "Save schedule" })).toBeEnabled();
+  await panel.getByLabel("Data period (min)").fill("720");
+  await panel.getByLabel("Offset from UTC (min)").fill("720");
+  await expect(panel.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+  await panel.getByLabel("Offset from UTC (min)").fill("300");
+  const request = page.waitForRequest(r => r.url().endsWith("/api/v1/schedules") && r.method() === "POST");
+  await panel.getByRole("button", { name: "Save schedule" }).click();
+  const payload = (await request).postDataJSON();
+  expect(payload).toMatchObject({ scheduleId: "shift-1", appId: "demo", intervalMs: 3600000, action: { type: "archive_report" } });
+  expect(JSON.parse(payload.action.json)).toMatchObject({ objectPath: "root.platform.reports.shift", format: "PDF", periodMinutes: 720, offsetMinutes: 300 });
 });
