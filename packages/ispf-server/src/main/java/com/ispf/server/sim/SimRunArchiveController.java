@@ -1,5 +1,6 @@
 package com.ispf.server.sim;
 
+import com.ispf.server.relational.RelationalDialect;
 import com.ispf.server.security.acl.ObjectAccessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,7 @@ import java.util.UUID;
 
 @RestController
 public class SimRunArchiveController {
+    private final RelationalDialect dialect;
     private final JdbcTemplate db;
     private final SimRunAccessGuard guard;
     private final ObjectAccessService access;
@@ -28,7 +30,8 @@ public class SimRunArchiveController {
     private final ObjectMapper json;
 
     public SimRunArchiveController(JdbcTemplate db, SimRunAccessGuard guard, ObjectAccessService access,
-                                   SimModelService models, SimTwinBindingService bindings, ObjectMapper json) {
+                                   SimModelService models, SimTwinBindingService bindings, ObjectMapper json, RelationalDialect dialect) {
+        this.dialect = dialect;
         this.db = db;
         this.guard = guard;
         this.access = access;
@@ -49,11 +52,11 @@ public class SimRunArchiveController {
     public List<Map<String, Object>> list(@RequestParam String modelPath,
             @RequestParam(defaultValue = "0") int offset, Authentication auth) {
         if (offset < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        return db.queryForList("""
+        return db.query("""
                 SELECT run_id, master_seed, params_json, created_at, completed_at, status
                 FROM sim_runs WHERE model_path = ? AND status IN ('COMPLETED','SUCCEEDED')
-                ORDER BY created_at DESC, run_id DESC LIMIT 50 OFFSET ?
-                """, checked(modelPath, auth), offset);
+                ORDER BY created_at DESC, run_id DESC
+                """ + SimSql.page(dialect, 50), SimSql.ROW,  checked(modelPath, auth), offset);
     }
 
     public record Lookup(String modelPath, Map<String, Double> params, long seed, int offset) {}
@@ -62,16 +65,16 @@ public class SimRunArchiveController {
     public Map<String, Object> lookup(@RequestBody Lookup request, Authentication auth) {
         String path = checked(request.modelPath(), auth);
         if (request.offset() < 0 || request.params() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        var candidates = db.queryForList("""
-                SELECT r.run_id, r.params_json, r.status
+        var candidates = db.query("""
+                SELECT r.run_id, r.params_json, r.status, j.payload
                 FROM sim_runs r JOIN platform_jobs j ON j.job_id = r.job_id
                 WHERE r.model_path = ? AND r.master_seed = ?
                   AND r.status IN ('COMPLETED','SUCCEEDED','RUNNING','QUEUED')
-                  AND j.payload NOT LIKE '%"horizonMinutes"%' AND j.payload NOT LIKE '%"timeOriginMinutes"%'
-                ORDER BY r.created_at DESC, r.run_id DESC LIMIT 50 OFFSET ?
-                """, path, request.seed(), request.offset());
+                ORDER BY r.created_at DESC, r.run_id DESC
+                """ + SimSql.page(dialect, 50), SimSql.ROW,  path, request.seed(), request.offset());
         SimInputs current = null;
         for (var candidate : candidates) {
+            if (!standardWindow((String) candidate.get("payload"))) continue;
             var params = json.readTree((String) candidate.get("params_json"));
             if (params.size() != request.params().size() || !request.params().entrySet().stream().allMatch(e ->
                     e.getValue() != null && params.path(e.getKey()).isNumber()
@@ -87,6 +90,16 @@ public class SimRunArchiveController {
             }
         }
         return Map.of("more", candidates.size() == 50);
+    }
+
+    boolean standardWindow(String payload) {
+        if (payload == null) return false;
+        try {
+            var job = json.readTree(payload);
+            return job.isObject() && !job.has("horizonMinutes") && !job.has("timeOriginMinutes");
+        } catch (tools.jackson.core.JacksonException invalid) {
+            return false;
+        }
     }
 
     // Scenario names and presets are editor metadata. The run has its own resolved inputs.

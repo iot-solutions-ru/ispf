@@ -71,6 +71,7 @@
   "models.tooLarge": "The selected document is too large for this assistant. Choose a smaller model.",
   "models.mismatch": "Check saved model ID.",
   "models.noRun": "The engine did not return a run ID.",
+  "models.stopWatching": "Warten beenden",
   "models.pending": "Still running",
   "models.variants": "Existing model scenarios",
   "models.variantsExample": "Compare the baseline with one additional assembly workstation. Leave all other settings unchanged.",

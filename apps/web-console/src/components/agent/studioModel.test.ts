@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   fromRecipe,
+  currentRecipe,
+  decisionInputs,
+  scenarioName,
   checkDocument,
   proposal,
   recipeShape,
@@ -91,4 +94,35 @@ it("keeps locked parameters, original defaults and seed when comparing variants"
     expect(() =>
       variants(model, { cases: [{ name: "invalid", params }] }, "base"),
     ).toThrow();
+});
+
+it("keeps edits that cannot be represented by the embedded recipe", () => {
+  const doc = fromRecipe(JSON.parse(recipeShape), "test", "Base");
+  expect(currentRecipe(doc)).toEqual(doc.inputs.studioRecipe);
+  expect(currentRecipe({ ...doc, flow: [] })).toBeUndefined();
+  expect(currentRecipe({ ...doc, scenarios: doc.scenarios.slice(1) })).toBeUndefined();
+});
+
+it("accepts id-only scenarios and numeric maps with optional bounds", () => {
+  const doc = { format: "sim-model-v1", flow: [{ block: "Sink" }], scenarios: [{ id: "base" }],
+    parameters: { free: 2, bounded: { default: 3, range: [1, 4] }, capped: { default: 2, max: 5 } } };
+  expect(scenarioName(doc.scenarios[0])).toBe("base");
+  expect(checkDocument(doc, "test")).toBeTruthy();
+  expect(parameterSet(doc).seed).toBe(1);
+  const cases = (params: Record<string, number>) =>
+    variants(doc, { cases: [{ name: "test", params }] }, "base");
+  expect(cases({ free: -10, capped: -3, bounded: 4 })[1].seed).toBe(1);
+  expect(() => cases({ bounded: 5 })).toThrow();
+  expect(() => cases({ capped: 6 })).toThrow();
+});
+
+it("groups by resolved inputs and offers only available derived goals", () => {
+  const params = { horizon_h: 1, ssz_t: 20 };
+  const flow = [{ id: "ships", arrivals: [{ t: 59 }] }];
+  const run = { params_json: "{}", input_snapshot_json: JSON.stringify({ params, document: { flow } }),
+    kpi_json: '{"count":1,"label":"text"}', entity_stats_json: '{"entities":[]}' };
+  expect(decisionInputs(run)?.params).toEqual(params);
+  expect(decisionInputs(run)?.metrics).toEqual(new Set(["count","port.tons","port.plan","port.ships","port.wagons","port.trucks"]));
+  expect(decisionInputs({ ...run, entity_stats_json: null })?.metrics).toEqual(new Set(["count"]));
+  expect(decisionInputs({ params_json: "{}" })).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 import { DecisionBuilder } from "./DecisionBuilder";
 import { StudioScenarios } from "./StudioScenarios";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   createAgentSession,
@@ -12,6 +12,9 @@ import { request } from "../../api/httpClient";
 import {
   asRecord,
   checkDocument,
+  currentRecipe,
+  sameDocument,
+  scenarioName,
   fromRecipe,
   modelPrompt,
   parameterSet,
@@ -29,7 +32,7 @@ const Editor = lazy(() =>
 );
 type Item = { path: string; displayName?: string };
 type Kind = "flow" | "native" | "site" | "variants";
-type Saved = { path: string; scenarios: Scenario[] };
+type Saved = { document: RecordData; path: string; scenarios: Scenario[] };
 const uid = () =>
   "studio-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 const initial = new URLSearchParams(location.search).get("site") || "";
@@ -80,7 +83,11 @@ export default function AiStudioModelsTab() {
       [],
     );
   const [original, remember] = useState<RecordData | null>(null);
+  const mounted = useRef(false);
+  const [watch, setWatch] = useState<AbortController | null>(null);
+  useEffect(() => () => watch?.abort(), [watch]);
   useEffect(() => {
+    mounted.current = true;
     let alive = true;
     Promise.all([
       objects("root.platform.instances"),
@@ -91,7 +98,8 @@ export default function AiStudioModelsTab() {
           setSites(
             a.filter((x) => x.path.startsWith("root.platform.instances.site-")),
           );
-          setModels(b);
+          setModels(current => [...current, ...b.filter(item =>
+            !current.some(saved => saved.path === item.path))]);
         }
       })
       .catch((e) => {
@@ -99,6 +107,7 @@ export default function AiStudioModelsTab() {
       });
     return () => {
       alive = false;
+      mounted.current = false;
     };
   }, []);
   const [historyRows, setHistory] = useState<RecordData[]>([]);
@@ -151,7 +160,7 @@ export default function AiStudioModelsTab() {
       return;
     }
     const doc = await getModel(path);
-    const recipe = asRecord(doc.inputs) && doc.inputs.studioRecipe;
+    const recipe = currentRecipe(doc);
     reset();
     select(path);
     if (
@@ -168,6 +177,7 @@ export default function AiStudioModelsTab() {
     change(json(recipe || doc));
   }
   async function generate() {
+    review(null);
     const ctx = kind === "site" ? await detail(site) : undefined;
     if (ctx && (!ctx.reviewPath || !ctx.base || (base && ctx.base !== base)))
       throw Error(l("stale"));
@@ -210,16 +220,17 @@ export default function AiStudioModelsTab() {
     say(l("draft"));
   }
   async function check(create: boolean) {
+    review(null);
     const raw = JSON.parse(text);
     if (kind === "variants") {
       if (
         !original ||
-        JSON.stringify(original) !== JSON.stringify(await getModel(source))
+        !sameDocument(original, await getModel(source))
       )
         throw Error(l("reload"));
       const scenarios = variants(original, raw, l("base"));
       await post("models/compile", { path: source });
-      save({ path: source, scenarios });
+      save({ path: source, scenarios, document: original });
       say(l("valid"));
       return;
     }
@@ -259,10 +270,10 @@ export default function AiStudioModelsTab() {
     const storedScenarios =
       Array.isArray(stored.scenarios) && stored.scenarios.length
         ? stored.scenarios
-        : [{ id: "base", name: l("base"), params: {}, seed: 19 }];
-    save({ path, scenarios: storedScenarios });
+        : [{ id: "base", name: l("base"), params: {}, seed: 1 }];
+    save({ path, scenarios: storedScenarios, document: stored });
     setModels((a) => [
-      ...a,
+      ...a.filter(item => item.path !== path),
       { path, displayName: name + " · " + id.slice(-6) },
     ]);
     say(l("saved"));
@@ -276,7 +287,7 @@ export default function AiStudioModelsTab() {
       );
       if (!v.valid) throw Error(json(v.errors));
       await post("models/compile", { document: doc });
-      if (JSON.stringify(original) !== JSON.stringify(await getModel(source)))
+      if (!sameDocument(original, await getModel(source)))
         throw Error(l("reload"));
       await request(
         "/api/v1/sim/models/by-path?path=" + encodeURIComponent(source),
@@ -295,10 +306,7 @@ export default function AiStudioModelsTab() {
   }
   async function run(s: Scenario, savedPath = saved?.path, force = false) {
     if (!savedPath) return;
-    if (
-      original &&
-      JSON.stringify(original) !== JSON.stringify(await getModel(savedPath))
-    )
+    if (showEditor || !sameDocument(original ?? saved?.document, await getModel(savedPath)))
       throw Error(l("reload"));
     if (!force) {
       for (let offset = 0; ; offset += 50) {
@@ -307,17 +315,17 @@ export default function AiStudioModelsTab() {
           {
             modelPath: savedPath,
             params: s.params || {},
-            seed: s.seed ?? 19,
+            seed: s.seed ?? 1,
             offset,
           },
         );
-        if (match.runId) return openRun(match.runId, s.name, true);
+        if (match.runId) return openRun(match.runId, scenarioName(s), true);
         if (!match.more) break;
       }
     }
     const result = await post<{ runId: string }>("experiments", {
       modelPath: savedPath,
-      seed: s.seed ?? 19,
+      seed: s.seed ?? 1,
       params: s.params || {},
       async: true,
     });
@@ -325,13 +333,33 @@ export default function AiStudioModelsTab() {
     if (!runId) throw Error(l("noRun"));
     setHistory([]);
     setMore(false);
-    return openRun(runId, s.name, false);
+    return openRun(runId, scenarioName(s), false);
+  }
+  function closeEditor() {
+    if (!saved) return;
+    void action("loading", async () => {
+      const current = await getModel(saved.path);
+      if (!sameDocument(current, saved.document)) await load(saved.path, true);
+      show(false);
+    });
   }
   async function openRun(runId: string, name: string, reused: boolean) {
+    if (!mounted.current) return;
+    const controller = new AbortController();
+    setWatch(controller);
+    try {
+      await poll(controller.signal, runId, name, reused);
+    } catch (e) {
+      if (!controller.signal.aborted) throw e;
+    } finally {
+      setWatch(null);
+    }
+  }
+  async function poll(signal: AbortSignal, runId: string, name: string, reused: boolean) {
     say(runId);
-    for (let n = 0; n < 150; n++) {
+    for (let n = 0; !signal.aborted; n++) {
       const r = await request<RecordData>(
-        "/api/v1/sim/runs/" + encodeURIComponent(runId),
+        "/api/v1/sim/runs/" + encodeURIComponent(runId), { signal },
       );
       if (r.status === "COMPLETED" || r.status === "SUCCEEDED") {
         const stats = JSON.parse(String(r.entity_stats_json || "{}"));
@@ -384,9 +412,17 @@ export default function AiStudioModelsTab() {
       }
       if (!["QUEUED", "PENDING", "RUNNING"].includes(String(r.status)))
         throw Error(String(r.error_message || r.status));
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (n === 149) say(l("pending") + " " + runId);
+      await new Promise<void>((resolve) => {
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        }
+        const timer = setTimeout(done, n < 149 ? 1000 : 5000);
+        signal.addEventListener("abort", done, { once: true });
+      });
     }
-    say(l("pending") + " " + runId);
   }
   let recipe: Recipe | undefined;
   if (kind === "flow" && text) {
@@ -401,7 +437,8 @@ export default function AiStudioModelsTab() {
   const selected = sites.find((x) => x.path === site);
   return (
     <div className="studioSim">
-      <fieldset disabled={!!busy}>
+      {watch && <button onClick={() => watch.abort()}>{l("stopWatching")}</button>}
+      <fieldset disabled={!!busy || showEditor}>
         <div className="ssGrid">
           <section>
             <h3>{l("task")}</h3>
@@ -667,7 +704,7 @@ export default function AiStudioModelsTab() {
                       <button
                         onClick={() => void action("running", () => run(s))}
                       >
-                        {l("run")} · {s.name}
+                        {l("run")} · {scenarioName(s)}
                       </button>
                       <button
                         onClick={() =>
@@ -688,7 +725,7 @@ export default function AiStudioModelsTab() {
                     </button>
                   )}
                   {!original && (
-                    <button onClick={() => show(!showEditor)}>
+                    <button onClick={() => show(true)}>
                       {l("editor")}
                     </button>
                   )}
@@ -769,7 +806,7 @@ export default function AiStudioModelsTab() {
       </fieldset>
       {showEditor && saved && (
         <Suspense fallback={l("loading")}>
-          <Editor path={saved.path} onClose={() => show(false)} />
+          <Editor path={saved.path} onClose={closeEditor} />
         </Suspense>
       )}
     </div>

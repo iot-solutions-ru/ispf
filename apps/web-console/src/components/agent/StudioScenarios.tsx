@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { parameterSet, type RecordData, type Scenario } from "./studioModel";
+import { scenarioName, parameterSet, type RecordData, type Scenario } from "./studioModel";
 
 type Props = {
   doc: RecordData;
@@ -24,7 +24,7 @@ export function StudioScenarios({
   const [target, remove] = useState<number | null>(null);
   function confirmDelete() {
     confirmRef.current?.close();
-    if (target === null || !list[target]) return;
+    if (target === null || target <= 0 || !list[target]) return;
     const scenarios = list.filter((_, i) => i !== target);
     void persist({ ...doc, scenarios }, true);
   }
@@ -34,9 +34,9 @@ export function StudioScenarios({
     set({
       ...s,
       id: i < 0 ? "user-" + crypto.randomUUID() : list[i].id,
-      name: s?.name || "",
+      name: s ? scenarioName(s) : "",
       params: { ...(s ? s.params : (params as Record<string, number>)) },
-      seed: s?.seed ?? seed,
+      seed: s ? s.seed : seed,
     });
   }
   const duplicate =
@@ -44,7 +44,7 @@ export function StudioScenarios({
     list.some(
       (s, i) =>
         i !== index &&
-        s.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
+        scenarioName(s).toLowerCase() === draft.name.trim().toLowerCase(),
     );
   async function submit() {
     if (!draft || duplicate || !draft.name.trim()) return;
@@ -86,7 +86,7 @@ export function StudioScenarios({
                   min={f.min}
                   max={f.max}
                   step={f.type === "int" ? 1 : "any"}
-                  defaultValue={draft.params[f.name] ?? Number(f.value)}
+                  defaultValue={draft.params[f.name] ?? f.defaultValue}
                   onChange={(e) => {
                     const v = e.currentTarget.valueAsNumber;
                     set({
@@ -106,7 +106,7 @@ export function StudioScenarios({
                     required
                     type="number"
                     step={1}
-                    defaultValue={draft.seed}
+                    defaultValue={draft.seed ?? 1}
                     onChange={(e) =>
                       set({ ...draft, seed: e.currentTarget.valueAsNumber })
                     }
@@ -136,7 +136,7 @@ export function StudioScenarios({
           >
             <h3 id="deleteCaseTitle">{l("confirmDelete")}</h3>
             <p>
-              <strong>{target !== null ? list[target]?.name : ""}</strong>
+              <strong>{target !== null && list[target] ? scenarioName(list[target]) : ""}</strong>
             </p>
             <p>{l("keptRuns")}</p>
             <div className="ssRow">
@@ -150,11 +150,12 @@ export function StudioScenarios({
           </dialog>
           {list.map((s, i) => (
             <div className="ssRow" key={i}>
-              <strong>{s.name}</strong>
+              <strong>{scenarioName(s)}</strong>
               <button onClick={() => start(i, s)}>{l("editCase")}</button>
               <button onClick={() => run(s)}>{l("run")}</button>
               <button onClick={() => run(s, true)}>{l("again")}</button>
               <button
+                disabled={i === 0}
                 className="ssDelete"
                 onClick={() => {
                   remove(i);
@@ -173,7 +174,7 @@ export function StudioScenarios({
           </div>
           {preview?.slice(1).map((s, i) => (
             <button key={i} onClick={() => start(-1, s)}>
-              {l("storeCase")} · {s.name}
+              {l("storeCase")} · {scenarioName(s)}
             </button>
           ))}
         </>

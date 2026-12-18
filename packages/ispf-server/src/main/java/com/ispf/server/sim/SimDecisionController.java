@@ -1,5 +1,6 @@
 package com.ispf.server.sim;
 
+import com.ispf.server.relational.RelationalDialect;
 import com.ispf.server.security.acl.ObjectAccessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +18,7 @@ import static com.ispf.server.sim.DecisionAnalysis.*;
 @RestController
 @RequestMapping("/api/v1/sim/decisions")
 public class SimDecisionController {
+    private final RelationalDialect dialect;
     private final JdbcTemplate db;
     private final SimRunAccessGuard guard;
     private final ObjectAccessService acl;
@@ -25,7 +27,8 @@ public class SimDecisionController {
     private final ObjectMapper json;
 
     public SimDecisionController(JdbcTemplate db, SimRunAccessGuard guard, ObjectAccessService acl,
-                                 SimModelService models, SimTwinBindingService bindings, ObjectMapper json) {
+                                 SimModelService models, SimTwinBindingService bindings, ObjectMapper json, RelationalDialect dialect) {
+        this.dialect = dialect;
         this.db=db;
         this.guard=guard;
         this.acl=acl;
@@ -61,11 +64,11 @@ public class SimDecisionController {
     public List<Map<String,Object>> list(@RequestParam String modelPath, @RequestParam(defaultValue="0") int offset,
                                           Authentication auth) {
         require(offset>=0,"Invalid page");
-        return db.queryForList("""
+        return db.query("""
                 SELECT experiment_id, name, created_at, updated_at, created_by, status FROM sim_experiments
                 WHERE model_path=? AND status IN ('REVIEW','ACCEPTED','REJECTED','VERIFIED')
-                ORDER BY updated_at DESC, experiment_id DESC LIMIT 30 OFFSET ?
-                """,checked(modelPath,auth,false),offset);
+                ORDER BY updated_at DESC, experiment_id DESC
+                """ + SimSql.page(dialect, 30), SimSql.ROW, checked(modelPath,auth,false),offset);
     }
 
     private Plan read(UUID id, String path) {
@@ -83,8 +86,8 @@ public class SimDecisionController {
 
     private Map<String,Object> run(String path, UUID id, boolean port) {
         String columns=port ? ",entity_stats_json" : "";
-        var rows=db.queryForList("SELECT master_seed,params_json,kpi_json,input_snapshot_json"+columns+
-                " FROM sim_runs WHERE model_path=? AND run_id=? AND status IN ('COMPLETED','SUCCEEDED')",path,id);
+        var rows=db.query("SELECT master_seed,params_json,kpi_json,input_snapshot_json"+columns+
+                " FROM sim_runs WHERE model_path=? AND run_id=? AND status IN ('COMPLETED','SUCCEEDED')",SimSql.ROW,path,id);
         require(rows.size()==1,"Run unavailable");
         return rows.getFirst();
     }

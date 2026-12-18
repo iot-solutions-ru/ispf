@@ -16,7 +16,7 @@ export type Scenario = {
   id: string;
   name: string;
   params: Record<string, number>;
-  seed: number;
+  seed?: number;
 };
 export const asRecord = (v: unknown): v is RecordData =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -227,8 +227,8 @@ export function checkDocument(raw: unknown, id: string): RecordData {
     for (const s of raw.scenarios) {
       requireValue(
         asRecord(s) &&
-          typeof s.name === "string" &&
-          s.name.trim() &&
+          ((typeof s.name === "string" && s.name.trim()) ||
+            (typeof s.id === "string" && s.id.trim())) &&
           (s.seed === undefined || Number.isSafeInteger(s.seed)) &&
           (s.params === undefined ||
             (asRecord(s.params) &&
@@ -283,11 +283,44 @@ export function proposal(target: RecordData, change: unknown) {
     encodeURIComponent(text);
   return { text, href: href.length <= 7500 ? href : null };
 }
+function bound(p: RecordData, key: "min" | "max") {
+  const range = p.range;
+  const value = p[key] ?? (Array.isArray(range) ? range[key === "min" ? 0 : 1]
+    : asRecord(range) ? range[key] : undefined);
+  return Number.isFinite(value) ? Number(value) : undefined;
+}
+
+export function scenarioName(s: { name?: string; id: string }) {
+  return typeof s.name === "string" && s.name.trim() ? s.name.trim() : s.id;
+}
+
+export function sameDocument(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) && Array.isArray(right))
+    return left.length === right.length && left.every((v, i) => sameDocument(v, right[i]));
+  return asRecord(left) && asRecord(right) &&
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every(k => Object.hasOwn(right, k) && sameDocument(left[k], right[k]));
+}
+
+export function currentRecipe(doc: RecordData) {
+  const recipe = asRecord(doc.inputs) && doc.inputs.studioRecipe;
+  if (!asRecord(recipe) || typeof doc.id !== "string" || !Array.isArray(doc.scenarios)) return;
+  try {
+    const rebuilt = fromRecipe(recipe as Recipe, doc.id, doc.scenarios[0].name);
+    if (sameDocument(doc, rebuilt)) return recipe;
+  } catch {
+    // Invalid metadata must never replace a complete model.
+  }
+}
+
 export function parameterSet(doc: RecordData) {
   requireValue(!doc.writeBack, "writeBack");
-  const defs = Array.isArray(doc.parameters)
+  const defs: RecordData[] = Array.isArray(doc.parameters)
     ? doc.parameters.filter(asRecord)
-    : [];
+    : Object.entries(asRecord(doc.parameters) ? doc.parameters : {}).map(
+        ([name, value]) => asRecord(value) ? { ...value, name } : { name, default: value },
+      );
   const locked = new Set<string>();
   if (asRecord(doc.inputs))
     for (const config of Object.values(doc.inputs)) {
@@ -306,23 +339,22 @@ export function parameterSet(doc: RecordData) {
         /^[a-zA-Z][\w-]*$/.test(p.name) &&
         !locked.has(p.name) &&
         p.group !== "derived" &&
-        typeof p.default === "number" &&
-        typeof p.min === "number" &&
-        typeof p.max === "number",
+        Number.isFinite(p.default),
     )
     .map((p) => ({
       name: String(p.name),
       type: p.type,
       label: p.label,
       unit: p.unit,
-      min: Number(p.min),
-      max: Number(p.max),
+      min: bound(p, "min"),
+      max: bound(p, "max"),
+      defaultValue: Number(p.default),
       value: params[String(p.name)] ?? p.default,
     }));
   return {
     fields,
     params,
-    seed: typeof first.seed === "number" ? first.seed : 19,
+    seed: typeof first.seed === "number" ? first.seed : 1,
   };
 }
 export function variants(
@@ -356,8 +388,9 @@ export function variants(
       requireValue(
         f &&
           typeof value === "number" &&
-          value >= f.min &&
-          value <= f.max &&
+          Number.isFinite(value) &&
+          (f.min === undefined || value >= f.min) &&
+          (f.max === undefined || value <= f.max) &&
           (f.type !== "int" || Number.isInteger(value)),
         key,
       );
@@ -373,4 +406,32 @@ export function variants(
     { id: "base", name: base, params: params as Record<string, number>, seed },
     ...overrides,
   ];
+}
+
+const parseJson = (x: unknown) => typeof x === "string" ? JSON.parse(x) : x;
+
+export function decisionInputs(run: RecordData) {
+  const snapshot = parseJson(run.input_snapshot_json);
+  if (!asRecord(snapshot?.params) || !Object.values(snapshot.params).every(Number.isFinite))
+    return;
+  const params = snapshot.params as Record<string, number>;
+  const metrics = new Set(Object.entries(parseJson(run.kpi_json) ?? {})
+    .filter(([, value]) => Number.isFinite(value)).map(([key]) => key));
+  // Mirror the prerequisites for derived goals in SimDecisionController.values.
+  const hours = params.horizon_h;
+  if (hours > 0 && params.ssz_t > 0) {
+    const entities: unknown = parseJson(run.entity_stats_json)?.entities;
+    const flow: unknown = snapshot.document?.flow;
+    if (Array.isArray(entities) && Array.isArray(flow)) {
+      const total = flow.filter(b => b?.id === "ships" && Array.isArray(b.arrivals))
+        .flatMap(b => b.arrivals).filter(a => Number(a?.t ?? 0) < hours * 60).length;
+      const ships = entities.filter(e => e?.type === "Ship" && e.disposition === "sink").length;
+      if (ships <= total) {
+        for (const key of ["port.tons", "port.plan", "port.wagons", "port.trucks"])
+          metrics.add(key);
+        if (total) metrics.add("port.ships");
+      }
+    }
+  }
+  return { params, metrics };
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DecisionJournal, type DecisionApi } from "./DecisionJournal";
 import { request } from "../../api/httpClient";
-import type { RecordData } from "./studioModel";
+import { decisionInputs, type RecordData } from "./studioModel";
 const api: DecisionApi = <T,>(path: string, body?: unknown) =>
   request<T>(
     "/api/v1/sim/" + path,
@@ -12,9 +12,8 @@ type Run = {
   id: string;
   seed: number;
   params: Record<string, number>;
-  metrics: Record<string, number>;
+  metrics: Set<string>;
 };
-const parse = (x: unknown) => (typeof x === "string" ? JSON.parse(x) : x);
 export function DecisionBuilder({
   model,
   openRun,
@@ -62,19 +61,20 @@ export function DecisionBuilder({
     }
     void action(async () => {
       const r = await api<RecordData>("runs/" + id);
+      const inputs = decisionInputs(r);
+      if (!inputs) throw Error(t("decision.runFirst"));
       select([
         ...selected,
         {
           id,
           seed: Number(r.master_seed),
-          params: parse(r.params_json),
-          metrics: parse(r.kpi_json) || {},
+          ...inputs,
         },
       ]);
     });
   }
-  const keys = Object.keys(selected[0]?.metrics || {})
-    .filter((k) => selected.every((r) => Number.isFinite(r.metrics[k])))
+  const keys = Array.from(selected[0]?.metrics ?? [])
+    .filter((k) => selected.every((r) => r.metrics.has(k)))
     .sort();
   function create() {
     void action(async () => {
