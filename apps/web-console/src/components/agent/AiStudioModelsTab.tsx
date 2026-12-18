@@ -1,0 +1,608 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  createAgentSession,
+  sendAgentMessage,
+  isAgentAcceptedResponse,
+  waitForAgentTurnCompletion,
+} from "../../api/ai";
+import { request } from "../../api/httpClient";
+import {
+  asRecord,
+  checkDocument,
+  fromRecipe,
+  modelPrompt,
+  parameterSet,
+  variants,
+  proposal,
+  type Recipe,
+  type RecordData,
+  type Scenario,
+} from "./studioModel";
+import "./studioModel.css";
+const Editor = lazy(() =>
+  import("../sim/SimModelEditorPanel").then((m) => ({
+    default: m.SimModelEditorPanel,
+  })),
+);
+type Item = { path: string; displayName?: string };
+type Kind = "flow" | "native" | "site" | "variants";
+type Saved = { path: string; scenarios: Scenario[] };
+const uid = () =>
+  "studio-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+const initial = new URLSearchParams(location.search).get("site") || "";
+const initialSite = /^[a-f0-9-]{36}$/.test(initial)
+  ? "root.platform.instances.site-" + initial.replaceAll("-", "")
+  : "";
+const json = (v: unknown) => JSON.stringify(v, null, 2);
+const post = <T,>(url: string, doc: unknown) =>
+  request<T>("/api/v1/sim/" + url, {
+    method: "POST",
+    body: JSON.stringify(doc),
+  });
+const objects = (parent: string) =>
+  request<Item[]>("/api/v1/objects?parent=" + parent);
+const label = (o: Item) => o.displayName || o.path.split(".").at(-1);
+const detail = (path: string) =>
+  request<{ value: { rows: { value: string }[] } }>(
+    "/api/v1/objects/by-path/variables/detail?path=" +
+      encodeURIComponent(path) +
+      "&name=modelContext",
+  ).then((v) => JSON.parse(v.value.rows[0].value) as RecordData);
+const getModel = (path: string) =>
+  request<{ document: RecordData }>(
+    "/api/v1/sim/models/by-path?path=" + encodeURIComponent(path),
+  ).then((r) => r.document);
+export default function AiStudioModelsTab() {
+  const { t, i18n } = useTranslation("ai");
+  const l = (k: string) => t("models." + k);
+  const [kind, choose] = useState<Kind>(initialSite ? "site" : "flow");
+  const [sites, setSites] = useState<Item[]>([]),
+    [models, setModels] = useState<Item[]>([]),
+    [site, setSite] = useState(initialSite),
+    [source, select] = useState("");
+  const [goal, edit] = useState(""),
+    [text, write] = useState(""),
+    [id, identify] = useState(uid),
+    [summary, explain] = useState("");
+  const [busy, wait] = useState(""),
+    [notice, say] = useState(""),
+    [error, warn] = useState("");
+  const [saved, save] = useState<Saved | null>(null),
+    [showEditor, show] = useState(false),
+    [link, review] = useState<{ text: string; href: string | null } | null>(
+      null,
+    );
+  const [base, setBase] = useState(""),
+    [runs, record] = useState<{ name: string; id: string; result: string }[]>(
+      [],
+    );
+  const [original, remember] = useState<RecordData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      objects("root.platform.instances"),
+      objects("root.platform.sim-models"),
+    ])
+      .then(([a, b]) => {
+        if (alive) {
+          setSites(
+            a.filter((x) => x.path.startsWith("root.platform.instances.site-")),
+          );
+          setModels(b);
+        }
+      })
+      .catch((e) => {
+        if (alive) warn(String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  function change(raw: string) {
+    write(raw);
+    review(null);
+    save(null);
+    show(false);
+    record([]);
+    say("");
+    warn("");
+  }
+  function reset() {
+    remember(null);
+    change("");
+    explain("");
+    identify(uid());
+    setBase("");
+    select("");
+  }
+  async function action(key: string, fn: () => Promise<void>) {
+    wait(l(key));
+    warn("");
+    say("");
+    try {
+      await fn();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    } finally {
+      wait("");
+    }
+  }
+  async function load(path: string) {
+    if (!path) {
+      reset();
+      return;
+    }
+    const doc = await getModel(path);
+    const recipe = asRecord(doc.inputs) && doc.inputs.studioRecipe;
+    reset();
+    select(path);
+    if (kind === "variants" || (json(doc).length > 26000 && !recipe)) {
+      choose("variants");
+      if (!parameterSet(doc).fields.length) throw Error(l("noParams"));
+      remember(doc);
+      return;
+    }
+    choose(recipe ? "flow" : "native");
+    change(json(recipe || doc));
+  }
+  async function generate() {
+    const ctx = kind === "site" ? await detail(site) : undefined;
+    if (ctx && (!ctx.reviewPath || !ctx.base || (base && ctx.base !== base)))
+      throw Error(l("stale"));
+    const current = text.trim() ? JSON.parse(text) : null;
+    const prompt = modelPrompt(
+      kind,
+      goal,
+      current,
+      original ? { fields: parameterSet(original).fields } : ctx,
+    );
+    if (prompt.length > 30000) throw Error(l("tooLarge"));
+    const rootPath = ctx ? site : "root.platform.sim-models";
+    const session = await createAgentSession(rootPath, "ask");
+    const reply = await sendAgentMessage(
+      session.sessionId,
+      prompt,
+      rootPath,
+      "ask",
+      [],
+      true,
+      null,
+      null,
+      i18n.language,
+    );
+    const answer = isAgentAcceptedResponse(reply)
+      ? await waitForAgentTurnCompletion(session.sessionId)
+      : reply;
+    explain(answer.summary);
+    const draft = answer.result?.draft;
+    if (!asRecord(draft)) throw Error(l("noDraft"));
+    if (ctx) {
+      const data = proposal(ctx, draft);
+      change(data.text);
+      setBase(String(ctx.base));
+      review(data);
+    } else {
+      change(json(draft));
+      identify(uid());
+    }
+    say(l("draft"));
+  }
+  async function check(create: boolean) {
+    const raw = JSON.parse(text);
+    if (kind === "variants") {
+      if (
+        !original ||
+        JSON.stringify(original) !== JSON.stringify(await getModel(source))
+      )
+        throw Error(l("reload"));
+      const scenarios = variants(original, raw, l("base"));
+      await post("models/compile", { path: source });
+      save({ path: source, scenarios });
+      say(l("valid"));
+      return;
+    }
+    if (kind === "site") {
+      const ctx = await detail(site);
+      if (
+        !base ||
+        base !== ctx.base ||
+        raw.base !== base ||
+        raw.site !== ctx.site
+      )
+        throw Error(l("stale"));
+      review(proposal(ctx, raw));
+      return;
+    }
+    const doc: RecordData =
+      kind === "flow" ? fromRecipe(raw, id, l("base")) : checkDocument(raw, id);
+    const validation = await post<{ valid: boolean; errors: unknown[] }>(
+      "models/validate",
+      doc,
+    );
+    if (!validation.valid) throw Error(json(validation.errors));
+    await post("models/compile", { document: doc });
+    if (!create) {
+      say(l("valid"));
+      return;
+    }
+    const name = kind === "flow" ? String(raw.name) : String(raw.id || id);
+    await post("models", {
+      name: id,
+      displayName: name.slice(0, 90) + " · " + id.slice(-6),
+      document: doc,
+    });
+    const path = "root.platform.sim-models." + id;
+    const stored = await getModel(path);
+    if (stored.id !== id) throw Error(l("mismatch"));
+    const storedScenarios =
+      Array.isArray(stored.scenarios) && stored.scenarios.length
+        ? stored.scenarios
+        : [{ id: "base", name: l("base"), params: {}, seed: 19 }];
+    save({ path, scenarios: storedScenarios });
+    setModels((a) => [
+      ...a,
+      { path, displayName: name + " · " + id.slice(-6) },
+    ]);
+    say(l("saved"));
+  }
+  async function run(s: Scenario) {
+    if (!saved) return;
+    if (
+      original &&
+      JSON.stringify(original) !== JSON.stringify(await getModel(saved.path))
+    )
+      throw Error(l("reload"));
+    const result = await post<{ runId: string }>("experiments", {
+      modelPath: saved.path,
+      seed: s.seed ?? 19,
+      params: s.params || {},
+      async: true,
+    });
+    const runId = result.runId;
+    if (!runId) throw Error(l("noRun"));
+    say(runId);
+    for (let n = 0; n < 150; n++) {
+      const r = await request<RecordData>(
+        "/api/v1/sim/runs/" + encodeURIComponent(runId),
+      );
+      if (r.status === "COMPLETED") {
+        const stats = JSON.parse(String(r.entity_stats_json || "{}"));
+        const list = Array.isArray(stats.entities) ? stats.entities : [];
+        const finished = list.filter(
+          (x: RecordData) =>
+            x.disposition === "sink" && typeof x.departTick === "number",
+        );
+        const timing =
+          (kind === "flow" ||
+            (asRecord(original?.inputs) && !!original.inputs.studioRecipe)) &&
+          finished.length
+            ? " · " +
+              l("finished") +
+              " " +
+              Math.max(
+                ...finished.map((x: RecordData) => Number(x.departTick)),
+              ) +
+              " " +
+              l("min") +
+              " · " +
+              l("mean") +
+              " " +
+              (
+                finished.reduce(
+                  (a: number, x: RecordData) =>
+                    a + Number(x.departTick) - Number(x.createdTick),
+                  0,
+                ) / finished.length
+              ).toLocaleString(i18n.language, { maximumFractionDigits: 2 }) +
+              " " +
+              l("min")
+            : "";
+        const result = list.length
+          ? l("arrivals") +
+            " " +
+            list.length +
+            " · " +
+            l("completed") +
+            " " +
+            list.filter((x: RecordData) => x.disposition === "sink").length +
+            timing
+          : String(r.kpi_json || r.status).slice(0, 300);
+        record((a) => [{ id: runId, name: s.name, result }, ...a]);
+        say("");
+        return;
+      }
+      if (!["QUEUED", "PENDING", "RUNNING"].includes(String(r.status)))
+        throw Error(String(r.error_message || r.status));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    say(l("pending") + " " + runId);
+  }
+  let recipe: Recipe | undefined;
+  if (kind === "flow" && text) {
+    try {
+      const candidate = JSON.parse(text);
+      fromRecipe(candidate, id, l("base"));
+      recipe = candidate;
+    } catch {
+      /* The editable draft may be incomplete. */
+    }
+  }
+  const selected = sites.find((x) => x.path === site);
+  return (
+    <div className="studioSim">
+      <fieldset disabled={!!busy}>
+        <div className="ssGrid">
+          <section>
+            <h3>{l("task")}</h3>
+            <label>
+              {l("kind")}
+              <select
+                value={kind}
+                onChange={(e) => {
+                  reset();
+                  choose(e.target.value as Kind);
+                }}
+              >
+                {(["flow", "native", "variants", "site"] as const).map((x) => (
+                  <option key={x} value={x}>
+                    {l(x)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {kind === "site" ? (
+              <label>
+                {l("map")}
+                <select
+                  value={site}
+                  onChange={(e) => {
+                    reset();
+                    setSite(e.target.value);
+                  }}
+                >
+                  <option value="">{l("choose")}</option>
+                  {sites.map((o) => (
+                    <option value={o.path} key={o.path}>
+                      {label(o)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                {l("source")}
+                <select
+                  value={source}
+                  onChange={(e) =>
+                    void action("loading", () => load(e.target.value))
+                  }
+                >
+                  <option value="">
+                    {l(kind === "variants" ? "chooseModel" : "new")}
+                  </option>
+                  {models.map((o) => (
+                    <option key={o.path} value={o.path}>
+                      {label(o)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              {l("prompt")}
+              <textarea
+                rows={6}
+                value={goal}
+                placeholder={l(kind + "Example")}
+                onChange={(e) => edit(e.target.value)}
+              />
+            </label>
+            <div className="ssRow">
+              <button onClick={() => edit(l(kind + "Example"))}>
+                {l("example")}
+              </button>
+              <button
+                className="primary"
+                disabled={
+                  !goal.trim() ||
+                  (kind === "site" && !selected) ||
+                  (kind === "variants" && !original)
+                }
+                onClick={() => void action("thinking", generate)}
+              >
+                {l(text ? "refine" : "generate")}
+              </button>
+            </div>
+            <small>
+              {l(
+                kind === "site"
+                  ? "siteHelp"
+                  : kind === "variants"
+                    ? "variantHelp"
+                    : "help",
+              )}
+            </small>
+            {original && (
+              <details>
+                <summary>{l("parameters")}</summary>
+                {parameterSet(original).fields.map((f) => (
+                  <p key={f.name}>
+                    {String(f.label || f.name)} ({f.name}) · {String(f.value)}{" "}
+                    {String(f.unit || "")} [{f.min}…{f.max}]
+                  </p>
+                ))}
+              </details>
+            )}
+            {summary && <p>{summary}</p>}
+          </section>
+          <section>
+            <h3>{l("project")}</h3>
+            {busy && <p role="status">{busy}</p>}
+            {notice && <p role="status">{notice}</p>}
+            {error && <p role="alert">{error}</p>}
+            {recipe && (
+              <>
+                <strong>
+                  {recipe.name} · {recipe.hours} {l("hour")}
+                </strong>
+                {recipe.flows.map((f, i) => (
+                  <div key={i} className="ssFlow">
+                    {f.name} · {f.count} {l("every")} {f.interval} {l("min")} ·{" "}
+                    {l("start")} {f.start} {l("min")}
+                    <br />
+                    {f.steps
+                      .map(
+                        (id) =>
+                          recipe?.resources.find((o) => o.id === id)?.name,
+                      )
+                      .join(" → ")}
+                  </div>
+                ))}
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{l("post")}</th>
+                      <th>{l("slots")}</th>
+                      <th>{l("cycle")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recipe.resources.map((r, i) => (
+                      <tr key={r.id}>
+                        <td>{r.name}</td>
+                        {(["slots", "minutes"] as const).map((k) => (
+                          <td key={k}>
+                            <input
+                              aria-label={r.name + " " + l(k)}
+                              type="number"
+                              min={1}
+                              value={r[k]}
+                              onChange={(e) => {
+                                const next = JSON.parse(text);
+                                next.resources[i][k] = +e.target.value;
+                                change(json(next));
+                                if (saved) identify(uid());
+                              }}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {recipe.scenarios?.map((s, i) => (
+                  <small key={i}>
+                    {s.name} ·{" "}
+                    {Object.entries(s.slots)
+                      .map(
+                        ([id, v]) =>
+                          recipe?.resources.find((o) => o.id === id)?.name +
+                          " × " +
+                          v,
+                      )
+                      .join(", ")}
+                  </small>
+                ))}
+              </>
+            )}
+            {!text && <p>{l("empty")}</p>}
+            <details open={!!text && !recipe}>
+              <summary>{l("json")}</summary>
+              <textarea
+                aria-label={l("json")}
+                rows={11}
+                value={text}
+                spellCheck={false}
+                onChange={(e) => {
+                  if (saved) identify(uid());
+                  change(e.target.value);
+                }}
+              />
+            </details>
+            {text && (
+              <div className="ssRow">
+                {!saved && (
+                  <button
+                    onClick={() => void action("checking", () => check(false))}
+                  >
+                    {l("check")}
+                  </button>
+                )}
+                {kind !== "site" && kind !== "variants" && !saved && (
+                  <button
+                    className="primary"
+                    onClick={() => void action("checking", () => check(true))}
+                  >
+                    {l("save")}
+                  </button>
+                )}
+                {link &&
+                  (link.href ? (
+                    <a
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {l("review")}
+                    </a>
+                  ) : (
+                    <button
+                      onClick={() =>
+                        void action("loading", async () => {
+                          await navigator.clipboard.writeText(link.text);
+                          say(l("copied"));
+                        })
+                      }
+                    >
+                      {l("copy")}
+                    </button>
+                  ))}
+                <button
+                  onClick={() => {
+                    reset();
+                    edit("");
+                  }}
+                >
+                  {l("clear")}
+                </button>
+              </div>
+            )}
+            {saved && (
+              <>
+                <small>{saved.path}</small>
+                <div className="ssRow">
+                  {saved.scenarios.map((s, i) => (
+                    <button
+                      key={i}
+                      onClick={() => void action("running", () => run(s))}
+                    >
+                      {l("run")} · {s.name}
+                    </button>
+                  ))}
+                  {!original && (
+                    <button onClick={() => show(!showEditor)}>
+                      {l("editor")}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+            {runs.map((r) => (
+              <div key={r.id} className="ssFlow">
+                <strong>{r.name}</strong> · {r.result}
+                <br />
+                <small>{r.id}</small>
+              </div>
+            ))}
+          </section>
+        </div>
+      </fieldset>
+      {showEditor && saved && (
+        <Suspense fallback={l("loading")}>
+          <Editor path={saved.path} onClose={() => show(false)} />
+        </Suspense>
+      )}
+    </div>
+  );
+}

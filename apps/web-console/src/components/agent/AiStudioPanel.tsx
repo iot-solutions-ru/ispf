@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import AiStudioModelsTab from "./AiStudioModelsTab";
 import AiAgentChat from "./AiAgentChat";
 import AiStudioBundleTab from "./AiStudioBundleTab";
 import { defaultBundleManifest } from "./aiStudioBundleDefaults";
@@ -10,14 +11,14 @@ import { loadAiStudioPrefs, saveAiStudioPrefs } from "../../utils/agent/agentCha
 import { usePublishAdminFocus } from "../../hooks/usePublishAdminFocus";
 import type { AdminClientFocus } from "../../context/useAdminFocus";
 
-export type StudioMode = "agent" | "bundle" | "status" | "prefs";
+export type StudioMode = "agent" | "models" | "bundle" | "status" | "prefs";
 
-const STUDIO_TABS: StudioMode[] = ["agent", "bundle", "status", "prefs"];
+const STUDIO_TABS: StudioMode[] = ["agent", "models", "bundle", "status", "prefs"];
 
 export default function AiStudioPanel() {
   const { t } = useTranslation("ai");
   const { isPending } = useAgentRunStatus();
-  const [mode, setMode] = useState<StudioMode>(() => loadAiStudioPrefs().lastTab);
+  const [mode, setMode] = useState<StudioMode>(() => new URLSearchParams(location.search).get("studio")==="models"?"models":loadAiStudioPrefs().lastTab);
   const [appId, setAppId] = useState(() => loadAiStudioPrefs().defaultAppId);
   const [prompt, setPrompt] = useState(
     "Create a minimal warehouse-style bundle with one migration table, one script function, and operatorUi with a single dashboard."
@@ -44,7 +45,7 @@ export default function AiStudioPanel() {
         screenHint:
           mode === "agent"
             ? "Build/plan agent chat for creating solutions (separate from Admin Copilot)"
-            : mode === "bundle"
+            : mode === "models" ? "Design simulation models, scenarios and enterprise change proposals" : mode === "bundle"
               ? "Bundle/manifest generation and validation"
               : mode === "status"
                 ? "LLM provider status, context pack, agent tools catalog"
@@ -84,6 +85,7 @@ export default function AiStudioPanel() {
 
       <div className="ai-studio-body">
         {mode === "agent" && <AiAgentChat />}
+        {mode==="models"&&<AiStudioModelsTab/>}
 
         {mode === "bundle" && (
           <AiStudioBundleTab

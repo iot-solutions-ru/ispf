@@ -20,7 +20,7 @@ export interface AgentChatIndex {
 export interface AiStudioPrefs {
   defaultRootPath: string;
   defaultAppId: string;
-  lastTab: "agent" | "bundle" | "status" | "prefs";
+  lastTab: "agent" | "models" | "bundle" | "status" | "prefs";
   restoreLastChat: boolean;
   interactionMode: "auto" | "plan" | "execute" | "ask";
 }
@@ -119,6 +119,7 @@ export function loadAiStudioPrefs(): AiStudioPrefs {
       lastTabRaw === "settings"
         ? "status"
         : lastTabRaw === "agent" ||
+            lastTabRaw === "models" ||
             lastTabRaw === "bundle" ||
             lastTabRaw === "status" ||
             lastTabRaw === "prefs"
