@@ -40,7 +40,7 @@ public class SimDecisionController {
     public record Spec(String modelPath, String name, List<Goal> goals, double threshold,
                        List<Alternative> options, Map<String,Object> settings) {}
     public record Change(String state, int selected, String reason, String owner, String due,
-                         Map<String,Double> actual) {}
+                         Map<String,Double> actual, UUID replayId) {}
     record Event(String user, String at, Change change) {}
     record Plan(String type, Spec spec, List<Row> rows, List<Event> events) {}
     private static final String TYPE = "sim-decision-v1";
@@ -194,7 +194,7 @@ public class SimDecisionController {
         rows.sort(order(spec.goals().getFirst()));
         UUID id=UUID.randomUUID();
         var now=Instant.now();
-        var plan=new Plan(TYPE,spec,rows,List.of(new Event(auth.getName(),now.toString(),new Change("REVIEW",-1,"","","",Map.of()))));
+        var plan=new Plan(TYPE,spec,rows,List.of(new Event(auth.getName(),now.toString(),new Change("REVIEW",-1,"","","",Map.of(),null))));
         db.update("""
                 INSERT INTO sim_experiments (experiment_id, model_path, name, status, plan_json, created_at, created_by, updated_at)
                 VALUES (?,?,?,?,?,?,?,?)
@@ -220,6 +220,26 @@ public class SimDecisionController {
             var row=plan.rows().get(change.selected());
             require(row.feasible(),"Unmet targets");
             checkCurrent(path,run(path,row.trials().getFirst().id(),false));
+            String source = plan.spec().settings() == null ? "" :
+                    Objects.toString(plan.spec().settings().get("replaySource"), "");
+            if (!source.isBlank() || change.replayId() != null) {
+                require(change.replayId() != null, "Replay required");
+                var links = db.queryForList("""
+                        SELECT e.plan_json FROM sim_runs r JOIN sim_experiments e ON e.experiment_id=r.experiment_id
+                        WHERE r.run_id=? AND r.model_path=? AND e.model_path=? AND r.status IN ('COMPLETED','SUCCEEDED')
+                        """,String.class,change.replayId(),path,path);
+                require(links.size()==1,"Replay not completed");
+                var link=json.readTree(links.getFirst());
+                require("schedule-replay".equals(link.path("type").asString("")) &&
+                        (source.isBlank() || source.equals(link.path("source").asString(""))),"Wrong replay source");
+                UUID original=UUID.fromString(link.path("original").asString());
+                require(row.trials().stream().anyMatch(t -> t.id().equals(original)),"Wrong alternative");
+                var goals=plan.spec().goals();
+                boolean port=goals.stream().anyMatch(g->g.key().startsWith("port."));
+                var metrics=values(run(path,change.replayId(),port),snapshot(run(path,original,false)),goals,port);
+                for (var goal:goals)
+                    require(metrics.containsKey(goal.key()) && goal.met(metrics.get(goal.key())), "Replay missed target");
+            }
         } else if(!review) {
             require(change.selected()==previous.selected()&&change.actual()!=null&&change.actual().size()==plan.spec().goals().size(),"Invalid follow-up");
             for(var g:plan.spec().goals()) {
