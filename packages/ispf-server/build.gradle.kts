@@ -5,7 +5,7 @@ plugins {
 
 // Override Spring Boot BOM pin (4.35.1) so runtime stays >= CEL 0.14 gencode and is current.
 // Must match root force + CEL 0.16 gencode (runtime cannot be older than gencode).
-extra["protobuf-java.version"] = "4.37.0"
+extra["protobuf-java.version"] = "4.37.1"
 // Pin (ADR-0059 registry). Align EmbeddedKafka with kafka_2.13 (Boot BOM otherwise forces older clients → CompressionType CNFE).
 extra["kafka.version"] = "4.4.0"
 // Pin (ADR-0059 registry): Boot 4.1.1 manages Tomcat 11.0.24 (CVE-2026-65182/65905/68525); drop when the BOM catches up.

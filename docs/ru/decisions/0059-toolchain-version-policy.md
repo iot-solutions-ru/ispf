@@ -10,7 +10,7 @@ Accepted (2026-09-20)
 
 Анализ кода в сентябре 2026 отметил стек как «на самом краю»: Spring Boot 4.1, Java 25, TypeScript 7.0, Vite 8, React 19, antd 6, Gradle 9.7. Симптомы уже видны в сборке:
 
-- `build.gradle.kts` принудительно фиксирует `protobuf-java` 4.37.0 (CEL vs OTel), `kafka` 4.3.1 и `netty-bom` для тестов — каждый пин обходит несовместимость upstream.
+- `build.gradle.kts` принудительно фиксирует `protobuf-java` 4.37.1 (CEL vs OTel), `kafka` 4.3.1 и `netty-bom` для тестов — каждый пин обходит несовместимость upstream.
 - `hadoop-common` 3.5.0 подтянут в `ispf-server` только ради экспорта Parquet — крупнейшее транзитивное дерево и поверхность CVE в JAR.
 - TypeScript 7.0 (Go-компилятор) не имеет программного API, `typescript-eslint` с ним не работает; консоли нужен side-by-side алиас `@typescript/typescript6`.
 - Нет письменного правила, брать ли новый мажор в неделю выхода или ждать.
@@ -41,7 +41,7 @@ ISPF — self-hosted промышленная SCADA: операторы ждут
 
 | Пин | Где | Зачем | Убрать, когда | Владелец | Пересмотр |
 |-----|-----|-------|---------------|----------|-----------|
-| `protobuf-java(-util,-javalite)` **4.37.0** (`force`) | корневой `build.gradle.kts` | CEL 0.14+ gencode требует runtime ≥ gencode; Micrometer/OTel транзитивно тянут 4.34.x | Micrometer OTLP и CEL в Boot BOM на одной линии protobuf | platform/core | каждый minor Spring Boot |
+| `protobuf-java(-util,-javalite)` **4.37.1** (`force`) | корневой `build.gradle.kts` | CEL 0.14+ gencode требует runtime ≥ gencode; Micrometer/OTel транзитивно тянут 4.34.x | Micrometer OTLP и CEL в Boot BOM на одной линии protobuf | platform/core | каждый minor Spring Boot |
 | `kafka.version` **4.4.0** (`extra`) + явные `kafka-clients` / `embedded-kafka_2.13` 4.4.0 | `ispf-server`, `ispf-driver-kafka` | Boot BOM форсит 4.2.1 → `CompressionType` CNFE против EmbeddedKafka 4.4.0 | Spring Boot BOM переходит на Kafka 4.4+ | drivers/messaging | каждый minor Spring Boot |
 | `netty-bom` **4.2.18.Final** (`enforcedPlatform`) | `ispf-driver-opcua(-server)`, `ispf-driver-mqtt`, `ispf-driver-sparkplug-b`, `ispf-driver-graph-db`, тесты `ispf-server` | Milo 0.6.x и Moquette 0.17 объявляют Netty 4.1.x; bom поднимает эти модули на патченную линию 4.2 | релизы Milo / Neo4j сами объявят Netty ≥ 4.2.18; тогда убрать bom | drivers/OPC UA | ежеквартально |
 | Netty **4.1.137.Final** / **4.2.18.Final** (`eachDependency`) | корневой `build.gradle.kts` | GHSA Dependabot на 4.1.13x (SNI, циклы codec). Линию 4.2 не опускаем до 4.1. `netty-tcnative` 2.0.x не трогаем | родители объявят патченный Netty | platform/core | каждый проход Dependabot |
