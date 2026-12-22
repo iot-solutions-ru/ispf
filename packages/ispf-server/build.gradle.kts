@@ -4,7 +4,7 @@ plugins {
 }
 
 // Override Spring Boot BOM pin (4.35.1) so runtime stays >= CEL 0.14 gencode and is current.
-// Must match root force + CEL 0.15 gencode (runtime cannot be older than gencode).
+// Must match root force + CEL 0.16 gencode (runtime cannot be older than gencode).
 extra["protobuf-java.version"] = "4.37.0"
 // Pin (ADR-0059 registry). Align EmbeddedKafka with kafka_2.13 (Boot BOM otherwise forces older clients → CompressionType CNFE).
 extra["kafka.version"] = "4.4.0"
@@ -12,8 +12,8 @@ extra["kafka.version"] = "4.4.0"
 extra["tomcat.version"] = "11.0.26"
 // Boot 4 splits Jackson: jackson-2-bom = com.fasterxml 2.x, jackson-bom = tools.jackson 3.x.
 // Drop when Boot BOM >= these (nightly Trivy CRITICAL/HIGH).
-extra["jackson-2-bom.version"] = "2.22.3"
-extra["jackson-bom.version"] = "3.2.3"
+extra["jackson-2-bom.version"] = "2.23.1"
+extra["jackson-bom.version"] = "3.3.1"
 
 configurations.all {
     exclude(group = "org.slf4j", module = "slf4j-reload4j")

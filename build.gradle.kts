@@ -74,8 +74,8 @@ subprojects {
         extra["commons-lang3.version"] = "3.21.0"
         // Boot 4.1.2 BOM manages MariaDB Connector/J 3.5.10 (Dependabot #148–#151).
         extra["mariadb.version"] = "3.5.11"
-        // Boot 4.1.2 BOM manages OpenTelemetry 1.62.0 (GHSA-ccrj-gw8r-854m, API ≤ 1.66.0).
-        extra["opentelemetry.version"] = "1.68.0"
+        // Boot 4.2.1 BOM manages OpenTelemetry 1.68.0 (GHSA-ccrj-gw8r-854m, API ≤ 1.66.0).
+        extra["opentelemetry.version"] = "1.69.1"
     }
 
     java {
@@ -253,14 +253,14 @@ subprojects {
                 "org.apache.kerby:kerby-config:2.1.2",
                 "org.apache.kerby:kerb-simplekdc:2.1.2",
                 "io.opentelemetry:opentelemetry-api:1.69.1",
-                // Dependabot / Trivy GHSA stream: Jackson / Log4j / Tomcat. Boot 4.1.1 still
-                // manages jackson-2-bom 2.21.5 / jackson-bom (tools.jackson) 3.1.5 and Tomcat
-                // 11.0.24; Boot modules override those extras, and force+rules here keep non-Boot
-                // classpaths aligned. Drop pins when Boot catches up.
+                // Dependabot / Trivy GHSA stream: Jackson / Log4j / Tomcat. Boot 4.2.1 still
+                // manages jackson-2-bom 2.21.9 / jackson-bom (tools.jackson) 3.1.9; Boot modules
+                // override those extras, and force+rules here keep non-Boot classpaths aligned.
+                // Drop pins when Boot catches up.
                 "com.fasterxml.jackson:jackson-bom:2.23.1",
                 "com.fasterxml.jackson.core:jackson-core:2.23.1",
                 "com.fasterxml.jackson.core:jackson-databind:2.23.1",
-                // annotations tracks major.minor only (no 2.22.3 artifact on Central).
+                // annotations tracks major.minor only (no 2.23.1 artifact on Central).
                 "com.fasterxml.jackson.core:jackson-annotations:2.23",
                 "tools.jackson:jackson-bom:3.3.1",
                 "tools.jackson.core:jackson-core:3.3.1",
@@ -296,18 +296,18 @@ subprojects {
                     "io.opentelemetry" -> {
                         val current = requested.version ?: return@eachDependency
                         if (current.startsWith("1.") && !current.contains("-")) {
-                            useVersion("1.68.0")
+                            useVersion("1.69.1")
                         }
                     }
                     "com.fasterxml.jackson", "com.fasterxml.jackson.core",
                     "com.fasterxml.jackson.datatype", "com.fasterxml.jackson.module",
                     "com.fasterxml.jackson.dataformat" -> {
-                        // Keep Jackson 2 on the patched 2.22.x line (nightly Trivy CRITICAL/HIGH).
-                        // jackson-annotations releases as 2.22 (no patch builds on Central).
+                        // Keep Jackson 2 on the patched 2.23.x line (nightly Trivy CRITICAL/HIGH).
+                        // jackson-annotations releases as 2.23 (no patch builds on Central).
                         when {
-                            requested.name == "jackson-annotations" -> useVersion("2.22")
+                            requested.name == "jackson-annotations" -> useVersion("2.23")
                             requested.name == "jackson-bom" ||
-                                requested.name.startsWith("jackson-") -> useVersion("2.22.3")
+                                requested.name.startsWith("jackson-") -> useVersion("2.23.1")
                         }
                     }
                     "tools.jackson", "tools.jackson.core",
@@ -316,7 +316,7 @@ subprojects {
                         if (requested.name == "jackson-bom" ||
                             requested.name.startsWith("jackson-")
                         ) {
-                            useVersion("3.2.3")
+                            useVersion("3.3.1")
                         }
                     }
                     "org.apache.tomcat.embed" -> useVersion("11.0.27")
