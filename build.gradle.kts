@@ -2,7 +2,7 @@ import net.ltgt.gradle.errorprone.errorprone
 
 plugins {
     java
-    id("org.springframework.boot") version "4.2.0" apply false
+    id("org.springframework.boot") version "4.2.1" apply false
     id("io.spring.dependency-management") version "1.1.7" apply false
     id("net.ltgt.errorprone") version "5.2.0" apply false
     // SBOM for the nightly dependency vulnerability scan (Trivy): ./gradlew cyclonedxBom
@@ -98,7 +98,7 @@ subprojects {
     if (!codeQlBuild && findProperty("ispf.errorprone")?.toString() != "false") {
         apply(plugin = "net.ltgt.errorprone")
         dependencies {
-            "errorprone"("com.google.errorprone:error_prone_core:2.53.0")
+            "errorprone"("com.google.errorprone:error_prone_core:2.54.0")
         }
         tasks.withType<JavaCompile> {
             options.errorprone {
@@ -210,7 +210,7 @@ subprojects {
             implementation("org.apache.kerby:kerb-util:2.1.2")
             implementation("org.apache.kerby:kerby-config:2.1.2")
             implementation("org.apache.kerby:kerb-simplekdc:2.1.2")
-            implementation("io.opentelemetry:opentelemetry-api:1.69.0")
+            implementation("io.opentelemetry:opentelemetry-api:1.69.1")
         }
         testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     }
@@ -252,19 +252,19 @@ subprojects {
                 "org.apache.kerby:kerb-util:2.1.2",
                 "org.apache.kerby:kerby-config:2.1.2",
                 "org.apache.kerby:kerb-simplekdc:2.1.2",
-                "io.opentelemetry:opentelemetry-api:1.69.0",
+                "io.opentelemetry:opentelemetry-api:1.69.1",
                 // Dependabot / Trivy GHSA stream: Jackson / Log4j / Tomcat. Boot 4.1.1 still
                 // manages jackson-2-bom 2.21.5 / jackson-bom (tools.jackson) 3.1.5 and Tomcat
                 // 11.0.24; Boot modules override those extras, and force+rules here keep non-Boot
                 // classpaths aligned. Drop pins when Boot catches up.
-                "com.fasterxml.jackson:jackson-bom:2.23.0",
-                "com.fasterxml.jackson.core:jackson-core:2.23.0",
-                "com.fasterxml.jackson.core:jackson-databind:2.23.0",
+                "com.fasterxml.jackson:jackson-bom:2.23.1",
+                "com.fasterxml.jackson.core:jackson-core:2.23.1",
+                "com.fasterxml.jackson.core:jackson-databind:2.23.1",
                 // annotations tracks major.minor only (no 2.22.3 artifact on Central).
                 "com.fasterxml.jackson.core:jackson-annotations:2.23",
-                "tools.jackson:jackson-bom:3.3.0",
-                "tools.jackson.core:jackson-core:3.3.0",
-                "tools.jackson.core:jackson-databind:3.3.0",
+                "tools.jackson:jackson-bom:3.3.1",
+                "tools.jackson.core:jackson-core:3.3.1",
+                "tools.jackson.core:jackson-databind:3.3.1",
                 "org.apache.tomcat.embed:tomcat-embed-core:11.0.30",
                 "org.apache.tomcat.embed:tomcat-embed-el:11.0.30",
                 "org.apache.tomcat.embed:tomcat-embed-websocket:11.0.30",

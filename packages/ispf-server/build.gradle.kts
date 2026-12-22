@@ -28,7 +28,7 @@ val aiAgentMainResources = aiAgentProject.layout.buildDirectory.dir("resources/m
 val aiAgentJar = aiAgentProject.tasks.named("jar")
 
 dependencies {
-    implementation("com.google.ortools:ortools-java:9.14.6206")
+    implementation("com.google.ortools:ortools-java:9.15.6755")
     implementation(project(":packages:ispf-core"))
     implementation(project(":packages:ispf-persistence"))
     implementation(project(":packages:ispf-server-spi"))
@@ -79,14 +79,14 @@ dependencies {
     implementation("io.micrometer:micrometer-tracing-bridge-otel")
     implementation("org.apache.cassandra:java-driver-core:4.19.4")
 
-    implementation("org.apache.poi:poi-ooxml:6.0.0")
-    implementation("org.apache.poi:poi:6.0.0")
+    implementation("org.apache.poi:poi-ooxml:6.0.1")
+    implementation("org.apache.poi:poi:6.0.1")
 
     // Bundle manifest JSON Schema (ADR-0060). 3.x is Jackson 3 / JDK 17+ (same lane as ispf-server).
     implementation("com.networknt:json-schema-validator:3.0.9")
 
     // OpenAPI 3 specification generated from Spring MVC controllers (API-only; no Swagger UI webjar).
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.0")
 
     // Parquet export (parquet-mr + Avro + hadoop-common, ~57 MB of the bootJar) is an optional
     // runtime module discovered via ServiceLoader (HistoryParquetExporter in ispf-core).

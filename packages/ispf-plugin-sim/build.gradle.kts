@@ -8,7 +8,7 @@ dependencies {
 
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("tools.jackson.core:jackson-databind:3.2.3")
+    testImplementation("tools.jackson.core:jackson-databind:3.3.1")
 }
 
 tasks.test {
