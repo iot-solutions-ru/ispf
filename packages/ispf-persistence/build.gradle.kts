@@ -6,11 +6,11 @@ plugins {
 // JPA entities and repositories. Package names stay com.ispf.server.persistence so the server
 // component scan still finds them. This module must not depend on ispf-server.
 // Keep in sync with ispf-server (Boot 4 Jackson BOM properties / nightly Trivy).
-extra["jackson-2-bom.version"] = "2.22.3"
-extra["jackson-bom.version"] = "3.2.3"
+extra["jackson-2-bom.version"] = "2.23.1"
+extra["jackson-bom.version"] = "3.3.1"
 dependencyManagement {
     imports {
-        mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.0")
+        mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.1")
     }
 }
 

@@ -40,10 +40,9 @@ public class ExpressionEngine {
     /**
      * Allow {@code double > int} (and siblings) so telemetry values normalized to {@code Double}
      * can be compared with integer literals like {@code > 0} without evaluation failure.
+     * CEL 0.16 always enables heterogeneous numeric comparisons.
      */
-    private static final CelOptions CEL_OPTIONS = CelOptions.current()
-            .enableHeterogeneousNumericComparisons(true)
-            .build();
+    private static final CelOptions CEL_OPTIONS = CelOptions.current().build();
 
     private final CelCompiler compiler = CelCompilerFactory.standardCelCompilerBuilder()
             .setOptions(CEL_OPTIONS)

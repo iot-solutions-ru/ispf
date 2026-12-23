@@ -1,12 +1,16 @@
 package com.ispf.expression;
 
+import dev.cel.bundle.Cel;
+import dev.cel.bundle.CelFactory;
 import dev.cel.common.CelAbstractSyntaxTree;
 import dev.cel.common.CelOptions;
 import dev.cel.common.CelValidationException;
+import dev.cel.common.types.CelType;
 import dev.cel.common.types.MapType;
 import dev.cel.common.types.SimpleType;
 import dev.cel.compiler.CelCompiler;
 import dev.cel.compiler.CelCompilerFactory;
+import dev.cel.runtime.CelRuntimeFactory;
 import dev.cel.verifier.CelVerificationException;
 import dev.cel.verifier.CelVerificationResult;
 import dev.cel.verifier.CelVerificationResult.VerificationStatus;
@@ -29,36 +33,37 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ExpressionFormalVerifier {
 
-    public static final String ENGINE_ID = "cel-verifier-0.15";
+    public static final String ENGINE_ID = "cel-verifier-0.16";
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(2);
 
-    private static final CelOptions CEL_OPTIONS = CelOptions.current()
-            .enableHeterogeneousNumericComparisons(true)
-            .build();
+    /**
+     * CEL 0.16 always enables heterogeneous numeric comparisons. {@code CelOptions.current()}
+     * keeps {@code double > int} telemetry checks aligned with the compiler and runtime.
+     */
+    private static final CelOptions CEL_OPTIONS = CelOptions.current().build();
 
-    private static final CelCompiler COMPILER = CelCompilerFactory.standardCelCompilerBuilder()
-            .setOptions(CEL_OPTIONS)
-            .addVar("self", SimpleType.DYN)
-            .addVar("parent", SimpleType.DYN)
-            .addVar("context", SimpleType.DYN)
-            .addVar("input", SimpleType.DYN)
-            .build();
+    private static final Cel CEL = celEnvironment(
+            SimpleType.DYN,
+            SimpleType.DYN,
+            SimpleType.DYN,
+            SimpleType.DYN
+    );
 
     /**
      * Equivalence checks need a numeric map env: CEL 0.15+ treats {@code dyn} field
      * compares as underspecified and returns INCONCLUSIVE for flipped inequalities
      * such as {@code self.x > 10.0} vs {@code 10.0 < self.x}.
      */
-    private static final CelCompiler EQUIVALENCE_COMPILER = CelCompilerFactory.standardCelCompilerBuilder()
-            .setOptions(CEL_OPTIONS)
-            .addVar("self", MapType.create(SimpleType.STRING, SimpleType.DOUBLE))
-            .addVar("parent", MapType.create(SimpleType.STRING, SimpleType.DOUBLE))
-            .addVar("context", MapType.create(SimpleType.STRING, SimpleType.DOUBLE))
-            .addVar("input", MapType.create(SimpleType.STRING, SimpleType.DOUBLE))
-            .build();
+    private static final Cel EQUIVALENCE_CEL = celEnvironment(
+            MapType.create(SimpleType.STRING, SimpleType.DOUBLE),
+            MapType.create(SimpleType.STRING, SimpleType.DOUBLE),
+            MapType.create(SimpleType.STRING, SimpleType.DOUBLE),
+            MapType.create(SimpleType.STRING, SimpleType.DOUBLE)
+    );
 
     private static final ConcurrentHashMap<Long, CelVerifier> VERIFIERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CelVerifier> EQUIVALENCE_VERIFIERS = new ConcurrentHashMap<>();
 
     private ExpressionFormalVerifier() {
     }
@@ -108,7 +113,7 @@ public final class ExpressionFormalVerifier {
         CelAbstractSyntaxTree ast;
         try {
             String normalized = ExpressionEngine.normalizeMapIndexSelects(trimmed);
-            ast = COMPILER.compile(normalized).getAst();
+            ast = CEL.compile(normalized).getAst();
         } catch (CelValidationException | RuntimeException ex) {
             return FormalVerificationReport.unavailable("CEL compile failed before formal verify: " + ex.getMessage());
         }
@@ -142,9 +147,9 @@ public final class ExpressionFormalVerifier {
             );
         }
         try {
-            CelAbstractSyntaxTree astA = EQUIVALENCE_COMPILER.compile(ExpressionEngine.normalizeMapIndexSelects(left.trim())).getAst();
-            CelAbstractSyntaxTree astB = EQUIVALENCE_COMPILER.compile(ExpressionEngine.normalizeMapIndexSelects(right.trim())).getAst();
-            CelVerificationResult result = verifier(opts.timeout()).verifyEquivalence(astA, astB);
+            CelAbstractSyntaxTree astA = EQUIVALENCE_CEL.compile(ExpressionEngine.normalizeMapIndexSelects(left.trim())).getAst();
+            CelAbstractSyntaxTree astB = EQUIVALENCE_CEL.compile(ExpressionEngine.normalizeMapIndexSelects(right.trim())).getAst();
+            CelVerificationResult result = equivalenceVerifier(opts.timeout()).verifyEquivalence(astA, astB);
             List<String> findings = new ArrayList<>();
             List<String> codes = new ArrayList<>();
             Map<String, Object> details = new LinkedHashMap<>();
@@ -303,10 +308,37 @@ public final class ExpressionFormalVerifier {
         );
     }
 
+    private static Cel celEnvironment(CelType self, CelType parent, CelType context, CelType input) {
+        CelCompiler compiler = CelCompilerFactory.standardCelCompilerBuilder()
+                .setOptions(CEL_OPTIONS)
+                .addVar("self", self)
+                .addVar("parent", parent)
+                .addVar("context", context)
+                .addVar("input", input)
+                .build();
+        // CEL 0.16 requires the verifier to share the compiling environment.
+        return CelFactory.combine(
+                compiler,
+                CelRuntimeFactory.plannerRuntimeBuilder().setOptions(CEL_OPTIONS).build()
+        );
+    }
+
     private static CelVerifier verifier(Duration timeout) {
+        return cachedVerifier(CEL, VERIFIERS, timeout);
+    }
+
+    private static CelVerifier equivalenceVerifier(Duration timeout) {
+        return cachedVerifier(EQUIVALENCE_CEL, EQUIVALENCE_VERIFIERS, timeout);
+    }
+
+    private static CelVerifier cachedVerifier(
+            Cel cel,
+            ConcurrentHashMap<Long, CelVerifier> cache,
+            Duration timeout
+    ) {
         long millis = timeout.toMillis();
-        return VERIFIERS.computeIfAbsent(millis, ignored ->
-                CelVerifierFactory.newVerifier().setTimeout(timeout).build()
+        return cache.computeIfAbsent(millis, ignored ->
+                CelVerifierFactory.newVerifier(cel).setTimeout(timeout).build()
         );
     }
 

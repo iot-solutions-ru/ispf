@@ -4,7 +4,7 @@ plugins {
 }
 
 // Override Spring Boot BOM pin (4.35.1) so runtime stays >= CEL 0.14 gencode and is current.
-// Must match root force + CEL 0.15 gencode (runtime cannot be older than gencode).
+// Must match root force + CEL 0.16 gencode (runtime cannot be older than gencode).
 extra["protobuf-java.version"] = "4.37.1"
 // Pin (ADR-0059 registry). Align EmbeddedKafka with kafka_2.13 (Boot BOM otherwise forces older clients → CompressionType CNFE).
 extra["kafka.version"] = "4.4.0"
@@ -12,8 +12,8 @@ extra["kafka.version"] = "4.4.0"
 extra["tomcat.version"] = "11.0.26"
 // Boot 4 splits Jackson: jackson-2-bom = com.fasterxml 2.x, jackson-bom = tools.jackson 3.x.
 // Drop when Boot BOM >= these (nightly Trivy CRITICAL/HIGH).
-extra["jackson-2-bom.version"] = "2.22.3"
-extra["jackson-bom.version"] = "3.2.3"
+extra["jackson-2-bom.version"] = "2.23.1"
+extra["jackson-bom.version"] = "3.3.1"
 
 configurations.all {
     exclude(group = "org.slf4j", module = "slf4j-reload4j")
@@ -28,7 +28,7 @@ val aiAgentMainResources = aiAgentProject.layout.buildDirectory.dir("resources/m
 val aiAgentJar = aiAgentProject.tasks.named("jar")
 
 dependencies {
-    implementation("com.google.ortools:ortools-java:9.14.6206")
+    implementation("com.google.ortools:ortools-java:9.15.6755")
     implementation(project(":packages:ispf-core"))
     implementation(project(":packages:ispf-persistence"))
     implementation(project(":packages:ispf-server-spi"))
@@ -79,14 +79,14 @@ dependencies {
     implementation("io.micrometer:micrometer-tracing-bridge-otel")
     implementation("org.apache.cassandra:java-driver-core:4.19.4")
 
-    implementation("org.apache.poi:poi-ooxml:6.0.0")
-    implementation("org.apache.poi:poi:6.0.0")
+    implementation("org.apache.poi:poi-ooxml:6.0.1")
+    implementation("org.apache.poi:poi:6.0.1")
 
     // Bundle manifest JSON Schema (ADR-0060). 3.x is Jackson 3 / JDK 17+ (same lane as ispf-server).
     implementation("com.networknt:json-schema-validator:3.0.9")
 
     // OpenAPI 3 specification generated from Spring MVC controllers (API-only; no Swagger UI webjar).
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.0")
 
     // Parquet export (parquet-mr + Avro + hadoop-common, ~57 MB of the bootJar) is an optional
     // runtime module discovered via ServiceLoader (HistoryParquetExporter in ispf-core).

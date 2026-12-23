@@ -56,13 +56,13 @@ Inventory source: `packages/**/build.gradle.kts`, `:packages:ispf-server:runtime
 | Flyway (`flyway-core` and database modules, including `flyway-database-oracle`) | via BOM | Apache-2.0 | Runtime migrations; the Oracle module brings no JDBC driver |
 | Oracle JDBC driver (`ojdbc*`) | — | Oracle license terms | **Not shipped.** An Oracle `ISPF_DB` needs the operator to add it to the runtime classpath ([ADR-0080](decisions/0080-oracle-metadata-certification.md)); ISPF makes no redistribution claim |
 | H2 Database | via BOM | MPL-2.0 / EPL-1.0 dual | Local/test runtime |
-| springdoc-openapi starter common and webmvc-api | 3.2.1 | Apache-2.0 | [Parent POM](https://repo.maven.apache.org/maven2/org/springdoc/springdoc-openapi/3.2.1/springdoc-openapi-3.2.1.pom) |
+| springdoc-openapi starter common and webmvc-api | 3.3.0 | Apache-2.0 | [Parent POM](https://repo.maven.apache.org/maven2/org/springdoc/springdoc-openapi/3.3.0/springdoc-openapi-3.3.0.pom) |
 | Swagger core, models and annotations | 3.0.0 | Apache-2.0 | [Parent POM](https://repo.maven.apache.org/maven2/io/swagger/core/v3/swagger-project/3.0.0/swagger-project-3.0.0.pom) |
-| Apache POI | 6.0.0 | Apache-2.0 | Spreadsheet Band1 Template Filler + table export |
+| Apache POI | 6.0.1 | Apache-2.0 | Spreadsheet Band1 Template Filler + table export |
 | Micrometer / OpenTelemetry | via BOM | Apache-2.0 | Observability |
 | JNATS | 2.26.0 | Apache-2.0 | NATS |
-| `dev.cel:cel` | 0.14.0 | Apache-2.0 | CEL compiler and runtime, package `ispf-expression`. Copyright Google LLC. |
-| `dev.cel:verifier` | 0.14.0 | Apache-2.0 | Formal CEL verification, package `ispf-expression`. Copyright Google LLC. |
+| `dev.cel:cel` | 0.16.0 | Apache-2.0 | CEL compiler and runtime, package `ispf-expression`. Copyright Google LLC. |
+| `dev.cel:verifier` | 0.16.0 | Apache-2.0 | Formal CEL verification, package `ispf-expression`. Copyright Google LLC. |
 
 ### Protocol Drivers (ISPF codecs — no third-party protocol stacks)
 
