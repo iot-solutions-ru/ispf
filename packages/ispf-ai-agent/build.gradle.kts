@@ -4,8 +4,8 @@ plugins {
 
 // Keep in sync with ispf-server / root protobuf force (CEL 0.16 gencode).
 extra["protobuf-java.version"] = "4.37.1"
-// Keep in sync with ispf-server (ADR-0059 registry): Tomcat CVE fix above the Boot 4.1.1 BOM.
-extra["tomcat.version"] = "11.0.26"
+// Pin (ADR-0059 registry): CVE-2026-118028; keep in sync with ispf-server and root. Drop when the Boot BOM manages >= 11.0.30.
+extra["tomcat.version"] = "11.0.30"
 // Keep in sync with ispf-server (Boot 4 Jackson 2 + Jackson 3 BOM properties).
 extra["jackson-2-bom.version"] = "2.23.1"
 extra["jackson-bom.version"] = "3.3.1"

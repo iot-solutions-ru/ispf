@@ -319,7 +319,9 @@ subprojects {
                             useVersion("3.3.1")
                         }
                     }
-                    "org.apache.tomcat.embed" -> useVersion("11.0.27")
+                    // ADR-0059: align with the force entries and Boot extras (CVE-2026-118028).
+                    // Drop when the Spring Boot BOM and transitive dependencies use >= 11.0.30.
+                    "org.apache.tomcat.embed" -> useVersion("11.0.30")
                     "org.eclipse.jetty" -> {
                         val current = requested.version ?: return@eachDependency
                         when {

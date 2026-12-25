@@ -8,8 +8,8 @@ plugins {
 extra["protobuf-java.version"] = "4.37.1"
 // Pin (ADR-0059 registry). Align EmbeddedKafka with kafka_2.13 (Boot BOM otherwise forces older clients → CompressionType CNFE).
 extra["kafka.version"] = "4.4.0"
-// Pin (ADR-0059 registry): Boot 4.1.1 manages Tomcat 11.0.24 (CVE-2026-65182/65905/68525); drop when the BOM catches up.
-extra["tomcat.version"] = "11.0.26"
+// Pin (ADR-0059 registry): CVE-2026-118028 and earlier Tomcat CVEs. Keep in sync with root and AI agent; drop when the Boot BOM manages >= 11.0.30.
+extra["tomcat.version"] = "11.0.30"
 // Boot 4 splits Jackson: jackson-2-bom = com.fasterxml 2.x, jackson-bom = tools.jackson 3.x.
 // Drop when Boot BOM >= these (nightly Trivy CRITICAL/HIGH).
 extra["jackson-2-bom.version"] = "2.23.1"
