@@ -28,16 +28,22 @@ interface ManifestScreenProps {
   onStatus: (message: string | null) => void;
 }
 
-export default function ManifestScreen({ screen, wireProfile, appId, onStatus }: ManifestScreenProps) {
+export default function ManifestScreen(props: ManifestScreenProps) {
+  const { appId, wireProfile, screen } = props;
+  // Reset the form and any pending selection synchronously, including matching row IDs in another app.
+  const identity = JSON.stringify([appId, wireProfile, screen.id, screen.table]);
+  return <ScreenContent key={identity} {...props} />;
+}
+
+function ScreenContent({ screen, wireProfile, appId, onStatus }: ManifestScreenProps) {
   const { t } = useTranslation(["operator", "common"]);
   const selectionKey = selectionKeyForTable(screen.table);
-  const [selectedRow, setSelectedRow] = useState<Record<string, unknown> | null>(null);
-  const selectedKey = selectedRow ? String(selectedRow[selectionKey] ?? "") : null;
+  const [selection, setSelectedRow] = useState<Record<string, unknown> | null>(null);
 
   const offlineCacheEnabled = screenSupportsOfflineCache(screen);
 
   const tableQuery = useQuery({
-    queryKey: ["bff-table", screen.id, screen.table?.objectPath, screen.table?.functionName, screen.table?.input],
+    queryKey: ["bff-table", appId, wireProfile, screen.id, screen.table?.objectPath, screen.table?.functionName, screen.table?.input],
     enabled: Boolean(screen.table),
     refetchInterval: screen.table?.refreshIntervalMs,
     queryFn: async () => {
@@ -107,6 +113,11 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
       }
     },
   });
+
+  // React Query preserves equal rows by reference. A removed or modified row, even
+  // one with the same ID, must be chosen again before its fields can be submitted.
+  const selectedRow = selection && tableQuery.data?.rows.includes(selection) ? selection : null;
+  const selectedKey = selectedRow ? String(selectedRow[selectionKey] ?? "") : null;
 
   const [exportBusy, setExportBusy] = useState(false);
 
