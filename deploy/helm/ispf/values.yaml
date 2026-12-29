@@ -22,7 +22,7 @@ image:
     pullPolicy: IfNotPresent
 
 ispf:
-  version: "0.9.32"
+  version: "1.0.20"
   cluster:
     enabled: false
     replicaId: replica-1
