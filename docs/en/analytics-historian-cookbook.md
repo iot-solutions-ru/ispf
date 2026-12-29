@@ -83,7 +83,7 @@ GET  /api/v1/objects/by-path/binding-rules?path={devicePath}
 PUT  /api/v1/objects/by-path/binding-rules?path={devicePath}
 ```
 
-With RBAC enabled, `operator` can read rules. For `PUT`, use an account with [permission to edit binding rules](bindings.md).
+With RBAC enabled, `operator` can read rules. For `PUT` and `DELETE`, use an account with [permission to edit binding rules](bindings.md#5-rest-api-and-web-console).
 
 Body: JSON array of rules (reactive + historian). Historian rules auto-create the target variable if missing.
 
