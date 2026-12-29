@@ -1,3 +1,4 @@
+import { liveLoginField } from "./fixtures/liveLogin";
 import { test, expect } from "@playwright/test";
 import {
   mockAuthenticatedApi,
@@ -48,10 +49,7 @@ test.describe("operator live", () => {
 
   async function signIn(page: import("@playwright/test").Page) {
     await page.goto("/");
-    const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
-      test.skip(true, "Local login form not available (OIDC-only server)");
-    }
+    const localLogin = await liveLoginField(page);
     await localLogin.fill(username!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();

@@ -1,3 +1,4 @@
+import { liveLoginField } from "./fixtures/liveLogin";
 import { test, expect } from "@playwright/test";
 
 /**
@@ -16,10 +17,7 @@ test.describe("live backend", () => {
 
     await expect(page.getByRole("heading", { name: "ISPF" })).toBeVisible({ timeout: 30_000 });
 
-    const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
-      test.skip(true, "Local login form not available (OIDC-only server)");
-    }
+    const localLogin = await liveLoginField(page);
 
     await localLogin.fill(username!);
     await page.getByLabel("Password").fill(password!);
@@ -35,10 +33,7 @@ test.describe("live backend", () => {
   test("loads platform info API", async ({ page }) => {
     await page.goto("/");
 
-    const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
-      test.skip(true, "Local login form not available (OIDC-only server)");
-    }
+    const localLogin = await liveLoginField(page);
 
     await localLogin.fill(username!);
     await page.getByLabel("Password").fill(password!);
@@ -57,10 +52,7 @@ test.describe("live backend", () => {
   test("opens System metrics and reads platform license", async ({ page }) => {
     await page.goto("/");
 
-    const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
-      test.skip(true, "Local login form not available (OIDC-only server)");
-    }
+    const localLogin = await liveLoginField(page);
 
     await localLogin.fill(username!);
     await page.getByLabel("Password").fill(password!);
