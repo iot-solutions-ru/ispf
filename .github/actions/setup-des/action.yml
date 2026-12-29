@@ -1,0 +1,11 @@
+name: Prepare DES cross-checks
+description: Install and verify the Python reference engines used by DesCrossCheckTest
+runs:
+  using: composite
+  steps:
+    - name: Install simulator test dependencies
+      shell: bash
+      run: |
+        python3 -m pip install simpy==4.1.2 salabim==26.0.9 greenlet==3.5.6
+        python3 -c 'import simpy, salabim, greenlet'
+        python3 tools/ci/test_des_workflows.py

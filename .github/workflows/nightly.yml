@@ -40,6 +40,8 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: ./.github/actions/setup-des
+
       - name: Build AI context pack from this branch
         run: python tools/ai-pack/build.py --output "${RUNNER_TEMP}/ispf-context-pack.json"
 
@@ -67,6 +69,7 @@ jobs:
 
       - name: Test core platform modules
         env:
+          ISPF_DES_CROSSCHECK: "1"
           ISPF_DRIVER_PACKS_PREBUILT: ${{ steps.driver-packs-cache.outputs.cache-hit }}
         run: >
           ./gradlew
