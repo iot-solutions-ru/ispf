@@ -95,7 +95,7 @@ docker compose -f deploy/docker-compose.evaluate.yml up -d
 | JDK | **17–27 для запуска обёртки, 25 для сервера** | Обёртка берёт `JAVA_HOME`, если переменная задана, иначе `PATH`. Сборка и сервер идут на 25; плагин Foojay в `settings.gradle.kts` скачивает 25, если его ещё нет. Готовому архиву по-прежнему нужен JDK 25 на машине, где запускают `start.bat` / `start.sh`. |
 | Gradle | В репозитории (`./gradlew` / `gradlew.bat`) | Ставить отдельно не нужно |
 | Python | **3** | В `PATH`. `bootRun` собирает свежий пакет контекста ИИ в `build/generated/` для запускаемого процесса и не меняет закоммиченную копию. Backend-тесты (`ContextPackContractParityTest`) тоже запускают Python-скрипты. |
-| Node.js | **20+** | Для веб-консоли (`apps/web-console`), терминал 2 |
+| Node.js | `^22.22.2` / `^24.15.0` / `>=26.0.0` | Для веб-консоли (`apps/web-console`), терминал 2 |
 | Docker | Необязательно | Нужен только для полного окружения с PostgreSQL, Keycloak, MQTT и NATS |
 
 #### 1. Запустите API и веб-консоль
@@ -116,7 +116,7 @@ Linux и macOS:
 
 API готов, когда `http://localhost:8080/api/v1/info` содержит `version`, а `http://localhost:8080/actuator/health` отвечает `{"status":"UP"}`. Токен не нужен. Первый запуск занимает несколько минут. Если журнал просит PostgreSQL на порту 5432, в команде не было профиля `local`.
 
-**Терминал 2 — веб-консоль.** Нужен Node.js 20+. Dev-сервер Vite проксирует `/api` и `/ws` на порт 8080.
+**Терминал 2 — веб-консоль.** Нужен Node.js 22.22.2+ в ветке 22, 24.15.0+ в ветке 24 или 26+. Dev-сервер Vite проксирует `/api` и `/ws` на порт 8080.
 
 ```
 cd apps/web-console

@@ -95,7 +95,7 @@ The portable zip, the container, and a release JAR carry the built console insid
 | JDK | **17–27 to launch, 25 to run** | The wrapper uses `JAVA_HOME` when set, otherwise `PATH`. Compilation and the server use 25; the Foojay plugin in `settings.gradle.kts` downloads 25 when it is not already installed. The portable zip still needs 25 on the machine that runs `start.bat` / `start.sh`. |
 | Gradle | Included (`./gradlew` / `gradlew.bat`) | No separate installation needed |
 | Python | **3** | On `PATH`. `bootRun` builds a fresh AI context pack into `build/generated/` for the process it starts and does not modify the committed pack. Backend tests (`ContextPackContractParityTest`) also run Python scripts. |
-| Node.js | **20+** | For the Web Console (`apps/web-console`), Terminal 2 |
+| Node.js | `^22.22.2` / `^24.15.0` / `>=26.0.0` | For the Web Console (`apps/web-console`), Terminal 2 |
 | Docker | Optional | Needed only if you want PostgreSQL, Keycloak, Mosquitto, and NATS locally |
 
 #### 1. Start the API and the Web Console
@@ -116,7 +116,7 @@ Linux and macOS:
 
 The API is up when `http://localhost:8080/api/v1/info` includes `version` and `http://localhost:8080/actuator/health` is `{"status":"UP"}`. No token. The first start takes several minutes. A log that asks for PostgreSQL on port 5432 means the `local` profile argument was missing.
 
-**Terminal 2 — Web Console.** Needs Node.js 20+. The Vite dev server proxies `/api` and `/ws` to port 8080.
+**Terminal 2 — Web Console.** Needs Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x or 26+. The Vite dev server proxies `/api` and `/ws` to port 8080.
 
 ```
 cd apps/web-console

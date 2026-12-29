@@ -41,7 +41,7 @@ Optional `--with-clickhouse` adds `clickhouse/clickhouse-server:24.8` to the ima
 
 ## Checklist — build side (connected)
 
-Prerequisites on **build machine**: git checkout, JDK 25, Node.js 20+, Docker, Gradle wrapper.
+Prerequisites on **build machine**: git checkout, JDK 25, Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x or 26+, Docker, Gradle wrapper.
 
 - [ ] Choose release version (e.g. `0.9.32`)
 - [ ] Build bundle:

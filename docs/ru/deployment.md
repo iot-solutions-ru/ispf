@@ -109,7 +109,7 @@ cd apps/web-console && npm run build
 
 ## 4. Быстрый запуск локального предпромышленного стенда (`prod-quickstart.sh`)
 
-На Linux-хосте с установленным Docker, JDK 25 и Node.js 20+ одна команда собирает сервер и консоль из исходников и поднимает стек в контейнерах (PostgreSQL + Redis + `ispf-server` + nginx):
+На Linux-хосте с установленным Docker, JDK 25 и Node.js 22.22.2+ в ветке 22, 24.15.0+ в ветке 24 или 26+ одна команда собирает сервер и консоль из исходников и поднимает стек в контейнерах (PostgreSQL + Redis + `ispf-server` + nginx):
 
 ```bash
 bash deploy/prod-quickstart.sh

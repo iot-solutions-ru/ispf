@@ -31,7 +31,7 @@ if (-not (Test-Path (Join-Path $Console "package.json"))) {
 }
 
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    Write-Error "npm ne naiden v PATH. Ustanovite Node.js 20+."
+    Write-Error "npm ne naiden v PATH. Ustanovite Node.js 22.22.2+ (22.x), 24.15.0+ (24.x) ili 26+."
 }
 
 function Test-WebConsoleDepsReady {
