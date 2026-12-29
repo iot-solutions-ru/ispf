@@ -14,6 +14,7 @@ export interface OfflineCacheEnvelope<T> {
 }
 
 export interface OfflineScreenSnapshot {
+  signature: string;
   kind: "table" | "report";
   rows: Record<string, unknown>[];
   labels?: Record<string, string>;
@@ -123,8 +124,8 @@ export function cacheManifestScreenSnapshot(
 export function readCachedManifestScreenSnapshot(
   appId: string,
   screenId: string
-): OfflineScreenSnapshot | null {
-  return readEnvelope<OfflineScreenSnapshot>(`${PREFIX}screen:${appId}:${screenId}`)?.payload ?? null;
+): OfflineCacheEnvelope<OfflineScreenSnapshot> | null {
+  return readEnvelope<OfflineScreenSnapshot>(`${PREFIX}screen:${appId}:${screenId}`);
 }
 
 export function cachedAtForManifest(appId: string): string | null {

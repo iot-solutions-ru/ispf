@@ -1,3 +1,4 @@
+import { screenResponse } from "./screenTransport";
 import { getAuthHeaders } from "../auth/session";
 
 export interface ReportColumn {
@@ -437,14 +438,14 @@ export async function runReport(
   try {
     return await runReportByPath(path, parameters);
   } catch {
-    const response = await fetch(`/api/v1/applications/${appId}/reports/${reportId}/run`, {
+    const response = await screenResponse(fetch(`/api/v1/applications/${appId}/reports/${reportId}/run`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...getAuthHeaders(),
       },
       body: JSON.stringify({ parameters: parameters ?? {} }),
-    });
+    }));
     if (!response.ok) {
       const text = await response.text();
       throw new Error(text || `Report run failed: ${response.status}`);

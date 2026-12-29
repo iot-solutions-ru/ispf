@@ -129,7 +129,7 @@ export default function OperatorManifestView({
         </div>
       </header>
       <OperatorOfflineBanner
-        visible={showStaleBanner}
+        visible={showStaleBanner && !activeScreen.table && !activeScreen.report}
         cachedAt={cachedAt}
         reconnecting={reconnecting}
       />

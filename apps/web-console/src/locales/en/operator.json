@@ -185,6 +185,8 @@
   "agent.autoContinue.countdown": "No answer — continuing with «{{label}}» in {{seconds}}s",
   "agent.autoContinue.cancel": "Wait for my answer",
   "agent.autoContinue.recommended": "recommended",
+  "offline.screenSnapshot": "Saved data from {{time}}. Read only.",
+  "offline.readOnly": "Refresh the data before continuing.",
   "offline.staleBanner": "Offline — showing cached data from {{time}}",
   "offline.reconnecting": "Back online — refreshing…",
   "offline.unknownTime": "unknown time",
