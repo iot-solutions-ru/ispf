@@ -133,6 +133,8 @@
   "offline.badge": "离线",
   "offline.badgeTitle": "无网络连接 — 显示缓存数据",
   "offline.reconnecting": "已恢复在线 — 正在刷新…",
+  "offline.screenSnapshot": "显示 {{time}} 保存的数据。仅供查看。",
+  "offline.readOnly": "请先刷新数据。",
   "offline.staleBanner": "离线 — 显示 {{time}} 的缓存数据",
   "offline.unknownTime": "未知时间",
   "operatorApps.agentInstructions": "代理行为说明",

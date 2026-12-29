@@ -19,6 +19,8 @@ import {
   readCachedManifestScreenSnapshot,
   screenSupportsOfflineCache,
 } from "../../utils/operator/operatorOfflineCache";
+import { useOperatorConnectivity } from "../../hooks/useOperatorConnectivity";
+import { formatUserDateTime } from "../../utils/ui/formatDateTime";
 import { required } from "../../utils/required";
 
 interface ManifestScreenProps {
@@ -34,42 +36,37 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
   const [selectedRow, setSelectedRow] = useState<Record<string, unknown> | null>(null);
   const selectedKey = selectedRow ? String(selectedRow[selectionKey] ?? "") : null;
 
+  const { offline } = useOperatorConnectivity();
+  const signature = JSON.stringify([wireProfile, screen.table, screen.report]);
   const offlineCacheEnabled = screenSupportsOfflineCache(screen);
 
   const tableQuery = useQuery({
     queryKey: ["bff-table", screen.id, screen.table?.objectPath, screen.table?.functionName, screen.table?.input],
     enabled: Boolean(screen.table),
     refetchInterval: screen.table?.refreshIntervalMs,
+    retry: false,
+    staleTime: 0,
     queryFn: async () => {
-      try {
-        const table = required(screen.table, "screen.table");
-        const wire = await bffInvoke<Array<Record<string, unknown>> | Record<string, unknown>>({
-          objectPath: table.objectPath,
-          functionName: table.functionName,
-          input: toBffInput(table.input),
-          wireProfile,
+      const table = required(screen.table, "screen.table");
+      const wire = await bffInvoke<Array<Record<string, unknown>> | Record<string, unknown>>({
+        objectPath: table.objectPath,
+        functionName: table.functionName,
+        input: toBffInput(table.input),
+        wireProfile,
+      });
+      const result = assertBffOk(wire);
+      const payload = Array.isArray(result)
+        ? { rows: result, labels: wire.result_field_labels }
+        : { rows: [result as Record<string, unknown>], labels: wire.result_field_labels };
+      if (offlineCacheEnabled) {
+        cacheManifestScreenSnapshot(appId, screen.id, {
+          signature,
+          kind: "table",
+          rows: payload.rows,
+          labels: payload.labels,
         });
-        const result = assertBffOk(wire);
-        const payload = Array.isArray(result)
-          ? { rows: result, labels: wire.result_field_labels }
-          : { rows: [result as Record<string, unknown>], labels: wire.result_field_labels };
-        if (offlineCacheEnabled) {
-          cacheManifestScreenSnapshot(appId, screen.id, {
-            kind: "table",
-            rows: payload.rows,
-            labels: payload.labels,
-          });
-        }
-        return payload;
-      } catch (error) {
-        if (offlineCacheEnabled) {
-          const cached = readCachedManifestScreenSnapshot(appId, screen.id);
-          if (cached?.kind === "table") {
-            return { rows: cached.rows, labels: cached.labels };
-          }
-        }
-        throw error;
       }
+      return payload;
     },
   });
 
@@ -77,38 +74,38 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
     queryKey: ["app-report", appId, screen.report?.reportId, screen.report?.parameters],
     enabled: Boolean(screen.report),
     refetchInterval: screen.report?.refreshIntervalMs,
+    retry: false,
+    staleTime: 0,
     queryFn: async () => {
-      try {
-        const report = required(screen.report, "screen.report");
-        const result = await runReport(appId, report.reportId, report.parameters);
-        const labels = Object.fromEntries(result.columns.map((col) => [col.field, col.label]));
-        const payload = { rows: result.rows, labels, truncated: result.truncated };
-        if (offlineCacheEnabled) {
-          cacheManifestScreenSnapshot(appId, screen.id, {
-            kind: "report",
-            rows: payload.rows,
-            labels: payload.labels,
-            truncated: payload.truncated,
-          });
-        }
-        return payload;
-      } catch (error) {
-        if (offlineCacheEnabled) {
-          const cached = readCachedManifestScreenSnapshot(appId, screen.id);
-          if (cached?.kind === "report") {
-            return {
-              rows: cached.rows,
-              labels: cached.labels ?? {},
-              truncated: cached.truncated,
-            };
-          }
-        }
-        throw error;
+      const report = required(screen.report, "screen.report");
+      const result = await runReport(appId, report.reportId, report.parameters);
+      const labels = Object.fromEntries(result.columns.map((col) => [col.field, col.label]));
+      const payload = { rows: result.rows, labels, truncated: result.truncated };
+      if (offlineCacheEnabled) {
+        cacheManifestScreenSnapshot(appId, screen.id, {
+          signature,
+          kind: "report",
+          rows: payload.rows,
+          labels: payload.labels,
+          truncated: payload.truncated,
+        });
       }
+      return payload;
     },
   });
 
   const [exportBusy, setExportBusy] = useState(false);
+  const source = screen.table ? tableQuery : reportQuery;
+  const unavailable = offline || source.isPaused || source.isError;
+  const readOnly = offline || (Boolean(screen.table || screen.report)
+    && (unavailable || !source.isSuccess || source.isFetching));
+  // Never substitute a saved success for a business, permission or parsing error.
+  const snapshot = offlineCacheEnabled && unavailable && (!source.error || source.error instanceof TypeError)
+    ? readCachedManifestScreenSnapshot(appId, screen.id)
+    : null;
+  const saved = snapshot?.payload?.signature === signature ? snapshot : null;
+  const table = unavailable ? (saved?.payload.kind === "table" ? saved.payload : null) : tableQuery.data;
+  const report = unavailable ? (saved?.payload.kind === "report" ? saved.payload : null) : reportQuery.data;
 
   const exportReport = useCallback(
     async (format: ReportExportFormat) => {
@@ -132,7 +129,11 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
   );
 
   const actionMutation = useMutation({
+    networkMode: "always",
     mutationFn: async ({ actionId, formValues }: { actionId: string; formValues: Record<string, unknown> }) => {
+      if (readOnly || !navigator.onLine) {
+        throw new Error(t("offline.readOnly"));
+      }
       const action = screen.actions?.find((item) => item.id === actionId);
       if (!action) {
         throw new Error(`Unknown action: ${actionId}`);
@@ -151,7 +152,7 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
     },
     onSuccess: ({ action }) => {
       onStatus(action.successMessage ?? t("manifest.actionDone", { label: action.label }));
-      tableQuery.refetch();
+      if (screen.table) void tableQuery.refetch();
       setSelectedRow(null);
     },
     onError: (error) => onStatus(String(error)),
@@ -195,7 +196,7 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
         <div className="op-toolbar">
           {simpleActions.map((action) => {
             const disabled =
-              actionMutation.isPending ||
+              readOnly || actionMutation.isPending ||
               (action.requiresSelection && !selectedRow) ||
               !isActionVisible(action, selectedRow);
             return (
@@ -220,7 +221,7 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
               <button type="button" className="btn" onClick={() => reportQuery.refetch()}>
                 {t("manifest.refresh")}
               </button>
-              <ReportExportControls busy={exportBusy} onExport={exportReport} />
+              <ReportExportControls busy={exportBusy || readOnly} onExport={exportReport} />
             </>
           )}
         </div>
@@ -232,7 +233,7 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
           action={action}
           wireProfile={wireProfile}
           selectedRow={selectedRow}
-          disabled={actionMutation.isPending}
+          disabled={readOnly || actionMutation.isPending}
           onSubmit={(actionId, formValues) => actionMutation.mutate({ actionId, formValues })}
         />
       ))}
@@ -247,31 +248,39 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
         </p>
       )}
 
+      {unavailable && !saved && !source.error && (screen.table || screen.report) && (
+        <div role="status" className="op-alert op-alert-info">{t("offline.readOnly")}</div>
+      )}
+      {saved && (
+        <div role="status" className="op-alert op-alert-info">
+          {t("offline.screenSnapshot", { time: formatUserDateTime(saved.cachedAt) })}
+        </div>
+      )}
       {tableQuery.error && screenKind === "table" && (
         <div className="op-alert op-alert-error">{String(tableQuery.error)}</div>
       )}
       {reportQuery.error && screenKind === "report" && (
         <div className="op-alert op-alert-error">{String(reportQuery.error)}</div>
       )}
-      {screenKind === "report" && reportQuery.data?.truncated && (
+      {screenKind === "report" && report?.truncated && (
         <div className="op-alert op-alert-info">{t("manifest.reportTruncated")}</div>
       )}
-      {screenKind === "table" && tableQuery.data && (
+      {screenKind === "table" && table && (
         <BffDataTable
-          rows={tableQuery.data.rows}
-          labels={tableQuery.data.labels}
+          rows={table.rows}
+          labels={table.labels}
           emptyMessage={screen.table?.emptyMessage}
-          selectable={selectable}
+          selectable={selectable && !readOnly}
           selectionKey={selectionKey}
           selectedKey={selectedKey}
           onSelect={setSelectedRow}
         />
       )}
 
-      {screenKind === "report" && reportQuery.data && (
+      {screenKind === "report" && report && (
         <BffDataTable
-          rows={reportQuery.data.rows}
-          labels={reportQuery.data.labels}
+          rows={report.rows}
+          labels={report.labels}
           emptyMessage={screen.report?.emptyMessage}
         />
       )}

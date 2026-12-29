@@ -133,6 +133,8 @@
   "offline.badge": "Offline",
   "offline.badgeTitle": "Keine Netzwerkverbindung – zwischengespeicherte Daten werden angezeigt",
   "offline.reconnecting": "Wieder online — Aktualisierung…",
+  "offline.screenSnapshot": "Gespeicherte Daten vom {{time}}. Schreibgeschützt.",
+  "offline.readOnly": "Aktualisieren Sie zuerst die Daten.",
   "offline.staleBanner": "Offline — zwischengespeicherte Daten vom {{time}}",
   "offline.unknownTime": "unbekannt",
   "operatorApps.agentInstructions": "Anweisungen zum Agentenverhalten",

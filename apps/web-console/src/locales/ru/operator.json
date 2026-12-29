@@ -133,6 +133,8 @@
   "offline.badge": "Офлайн",
   "offline.badgeTitle": "Нет сети — показаны сохранённые данные",
   "offline.reconnecting": "Сеть восстановлена — обновление…",
+  "offline.screenSnapshot": "Сохранённые данные от {{time}}. Только для чтения.",
+  "offline.readOnly": "Для продолжения обновите данные.",
   "offline.staleBanner": "Нет сети — показаны сохранённые данные от {{time}}",
   "offline.unknownTime": "неизвестно",
   "operatorApps.agentInstructions": "Инструкции для агента",
