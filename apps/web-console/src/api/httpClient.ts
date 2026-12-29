@@ -68,6 +68,10 @@ export async function requestResponse(url: string, init?: RequestOptions): Promi
       ...authHeaders,
       ...(extraHeaders ?? {}),
     },
+  }).catch((error: unknown) => {
+    // Status zero marks transport failures only. Decoding and normalization run later.
+    if (error instanceof TypeError) throw new HttpResponseError(0, error.message);
+    throw error;
   });
   if (!response.ok) {
     await handlePossibleAuthFailure(response.status);

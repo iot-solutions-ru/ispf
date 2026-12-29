@@ -29,8 +29,7 @@ afterEach(() => {
 
 test("partial fallback preserves the HTTP error, missing paths and reading time", async () => {
   cacheVariables(a, []);
-  vi.mocked(fetchVariablesBatch).mockRejectedValueOnce(new Error("HTTP 503"))
-    .mockResolvedValueOnce({ [a]: [], [b]: [] });
+  vi.mocked(fetchVariablesBatch).mockRejectedValue(new Error("HTTP 503"));
   const { result } = renderHook(() => useVariablesBatchQuery([a, b], false), { wrapper: fixture() });
   await waitFor(() => expect(result.current.status).toBe("error"));
   expect(result.current.source).toBe("cache");
@@ -38,6 +37,8 @@ test("partial fallback preserves the HTTP error, missing paths and reading time"
   expect(result.current.missingPaths).toEqual([b]);
   expect(result.current.cachedAt).toBeTruthy();
   expect(result.current.data).toEqual({ [a]: [] });
+  expect(fetchVariablesBatch).toHaveBeenCalledTimes(3);
+  vi.mocked(fetchVariablesBatch).mockResolvedValueOnce({ [a]: [], [b]: [] });
   await result.current.refetch();
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.missingPaths).toEqual([]);
@@ -47,7 +48,7 @@ test("incomplete HTTP success is explicitly partial, without stale values for mi
   cacheVariables(b, []);
   vi.mocked(fetchVariablesBatch).mockResolvedValueOnce({ [a]: [] });
   const { result } = renderHook(() => useVariablesBatchQuery([a, b], false), { wrapper: fixture() });
-  await waitFor(() => expect(result.current.isError).toBe(true));
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.source).toBe("partial");
   expect(result.current.missingPaths).toEqual([b]);
   expect(result.current.data).toEqual({ [a]: [] });
@@ -60,4 +61,21 @@ test.each([401, 403])("never use a saved value for a %s", async status => {
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(result.current.data).toBeUndefined();
   expect(result.current.source).toBe("unavailable");
+});
+
+test("a decoding error is distinct from a failed fetch", async () => {
+  cacheVariables(a, []);
+  vi.mocked(fetchVariables).mockRejectedValueOnce(new TypeError("Invalid data"));
+  const { result } = renderHook(() => useVariablesQuery(a, false), { wrapper: fixture() });
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.source).toBe("unavailable");
+});
+
+test("a single failed fetch can render a stored reading", async () => {
+  cacheVariables(a, []);
+  vi.mocked(fetchVariables).mockRejectedValue(Object.assign(new Error("Failed to fetch"), { status: 0 }));
+  const { result } = renderHook(() => useVariablesQuery(a, false), { wrapper: fixture() });
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(result.current.source).toBe("cache");
+  expect(result.current.data).toEqual([]);
 });

@@ -3,20 +3,14 @@ import { readVariableSnapshot } from "./operatorOfflineCache";
 
 type Batch = Record<string, VariableDto[]>;
 
-export class PartialVariablesError extends Error {
-  constructor(readonly data: Batch, readonly missingPaths: string[]) {
-    super("Incomplete variable response: " + missingPaths.join(", "));
-  }
+export function isVariableOutage(error: Error) {
+  if ("status" in error) return error.status === 0 || Number(error.status) >= 500;
+  return /^HTTP 5\d\d\b/.test(error.message);
 }
 
 /** A failed request stays failed in the query cache, even if some readings are available. */
 export function variableFallback(paths: string[], error: Error | null) {
-  if (error instanceof PartialVariablesError) {
-    return { source: "partial", data: error.data, missingPaths: error.missingPaths, cachedAt: null };
-  }
-  const status = error && "status" in error ? Number(error.status) : undefined;
-  const canRead = !error || error instanceof TypeError
-    || (status !== undefined ? status >= 500 : /^HTTP 5\d\d\b/.test(error.message));
+  const canRead = !error || isVariableOutage(error);
   const data: Batch = {};
   const missingPaths: string[] = [];
   let cachedAt: string | null = null;

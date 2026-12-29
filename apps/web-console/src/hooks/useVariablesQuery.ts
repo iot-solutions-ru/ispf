@@ -10,7 +10,7 @@ import {
 } from "./useObjectWebSocket";
 import { variablesRefetchIntervalMs } from "./variablesQueryPolicy";
 import { isOperatorMode } from "../utils/operator/isOperatorMode";
-import { PartialVariablesError, variableFallback } from "../utils/operator/variableFallback";
+import { isVariableOutage, variableFallback } from "../utils/operator/variableFallback";
 import { cacheVariables } from "../utils/operator/operatorOfflineCache";
 
 async function loadVariablesWithOfflineCache(objectPath: string) {
@@ -22,11 +22,9 @@ async function loadVariablesWithOfflineCache(objectPath: string) {
 async function loadVariablesBatchWithOfflineCache(objectPaths: string[]) {
   const data = await fetchVariablesBatch(objectPaths);
   if (isOperatorMode()) {
-    const missing = objectPaths.filter(path => !Array.isArray(data[path]));
     for (const path of objectPaths) {
       if (Array.isArray(data[path])) cacheVariables(path, data[path]);
     }
-    if (missing.length) throw new PartialVariablesError(data, missing);
   }
   return data;
 }
@@ -59,7 +57,8 @@ export function useVariablesQuery(
     queryFn: () => loadVariablesWithOfflineCache(objectPath),
     enabled: enabled && Boolean(objectPath),
     refetchInterval: variablesRefetchIntervalMs(refreshIntervalMs, wsConnected),
-    retry: operator ? false : 2,
+    retry: operator ? (count, error) => count < 2 && isVariableOutage(error) : 2,
+    retryDelay: operator ? 200 : undefined,
   });
   if (operator && interestEnabled && (query.isError || query.isPaused)) {
     const fallback = variableFallback([objectPath], query.error);
@@ -104,11 +103,17 @@ export function useVariablesBatchQuery(
     staleTime: alwaysFresh ? 0 : undefined,
     refetchOnMount: alwaysFresh ? "always" : true,
     refetchInterval: variablesRefetchIntervalMs(refreshIntervalMs, wsConnected),
-    retry: operator ? false : 2,
+    retry: operator ? (count, error) => count < 2 && isVariableOutage(error) : 2,
+    retryDelay: operator ? 200 : undefined,
   });
-  if (operator && enabled && (query.isError || query.isPaused)) {
+  if (operator && enabled && uniquePaths.length > 0 && (query.isError || query.isPaused)) {
     const fallback = variableFallback(uniquePaths, query.error);
     return { ...query, ...fallback, data: fallback.source === "unavailable" ? undefined : fallback.data };
   }
-  return { ...query, source: "query", cachedAt: null, missingPaths: [] as string[] };
+  // A successful batch intentionally omits deleted and inaccessible paths.
+  // Do not mix their older cached readings into a fresh, permission-filtered response.
+  const missingPaths = operator && query.data
+    ? uniquePaths.filter(path => !Array.isArray(query.data[path]))
+    : [];
+  return { ...query, source: missingPaths.length ? "partial" : "query", cachedAt: null, missingPaths };
 }
