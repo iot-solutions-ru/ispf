@@ -124,4 +124,6 @@ PUT    /api/v1/objects/by-path/binding-rules?path={objectPath}
 DELETE /api/v1/objects/by-path/binding-rules/{ruleId}?path={objectPath}
 ```
 
+With RBAC enabled, an `operator` can read rules on objects they can access. Saving or deleting a rule requires `developer`, `tenant-admin` or `admin`. Object permissions and ownership checks still apply. Before upgrading, [check the accounts used by scripts](release-upgrade.md#platform-upgrade-automation-owners-v104).
+
 > **Difference from SQL bindings:** `@bindingRules` compute values from object tree variables and historian windows. Periodic SQL queries against application database tables (`sqlBinding('appId', 'var')`) are configured separately via `/api/v1/applications/{appId}/bindings` or blueprint `sqlBindings` — see [Applications](applications.md) and [Blueprints](blueprints.md).

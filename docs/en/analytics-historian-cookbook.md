@@ -83,6 +83,8 @@ GET  /api/v1/objects/by-path/binding-rules?path={devicePath}
 PUT  /api/v1/objects/by-path/binding-rules?path={devicePath}
 ```
 
+With RBAC enabled, `operator` can read rules. For `PUT`, use an account with [permission to edit binding rules](bindings.md).
+
 Body: JSON array of rules (reactive + historian). Historian rules auto-create the target variable if missing.
 
 **Web console:** Object inspector → **Computations** → **+ Rule** → type **Historian** → modal expression editor (**Validate** / **Apply**). Built-in helpers (`avg`, `live`, …) appear in the editor catalog.
@@ -472,7 +474,7 @@ Uses `POST /api/v1/platform/analytics/query` (BL-206). Refresh ≥ ~30 s (rate l
 | Presets in code, not tree / toolbar | Done | Editor catalog only |
 | Modal expression editor | Done | `BindingExpressionEditorModal` |
 | Historian vs CEL validation | Done | UI + `/analytics/expression/validate` |
-| Operator ACL on binding-rules save | Done | Read roles can PUT |
+| Binding rule updates with RBAC | Done | `PUT` requires `developer`, `tenant-admin` or `admin` and permission on the object |
 | Lowercase JSON `kind: "historian"` | Done | Jackson `@JsonCreator` |
 | Multi-tag charts | Done | `analyticsQueryTagsJson` |
 | Prod reference (`analytics-demo`) | Done | deploy/tools scripts |
