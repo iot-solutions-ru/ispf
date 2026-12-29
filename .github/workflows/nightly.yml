@@ -252,12 +252,19 @@ jobs:
           if-no-files-found: ignore
 
   ci-dashboard:
+    permissions:
+      actions: read
+      contents: read
     needs: [backend-full, web-console-full, cluster-ownership]
     if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check CI dashboard aggregation
+        run: python tools/acceleration/test_ci_dashboard.py
       - name: Generate CI dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python tools/acceleration/ci-dashboard.py
       - name: Upload CI dashboard
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -265,6 +272,7 @@ jobs:
           name: ci-dashboard-${{ github.run_id }}
           path: |
             docs/en/ci-dashboard.md
+            docs/ru/ci-dashboard.md
             tools/acceleration/ci-dashboard.json
           retention-days: 30
 

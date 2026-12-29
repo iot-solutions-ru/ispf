@@ -25,35 +25,45 @@ WORKFLOWS = [
 ]
 
 
+# Apply event filters before the GitHub limit. Push acknowledgements never
+# constitute a full scheduled suite, even when they finished successfully.
+EVENTS = {"ci.yml": "pull_request", "driver-interop.yml": "pull_request"}
+
+
+def gh_json(*args: str):
+    proc = subprocess.run(
+        ["gh", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        timeout=60, check=True,
+    )
+    return json.loads(proc.stdout)
+
+
 def gh_runs(workflow: str, limit: int = 20) -> list[dict]:
-    try:
-        proc = subprocess.run(
-            [
-                "gh",
-                "run",
-                "list",
-                f"--workflow={workflow}",
-                "--limit",
-                str(limit),
-                "--json",
-                "conclusion,createdAt,updatedAt,displayTitle,event,status",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if proc.returncode != 0:
-            return []
-        return json.loads(proc.stdout or "[]")
-    except (FileNotFoundError, json.JSONDecodeError, subprocess.TimeoutExpired):
-        return []
+    event = EVENTS.get(workflow, "schedule")
+    runs = gh_json(
+        "run", "list", "--workflow", workflow, "--event", event, "--status", "completed",
+        "--limit", str(limit), "--json",
+        "databaseId,headSha,conclusion,createdAt,updatedAt,displayTitle,event,status",
+    )
+    if not isinstance(runs, list):
+        raise ValueError(f"Invalid run history for {workflow}")
+    return [run for run in runs if run["event"] == event and run.get("conclusion")]
 
 
 def summarize_workflow(name: str, label: str) -> dict:
     runs = gh_runs(name)
-    completed = [r for r in runs if r.get("conclusion")]
+    completed = []
+    for run in runs:
+        conclusion = run["conclusion"]
+        if name == "e2e-live.yml":
+            # The preflight may pass even when no live endpoint is configured.
+            jobs = gh_json("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
+            smoke = next((j for j in jobs if j["name"] == "live-smoke"), None)
+            if not smoke or smoke["conclusion"] in (None, "skipped", "neutral"):
+                continue
+            conclusion = smoke["conclusion"]
+        if conclusion not in ("skipped", "neutral"):
+            completed.append({**run, "conclusion": conclusion})
     successes = [r for r in completed if r.get("conclusion") == "success"]
     durations: list[float] = []
     for run in completed:
@@ -66,6 +76,9 @@ def summarize_workflow(name: str, label: str) -> dict:
     return {
         "workflow": name,
         "label": label,
+        "event": EVENTS.get(name, "schedule"),
+        "excluded": len(runs) - len(completed),
+        "last_sha": completed[0]["headSha"] if completed else None,
         "sample_size": len(completed),
         "success_rate_pct": round(len(successes) / len(completed) * 100, 1) if completed else None,
         "avg_wall_min": round(sum(durations) / len(durations), 1) if durations else None,
@@ -90,9 +103,13 @@ def render_markdown(report: dict) -> str:
     for row in report["workflows"]:
         success = f"{row['success_rate_pct']}%" if row["success_rate_pct"] is not None else "—"
         avg = f"{row['avg_wall_min']} min" if row["avg_wall_min"] is not None else "—"
-        last = row["last_conclusion"] or "—"
+        last = row["last_conclusion"] or "N/A"
+        if row["last_sha"]:
+            last += " · " + row["last_sha"][:10]
+        if row["excluded"]:
+            last += f" · skipped={row['excluded']}"
         lines.append(
-            f"| `{row['workflow']}` | {row['label']} | {success} ({row['sample_size']}) | {avg} | {last} |"
+            f"| `{row['workflow']}` | {row['label']} (`{row['event']}`) | {success} ({row['sample_size']}) | {avg} | {last} |"
         )
     lines.extend(
         [
@@ -136,9 +153,13 @@ def render_markdown_ru(report: dict) -> str:
     for row in report["workflows"]:
         success = f"{row['success_rate_pct']}%" if row["success_rate_pct"] is not None else "—"
         avg = f"{row['avg_wall_min']} min" if row["avg_wall_min"] is not None else "—"
-        last = row["last_conclusion"] or "—"
+        last = row["last_conclusion"] or "N/A"
+        if row["last_sha"]:
+            last += " · " + row["last_sha"][:10]
+        if row["excluded"]:
+            last += f" · skipped={row['excluded']}"
         lines.append(
-            f"| `{row['workflow']}` | {row['label']} | {success} ({row['sample_size']}) | {avg} | {last} |"
+            f"| `{row['workflow']}` | {row['label']} (`{row['event']}`) | {success} ({row['sample_size']}) | {avg} | {last} |"
         )
     lines.extend(
         [
@@ -166,7 +187,13 @@ def render_markdown_ru(report: dict) -> str:
 
 def main() -> int:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    workflows = [summarize_workflow(name, label) for name, label in WORKFLOWS]
+    try:
+        workflows = [summarize_workflow(name, label) for name, label in WORKFLOWS]
+        if not any(row["sample_size"] for row in workflows):
+            raise ValueError("No completed CI history returned for any workflow")
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+        print(f"Cannot generate CI dashboard: {exc}", file=sys.stderr)
+        return 1
     report = {"generated_at": now, "workflows": workflows}
     OUT_JSON.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     OUT_MD.write_text(render_markdown(report), encoding="utf-8")
