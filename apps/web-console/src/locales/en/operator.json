@@ -1,5 +1,6 @@
 {
   "offline.readings": "Saved readings from {{time}}.",
+  "offline.morePaths": "and {{total}} more",
   "offline.missing": "Unavailable paths — {{paths}}.",
   "alarmBar.failed": "Acknowledgement failed ({{count}}) — {{titles}}",
   "alarmBar.confirmBatch": "Acknowledge all eligible alarms ({{count}})?",

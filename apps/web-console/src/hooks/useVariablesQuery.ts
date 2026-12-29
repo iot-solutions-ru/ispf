@@ -81,7 +81,8 @@ export function useVariablesBatchQuery(
   );
   const uniquePaths = [...new Set(objectPaths.filter(Boolean))];
 
-  const interests: ObjectVariableInterest[] = enabled && uniquePaths.length > 0
+  const interestEnabled = enabled && uniquePaths.length > 0;
+  const interests: ObjectVariableInterest[] = interestEnabled
     ? uniquePaths.map((path) => {
         const variables = variablesByPath?.[path];
         if (variables && variables.length > 0) {
@@ -99,14 +100,14 @@ export function useVariablesBatchQuery(
   const query = useQuery({
     queryKey: ["variables-batch", uniquePaths],
     queryFn: () => loadVariablesBatchWithOfflineCache(uniquePaths),
-    enabled: enabled && uniquePaths.length > 0,
+    enabled: interestEnabled,
     staleTime: alwaysFresh ? 0 : undefined,
     refetchOnMount: alwaysFresh ? "always" : true,
     refetchInterval: variablesRefetchIntervalMs(refreshIntervalMs, wsConnected),
     retry: operator ? (count, error) => count < 2 && isVariableOutage(error) : 2,
     retryDelay: operator ? 200 : undefined,
   });
-  if (operator && enabled && uniquePaths.length > 0 && (query.isError || query.isPaused)) {
+  if (operator && interestEnabled && (query.isError || query.isPaused)) {
     const fallback = variableFallback(uniquePaths, query.error);
     return { ...query, ...fallback, data: fallback.source === "unavailable" ? undefined : fallback.data };
   }

@@ -258,7 +258,7 @@ export default function SvgInteractiveBody({
   if (!config) {
     return <p className="hint">{t("view.svgInteractive.needConfig")}</p>;
   }
-  if (variablesBatch.isError && !variablesBatch.data) {
+  if (variablesBatch.isError && variablesBatch.source !== "cache") {
     return <p className="function-widget-msg error">{String(variablesBatch.error)}</p>;
   }
   if (svgQuery.isError) {

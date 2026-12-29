@@ -43,7 +43,7 @@ export default function OperatorOfflineBanner({
       }
       return [
         oldest && t("offline.readings", { time: formatUserDateTime(oldest) }),
-        missing.size > 0 && t("offline.missing", { paths: [...missing].slice(0, 5).join(", ") + (missing.size > 5 ? " (+" + (missing.size - 5) + ")" : "") }),
+        missing.size > 0 && t("offline.missing", { paths: [...missing].slice(0, 5).join(", ") + (missing.size > 5 ? " " + t("offline.morePaths", { total: missing.size - 5 }) : "") }),
       ].filter(Boolean).join(" ");
     };
   }, [cache, t]);

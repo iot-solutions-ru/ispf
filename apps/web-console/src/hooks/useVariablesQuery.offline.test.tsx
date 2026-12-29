@@ -1,11 +1,16 @@
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import OperatorOfflineBanner from "../components/operator/OperatorOfflineBanner";
 import { fetchVariablesBatch, fetchVariables } from "../api";
 import { cacheVariables } from "../utils/operator/operatorOfflineCache";
 import { useVariablesBatchQuery, useVariablesQuery } from "./useVariablesQuery";
 
+vi.mock("react-i18next", () => ({ useTranslation: () => ({
+  t: (key: string, args?: Record<string, string>) => key + " " + (args?.total ?? args?.paths ?? ""),
+}) }));
+vi.mock("antd", () => ({ Alert: ({ title }: { title: string }) => <div role="status">{title}</div> }));
 vi.mock("../api", () => ({ fetchVariablesBatch: vi.fn(), fetchVariables: vi.fn() }));
 vi.mock("../utils/operator/isOperatorMode", () => ({ isOperatorMode: () => true }));
 vi.mock("./useObjectWebSocket", () => ({
@@ -24,6 +29,7 @@ function fixture() {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   localStorage.clear();
 });
 
@@ -78,4 +84,24 @@ test("a single failed fetch can render a stored reading", async () => {
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(result.current.source).toBe("cache");
   expect(result.current.data).toEqual([]);
+});
+
+test("a paused operator dashboard shows dated cached data and a bounded list of unavailable paths", async () => {
+  onlineManager.setOnline(false);
+  cacheVariables(a, []);
+  const paths = [a, b, "root.c", "root.d", "root.e", "root.f", "root.g", "root.h"];
+  function Dashboard() {
+    const query = useVariablesBatchQuery(paths, false);
+    return <>
+      <span>{query.fetchStatus + "/" + query.source}</span>
+      <OperatorOfflineBanner visible={false} />
+    </>;
+  }
+  render(<Dashboard />, { wrapper: fixture() });
+  await screen.findByText("paused/cache");
+  const banner = await screen.findByRole("status");
+  expect(banner).toHaveTextContent("offline.readings");
+  expect(banner).toHaveTextContent(b);
+  expect(banner).toHaveTextContent("offline.morePaths 2");
+  expect(banner).not.toHaveTextContent("root.h");
 });
