@@ -75,7 +75,7 @@ The header `X-ISPF-Role` does not sign you in. It is off unless `ISPF_LOCAL_ROLE
 
 ## `demo-sensor-01` never moves
 
-A 404 for this device on a clean database usually means the demo fixtures are disabled. See [the sensor walkthrough](getting-started.md) for the environment setting and use a separate test instance.
+A 404 for this device on a clean database usually means the demo fixtures are disabled. See [the sensor walkthrough](getting-started.md#4-walk-through-the-built-in-demo-in-the-browser) for the environment setting and use a separate test instance.
 
 The demo device needs the `virtual` driver and a started poll.
 

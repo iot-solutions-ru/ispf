@@ -182,7 +182,7 @@ A listing that names a companion screen also installs that screen at `/apps/<app
 
 ### 4. Walk through the built-in demo in the browser
 
-The sensor walkthrough needs the optional demo fixtures. For a fresh, isolated local instance set `ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` **before starting the server**. In PowerShell use `$env:ISPF_BOOTSTRAP_FIXTURES_ENABLED="true"`. In Bash use `export ISPF_BOOTSTRAP_FIXTURES_ENABLED=true`. For a container pass `-e ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` to `docker run`. The default local profile leaves fixtures off. Enabling fixtures creates sample objects in the database.
+The sensor walkthrough needs the optional demo fixtures. For a fresh, isolated local instance set `ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` **before starting the server**. In PowerShell use `$env:ISPF_BOOTSTRAP_FIXTURES_ENABLED="true"`. In Bash use `export ISPF_BOOTSTRAP_FIXTURES_ENABLED=true`. For a container pass `-e ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` to `docker run`. For the portable zip, run `start.bat` or `./start.sh` in the same shell where you set the variable. In Docker Compose, set `ISPF_BOOTSTRAP_FIXTURES_ENABLED: "true"` under the ISPF service’s `environment` key. The default local profile leaves fixtures off. Enabling fixtures creates sample objects in the database.
 
 ![Admin Explorer — object tree after first login](../assets/ispf-object-tree.png)
 
