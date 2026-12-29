@@ -59,7 +59,9 @@ def summarize_workflow(name: str, label: str) -> dict:
             # The preflight may pass even when no live endpoint is configured.
             jobs = gh_json("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
             smoke = next((j for j in jobs if j["name"] == "live-smoke"), None)
-            if not smoke or smoke["conclusion"] in (None, "skipped", "neutral"):
+            if not smoke or not smoke.get("conclusion"):
+                raise ValueError(f"Missing live-smoke result for run {run['databaseId']}")
+            if smoke["conclusion"] in ("skipped", "neutral"):
                 continue
             conclusion = smoke["conclusion"]
         if conclusion not in ("skipped", "neutral"):
@@ -96,6 +98,8 @@ def render_markdown(report: dict) -> str:
         "> Auto-updated by `python tools/acceleration/ci-dashboard.py` (S20-06).",
         "",
         "## Workflow health (last 20 runs)",
+        "",
+        "Only the event shown in each row is sampled. Manual runs are excluded.",
         "",
         "| Workflow | Role | Success | Avg wall | Last |",
         "| -------- | ---- | ------- | -------- | ---- |",
@@ -141,23 +145,25 @@ def render_markdown_ru(report: dict) -> str:
         "",
         "# Панель управления CI",
         "",
-        f"Generated: `{report['generated_at']}` · [Acceleration program](acceleration-program.md)",
+        f"Дата отчёта `{report['generated_at']}` · [Acceleration program](acceleration-program.md)",
         "",
-        "> Auto-updated by `python tools/acceleration/ci-dashboard.py` (S20-06).",
+        "> Обновляется командой `python tools/acceleration/ci-dashboard.py` (S20-06).",
         "",
         "## Состояние рабочего процесса (последние 20 запусков)",
         "",
-        "| Рабочий процесс | Роль | Успех | Средняя стена | Последний |",
+        "Учитываются только события, указанные в таблице. Ручные запуски исключены.",
+        "",
+        "| Рабочий процесс | Роль | Успех | Среднее время | Последний |",
         "| -------- | ---- | ------- | -------- | ---- |",
     ]
     for row in report["workflows"]:
         success = f"{row['success_rate_pct']}%" if row["success_rate_pct"] is not None else "—"
-        avg = f"{row['avg_wall_min']} min" if row["avg_wall_min"] is not None else "—"
-        last = row["last_conclusion"] or "N/A"
+        avg = f"{row['avg_wall_min']} мин" if row["avg_wall_min"] is not None else "—"
+        last = row["last_conclusion"] or "н/д"
         if row["last_sha"]:
             last += " · " + row["last_sha"][:10]
         if row["excluded"]:
-            last += f" · skipped={row['excluded']}"
+            last += f" · пропущено={row['excluded']}"
         lines.append(
             f"| `{row['workflow']}` | {row['label']} (`{row['event']}`) | {success} ({row['sample_size']}) | {avg} | {last} |"
         )

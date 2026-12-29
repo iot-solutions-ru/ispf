@@ -37,6 +37,25 @@ class DashboardTest(unittest.TestCase):
         self.assertIsNone(row["success_rate_pct"])
 
     @patch("subprocess.run")
+    def test_live_job_missing_or_view_failure(self, gh):
+        runs = result([{"databaseId": 1, "event": "schedule", "conclusion": "success"}])
+        gh.side_effect = [runs, result({"jobs": [{"name": "renamed"}]})]
+        with self.assertRaisesRegex(ValueError, "live-smoke"):
+            dashboard["summarize_workflow"]("e2e-live.yml", "live")
+        gh.side_effect = [runs, subprocess.CalledProcessError(1, "gh")]
+        with self.assertRaises(subprocess.CalledProcessError):
+            dashboard["summarize_workflow"]("e2e-live.yml", "live")
+
+    @patch("subprocess.run")
+    def test_render_evidence(self, gh):
+        gh.return_value = result([{"event": "schedule", "conclusion": "success", "headSha": "abcd"},
+                                  {"event": "schedule", "conclusion": "skipped"}])
+        row = dashboard["summarize_workflow"]("nightly.yml", "nightly")
+        report = {"generated_at": "today", "workflows": [row]}
+        self.assertIn("abcd · skipped=1", dashboard["render_markdown"](report))
+        self.assertIn("abcd · пропущено=1", dashboard["render_markdown_ru"](report))
+
+    @patch("subprocess.run")
     def test_invalid_or_empty_evidence_fails(self, gh):
         for error in (subprocess.CalledProcessError(1, "gh"), subprocess.TimeoutExpired("gh", 60),
                       FileNotFoundError("gh")):
