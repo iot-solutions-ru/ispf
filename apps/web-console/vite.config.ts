@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { LOCALE_NAMESPACES, SUPPORTED_LOCALES } from "./src/i18n/locales.ts";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -15,10 +20,38 @@ function normalizeBase(value: string): string {
 
 const operatorStartUrl = base === "/" ? "/?mode=operator" : `${base}?mode=operator`;
 
+/** One static response per language. Keep the source JSON loaders for development and tests. */
+function localeBundles(): Plugin {
+  const assets = SUPPORTED_LOCALES.map(locale => {
+    const bundles = Object.fromEntries(LOCALE_NAMESPACES.map(namespace => {
+      const path = fileURLToPath(new URL(`./src/locales/${locale}/${namespace}.json`, import.meta.url));
+      return [namespace, JSON.parse(readFileSync(path, "utf8"))];
+    }));
+    const source = JSON.stringify(bundles);
+    const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
+    return { locale, source, fileName: `assets/locale-${locale}-${hash}.json` };
+  });
+  return {
+    name: "ispf-locale-bundles",
+    apply: "build",
+    config() {
+      return {
+        define: {
+          __ISPF_LOCALES__: JSON.stringify(Object.fromEntries(assets.map(a => [a.locale, a.fileName]))),
+        },
+      };
+    },
+    buildStart() {
+      for (const { fileName, source } of assets) this.emitFile({ type: "asset", fileName, source });
+    },
+  };
+}
+
 export default defineConfig({
   base,
   plugins: [
     react(),
+    localeBundles(),
     VitePWA({
       registerType: "autoUpdate",
       // External registerSW.js script — inline injection would violate script-src 'self' CSP.
@@ -59,7 +92,7 @@ export default defineConfig({
         // First navigation must be controlled so NetworkFirst runtime caches warm in e2e/CI.
         clientsClaim: true,
         skipWaiting: true,
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}", "assets/locale-*.json"],
         navigateFallback: "index.html",
         // Never SPA-fallback foreign apps / APIs on a shared origin.
         // /apps must stay out: ADR-0054 HostedUiPackFilter serves ui-packs there.
@@ -157,7 +190,7 @@ export default defineConfig({
           groups: [
             { name: "vendor-react", test: /\/node_modules\/(react|react-dom|react-router-dom)\// },
             { name: "vendor-query", test: /\/node_modules\/@tanstack\/react-query\// },
-            { name: "vendor-charts", test: /\/node_modules\/recharts\// },
+            { name: "vendor-charts", includeDependenciesRecursively: false, test: /\/node_modules\/recharts\// },
             { name: "vendor-map", test: /\/node_modules\/(maplibre-gl|react-map-gl)\// },
           ],
         },

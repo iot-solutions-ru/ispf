@@ -9,7 +9,9 @@ import {
   type LocaleNamespace,
 } from "./locales";
 
-const localeModules = import.meta.glob<{ default: Record<string, string> }>(
+declare const __ISPF_LOCALES__: Record<AppLocale, string>;
+
+const localeModules = import.meta.env.PROD ? {} : import.meta.glob<{ default: Record<string, string> }>(
   "../locales/*/*.json",
 );
 
@@ -52,6 +54,11 @@ const loadedLocales = new Set<AppLocale>();
 async function fetchLocaleBundles(
   locale: AppLocale,
 ): Promise<Record<string, Record<string, string>>> {
+  if (import.meta.env.PROD) {
+    const response = await fetch(import.meta.env.BASE_URL + __ISPF_LOCALES__[locale]);
+    if (!response.ok) throw new Error("Could not load language " + locale);
+    return response.json();
+  }
   const bundles: Record<string, Record<string, string>> = {};
   const loaders = loadersFor(locale);
   for (const namespace of LOCALE_NAMESPACES) {

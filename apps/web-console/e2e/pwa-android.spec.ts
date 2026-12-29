@@ -23,6 +23,21 @@ test.describe("PWA manifest (preview build)", () => {
     expect(manifest.icons?.some((icon: { sizes: string }) => icon.sizes === "192x192")).toBeTruthy();
   });
 
+  for (const [locale, label] of Object.entries({
+    en: "Sign in", ru: "Войти", de: "Melden Sie sich an", zh: "登录",
+  })) {
+    test("loads the " + locale + " dictionary from the built app", async ({ page }) => {
+      const dictionary = page.waitForResponse(response =>
+        response.url().includes("/assets/locale-" + locale + "-") && response.ok());
+      await page.goto("/?lang=" + locale);
+      const data = await (await dictionary).json();
+      expect(data.shell["login.submit"]).toBe(label);
+      // Ant inserts a space between two Chinese characters on primary buttons.
+      const name = locale === "zh" ? /^登\s*录$/ : label;
+      await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+    });
+  }
+
   test("index.html links manifest and registers service worker", async ({ page }) => {
     await page.goto("/");
     const manifestLink = page.locator('link[rel="manifest"]');

@@ -179,8 +179,9 @@ jobs:
           npm test
           npm run i18n:check
           npx playwright install chromium --with-deps
-          npm run test:e2e
           npm run build
+          npm run bundle:budget
+          npm run test:e2e
           npm run pwa:offline-evidence
           npm run test:e2e:preview
           test -f dist/legal/LICENSE
@@ -195,7 +196,6 @@ jobs:
           MIMIC_MIN_FPS_WS: "15"
           MIMIC_STRESS_ELEMENTS: "300"
         run: |
-          npm run bundle:budget
           npm run lighthouse:ci
           npm run test:quality
 
