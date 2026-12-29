@@ -336,7 +336,7 @@ jobs:
           ISPF_AI_API_KEY: ${{ secrets.ISPF_AI_API_KEY }}
         run: bash tools/ci/check-live-model.sh
 
-      - name: BL-177 live one-shot (skip if AI secrets missing)
+      - name: BL-177 live one-shot
         if: steps.live-model.outputs.ready == 'true'
         env:
           ISPF_AI_PROVIDER: openai-compatible
@@ -351,7 +351,8 @@ jobs:
           fi
           bash tools/agent-regression/run-live-oneshot.sh
 
-      - name: BL-178 live suite (platform mode; skip if AI secrets missing)
+      - name: BL-178 live suite (platform mode)
+        id: live-suite
         if: steps.live-model.outputs.ready == 'true'
         timeout-minutes: 120
         env:
@@ -369,7 +370,8 @@ jobs:
           fi
           bash tools/agent-regression/run-live-suite.sh
 
-      - name: BL-180 live generator oneshot (skip if AI secrets missing)
+      - name: BL-180 live generator oneshot
+        id: live-generator
         if: steps.live-model.outputs.ready == 'true'
         timeout-minutes: 30
         env:
@@ -389,7 +391,7 @@ jobs:
             --results build/agent-regression/live-generator-results.json
 
       - name: Upload live suite results
-        if: always() && steps.live-model.outputs.ready == 'true'
+        if: always() && steps.live-model.outputs.ready == 'true' && steps.live-suite.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-live-suite-results
@@ -397,7 +399,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload live generator evidence
-        if: always() && steps.live-model.outputs.ready == 'true'
+        if: always() && steps.live-model.outputs.ready == 'true' && steps.live-generator.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-live-generator-results
