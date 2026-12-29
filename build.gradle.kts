@@ -202,7 +202,7 @@ subprojects {
     dependencies {
         constraints {
             implementation("org.apache.commons:commons-lang3:3.22.0")
-            implementation("org.xerial.snappy:snappy-java:1.1.10.12")
+            implementation("org.xerial.snappy:snappy-java:1.1.10.13")
             implementation("com.google.guava:guava:33.8.0-jre")
             implementation("org.mariadb.jdbc:mariadb-java-client:4.0.0")
             implementation("org.apache.kerby:kerby-asn1:2.1.2")
@@ -242,7 +242,7 @@ subprojects {
                 // (GHSA-q233-g92q-qxp6 / GHSA-xqrx-qh46-34m7 / GHSA-gwq9-9ffj-mvrv, fixed in
                 // 1.1.10.9), Guava 33.4.8-jre (GHSA-xxph-c9ww-hj94), Kerby 2.0.3
                 // (GHSA-x6vc-x4v4-hjhr). Drop when Hadoop / Parquet / Kafka declare them.
-                "org.xerial.snappy:snappy-java:1.1.10.12",
+                "org.xerial.snappy:snappy-java:1.1.10.13",
                 "com.google.guava:guava:33.8.0-jre",
                 // Dependabot #148–#151 (CVE-2026-119210 / 119276 / 119280 / 119281): Connector/J
                 // < 3.5.11. Drop when Boot's mariadb.version is ≥ 3.5.11.
