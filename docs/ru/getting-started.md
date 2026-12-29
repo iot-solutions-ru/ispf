@@ -182,6 +182,8 @@ curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
 
 ### 4. Первые шаги в веб-консоли
 
+Для работы с тестовым датчиком нужны демонстрационные объекты. На отдельном локальном экземпляре **перед запуском сервера** задайте `ISPF_BOOTSTRAP_FIXTURES_ENABLED=true`. В PowerShell выполните `$env:ISPF_BOOTSTRAP_FIXTURES_ENABLED="true"`, в Bash — `export ISPF_BOOTSTRAP_FIXTURES_ENABLED=true`. Для контейнера добавьте `-e ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` к команде `docker run`. По умолчанию в профиле `local` загрузка примеров отключена. При включении в базе создаются демонстрационные объекты.
+
 ![Консоль администратора — дерево объектов после первого входа](../assets/ispf-object-tree.png)
 
 1. В левой панели **проводника (Explorer)** раскройте ветку `root` → `platform`.

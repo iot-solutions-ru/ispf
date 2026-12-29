@@ -37,7 +37,14 @@ if ($ids -notcontains "virtual") {
 }
 Write-Output "drivers=$($ids.Count) virtual=present"
 
-$started = Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/drivers/runtime/start?devicePath=$([uri]::EscapeDataString($DevicePath))" -Headers $headers
+try {
+    $started = Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/drivers/runtime/start?devicePath=$([uri]::EscapeDataString($DevicePath))" -Headers $headers
+} catch {
+    if ($DevicePath -eq "root.platform.devices.demo-sensor-01" -and [int]$_.Exception.Response.StatusCode -eq 404) {
+        throw "Demo sensor not found. Set ISPF_BOOTSTRAP_FIXTURES_ENABLED=true before starting an isolated local server, or pass -DevicePath for an existing device."
+    }
+    throw
+}
 Write-Output "start $($started.devicePath) driver=$($started.driverId) status=$($started.status) connected=$($started.connected)"
 
 if ($BundlePath) {
