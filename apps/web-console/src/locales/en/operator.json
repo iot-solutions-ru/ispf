@@ -112,6 +112,7 @@
   "alarmBarEditor.field.time": "Time",
   "manifest.refresh": "Refresh",
   "manifest.rowSelected": "Selected: {{value}}",
+  "manifest.rowChanged": "The selected row changed or was removed. Select a row again.",
   "manifest.selectRow": "Select a row in the table below.",
   "manifest.reportTruncated": "Not all rows shown (report limit).",
   "manifest.exported": "{{format}} exported",

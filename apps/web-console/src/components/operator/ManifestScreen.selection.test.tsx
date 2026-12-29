@@ -68,5 +68,6 @@ test.each(["row-1", "row-2"])("refresh with changed or removed row invalidates s
   fireEvent.click(await screen.findByText("row-1"));
   fireEvent.click(screen.getByText("manifest.refresh"));
   await screen.findByText("2");
+  expect(screen.getByRole("status")).toHaveTextContent("manifest.rowChanged");
   expect(screen.getByRole("button", { name: "Select" })).toBeDisabled();
 });

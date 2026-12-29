@@ -38,7 +38,7 @@ export default function ManifestScreen(props: ManifestScreenProps) {
 function ScreenContent({ screen, wireProfile, appId, onStatus }: ManifestScreenProps) {
   const { t } = useTranslation(["operator", "common"]);
   const selectionKey = selectionKeyForTable(screen.table);
-  const [selection, setSelectedRow] = useState<Record<string, unknown> | null>(null);
+  const [selection, setSelection] = useState<Record<string, unknown> | null>(null);
 
   const offlineCacheEnabled = screenSupportsOfflineCache(screen);
 
@@ -163,7 +163,7 @@ function ScreenContent({ screen, wireProfile, appId, onStatus }: ManifestScreenP
     onSuccess: ({ action }) => {
       onStatus(action.successMessage ?? t("manifest.actionDone", { label: action.label }));
       tableQuery.refetch();
-      setSelectedRow(null);
+      setSelection(null);
     },
     onError: (error) => onStatus(String(error)),
   });
@@ -254,7 +254,9 @@ function ScreenContent({ screen, wireProfile, appId, onStatus }: ManifestScreenP
             ? t("manifest.rowSelected", {
                 value: String(selectedRow.order_number ?? selectedRow[selectionKey] ?? t("common:empty.dash")),
               })
-            : t("manifest.selectRow")}
+            : selection && tableQuery.isSuccess
+              ? <span role="status">{t("manifest.rowChanged")}</span>
+              : t("manifest.selectRow")}
         </p>
       )}
 
@@ -275,7 +277,7 @@ function ScreenContent({ screen, wireProfile, appId, onStatus }: ManifestScreenP
           selectable={selectable}
           selectionKey={selectionKey}
           selectedKey={selectedKey}
-          onSelect={setSelectedRow}
+          onSelect={setSelection}
         />
       )}
 
