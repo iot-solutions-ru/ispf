@@ -5,7 +5,7 @@
 > **Status:** Test-side only. Hub: [validation-plan.md](validation-plan.md).
 
 Python SimPy and Salabim are **not** ISPF runtime dependencies. They are installed in
-**`pr-fast` CI** (`pip install simpy salabim greenlet`) and required there via
+**`pr-fast` and nightly CI** (`pip install simpy==4.1.2 salabim==26.0.9 greenlet==3.5.6`) and required there via
 `ISPF_DES_CROSSCHECK=1` on the backend job. Locally, without that env flag and without
 the packages, DES assertions are skipped (`Assumptions.assumeTrue(false)`).
 
@@ -29,7 +29,7 @@ python3 packages/ispf-plugin-sim/src/test/resources/reference/mm1_simpy_referenc
 ## Local DES
 
 ```bash
-pip install --user 'simpy>=4.1,<5' 'salabim>=24.0,<27' greenlet
+pip install --user simpy==4.1.2 salabim==26.0.9 greenlet==3.5.6
 export ISPF_DES_CROSSCHECK=1
 ./gradlew :packages:ispf-plugin-sim:test --tests com.ispf.plugin.sim.engine.DesCrossCheckTest
 ```
