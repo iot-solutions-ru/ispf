@@ -65,7 +65,7 @@ test("compact studio keeps navigation, editor and launchers separate on resize",
   await page.goto("/?mode=admin&lang=ru&workspace=ai-studio");
   const composer = page.locator(".ai-agent-chat-compose");
   await expect(composer).toBeVisible();
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 390, 360]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(composer).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => {
@@ -73,8 +73,10 @@ test("compact studio keeps navigation, editor and launchers separate on resize",
       const tutor = await page.locator(".first-run-tutor-chip").boundingBox();
       return field && tutor && field.y + field.height <= tutor.y;
     }).toBe(true);
-    for (const name of ["Пакет приложения", "Статус", "Настройки", "Агент"]) {
-      await page.getByRole("tab", { name, exact: true }).click();
+    for (const name of ["Модели", "Пакет приложения", "Статус", "Настройки", "Агент"]) {
+      const tab = page.getByRole("tab", { name, exact: true });
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      await tab.click();
       const panel = page.getByRole("tabpanel", { name });
       await expect(panel).toBeVisible();
       await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
