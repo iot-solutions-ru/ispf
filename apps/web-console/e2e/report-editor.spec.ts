@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { expandTreeTo, mockAuthenticatedApi, seedAuthSession, selectTreeObjectByLabel } from "./fixtures/apiMocks";
 
@@ -232,7 +233,7 @@ test("reorder columns, preview a grouped total, save and filter details", async 
   await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("design a page by dragging blocks and reopen the saved layout", async ({ page }) => {
+test("design a page by dragging blocks and reopen the saved layout", async ({ page }, testInfo) => {
   await mockAuthenticatedApi(page);
   await seedAuthSession(page);
   let definition = {
@@ -267,11 +268,35 @@ test("design a page by dragging blocks and reopen the saved layout", async ({ pa
   await expect(dialog.getByText("North")).toBeVisible();
   const palette = dialog.locator(".rp-palette");
   const table = dialog.locator('[data-kind="details"]');
+  const text = palette.getByRole("button", { name: "Text" });
   await dialog.evaluate(async node => {
-    await Promise.all(node.getAnimations().map(animation => animation.finished));
+    await document.fonts.ready;
+    await Promise.all(node.getAnimations({ subtree: true })
+      .filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+      .map(animation => animation.finished.catch(() => undefined)));
   });
-  await palette.getByRole("button", { name: "Text" }).dragTo(table, { targetPosition: { x: 8, y: 5 } });
-  await expect(dialog.locator(".rp-note")).toHaveCount(1);
+  await table.scrollIntoViewIfNeeded();
+  const bounds = await table.boundingBox();
+  expect(bounds).toBeTruthy();
+  const targetPosition = { x: Math.floor(bounds!.width / 2), y: Math.floor(bounds!.height / 4) };
+  try {
+    await text.dragTo(table, { targetPosition });
+    await expect(dialog.locator(".rp-note")).toHaveCount(1);
+  } catch (error) {
+    try {
+      const state = {
+        targetPosition, before: bounds, after: await table.boundingBox({ timeout: 1000 }),
+        source: await text.boundingBox({ timeout: 1000 }), dialog: await dialog.boundingBox({ timeout: 1000 }),
+        fonts: await page.evaluate(() => document.fonts.status),
+      };
+      const path = testInfo.outputPath("report-drag.json");
+      await writeFile(path, JSON.stringify(state));
+      await testInfo.attach("report-drag", { path, contentType: "application/json" });
+    } catch {
+      // The dialog or page may already be gone. Preserve the original failure.
+    }
+    throw error;
+  }
   await dialog.getByLabel("Block text").fill("Dispatch <12>");
   await dialog.getByRole("button", { name: "Teal" }).click();
   await dialog.getByRole("button", { name: "Center" }).click();
