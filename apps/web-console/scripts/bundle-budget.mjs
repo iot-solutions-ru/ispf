@@ -4,6 +4,7 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +31,24 @@ for (const file of files) {
       failures.push(`${file}: ${kb(size)} KB > ${maxKb} KB (${prefix})`);
     }
   }
+}
+
+// Keep locale data and the actual HTML entry graph visible alongside the JS caps.
+const html = readFileSync(join(root, "dist", "index.html"), "utf8");
+const initial = new Set([...html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+\.js)"/g)].map(match => match[1]));
+const dictionaries = readdirSync(distAssets).filter(name => /^locale-.*\.json$/.test(name));
+const languages = readdirSync(join(root, "src", "locales"), { withFileTypes: true })
+  .filter(entry => entry.isDirectory())
+  .map(entry => entry.name);
+for (const lang of languages) {
+  const file = dictionaries.find(name => name.startsWith("locale-" + lang + "-"));
+  if (!file) failures.push("Missing dictionary for " + lang);
+}
+for (const [label, assets] of [["HTML scripts and preloads", initial], ["All locale JSON", dictionaries]]) {
+  const data = Array.from(assets, file => readFileSync(join(distAssets, file)));
+  const bytes = data.reduce((sum, raw) => sum + raw.length, 0);
+  const compressed = data.reduce((sum, raw) => sum + gzipSync(raw).length, 0);
+  console.log(`${label}: ${kb(bytes)} KiB, ${kb(compressed)} KiB gzip`);
 }
 
 const totalKb = kb(total);
