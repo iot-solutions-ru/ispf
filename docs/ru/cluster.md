@@ -153,7 +153,7 @@ ISPF_CLUSTER_PATH_INTEREST=true
 
 ## 6. Порядок поэтапного запуска кластера
 
-Готовые скрипты запуска: [`deploy/lab-cluster-bootstrap.sh`](../../deploy/lab-cluster-bootstrap.sh) и [`deploy/vps-cluster-bootstrap.sh`](../../deploy/vps-cluster-bootstrap.sh).
+Для лабораторного стенда используйте [сценарий запуска](../../deploy/cluster-quickstart.sh). Для VPS проверьте [конфигурацию Compose](../../deploy/docker-compose.vps-cluster.yml) и выполните запуск по этапам ниже.
 
 ```text
 Шаг 1. Запустить инфраструктуру: PostgreSQL → Redis → NATS → ClickHouse (дождаться готовности).

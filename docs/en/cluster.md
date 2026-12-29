@@ -120,7 +120,7 @@ Operator consoles (`?mode=operator`) automatically prefix REST and WebSocket cal
 
 ## 5. Cluster Startup and Configuration
 
-Automated bootstrap scripts: [`deploy/lab-cluster-bootstrap.sh`](../../deploy/lab-cluster-bootstrap.sh) and [`deploy/vps-cluster-bootstrap.sh`](../../deploy/vps-cluster-bootstrap.sh).
+Use the [lab quickstart](../../deploy/cluster-quickstart.sh) for a local cluster. On a VPS, review the [Compose configuration](../../deploy/docker-compose.vps-cluster.yml) and follow the staged startup below.
 
 ### Staged Startup Order
 ```text

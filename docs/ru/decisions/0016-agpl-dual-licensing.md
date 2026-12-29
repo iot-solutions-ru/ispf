@@ -28,7 +28,7 @@ ISPF перешёл с Apache 2.0 core на **AGPL-3.0** с **dual licensing** (
 - Breaking: пустой `packs-dir` → нет драйверов в runtime.
 - `DriverFactory` / `DriverCatalog` — только loaded packs.
 - `GET /api/v1/platform/license` — tier/status.
-- Docs: [LICENSE](../LICENSE.md), [licensed-driver-packs](../licensed-driver-packs.md).
+- Docs: [LICENSE](../license.md), [licensed-driver-packs](../licensed-driver-packs.md).
 
 ## Связанные материалы
 

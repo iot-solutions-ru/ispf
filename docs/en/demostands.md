@@ -18,7 +18,7 @@ ISPF runs on modest hardware. The edge ARM profile is a Raspberry Pi 4 with 4 GB
 |---------------------------------|--------------|----------------|-----------------------|----------|
 | **`production`** | 24/7 plant operations, SCADA/MES, SLA | Tens to hundreds of devices, moderate-to-high telemetry rate | 4+ vCPU per JVM; multi-replica cluster for HA | 1..N replicas, elastic worker pools **ON**, PostgreSQL + TimescaleDB / ClickHouse |
 | **`throughput`** | Load testing, stress benchmarks, capacity planning | Hundreds to thousands of messages/s | 4+ vCPU, 8+ GB RAM per JVM | 1..N replicas, elastic worker pools **ON**, ClickHouse or ScyllaDB |
-| **`demo-idle`** | Public demostand or training server with minimal idle CPU usage | Single digits to tens of devices, low poll rate | 2–4 vCPU, **one** JVM | Single node, elastic worker pools **OFF** (`deploy/ispf-server.prod-idle.env`) |
+| **`demo-idle`** | Public demostand or training server with minimal idle CPU usage | Single digits to tens of devices, low poll rate | 2–4 vCPU, **one** JVM | Single node, elastic worker pools **OFF** (`ispf-server.env`) |
 | **`edge`** | On-site industrial gateway or single-board computer | 1–5 local devices | 1–2 CPU cores, 512 MB – 2 GB RAM | Single node, fixed 1-thread pools, 2–5 s telemetry coalescing |
 
 ```text
@@ -28,7 +28,7 @@ ISPF runs on modest hardware. The edge ARM profile is a Raspberry Pi 4 with 4 GB
   Small ARM/Edge gateway──► edge         (1 worker per pool, coalesce 2–5 s)
 ```
 
-> **Key rule:** default settings in `application.yml` ([ADR-0026](decisions/0026-elastic-telemetry-ingress.md)) target **production throughput**. The **`demo-idle`** overlay (`deploy/ispf-server.prod-idle.env`) is designed specifically to keep background CPU near zero on small demo VMs — **never apply `prod-idle.env` to a production plant with hundreds of active devices**.
+> **Key rule:** default settings in `application.yml` ([ADR-0026](decisions/0026-elastic-telemetry-ingress.md)) target **production throughput**. The **`demo-idle`** overlay (`ispf-server.env`) is designed specifically to keep background CPU near zero on small demo VMs — **never apply `prod-idle.env` to a production plant with hundreds of active devices**.
 
 After starting or recreating a container, inspect the active profile and resolved worker pool sizes via `GET /api/v1/platform/effective-config` (`profile` and `resolvedPools`).
 
@@ -84,7 +84,7 @@ ISPF_EVENT_JOURNAL_STORE=jdbc
 
 - Elastic worker pools (`ISPF_*_ELASTIC=true`) scale from `4` to `32` threads as queues fill.
 - Uses ClickHouse or ScyllaDB for high-rate time-series and event journal writes.
-- Peak journal tuning script: [`deploy/vps-event-journal-peak-tuning.sh`](../../deploy/vps-event-journal-peak-tuning.sh). Full methodology: **[Load testing (`load-testing.md`)](load-testing.md)**.
+- Follow the [load testing procedure](load-testing.md) to evaluate journal throughput.
 
 ---
 
@@ -92,7 +92,7 @@ ISPF_EVENT_JOURNAL_STORE=jdbc
 
 - Single unified JVM (`ISPF_CLUSTER_ENABLED=false`, `ISPF_REPLICA_ROLE=all`).
 - Elastic worker pools disabled (`ISPF_*_ELASTIC=false`) with fixed 1–2 thread pools.
-- Tracked overlay: [`deploy/ispf-server.prod-idle.env`](../../deploy/ispf-server.prod-idle.env), applied via [`deploy/vps-apply-prod-idle-env.sh`](../../deploy/vps-apply-prod-idle-env.sh).
+- Apply the profile settings in the site-specific `ispf-server.env` and recreate the container. See [ADR-0033](decisions/0033-prod-idle-demostand-tuning.md).
 
 ```properties
 ISPF_VARIABLE_HISTORY_STORE=jdbc

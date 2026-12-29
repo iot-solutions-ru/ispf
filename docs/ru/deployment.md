@@ -291,18 +291,13 @@ bash deploy/cluster-quickstart.sh
 | Скрипт | Назначение |
 |--------|------------|
 | [`deploy/vps-single-rollout.sh`](../../deploy/vps-single-rollout.sh) | Выкладка новой версии JAR и веб-консоли на одноузловой сервер |
-| [`deploy/vps-apply-prod-idle-env.sh`](../../deploy/vps-apply-prod-idle-env.sh) | Применение экономного профиля `prod-idle` с пересозданием контейнера (`recreate`, а не `docker restart`) |
-| [`deploy/vps-demostand-tune-drivers.sh`](../../deploy/vps-demostand-tune-drivers.sh) | Перевод фоновых драйверов стенда в режим `TELEMETRY_ONLY` |
-| [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) | Снятие среза потоков JVM по SSH для диагностики нагрузки на CPU |
-| [`deploy/vps-deploy-direct.ps1`](../../deploy/vps-deploy-direct.ps1) | Сборка на рабочей станции Windows и отправка артефактов на сервер по SCP |
+| [Профили нагрузки](demostands.md) | Настройка параметров в файле окружения сервера |
+| [Настройки драйверов](drivers.md) | Выбор режима опроса и публикации показаний |
+| [Метрики платформы](observability.md) | Сравнение загрузки потоков |
 
-Пример обновления с рабочей станции:
+Подготовьте файлы поставки по инструкции в [сценарии обновления](../../deploy/vps-single-rollout.sh). Передайте их в каталог нужной версии на сервере.
 
-```powershell
-.\deploy\vps-deploy-direct.ps1 -Version <версия> -SkipTests -SkipDriverPacks
-```
-
-Команды на самом сервере после загрузки файлов:
+Команды на сервере после загрузки файлов:
 
 ```bash
 bash /opt/ispf/bin/vps-single-rollout.sh /opt/ispf/staging/<версия>
@@ -311,15 +306,9 @@ curl -sf http://127.0.0.1:8080/api/v1/info
 
 > Не используйте скрипт `apply-platform-update.sh` на сервере, где `ispf-server` запущен внутри Docker-контейнера: этот скрипт предназначен только для установки под управлением `systemd`.
 
-### Скрипты обслуживания многоузлового кластера на VPS
+### Обслуживание многоузлового кластера на VPS
 
-| Скрипт | Назначение |
-|--------|------------|
-| [`deploy/vps-deploy-direct.ps1 -Cluster`](../../deploy/vps-deploy-direct.ps1) | Сборка и отправка JAR + UI для кластера |
-| [`deploy/vps-cluster-rollout.sh`](../../deploy/vps-cluster-rollout.sh) | Поочерёдный перезапуск реплик кластера после загрузки артефактов |
-| [`deploy/vps-cluster-bootstrap.sh`](../../deploy/vps-cluster-bootstrap.sh) | Первичное развёртывание кластера с нуля |
-| [`deploy/vps-cluster-factory-reset.sh`](../../deploy/vps-cluster-factory-reset.sh) | Полный сброс БД PostgreSQL и очистка Scylla/Redis на стенде |
-| [`deploy/vps-cluster-verify.sh`](../../deploy/vps-cluster-verify.sh) | Проверка состояния узлов и синхронизации конфигурации (`--config-sync`) |
+Изучите [конфигурацию Compose](../../deploy/docker-compose.vps-cluster.yml) и [порядок запуска узлов](cluster.md). Перед обновлением проверьте резервную копию. Обновляйте узлы по очереди и перед переходом к следующему узлу проверяйте его состояние через `/actuator/health`. Для проверки отказоустойчивости на выделенном стенде используйте [кластерный тест](../../deploy/cluster-smoke-test.sh).
 
 ---
 

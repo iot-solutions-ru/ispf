@@ -10,7 +10,7 @@ Customers need discrete-event simulation (DES) inside ISPF for planning, twin fo
 
 A digital twin in ISPF is a **CUSTOM** object stamped from an **INSTANCE** blueprint (SINGLETON = solution logic hub; MIXIN = variables/rules). Per [0060](0060-solution-authoring-constraints.md), **DEVICE** holds only driver / raw telemetry — never twin logic or sim write-back targets.
 
-Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic engines in platform, industry logic as data), [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md) (own BPMN subset precedent), [0048](0048-object-tree-port.md) (AI `ObjectTreePort` seam).
+Related: [0001-app-platform-boundary](0001-app-platform-boundary.md) (generic engines in platform, industry logic as data), [0047-custom-bpmn-subset-engine](0047-custom-bpmn-subset-engine.md) (own BPMN subset precedent), [0048](0048-server-modularization-seams.md) (AI `ObjectTreePort` seam).
 
 ## Decision
 

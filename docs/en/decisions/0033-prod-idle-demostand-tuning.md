@@ -16,7 +16,7 @@ Platform defaults ([0026-elastic-telemetry-ingress](0026-elastic-telemetry-ingre
 
 Stopping drivers reduces load but **does not replace** profile selection: demos need live devices with reduced pools and correct publish modes.
 
-General guide: [DEMOSTANDS](../DEMOSTANDS.md).
+General guide: [DEMOSTANDS](../demostands.md).
 
 ## Decision
 
@@ -45,7 +45,7 @@ Operators confirm the running JVM with `GET /api/v1/platform/effective-config` (
 
 ### 2. `prod-idle` profile (env overlay for demo / idle)
 
-File [`deploy/ispf-server.prod-idle.env`](../../../deploy/ispf-server.prod-idle.env) — reference **demo-idle**; for **edge** reduce workers to 1 (see DEMOSTANDS).
+Create a site-specific environment file for **demo-idle** using the [profile settings](../demostands.md). For **edge**, reduce the worker count to one.
 
 - `ISPF_*_ELASTIC=false` for object-change, L3 ingress, binding-async, driver I/O;
 - fixed `*_WORKERS` / `*_THREADS` (not just min/max);
@@ -55,13 +55,13 @@ File [`deploy/ispf-server.prod-idle.env`](../../../deploy/ispf-server.prod-idle.
 
 **Convention:** when `elastic=false`, Spring `*Properties.resolved*()` uses the **fixed** `*WORKERS`/`*THREADS` field. The effective-config `resolvedPools` map reports those numbers.
 
-Apply the **named overlay** (merge into `ispf-server.env` + **recreate** container — [`deploy/vps-apply-prod-idle-env.sh`](../../../deploy/vps-apply-prod-idle-env.sh)). Set `ISPF_DEPLOY_PROFILE=demo-idle` (or `edge` / `production` / `throughput`) so the API can name the overlay. Copying individual per-tier `ISPF_*_WORKERS` / `ISPF_*_THREADS` keys outside that overlay is a **deprecated escape hatch** for diagnosing a profile bug, not the operator interface.
+Merge the settings into `ispf-server.env` and recreate the container. Set `ISPF_DEPLOY_PROFILE` to identify the profile in the API. Keep per-tier worker and thread overrides for troubleshooting.
 
 ### 3. Driver publish modes
 
 - Poll drivers with many points → `TELEMETRY_ONLY` + coalesce ≥ poll interval.
 - `FULL` — only on devices where alerts/workflows are needed in demo.
-- Example API script: [`deploy/vps-demostand-tune-drivers.sh`](../../../deploy/vps-demostand-tune-drivers.sh).
+- [Driver configuration](../drivers.md).
 
 ### 4. Single unified node for idle demo
 

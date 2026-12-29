@@ -2,7 +2,7 @@
 
 # ADR-0018: Fixture-модели и CEL applicability для MIXIN
 
-> **Примечание (2026):** fixture-модели и API переименованы в blueprint (`FixtureBlueprint*`, `/api/v1/mixin-blueprints`). См. [BLUEPRINTS](../BLUEPRINTS.md).
+> **Примечание (2026):** fixture-модели и API переименованы в blueprint (`FixtureBlueprint*`, `/api/v1/mixin-blueprints`). См. [BLUEPRINTS](../blueprints.md).
 
 Статус: **Принято**  
 Дата: 2026-06-25
@@ -89,11 +89,11 @@ ispf:
 - `device-driver-v1`, `mqtt-gateway-v1` удалены из `ModelBootstrap` и `SystemIntrinsicModels`.
 - Код: `FixtureModelBootstrap`, `FixtureBlueprintDefinitions`, обновлённый `BlueprintEngine`.
 - Существующие MIXIN-модели без CEL перестают auto-apply'иться — для auto-apply нужно задать выражение в редакторе.
-- Документация: [BLUEPRINTS](../BLUEPRINTS.md), [drivers](../drivers.md).
+- Документация: [BLUEPRINTS](../blueprints.md), [drivers](../drivers.md).
 
 ## Связанные материалы
 
 - [0011-model-type-semantics](0011-model-type-semantics.md) — три вида моделей
 - [0017-telemetry-ingest-pipeline](0017-telemetry-ingest-pipeline.md) — `mqtt-gateway-v1` ingest
-- [BLUEPRINTS](../BLUEPRINTS.md)
+- [BLUEPRINTS](../blueprints.md)
 - [drivers](../drivers.md)

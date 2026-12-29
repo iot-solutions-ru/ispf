@@ -19,9 +19,9 @@ ISPF предполагает **одно дерево объектов** (`root.
 
 - PostgreSQL — единый source of truth для дерева объектов.
 - `PlatformLeaderLockService` — JDBC locks для singleton schedulers.
-- NATS/JetStream replica fan-out — cross-replica WebSocket/object-change sync ([MESSAGING](../MESSAGING.md)).
+- NATS/JetStream replica fan-out — cross-replica WebSocket/object-change sync ([MESSAGING](../messaging.md)).
 - Redis optional — correlator windows + ACL cache, общие для реплик.
-- Optimistic concurrency (`If-Match` / revision) — безопасное параллельное редактирование конфигурации ([COLLABORATION](../COLLABORATION.md)).
+- Optimistic concurrency (`If-Match` / revision) — безопасное параллельное редактирование конфигурации ([COLLABORATION](../collaboration.md)).
 - Demand-driven object change pub/sub ([0024-demand-driven-variable-change-pubsub](0024-demand-driven-variable-change-pubsub.md)) — меньше лишней работы при масштабировании API tier.
 
 **Cluster ≠ federation:** cluster = N реплик, **одна БД**, один site. Federation ([0008-federation-topology](0008-federation-topology.md)) = несколько sites / edge agents с catalog sync.
@@ -115,5 +115,5 @@ Risks:
 - [roadmap](../roadmap.md#часть-e--полный-реестр-bl-01139) — EX-CLUSTER implementation backlog
 - [deployment](../deployment.md) — Multi-instance cluster runbook
 - [cluster-chaos-soak-runbook](../cluster-chaos-soak-runbook.md) — Wave 6 chaos/soak (REAL vs PARTIAL)
-- [MESSAGING](../MESSAGING.md) — NATS replica fan-out
+- [MESSAGING](../messaging.md) — NATS replica fan-out
 - [0029-cluster-live-variable-replica-sync](0029-cluster-live-variable-replica-sync.md) — live variable RAM mirror (closes stale-read gap)

@@ -20,7 +20,7 @@ In the Admin Console under **System → Metrics** (and on the built-in dashboard
 | `GET /api/v1/platform/cluster/diagnostics` | `admin` | Cluster-wide CPU ranking across all replicas, top load suspects (`clusterTopSuspect`), thread groups (`ispf-driver-io`, `driver-ingress`, `object-change`), driver `pressureScore`, and running jobs/workflows |
 | `GET / PUT /api/v1/platform/diagnostics/metrics-probe` | `admin` | Toggles runtime synchronization of platform metrics into the tree device `root.platform.devices.platform-metrics-probe` (automatically turns off when leaving the diagnostics page) |
 
-For headless SSH diagnostics on a single host, run [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py), which samples `/api/v1/platform/metrics` twice and prints active thread groups and load suspects.
+For headless diagnostics, make two authenticated requests to `GET /api/v1/platform/metrics` as an administrator. Compare active thread groups and load across the two samples.
 
 ---
 

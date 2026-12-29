@@ -324,6 +324,9 @@ jobs:
       - name: Examples folder has a README and an index link
         run: python tools/examples-index/check_examples_index.py
 
+      - name: Check documentation links in a clean checkout
+        run: python tools/docs-audit/audit_links.py
+
   helm-chart:
     runs-on: ubuntu-latest
     steps:

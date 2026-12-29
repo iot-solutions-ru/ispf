@@ -35,7 +35,7 @@
 
 - Добавление UI-текста требует ключа в `en` + `t()` + `npm run i18n:translate` + `npm run i18n:check`.
 - Размер bundle растёт из-за четырёх наборов locale JSON (приемлемо для admin console).
-- Термины SCADA glossary должны совпадать с [GLOSSARY](../GLOSSARY.md).
+- Термины SCADA glossary должны совпадать с [GLOSSARY](../glossary.md).
 
 ## Связанные материалы
 

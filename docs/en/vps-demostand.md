@@ -13,7 +13,7 @@ This page is **operational notes** for one prod example: single-node Docker behi
 
 - `ISPF_CLUSTER_ENABLED=false`, unified role `all`
 - `ISPF_DEPLOY_PROFILE=demo-idle`
-- Overlay [`deploy/ispf-server.prod-idle.env`](../../deploy/ispf-server.prod-idle.env)
+- Site environment file `/opt/ispf/ispf-server.env` using the [demo-idle profile](decisions/0033-prod-idle-demostand-tuning.md).
 - 2 RUNNING drivers (others STOPPED): SNMP `TELEMETRY_ONLY`, one virtual `FULL` for demo automation
 - Confirm: operator `GET /api/v1/platform/effective-config` → `profile.deployProfile` and `resolvedPools`
 
@@ -31,11 +31,11 @@ Compose: [`deploy/docker-compose.vps-single.yml`](../../deploy/docker-compose.vp
 
 | Action | Script |
 |----------|--------|
-| Apply idle env + recreate | [`deploy/vps-apply-prod-idle-env.sh`](../../deploy/vps-apply-prod-idle-env.sh) |
-| Tune drivers via API | [`deploy/vps-demostand-tune-drivers.sh`](../../deploy/vps-demostand-tune-drivers.sh) |
+| Apply the profile | Recreate the service using the [Compose file](../../deploy/docker-compose.vps-single.yml) |
+| Tune polling | [Driver configuration](drivers.md) |
 | Full jar+UI rollout | [`deploy/vps-single-rollout.sh`](../../deploy/vps-single-rollout.sh) |
-| Thread diagnostics | [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) |
-| Build + SCP staging | [`deploy/vps-deploy-direct.ps1`](../../deploy/vps-deploy-direct.ps1) |
+| Diagnose thread load | [Platform metrics](observability.md) |
+| Prepare the release | [Build and deployment](deployment.md) |
 
 **Important:** on Docker stand do not use [`apply-platform-update.sh`](../../deploy/apply-platform-update.sh) — it is for systemd. After env change — recreate container, not `docker restart`. `vps-single-rollout.sh` fixes the data-directory owner (uid `10001`, the whole tree) before it replaces the jar or removes containers, unless `ISPF_SKIP_CHOWN=1`. If Redis is already listening and `ISPF_REDIS_ENABLED` is unset, the rollout writes `true`.
 
