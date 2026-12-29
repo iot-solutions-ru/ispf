@@ -236,17 +236,19 @@
   /* Keep every section reachable without the single-line overflow menu. */
   .ai-studio-tabs > .ant-tabs-nav .ant-tabs-nav-list {
     width: 100%;
+    /* rc-tabs writes a horizontal scroll offset inline, including after resize. */
     transform: none !important;
     justify-content: center;
     flex-wrap: wrap;
     column-gap: 12px;
   }
 
+  .ai-studio-tabs > .ant-tabs-nav .ant-tabs-nav-operations,
   .ai-studio-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
     display: none;
   }
 
-  .ai-studio-tabs > .ant-tabs-nav .ant-tabs-tab-active {
+  .ai-studio-tabs > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn {
     box-shadow: inset 0 -2px currentColor;
   }
 

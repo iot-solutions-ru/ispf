@@ -67,6 +67,9 @@ test("compact studio keeps navigation, editor and launchers separate on resize",
   await expect(composer).toBeVisible();
   for (const width of [1280, 390, 360]) {
     await page.setViewportSize({ width, height: 800 });
+    if (width <= 390) {
+      await expect(page.locator(".ai-studio-tabs > .ant-tabs-nav .ant-tabs-nav-operations")).toBeHidden();
+    }
     await expect(composer).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => {
       const field = await composer.boundingBox();
