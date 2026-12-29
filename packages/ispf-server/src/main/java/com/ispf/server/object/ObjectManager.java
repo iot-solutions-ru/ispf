@@ -539,6 +539,14 @@ public class ObjectManager {
         variableService.runWithScheduleActionLocks(path, body);
     }
 
+    public boolean hasStoredVariable(String path, String name) {
+        return variableRepository.findByObjectPathAndName(path, name).isPresent();
+    }
+
+    public boolean canRestoreVariableRoles(List<String> readRoles, List<String> writeRoles) {
+        return variableService.canRestoreRoles(readRoles, writeRoles);
+    }
+
     @Transactional
     public Variable upsertSystemVariable(
             String path,

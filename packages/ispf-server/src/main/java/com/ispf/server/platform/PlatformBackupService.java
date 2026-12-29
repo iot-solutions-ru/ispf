@@ -121,6 +121,15 @@ public class PlatformBackupService {
                 continue;
             }
             Optional<PlatformObject> existing = objectManager.tree().findByPath(node.path());
+            for (VariableSnapshot variable : node.variables()) {
+                if (variable.readable() != null && variable.writable() != null
+                        && !objectManager.canRestoreVariableRoles(variable.readRoles(), variable.writeRoles())
+                        && existing.flatMap(target -> target.getVariable(variable.name())).isEmpty()
+                        && !objectManager.hasStoredVariable(node.path(), variable.name())) {
+                    warnings.add("Unavailable roles, restoring with read and write disabled: "
+                            + node.path() + "/" + variable.name());
+                }
+            }
             if (existing.isEmpty()) {
                 createCount++;
             } else if (FederationProxyMetadata.isProxy(existing.get())) {
@@ -436,11 +445,16 @@ public class PlatformBackupService {
         // An import over an existing variable only replaces its value, never the target ACL.
         if (variable.readable() != null && variable.writable() != null
                 && target.getVariable(name).isEmpty()
+                && !objectManager.hasStoredVariable(target.path(), name)
                 && !BindingStateVariables.isReserved(name)
                 && !ObjectVariableService.isPlatformDefined(target, name, blueprintRegistry)) {
-            objectManager.createVariable(path, name, schema, variable.readable(), variable.writable(), value,
+            // Dropping an unknown or cross-tenant role from an allowlist could widen access.
+            boolean rolesAvailable = objectManager.canRestoreVariableRoles(variable.readRoles(), variable.writeRoles());
+            objectManager.createVariable(path, name, schema,
+                    rolesAvailable && variable.readable(), rolesAvailable && variable.writable(), value,
                     Boolean.TRUE.equals(variable.historyEnabled()), variable.historyRetentionDays(),
-                    variable.readRoles(), variable.writeRoles());
+                    rolesAvailable ? variable.readRoles() : List.of(),
+                    rolesAvailable ? variable.writeRoles() : List.of());
         } else {
             objectManager.upsertSystemVariable(path, name, schema, value);
         }
@@ -575,6 +589,9 @@ public class PlatformBackupService {
         }
         if (!(row.get(field) instanceof List<?> roles)) {
             throw new IllegalArgumentException("Invalid " + field);
+        }
+        if (roles.stream().anyMatch(role -> !(role instanceof String name) || name.isBlank())) {
+            throw new IllegalArgumentException("Expected non-empty role names in " + field);
         }
         return roles.stream().map(String.class::cast).toList();
     }

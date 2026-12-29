@@ -1225,6 +1225,16 @@ public class ObjectVariableService {
         return created;
     }
 
+    boolean canRestoreRoles(List<String> readRoles, List<String> writeRoles) {
+        try {
+            validateNewInvokeRoles(readRoles, List.of());
+            validateNewInvokeRoles(writeRoles, List.of());
+            return true;
+        } catch (IllegalArgumentException unavailableRole) {
+            return false;
+        }
+    }
+
     private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
         com.ispf.server.security.PlatformRoleService roles = platformRoleService != null
                 ? platformRoleService.getIfAvailable()
