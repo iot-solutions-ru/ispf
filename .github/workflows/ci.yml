@@ -468,6 +468,7 @@ jobs:
           python tools/changelog/assemble_test.py
           python tools/ai-pack/pack_publish_test.py
           bash tools/ci/gradlew-retry_test.sh
+          bash tools/ci/check-live-model_test.sh
           bash tools/ci/gradle-dep-cache_test.sh
 
       - name: nginx templates proxy /apps/ and /ispf-embed/

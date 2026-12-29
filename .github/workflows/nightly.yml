@@ -329,7 +329,15 @@ jobs:
           fi
           bash tools/agent-regression/run-platform-gate.sh
 
+      - name: Check live model availability
+        id: live-model
+        env:
+          ISPF_AI_BASE_URL: ${{ secrets.ISPF_AI_BASE_URL }}
+          ISPF_AI_API_KEY: ${{ secrets.ISPF_AI_API_KEY }}
+        run: bash tools/ci/check-live-model.sh
+
       - name: BL-177 live one-shot (skip if AI secrets missing)
+        if: steps.live-model.outputs.ready == 'true'
         env:
           ISPF_AI_PROVIDER: openai-compatible
           ISPF_AI_BASE_URL: ${{ secrets.ISPF_AI_BASE_URL }}
@@ -337,10 +345,6 @@ jobs:
           ISPF_AI_API_KEY: ${{ secrets.ISPF_AI_API_KEY }}
           AGENT_LIVE_ONESHOT_RESULTS: build/agent-regression/live-oneshot-results.json
         run: |
-          if [ -z "${ISPF_AI_API_KEY}" ] || [ -z "${ISPF_AI_BASE_URL}" ]; then
-            echo "SKIP live one-shot: configure repo secrets ISPF_AI_API_KEY and ISPF_AI_BASE_URL"
-            exit 0
-          fi
           export ISPF_LLM_SMOKE=true
           if [ -z "${ISPF_AI_MODEL}" ]; then
             export ISPF_AI_MODEL=gpt-4o-mini
@@ -348,6 +352,7 @@ jobs:
           bash tools/agent-regression/run-live-oneshot.sh
 
       - name: BL-178 live suite (platform mode; skip if AI secrets missing)
+        if: steps.live-model.outputs.ready == 'true'
         timeout-minutes: 120
         env:
           ISPF_AI_PROVIDER: openai-compatible
@@ -358,10 +363,6 @@ jobs:
           AGENT_LIVE_SUITE_RESULTS: build/agent-regression/live-suite-results.json
           AGENT_LIVE_SUITE_ENFORCE: "true"
         run: |
-          if [ -z "${ISPF_AI_API_KEY}" ] || [ -z "${ISPF_AI_BASE_URL}" ]; then
-            echo "SKIP live suite: configure repo secrets ISPF_AI_API_KEY and ISPF_AI_BASE_URL"
-            exit 0
-          fi
           export ISPF_LLM_SMOKE=true
           if [ -z "${ISPF_AI_MODEL}" ]; then
             export ISPF_AI_MODEL=gpt-4o-mini
@@ -369,6 +370,7 @@ jobs:
           bash tools/agent-regression/run-live-suite.sh
 
       - name: BL-180 live generator oneshot (skip if AI secrets missing)
+        if: steps.live-model.outputs.ready == 'true'
         timeout-minutes: 30
         env:
           ISPF_AI_PROVIDER: openai-compatible
@@ -378,10 +380,6 @@ jobs:
           AGENT_LIVE_GENERATOR_DOMAIN: hvac
           AGENT_LIVE_GENERATOR_RESULTS: build/agent-regression/live-generator-results.json
         run: |
-          if [ -z "${ISPF_AI_API_KEY}" ] || [ -z "${ISPF_AI_BASE_URL}" ]; then
-            echo "SKIP live generator oneshot: configure repo secrets ISPF_AI_API_KEY and ISPF_AI_BASE_URL"
-            exit 0
-          fi
           export ISPF_LLM_SMOKE=true
           if [ -z "${ISPF_AI_MODEL}" ]; then
             export ISPF_AI_MODEL=gpt-4o-mini
@@ -391,17 +389,17 @@ jobs:
             --results build/agent-regression/live-generator-results.json
 
       - name: Upload live suite results
-        if: always()
+        if: always() && steps.live-model.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-live-suite-results
           path: build/agent-regression/live-suite-results.json
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Upload live generator evidence
-        if: always()
+        if: always() && steps.live-model.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-live-generator-results
           path: build/agent-regression/live-generator-results.json
-          if-no-files-found: ignore
+          if-no-files-found: error
