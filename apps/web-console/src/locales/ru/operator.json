@@ -1,4 +1,7 @@
 {
+  "offline.readings": "Сохранённые показания от {{time}}.",
+  "offline.morePaths": "и ещё {{total}}",
+  "offline.missing": "Недоступные пути — {{paths}}.",
   "alarmBar.failed": "Не удалось подтвердить тревоги ({{count}}) — {{titles}}",
   "alarmBar.confirmBatch": "Подтвердить все доступные тревоги ({{count}})?",
   "eventJournal.resetFilters": "Сбросить фильтры",

@@ -1,4 +1,7 @@
 {
+  "offline.readings": "显示 {{time}} 保存的读数。",
+  "offline.morePaths": "另有 {{total}} 个",
+  "offline.missing": "不可用路径 — {{paths}}。",
   "alarmBar.failed": "确认失败 ({{count}}) — {{titles}}",
   "alarmBar.confirmBatch": "确认所有可确认的报警 ({{count}})？",
   "eventJournal.resetFilters": "重置筛选条件",

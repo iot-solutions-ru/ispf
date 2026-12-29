@@ -82,8 +82,12 @@ export function cacheVariables(objectPath: string, variables: VariableDto[]): vo
   writeEnvelope(`${PREFIX}vars:${objectPath}`, variables);
 }
 
+export function readVariableSnapshot(objectPath: string) {
+  return readEnvelope<VariableDto[]>(`${PREFIX}vars:${objectPath}`);
+}
+
 export function readCachedVariables(objectPath: string): VariableDto[] | null {
-  return readEnvelope<VariableDto[]>(`${PREFIX}vars:${objectPath}`)?.payload ?? null;
+  return readVariableSnapshot(objectPath)?.payload ?? null;
 }
 
 /** Drop cached variable snapshots (e.g. after demo alarm script or stale topology colors). */
