@@ -10,68 +10,25 @@ import {
 } from "./useObjectWebSocket";
 import { variablesRefetchIntervalMs } from "./variablesQueryPolicy";
 import { isOperatorMode } from "../utils/operator/isOperatorMode";
-import { cacheVariables, readCachedVariables } from "../utils/operator/operatorOfflineCache";
-
-function mayUseOfflineVariablesCache(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return true;
-  }
-  const message = error.message.toLowerCase();
-  if (
-    message.includes("401")
-    || message.includes("403")
-    || message.includes("unauthorized")
-    || message.includes("forbidden")
-  ) {
-    return false;
-  }
-  return true;
-}
+import { PartialVariablesError, variableFallback } from "../utils/operator/variableFallback";
+import { cacheVariables } from "../utils/operator/operatorOfflineCache";
 
 async function loadVariablesWithOfflineCache(objectPath: string) {
-  try {
-    const data = await fetchVariables(objectPath);
-    if (isOperatorMode()) {
-      cacheVariables(objectPath, data);
-    }
-    return data;
-  } catch (error) {
-    if (isOperatorMode() && mayUseOfflineVariablesCache(error)) {
-      const cached = readCachedVariables(objectPath);
-      if (cached) {
-        return cached;
-      }
-    }
-    throw error;
-  }
+  const data = await fetchVariables(objectPath);
+  if (isOperatorMode()) cacheVariables(objectPath, data);
+  return data;
 }
 
 async function loadVariablesBatchWithOfflineCache(objectPaths: string[]) {
-  try {
-    const data = await fetchVariablesBatch(objectPaths);
-    if (isOperatorMode()) {
-      for (const [path, variables] of Object.entries(data)) {
-        cacheVariables(path, variables);
-      }
+  const data = await fetchVariablesBatch(objectPaths);
+  if (isOperatorMode()) {
+    const missing = objectPaths.filter(path => !Array.isArray(data[path]));
+    for (const path of objectPaths) {
+      if (Array.isArray(data[path])) cacheVariables(path, data[path]);
     }
-    return data;
-  } catch (error) {
-    if (isOperatorMode() && mayUseOfflineVariablesCache(error)) {
-      const cached: Record<string, Awaited<ReturnType<typeof fetchVariablesBatch>>[string]> = {};
-      let hasAny = false;
-      for (const path of objectPaths) {
-        const variables = readCachedVariables(path);
-        if (variables) {
-          cached[path] = variables;
-          hasAny = true;
-        }
-      }
-      if (hasAny) {
-        return cached;
-      }
-    }
-    throw error;
+    if (missing.length) throw new PartialVariablesError(data, missing);
   }
+  return data;
 }
 
 export function useVariablesQuery(
@@ -96,13 +53,19 @@ export function useVariablesQuery(
   );
   useObjectPathsSubscription(interestEnabled && !narrowed && objectPath ? [objectPath] : []);
 
-  return useQuery({
+  const operator = isOperatorMode();
+  const query = useQuery({
     queryKey: ["variables", objectPath],
     queryFn: () => loadVariablesWithOfflineCache(objectPath),
     enabled: enabled && Boolean(objectPath),
     refetchInterval: variablesRefetchIntervalMs(refreshIntervalMs, wsConnected),
-    retry: 2,
+    retry: operator ? false : 2,
   });
+  if (operator && interestEnabled && (query.isError || query.isPaused)) {
+    const fallback = variableFallback([objectPath], query.error);
+    return { ...query, ...fallback, data: fallback.data[objectPath] };
+  }
+  return { ...query, source: "query", cachedAt: null, missingPaths: [] as string[] };
 }
 
 export function useVariablesBatchQuery(
@@ -133,13 +96,19 @@ export function useVariablesBatchQuery(
   // A poll-less consumer (live WebSocket) must not reuse the 30s global cache:
   // unsubscribed gaps and remounts would otherwise stay frozen until the next frame.
   const alwaysFresh = refreshIntervalMs === false || isOperatorMode();
-  return useQuery({
+  const operator = isOperatorMode();
+  const query = useQuery({
     queryKey: ["variables-batch", uniquePaths],
     queryFn: () => loadVariablesBatchWithOfflineCache(uniquePaths),
     enabled: enabled && uniquePaths.length > 0,
     staleTime: alwaysFresh ? 0 : undefined,
     refetchOnMount: alwaysFresh ? "always" : true,
     refetchInterval: variablesRefetchIntervalMs(refreshIntervalMs, wsConnected),
-    retry: 2,
+    retry: operator ? false : 2,
   });
+  if (operator && enabled && (query.isError || query.isPaused)) {
+    const fallback = variableFallback(uniquePaths, query.error);
+    return { ...query, ...fallback, data: fallback.source === "unavailable" ? undefined : fallback.data };
+  }
+  return { ...query, source: "query", cachedAt: null, missingPaths: [] as string[] };
 }
