@@ -38,6 +38,13 @@ test.describe("PWA manifest (preview build)", () => {
     });
   }
 
+  test("a missing second locale falls back to English", async ({ page }) => {
+    await page.route("**/assets/locale-de-*.json", route => route.fulfill({ status: 503 }));
+    await page.goto("/?lang=de");
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  });
+
   test("index.html links manifest and registers service worker", async ({ page }) => {
     await page.goto("/");
     const manifestLink = page.locator('link[rel="manifest"]');

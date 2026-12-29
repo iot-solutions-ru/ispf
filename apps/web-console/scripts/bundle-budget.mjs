@@ -37,7 +37,10 @@ for (const file of files) {
 const html = readFileSync(join(root, "dist", "index.html"), "utf8");
 const initial = new Set([...html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+\.js)"/g)].map(match => match[1]));
 const dictionaries = readdirSync(distAssets).filter(name => /^locale-.*\.json$/.test(name));
-for (const lang of ["en", "ru", "de", "zh"]) {
+const languages = readdirSync(join(root, "src", "locales"), { withFileTypes: true })
+  .filter(entry => entry.isDirectory())
+  .map(entry => entry.name);
+for (const lang of languages) {
   const file = dictionaries.find(name => name.startsWith("locale-" + lang + "-"));
   if (!file) failures.push("Missing dictionary for " + lang);
 }

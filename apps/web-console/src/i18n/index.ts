@@ -107,18 +107,21 @@ async function initI18n(): Promise<void> {
 
   const resources: Record<string, Record<string, Record<string, string>>> = {};
 
-  resources.en = await withDomainScada("en", await fetchLocaleBundles("en"));
+  const load = async (locale: AppLocale) => withDomainScada(locale, await fetchLocaleBundles(locale));
+  const [english, selected] = await Promise.all([
+    load("en"),
+    initialLocale === "en" ? null : load(initialLocale).catch((error: unknown) => {
+      console.warn("Failed to load locale %s, falling back to en", initialLocale, error);
+      return null;
+    }),
+  ]);
+  resources.en = english;
   loadedLocales.add("en");
 
-  let activeLocale: AppLocale = "en";
-  if (initialLocale !== "en") {
-    try {
-      resources[initialLocale] = await withDomainScada(initialLocale, await fetchLocaleBundles(initialLocale));
-      loadedLocales.add(initialLocale);
-      activeLocale = initialLocale;
-    } catch (error) {
-      console.warn("Failed to load locale %s, falling back to en", initialLocale, error);
-    }
+  const activeLocale = selected ? initialLocale : "en";
+  if (selected) {
+    resources[initialLocale] = selected;
+    loadedLocales.add(initialLocale);
   }
 
   await i18n.use(initReactI18next).init({

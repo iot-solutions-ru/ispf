@@ -22,7 +22,7 @@ const operatorStartUrl = base === "/" ? "/?mode=operator" : `${base}?mode=operat
 
 /** One static response per language. Keep the source JSON loaders for development and tests. */
 function localeBundles(): Plugin {
-  const assets = SUPPORTED_LOCALES.map(locale => {
+  const readAssets = () => SUPPORTED_LOCALES.map(locale => {
     const bundles = Object.fromEntries(LOCALE_NAMESPACES.map(namespace => {
       const path = fileURLToPath(new URL(`./src/locales/${locale}/${namespace}.json`, import.meta.url));
       return [namespace, JSON.parse(readFileSync(path, "utf8"))];
@@ -31,10 +31,12 @@ function localeBundles(): Plugin {
     const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
     return { locale, source, fileName: `assets/locale-${locale}-${hash}.json` };
   });
+  let assets: ReturnType<typeof readAssets>;
   return {
     name: "ispf-locale-bundles",
     apply: "build",
     config() {
+      assets = readAssets();
       return {
         define: {
           __ISPF_LOCALES__: JSON.stringify(Object.fromEntries(assets.map(a => [a.locale, a.fileName]))),
