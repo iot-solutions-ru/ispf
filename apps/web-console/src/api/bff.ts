@@ -1,3 +1,4 @@
+import { screenResponse } from "./screenTransport";
 import { getAuthHeaders } from "../auth/session";
 import { fetchWithIngressFallback } from "../utils/ingress/ingressFetch";
 import {
@@ -8,7 +9,7 @@ import {
 } from "../types/bff";
 
 export async function bffInvoke<T = unknown>(request: BffInvokeRequest): Promise<BffWireResponse<T>> {
-  const response = await fetchWithIngressFallback("/api/v1/bff/invoke", {
+  const response = await screenResponse(fetchWithIngressFallback("/api/v1/bff/invoke", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -18,7 +19,7 @@ export async function bffInvoke<T = unknown>(request: BffInvokeRequest): Promise
       ...request,
       wireProfile: request.wireProfile ?? ISPF_OPERATOR_WIRE_PROFILE,
     }),
-  });
+  }));
   if (!response.ok) {
     const text = await response.text();
     throw new Error(text || `BFF invoke failed: ${response.status}`);

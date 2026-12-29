@@ -19,6 +19,7 @@ import {
   readCachedManifestScreenSnapshot,
   screenSupportsOfflineCache,
 } from "../../utils/operator/operatorOfflineCache";
+import { ScreenTransportError } from "../../api/screenTransport";
 import { useOperatorConnectivity } from "../../hooks/useOperatorConnectivity";
 import { formatUserDateTime } from "../../utils/ui/formatDateTime";
 import { required } from "../../utils/required";
@@ -37,7 +38,10 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
   const selectedKey = selectedRow ? String(selectedRow[selectionKey] ?? "") : null;
 
   const { offline } = useOperatorConnectivity();
-  const signature = JSON.stringify([wireProfile, screen.table, screen.report]);
+  const signature = JSON.stringify([
+    wireProfile, screen.table?.objectPath, screen.table?.functionName, screen.table?.input,
+    screen.report?.reportId, screen.report?.parameters,
+  ]);
   const offlineCacheEnabled = screenSupportsOfflineCache(screen);
 
   const tableQuery = useQuery({
@@ -98,12 +102,14 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
   const source = screen.table ? tableQuery : reportQuery;
   const unavailable = offline || source.isPaused || source.isError;
   const readOnly = offline || (Boolean(screen.table || screen.report)
-    && (unavailable || !source.isSuccess || source.isFetching));
+    && (unavailable || !source.isSuccess));
   // Never substitute a saved success for a business, permission or parsing error.
-  const snapshot = offlineCacheEnabled && unavailable && (!source.error || source.error instanceof TypeError)
-    ? readCachedManifestScreenSnapshot(appId, screen.id)
-    : null;
-  const saved = snapshot?.payload?.signature === signature ? snapshot : null;
+  const canUseSnapshot = offlineCacheEnabled && unavailable
+    && (!source.error || source.error instanceof ScreenTransportError);
+  const saved = useMemo(() => {
+    const snapshot = canUseSnapshot ? readCachedManifestScreenSnapshot(appId, screen.id) : null;
+    return snapshot?.payload?.signature === signature ? snapshot : null;
+  }, [canUseSnapshot, appId, screen.id, signature]);
   const table = unavailable ? (saved?.payload.kind === "table" ? saved.payload : null) : tableQuery.data;
   const report = unavailable ? (saved?.payload.kind === "report" ? saved.payload : null) : reportQuery.data;
 
@@ -152,7 +158,8 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
     },
     onSuccess: ({ action }) => {
       onStatus(action.successMessage ?? t("manifest.actionDone", { label: action.label }));
-      if (screen.table) void tableQuery.refetch();
+      if (!screen.table) return;
+      tableQuery.refetch();
       setSelectedRow(null);
     },
     onError: (error) => onStatus(String(error)),
