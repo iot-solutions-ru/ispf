@@ -131,6 +131,10 @@ public class SqlBindingObjectService {
         }
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
+        PlatformObject stored = objectManager.tree().findByPath(canonicalPath).orElse(node);
+        if (stored != null && stored.path() != null) {
+            canonicalPath = stored.path();
+        }
         // A direct target write reads the variable name already stored on the binding and
         // rejects a missing or non-numeric variable. Create that variable first, and let
         // this thread's target write validate against the name upsert is about to store,
@@ -286,7 +290,17 @@ public class SqlBindingObjectService {
         if (candidate == null || binding == null || binding.path() == null) {
             return null;
         }
-        return candidate.bindingPath().equals(binding.path()) ? candidate.variableName() : null;
+        // Tenant callers pass the virtual root.platform.* alias; the live node stores the
+        // canonical root.tenant.<id>.platform.* path. Compare the canonical forms.
+        return sameBindingPath(candidate.bindingPath(), binding.path()) ? candidate.variableName() : null;
+    }
+
+    private static boolean sameBindingPath(String left, String right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        return ObjectTreeTenantContext.canonicalizeInputPath(left)
+                .equals(ObjectTreeTenantContext.canonicalizeInputPath(right));
     }
 
     private void writeTargetObjectPath(String bindingPath, String targetObjectPath, String variableName) {
@@ -322,13 +336,21 @@ public class SqlBindingObjectService {
         }
         try {
             setString(bindingPath, "variable", variableName);
-        } catch (RuntimeException ignored) {
-            // The target write already failed; the caller still sees that failure.
+        } catch (RuntimeException keepFailed) {
+            log.warn(
+                    "SQL binding {} kept target {} after a failed target write, but could not store variable {}",
+                    bindingPath,
+                    targetObjectPath,
+                    variableName,
+                    keepFailed
+            );
         }
     }
 
     private boolean targetPathWasApplied(String bindingPath, DataRecord previousTarget, String targetObjectPath) {
         DataRecord current = bindingFieldValue(bindingPath, "targetObjectPath");
+        // setVariableValue replaces the stored record only after validation succeeds. The same
+        // path written again keeps the same text, so identity is what shows the apply happened.
         if (current == previousTarget) {
             return false;
         }

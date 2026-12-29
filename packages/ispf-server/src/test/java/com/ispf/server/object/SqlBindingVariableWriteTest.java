@@ -5,6 +5,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -439,6 +440,43 @@ class SqlBindingVariableWriteTest {
                 .hasMessage("target write failed");
         assertThat(stored(binding, "targetObjectPath")).isEqualTo(TARGET);
         assertThat(stored(binding, "variable")).isEqualTo("temp");
+    }
+
+    @Test
+    void upsertInTenantScopeValidatesTheCandidateVariableOnTheCanonicalBinding() {
+        String bindingPath = "root.tenant.acme.platform.bindings.tenant-kit";
+        String targetPath = "root.tenant.acme.platform.devices.tenant-dev";
+        String freshPath = "root.tenant.acme.platform.devices.tenant-fresh";
+        String sourcePath = "root.tenant.acme.platform.data-sources.tenant-ds";
+        PlatformObject tenantTarget = new PlatformObject("tenant-dev", targetPath, ObjectType.DEVICE, "tenant-dev", "", null);
+        tenantTarget.addVariable(new Variable("temp", DOUBLE, true, true, null));
+        tree.register(tenantTarget);
+        PlatformObject tenantFresh = new PlatformObject("tenant-fresh", freshPath, ObjectType.DEVICE, "tenant-fresh", "", null);
+        tenantFresh.addVariable(new Variable("fresh", DOUBLE, true, true, null));
+        tree.register(tenantFresh);
+        tree.register(new PlatformObject("tenant-ds", sourcePath, ObjectType.DATA_SOURCE, "tenant-ds", "", null));
+        PlatformObject tenantBinding = new PlatformObject("tenant-kit", bindingPath, ObjectType.BINDING, "tenant-kit", "", null);
+        addBindingFields(tenantBinding, targetPath, "temp");
+        tree.register(tenantBinding);
+
+        ObjectTreeTenantContext.runWithTenant("acme", () -> bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                bindingPath,
+                "tenant-kit",
+                "root.platform.devices.tenant-fresh",
+                "fresh",
+                "root.platform.data-sources.tenant-ds",
+                "SELECT 1 AS value",
+                "value",
+                "manual",
+                60_000L,
+                "",
+                "",
+                false,
+                null
+        )));
+
+        assertThat(stored(tenantBinding, "targetObjectPath")).isEqualTo(freshPath);
+        assertThat(stored(tenantBinding, "variable")).isEqualTo("fresh");
     }
 
     @Test
