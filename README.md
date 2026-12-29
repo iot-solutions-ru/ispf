@@ -143,7 +143,7 @@ Console http://127.0.0.1:8080, `admin` / `admin` on the `local` profile. From a 
 
 ### From source (dev)
 
-**Requirements:** `JAVA_HOME` or `PATH` must point at JDK 17 through 27 so the wrapper can start. The server compiles and runs on JDK **25**; the Foojay plugin downloads 25 when it is not already installed. Python 3 on `PATH` (the server build writes a fresh AI context pack under `build/generated/` and does not modify the committed pack). Node.js 20+ for the console. Docker is optional (Postgres/NATS/Keycloak for fuller stacks). The portable zip is different: that JAR needs JDK 25.
+**Requirements:** `JAVA_HOME` or `PATH` must point at JDK 17 through 27 so the wrapper can start. The server compiles and runs on JDK **25**; the Foojay plugin downloads 25 when it is not already installed. Python 3 on `PATH` (the server build writes a fresh AI context pack under `build/generated/` and does not modify the committed pack). Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x or 26+ for the console. Docker is optional (Postgres/NATS/Keycloak for fuller stacks). The portable zip is different: that JAR needs JDK 25.
 
 Windows PowerShell, from the repository root:
 

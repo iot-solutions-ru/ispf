@@ -99,7 +99,7 @@ Serve `dist/` behind nginx/ingress with `/api/`, `/ws/`, and `/apps/` proxied to
 
 ## 4. Local Pre-Production Stack Quick Start (`prod-quickstart.sh`)
 
-On a Linux host with Docker Engine + Compose v2, JDK 25, and Node.js 20+, one script builds the server JAR and Web Console from source and starts a pre-production container stack (PostgreSQL + Redis + `ispf-server` + nginx):
+On a Linux host with Docker Engine + Compose v2, JDK 25, and Node.js 22.22.2+ on 22.x, 24.15.0+ on 24.x or 26+, one script builds the server JAR and Web Console from source and starts a pre-production container stack (PostgreSQL + Redis + `ispf-server` + nginx):
 
 ```bash
 bash deploy/prod-quickstart.sh
