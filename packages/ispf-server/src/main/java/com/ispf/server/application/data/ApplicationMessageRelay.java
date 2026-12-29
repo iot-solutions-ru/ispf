@@ -10,7 +10,6 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -27,9 +26,6 @@ public class ApplicationMessageRelay {
 
     static final int DEAD_LETTER_AFTER = 5;
 
-    /** Lease longer than HttpOutboxDelivery connect+read timeouts so a live worker keeps the claim. */
-    private static final Duration CLAIM_LEASE = Duration.ofSeconds(30);
-
     private final JdbcTemplate jdbcTemplate;
 
     public ApplicationMessageRelay(JdbcTemplate jdbcTemplate) {
@@ -37,7 +33,7 @@ public class ApplicationMessageRelay {
     }
 
     /**
-     * Idempotent DDL for unit tests and profiles without Flyway. Production schema is V98 plus V100.
+     * Idempotent DDL for unit tests and profiles without Flyway. Keep in sync with the outbox migrations.
      */
     public void ensureTables() {
         jdbcTemplate.execute("""
@@ -54,6 +50,9 @@ public class ApplicationMessageRelay {
                 """);
         jdbcTemplate.execute("""
                 ALTER TABLE application_outbox ADD COLUMN IF NOT EXISTS claimed_until TIMESTAMP NULL
+                """);
+        jdbcTemplate.execute("""
+                ALTER TABLE application_outbox ADD COLUMN IF NOT EXISTS claim_token VARCHAR(36) NULL
                 """);
         jdbcTemplate.execute("""
                 CREATE UNIQUE INDEX IF NOT EXISTS uq_application_outbox_idempotency
@@ -196,77 +195,76 @@ public class ApplicationMessageRelay {
     }
 
     private int relayPending(Collection<String> connectorIds, Delivery delivery) {
-        Timestamp now = Timestamp.from(Instant.now());
         List<Row> pending;
         if (connectorIds == null) {
             pending = jdbcTemplate.query("""
                     SELECT id, app_id, connector_id, message_id, body, attempts
                     FROM public.application_outbox
                     WHERE status = 'PENDING'
-                      AND (claimed_until IS NULL OR claimed_until < ?)
+                      AND (claimed_until IS NULL OR claimed_until < CURRENT_TIMESTAMP)
                     ORDER BY created_at
-                    """, rowMapper(), now);
+                    """, rowMapper());
         } else {
             String placeholders = String.join(",", java.util.Collections.nCopies(connectorIds.size(), "?"));
-            Object[] args = new Object[connectorIds.size() + 1];
+            Object[] args = new Object[connectorIds.size()];
             int i = 0;
             for (String connectorId : connectorIds) {
                 args[i++] = connectorId;
             }
-            args[i] = now;
             pending = jdbcTemplate.query("""
                     SELECT id, app_id, connector_id, message_id, body, attempts
                     FROM public.application_outbox
                     WHERE status = 'PENDING'
                       AND connector_id IN (%s)
-                      AND (claimed_until IS NULL OR claimed_until < ?)
+                      AND (claimed_until IS NULL OR claimed_until < CURRENT_TIMESTAMP)
                     ORDER BY created_at
                     """.formatted(placeholders), rowMapper(), args);
         }
         int sent = 0;
         for (Row row : pending) {
-            if (!claimPending(row.id())) {
+            String claimToken = UUID.randomUUID().toString();
+            if (!claimPending(row.id(), claimToken)) {
                 continue;
             }
             try {
                 delivery.deliver(row.appId(), row.connectorId(), row.messageId(), row.body());
                 int marked = jdbcTemplate.update("""
                         UPDATE public.application_outbox
-                        SET status = 'SENT', claimed_until = NULL
-                        WHERE id = ? AND status = 'PENDING'
-                        """, row.id());
+                        SET status = 'SENT', claimed_until = NULL, claim_token = NULL
+                        WHERE id = ? AND status = 'PENDING' AND claim_token = ?
+                        """, row.id(), claimToken);
                 if (marked > 0) {
                     sent++;
                 }
             } catch (RetryableOutboxDelivery ex) {
                 jdbcTemplate.update("""
                         UPDATE public.application_outbox
-                        SET claimed_until = NULL
-                        WHERE id = ? AND status = 'PENDING'
-                        """, row.id());
+                        SET claimed_until = NULL, claim_token = NULL
+                        WHERE id = ? AND status = 'PENDING' AND claim_token = ?
+                        """, row.id(), claimToken);
             } catch (RuntimeException ex) {
                 jdbcTemplate.update("""
                         UPDATE public.application_outbox
                         SET attempts = attempts + 1,
                             status = CASE WHEN attempts + 1 >= ? THEN 'DLQ' ELSE 'PENDING' END,
-                            claimed_until = NULL
-                        WHERE id = ? AND status = 'PENDING'
-                        """, DEAD_LETTER_AFTER, row.id());
+                            claimed_until = NULL, claim_token = NULL
+                        WHERE id = ? AND status = 'PENDING' AND claim_token = ?
+                        """, DEAD_LETTER_AFTER, row.id(), claimToken);
             }
         }
         return sent;
     }
 
-    private boolean claimPending(String id) {
-        Timestamp now = Timestamp.from(Instant.now());
-        Timestamp until = Timestamp.from(Instant.now().plus(CLAIM_LEASE));
+    // Only this attempt may finish or release its lease, even when a slow receiver
+    // returns after another worker has reclaimed the same row.
+    private boolean claimPending(String id, String claimToken) {
         int claimed = jdbcTemplate.update("""
                 UPDATE public.application_outbox
-                SET claimed_until = ?
+                SET claimed_until = CURRENT_TIMESTAMP + INTERVAL '30' SECOND, claim_token = ?
                 WHERE id = ?
                   AND status = 'PENDING'
-                  AND (claimed_until IS NULL OR claimed_until < ?)
-                """, until, id, now);
+                  AND (claimed_until IS NULL OR claimed_until < CURRENT_TIMESTAMP)
+                """, claimToken, id);
         return claimed > 0;
     }
 
