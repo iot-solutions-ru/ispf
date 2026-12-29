@@ -134,3 +134,13 @@ test("only network failures and gateway outages are classified at the transport 
   const denied = new Response(null, { status: 403 });
   await expect(screenResponse(Promise.resolve(denied))).resolves.toBe(denied);
 });
+
+test("an offline transition still shows a banner without a usable snapshot", async () => {
+  invoke.mockRejectedValue(new Error("Denied"));
+  render(fixture()("table"));
+  await screen.findByText(/Denied/);
+  fireEvent(window, new Event("offline"));
+  expect(screen.getByTestId("operator-offline-banner")).toHaveTextContent("offline.readOnly");
+  fireEvent(window, new Event("online"));
+  expect(screen.queryByTestId("operator-offline-banner")).toBeNull();
+});

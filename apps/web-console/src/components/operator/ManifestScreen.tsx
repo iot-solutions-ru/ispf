@@ -255,12 +255,13 @@ export default function ManifestScreen({ screen, wireProfile, appId, onStatus }:
         </p>
       )}
 
-      {unavailable && !saved && !source.error && (screen.table || screen.report) && (
-        <div role="status" className="op-alert op-alert-info">{t("offline.readOnly")}</div>
-      )}
-      {saved && (
-        <div role="status" className="op-alert op-alert-info">
-          {t("offline.screenSnapshot", { time: formatUserDateTime(saved.cachedAt) })}
+      {unavailable && (screen.table || screen.report) && (offline || saved || !source.error) && (
+        <div role="status" className="op-alert op-alert-info"
+          data-testid={offline ? "operator-offline-banner" : undefined}>
+          {offline && <strong>{t("offline.badge")} </strong>}
+          {saved
+            ? t("offline.screenSnapshot", { time: formatUserDateTime(saved.cachedAt) })
+            : t("offline.readOnly")}
         </div>
       )}
       {tableQuery.error && screenKind === "table" && (
