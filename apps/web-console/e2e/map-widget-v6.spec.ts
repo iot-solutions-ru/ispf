@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
 /**
@@ -14,7 +15,7 @@ test.describe("maplibre v6 map widget smoke", () => {
     await page.route("https://*.tile.openstreetmap.org/**", async route => {
       tiles++;
       await route.fulfill({
-        path: "public/pwa-192.png",
+        path: fileURLToPath(new URL("../public/pwa-192.png", import.meta.url)),
         contentType: "image/png",
         headers: { "Access-Control-Allow-Origin": "*" },
       });
