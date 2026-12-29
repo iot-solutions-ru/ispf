@@ -21,7 +21,7 @@ export default defineConfig({
   use: {
     baseURL,
     locale: "en-US",
-    trace: process.env.E2E_BASE_URL ? "on-first-retry" : "retain-on-failure",
+    trace: process.env.E2E_BASE_URL ? "on-first-retry" : "retain-on-first-failure",
     screenshot: "only-on-failure",
   },
   webServer: process.env.E2E_BASE_URL

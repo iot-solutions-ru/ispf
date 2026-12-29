@@ -283,13 +283,18 @@ test("design a page by dragging blocks and reopen the saved layout", async ({ pa
     await text.dragTo(table, { targetPosition });
     await expect(dialog.locator(".rp-note")).toHaveCount(1);
   } catch (error) {
-    const state = {
-      targetPosition, before: bounds, after: await table.boundingBox(), source: await text.boundingBox(),
-      dialog: await dialog.boundingBox(), fonts: await page.evaluate(() => document.fonts.status),
-    };
-    const path = testInfo.outputPath("report-drag.json");
-    await writeFile(path, JSON.stringify(state));
-    await testInfo.attach("report-drag", { path, contentType: "application/json" });
+    try {
+      const state = {
+        targetPosition, before: bounds, after: await table.boundingBox({ timeout: 1000 }),
+        source: await text.boundingBox({ timeout: 1000 }), dialog: await dialog.boundingBox({ timeout: 1000 }),
+        fonts: await page.evaluate(() => document.fonts.status),
+      };
+      const path = testInfo.outputPath("report-drag.json");
+      await writeFile(path, JSON.stringify(state));
+      await testInfo.attach("report-drag", { path, contentType: "application/json" });
+    } catch {
+      // The dialog or page may already be gone. Preserve the original failure.
+    }
     throw error;
   }
   await dialog.getByLabel("Block text").fill("Dispatch <12>");
