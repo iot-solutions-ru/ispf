@@ -3,7 +3,7 @@ name: ispf
 description: ISPF platform — Spring Boot server, Web Console, optional NATS/Redis/ClickHouse
 type: application
 version: 0.1.0
-appVersion: "0.9.32"
+appVersion: "1.0.20"
 keywords:
   - iot
   - scada
