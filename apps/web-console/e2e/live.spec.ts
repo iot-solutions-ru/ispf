@@ -17,7 +17,9 @@ test.describe("live backend", () => {
     await expect(page.getByRole("heading", { name: "ISPF" })).toBeVisible({ timeout: 30_000 });
 
     const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
+    if (process.env.E2E_REQUIRE_LOGIN) {
+      await expect(localLogin).toBeVisible({ timeout: 30_000 });
+    } else if (!(await localLogin.isVisible().catch(() => false))) {
       test.skip(true, "Local login form not available (OIDC-only server)");
     }
 
@@ -36,7 +38,9 @@ test.describe("live backend", () => {
     await page.goto("/");
 
     const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
+    if (process.env.E2E_REQUIRE_LOGIN) {
+      await expect(localLogin).toBeVisible({ timeout: 30_000 });
+    } else if (!(await localLogin.isVisible().catch(() => false))) {
       test.skip(true, "Local login form not available (OIDC-only server)");
     }
 
@@ -58,7 +62,9 @@ test.describe("live backend", () => {
     await page.goto("/");
 
     const localLogin = page.getByLabel("Username");
-    if (!(await localLogin.isVisible().catch(() => false))) {
+    if (process.env.E2E_REQUIRE_LOGIN) {
+      await expect(localLogin).toBeVisible({ timeout: 30_000 });
+    } else if (!(await localLogin.isVisible().catch(() => false))) {
       test.skip(true, "Local login form not available (OIDC-only server)");
     }
 

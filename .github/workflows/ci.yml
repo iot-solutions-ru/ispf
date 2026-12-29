@@ -484,6 +484,9 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: python tools/ai-pack/check-pr-pack.py
 
+      - name: Test live smoke configuration
+        run: python tools/ci/test_live_target.py
+
       - name: Check generated driver catalog docs & readiness audit
         run: |
           python tools/driver-stubs/generate-driver-catalog-docs.py --check
