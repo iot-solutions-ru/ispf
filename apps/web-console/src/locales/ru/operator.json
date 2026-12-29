@@ -128,6 +128,7 @@
   "manifest.refresh": "Обновить",
   "manifest.reportTruncated": "Показаны не все строки (лимит отчёта).",
   "manifest.rowSelected": "Выбрано: {{value}}",
+  "manifest.rowChanged": "Строка изменилась или удалена. Выберите строку заново.",
   "manifest.selectRow": "Выберите строку в таблице ниже.",
   "manifestNotFound": "Манифест /operator-apps/{{appId}}.manifest.json не найден.",
   "offline.badge": "Офлайн",

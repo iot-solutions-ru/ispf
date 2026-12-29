@@ -128,6 +128,7 @@
   "manifest.refresh": "Aktualisieren",
   "manifest.reportTruncated": "Nicht alle Zeilen angezeigt (Berichtslimit).",
   "manifest.rowSelected": "Ausgewählt: {{value}}",
+  "manifest.rowChanged": "Die Zeile wurde geändert oder entfernt. Wählen Sie erneut eine Zeile aus.",
   "manifest.selectRow": "Wählen Sie eine Zeile in der Tabelle unten.",
   "manifestNotFound": "Manifest /operator-apps/{{appId}}.manifest.json nicht gefunden.",
   "offline.badge": "Offline",

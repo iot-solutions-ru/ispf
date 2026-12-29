@@ -128,6 +128,7 @@
   "manifest.refresh": "刷新",
   "manifest.reportTruncated": "未显示所有行（报告限制）。",
   "manifest.rowSelected": "已选：{{value}}",
+  "manifest.rowChanged": "所选行已更改或删除。请重新选择。",
   "manifest.selectRow": "请在下方表格中选择一行。",
   "manifestNotFound": "未找到清单 /operator-apps/{{appId}}.manifest.json。",
   "offline.badge": "离线",
