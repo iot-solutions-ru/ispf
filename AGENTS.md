@@ -43,7 +43,7 @@ Open **http://localhost:5173** and sign in as `admin` / `admin`. Do not tell the
 
 Terminal 1 alone is enough when the task is REST calls or scripts. The health checks above confirm the server is ready. Tell the user that this mode has no sign-in page: the console needs Terminal 2 (port 5173), the portable zip, or the container (port 8080). Human install paths: `docs/en/getting-started.md`.
 
-When the API answers, `docs/http/local-session.ps1` checks auth mode `local`, checks that driver `virtual` is registered, and starts `root.platform.devices.demo-sensor-01`. It does not print the token. Failures: `docs/en/troubleshooting.md`. Humans learning the product continue at `docs/en/learn.md`.
+The default `local` profile leaves demo fixtures off. For the optional sensor walkthrough, set `ISPF_BOOTSTRAP_FIXTURES_ENABLED=true` before starting a disposable local server. This creates demo objects. When the API answers, `docs/http/local-session.ps1` checks auth mode `local`, checks that driver `virtual` is registered, and starts `root.platform.devices.demo-sensor-01`. It does not print the token. Failures: `docs/en/troubleshooting.md`. Humans learning the product continue at `docs/en/learn.md`.
 
 Demo solutions are not built by hand. The `local` profile has the catalog on. In the console open **System**, tab **Solutions**. The page title is "Solution catalog". The **Marketplace** block on that page is the catalog (default host `https://marketplace.ispf.ai`, label "IoT Solutions Marketplace"). The ISPF process must reach it. With the `admin` token:
 
