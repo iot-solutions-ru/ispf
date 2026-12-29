@@ -1,0 +1,57 @@
+name: Release candidate smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/candidate-smoke.yml
+      - .github/workflows/release.yml
+      - Dockerfile
+      - tools/ci/*candidate*
+      - apps/web-console/scripts/candidate-ui.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: ./.github/actions/gradle-user-home-cache
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/web-console/package-lock.json
+            packages/ispf-sim-viz/package-lock.json
+
+      - name: Install @ispf/sim-viz dependencies
+        working-directory: packages/ispf-sim-viz
+        run: npm ci
+
+      - name: Build web console
+        working-directory: apps/web-console
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build and run a local candidate without registry access
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          version=$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')
+          ./gradlew :packages:ispf-server:bootJar syncDevDriverPacks --no-daemon -PembedWebConsole=true -Dispf.driver.packs=dev
+          cp "packages/ispf-server/build/libs/ispf-server-$version.jar" ispf-server.jar
+          mkdir -p drivers
+          cp -a build/driver-packs/. drivers/
+          docker build --tag ispf-candidate:local .
+          (cd apps/web-console && npx playwright install chromium --with-deps)
+          bash tools/ci/check-candidate.sh ispf-candidate:local "$version"

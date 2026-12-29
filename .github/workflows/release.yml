@@ -179,16 +179,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Build and push GHCR package
+      - name: Build a unique GHCR candidate
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
           push: true
-          tags: |
-            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
-            ${{ steps.ver.outputs.image }}:latest
+          tags: ${{ steps.ver.outputs.image }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
           labels: |
             org.opencontainers.image.title=ISPF
             org.opencontainers.image.description=Open-source industrial IoT / SCADA — all-in-one server + web console
@@ -198,15 +196,18 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-or-later
 
-      - name: Assert image contains evaluation drivers
+      - name: Check and run the candidate by digest
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
           VERSION: ${{ steps.ver.outputs.version }}
+          DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           set -euo pipefail
-          docker pull "${IMAGE}:${VERSION}"
-          docker run --rm --entrypoint sh "${IMAGE}:${VERSION}" \
-            -c 'test -f /opt/ispf/drivers/ispf-driver-virtual/driver-pack.json'
+          python3 tools/ci/test_candidate.py
+          (cd apps/web-console && npx playwright install chromium --with-deps)
+          ref="${IMAGE}@${DIGEST:?Missing candidate digest}"
+          docker pull "$ref"
+          bash tools/ci/check-candidate.sh "$ref" "$VERSION"
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -225,9 +226,16 @@ jobs:
           cosign sign --yes "${IMAGE}@${DIGEST}"
           echo "Verify (keyless):"
           cosign verify \
-            --certificate-identity-regexp "https://github.com/${{ github.repository }}/.*" \
+            --certificate-identity "https://github.com/${{ github.workflow_ref }}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${IMAGE}@${DIGEST}"
+
+      - name: Promote the verified digest
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: python3 tools/ci/promote_candidate.py
 
       - name: Make GHCR package public
         env:
@@ -278,7 +286,7 @@ jobs:
             echo ""
             echo '```bash'
             echo "cosign verify \\"
-            echo "  --certificate-identity-regexp 'https://github.com/${{ github.repository }}/.*' \\"
+            echo "  --certificate-identity 'https://github.com/${{ github.workflow_ref }}' \\"
             echo "  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\"
             echo "  ${IMAGE}:${VERSION}"
             echo '```'
