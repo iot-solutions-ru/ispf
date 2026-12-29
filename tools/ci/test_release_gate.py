@@ -1,7 +1,9 @@
 import unittest
 from pathlib import Path
 
-from release_gate import REQUIRED, check_tag, verify
+from unittest.mock import patch
+
+from release_gate import REQUIRED, check_tag, reject_existing_release, verify
 
 
 class GateTest(unittest.TestCase):
@@ -32,6 +34,12 @@ class GateTest(unittest.TestCase):
         check_tag("v1", "abc", "tag refs/tags/v1\nabc refs/tags/v1^{}")
         with self.assertRaises(ValueError):
             check_tag("v1", "abc", "def refs/tags/v1")
+
+    @patch("release_gate.output", return_value="v1.1.0\nv1.0.0\n")
+    def test_existing_release_stops_publication(self, output):
+        reject_existing_release("v1.2.0")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            reject_existing_release("v1.0.0")
 
     def test_verify_before_upload(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/release.yml").read_text()

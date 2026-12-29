@@ -25,6 +25,8 @@ def verify(sha, runs, get_jobs):
     # gh returns newest first. A failed rerun invalidates earlier successes.
     run = next((r for r in runs if r["headSha"] == sha and
                 r["event"] in ("schedule", "workflow_dispatch")), None)
+    if run and not run["conclusion"]:
+        raise ValueError(f"Nightly run {run['databaseId']} for {sha} is still in progress")
     if not run or run["conclusion"] != "success":
         raise ValueError(f"Run CI nightly (full) successfully on {sha} before publishing")
     jobs = get_jobs(run["databaseId"])
@@ -35,10 +37,19 @@ def verify(sha, runs, get_jobs):
     return run["databaseId"]
 
 
+def reject_existing_release(tag):
+    tags = output("gh", "api", "--paginate", "repos/{owner}/{repo}/releases?per_page=100",
+                  "--jq", ".[].tag_name")
+    if tag in tags.splitlines():
+        raise ValueError(f"Release {tag} already exists. Inspect and reconcile its assets before retrying.")
+
+
 def main():
     sha, tag = os.environ["GITHUB_SHA"], os.environ["RELEASE_TAG"]
     check_tag(tag, sha, output("git", "ls-remote", "--tags", "origin",
                                "refs/tags/" + tag, "refs/tags/" + tag + "^{}"))
+    if os.environ.get("CREATE_RELEASE") == "true":
+        reject_existing_release(tag)
     runs = json.loads(output("gh", "run", "list", "--workflow", "nightly.yml",
                              "--commit", sha, "--limit", "100", "--json",
                              "databaseId,headSha,event,conclusion"))

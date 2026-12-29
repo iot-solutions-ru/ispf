@@ -58,6 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          CREATE_RELEASE: ${{ github.event_name == 'push' || inputs.publish_github_release }}
         run: |
           python3 tools/ci/test_release_gate.py
           python3 tools/ci/release_gate.py
