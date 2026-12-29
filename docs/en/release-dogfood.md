@@ -8,6 +8,8 @@ Short gate before tagging a release. Prefer failing a step over skipping it.
 
 Related: [demostands](demostands.md), [observability](observability.md), [golden-path-alarm-smoke](../../deploy/tools/golden-path-alarm-smoke.py).
 
+Before tagging, check that **CI nightly (full)** passed for the exact candidate commit. If necessary, run it manually from Actions on a branch at that SHA and wait for it to finish. A push acknowledgement is insufficient. An existing release stops the workflow before the build. Inspect its published assets before attempting recovery.
+
 ## Gate (human or CI)
 
 | # | Check | How |

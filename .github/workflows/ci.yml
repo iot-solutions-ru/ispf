@@ -440,6 +440,9 @@ jobs:
         # compare the committed pack and does not require that pack to be current.
         run: python tools/ai-pack/build.py --check
 
+      - name: Check release SHA and tag policy
+        run: python tools/ci/test_release_gate.py
+
       - name: Changelog fragments
         run: |
           python tools/changelog/assemble.py --check
