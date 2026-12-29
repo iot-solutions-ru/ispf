@@ -191,12 +191,7 @@ jobs:
           (cd apps/web-console && npx playwright install chromium --with-deps)
           ref="${IMAGE}@${DIGEST:?Missing candidate digest}"
           docker pull "$ref"
-          docker run --rm --entrypoint sh "$ref" -c 'test -f /opt/ispf/drivers/ispf-driver-virtual/driver-pack.json'
-          cid=$(docker run -d -p 127.0.0.1::8080 -e ISPF_BOOTSTRAP_FIXTURES_ENABLED=true "$ref")
-          trap 'docker rm -fv "$cid" >/dev/null' EXIT
-          port=$(docker port "$cid" 8080/tcp | cut -d: -f2)
-          python3 tools/ci/candidate_smoke.py "$port" "$VERSION"
-          node apps/web-console/scripts/candidate-ui.mjs "$port"
+          bash tools/ci/check-candidate.sh "$ref" "$VERSION"
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -275,7 +270,7 @@ jobs:
             echo ""
             echo '```bash'
             echo "cosign verify \\"
-            echo "  --certificate-identity-regexp 'https://github.com/${{ github.repository }}/.*' \\"
+            echo "  --certificate-identity 'https://github.com/${{ github.workflow_ref }}' \\"
             echo "  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\"
             echo "  ${IMAGE}:${VERSION}"
             echo '```'

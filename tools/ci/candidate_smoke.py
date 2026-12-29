@@ -1,5 +1,6 @@
 """Exercise only the disposable local container bound to the loopback interface."""
 
+from http.client import IncompleteRead
 import json
 import sys
 import time
@@ -27,7 +28,7 @@ def check(port, version):
         try:
             if request(port, "/actuator/health").get("status") == "UP":
                 break
-        except (URLError, TimeoutError, ConnectionError):
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead, json.JSONDecodeError):
             pass
         time.sleep(1)
     else:

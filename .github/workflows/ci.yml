@@ -470,6 +470,9 @@ jobs:
           bash tools/ci/gradlew-retry_test.sh
           bash tools/ci/gradle-dep-cache_test.sh
 
+      - name: Check container promotion policy
+        run: python tools/ci/test_candidate.py
+
       - name: nginx templates proxy /apps/ and /ispf-embed/
         run: |
           python tools/ci/check-nginx-templates.py

@@ -39,12 +39,16 @@ class CandidateTest(unittest.TestCase):
 
     def test_smoke_and_signature_before_tags(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/release.yml").read_text()
-        steps = ["tags: ${{ steps.ver.outputs.image }}:candidate-", "candidate_smoke.py",
-                 "candidate-ui.mjs", "cosign sign", "cosign verify", "promote_candidate.py",
+        steps = ["tags: ${{ steps.ver.outputs.image }}:candidate-", "check-candidate.sh", "cosign sign", "cosign verify", "promote_candidate.py",
                  "gh release create"]
         indices = [workflow.index(step) for step in steps]
         self.assertEqual(indices, sorted(indices))
         self.assertNotIn("}}:latest", workflow)
+        script = Path(__file__).with_name("check-candidate.sh").read_text()
+        self.assertIn("docker logs --tail 200", script)
+        self.assertIn("candidate_smoke.py", script)
+        self.assertIn("candidate-ui.mjs", script)
+        self.assertNotIn("--certificate-identity-regexp", workflow)
 
 
 if __name__ == "__main__":
