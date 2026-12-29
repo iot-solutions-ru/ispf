@@ -5,6 +5,7 @@ import com.ispf.core.model.DataSchema;
 import com.ispf.core.model.FieldType;
 import com.ispf.core.object.ObjectNotFoundException;
 import com.ispf.core.object.ObjectTree;
+import com.ispf.core.object.ObjectTreeTenantContext;
 import com.ispf.core.object.ObjectType;
 import com.ispf.core.object.PlatformObject;
 import com.ispf.core.object.Variable;
@@ -45,6 +46,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,6 +57,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -72,6 +78,7 @@ class SqlBindingVariableWriteTest {
     private static final String TARGET = "root.platform.devices.kit-dev";
     private static final String TEXT_TARGET = "root.platform.devices.kit-text";
     private static final String EMPTY_TARGET = "root.platform.devices.kit-empty";
+    private static final String FRESH_TARGET = "root.platform.devices.kit-fresh";
     private static final String SOURCE = "root.platform.data-sources.kit-ds";
     private static final String NUMERIC_REJECTION =
             "SQL binding writes numbers only; variable " + TEXT_TARGET + ".temp has type STRING. "
@@ -137,6 +144,9 @@ class SqlBindingVariableWriteTest {
         textTarget.addVariable(new Variable("temp", STRING, true, true, text("ok")));
         tree.register(textTarget);
         tree.register(new PlatformObject("empty", EMPTY_TARGET, ObjectType.DEVICE, "empty", "", null));
+        PlatformObject freshTarget = new PlatformObject("fresh", FRESH_TARGET, ObjectType.DEVICE, "fresh", "", null);
+        freshTarget.addVariable(new Variable("fresh", DOUBLE, true, true, null));
+        tree.register(freshTarget);
         tree.register(new PlatformObject("ds", SOURCE, ObjectType.DATA_SOURCE, "ds", "", null));
         binding = new PlatformObject("binding", BINDING, ObjectType.BINDING, "kit", "", null);
         addBindingFields(binding, TARGET, "temp");
@@ -295,7 +305,7 @@ class SqlBindingVariableWriteTest {
     }
 
     @Test
-    void failedTargetWriteRestoresTheStagedVariableName() {
+    void failedTargetWriteLeavesThePreviousVariableName() {
         when(objectManager.setVariableValue(anyString(), anyString(), any(DataRecord.class)))
                 .thenAnswer(invocation -> {
                     String name = invocation.getArgument(1);
@@ -329,6 +339,166 @@ class SqlBindingVariableWriteTest {
         PlatformObject created = tree.findByPath("root.platform.bindings.restore-bind").orElseThrow();
         assertThat(stored(created, "variable")).isEqualTo("value");
         assertThat(stored(created, "targetObjectPath")).isEqualTo("");
+    }
+
+    @Test
+    void targetWriteThatFailsAfterApplyKeepsTheNewVariableName() {
+        doAnswer(invocation -> {
+            Variable variable = invocation.getArgument(1);
+            if ("targetObjectPath".equals(variable.name())) {
+                throw new IllegalStateException("persist failed");
+            }
+            return null;
+        }).when(objectManager).persistVariable(anyString(), any());
+
+        assertThatThrownBy(() -> bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                BINDING,
+                "kit",
+                FRESH_TARGET,
+                "fresh",
+                SOURCE,
+                "SELECT 1 AS value",
+                "value",
+                "manual",
+                60_000L,
+                "",
+                "",
+                false,
+                null
+        )))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("persist failed");
+
+        assertThat(stored(binding, "targetObjectPath")).isEqualTo(FRESH_TARGET);
+        assertThat(stored(binding, "variable")).isEqualTo("fresh");
+    }
+
+    @Test
+    void concurrentTargetWriteDoesNotSeeAnUncommittedVariableName() throws Exception {
+        CountDownLatch targetWriteStarted = new CountDownLatch(1);
+        CountDownLatch finishTargetWrite = new CountDownLatch(1);
+        AtomicInteger targetWrites = new AtomicInteger();
+        AtomicReference<Throwable> upsertError = new AtomicReference<>();
+        when(objectManager.setVariableValue(anyString(), anyString(), any(DataRecord.class)))
+                .thenAnswer(invocation -> {
+                    String name = invocation.getArgument(1);
+                    if ("targetObjectPath".equals(name) && targetWrites.getAndIncrement() == 0) {
+                        targetWriteStarted.countDown();
+                        if (!finishTargetWrite.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("target write was not released");
+                        }
+                        throw new IllegalArgumentException("target write failed");
+                    }
+                    return variableService.setVariableValue(
+                            invocation.getArgument(0),
+                            invocation.getArgument(1),
+                            invocation.getArgument(2));
+                });
+
+        Thread upsert = new Thread(() -> {
+            try {
+                bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                        BINDING,
+                        "kit",
+                        FRESH_TARGET,
+                        "fresh",
+                        SOURCE,
+                        "SELECT 1 AS value",
+                        "value",
+                        "manual",
+                        60_000L,
+                        "",
+                        "",
+                        false,
+                        null
+                ));
+            } catch (Throwable ex) {
+                upsertError.set(ex);
+            }
+        });
+        upsert.start();
+        assertThat(targetWriteStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(stored(binding, "variable")).isEqualTo("temp");
+
+        assertThatThrownBy(() -> controller().setVariable(
+                BINDING,
+                "targetObjectPath",
+                text(FRESH_TARGET),
+                ADMIN,
+                HttpHeaders.EMPTY
+        ))
+                .isInstanceOfSatisfying(ResponseStatusException.class, exception -> {
+                    assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(exception.getReason()).isEqualTo("Unknown variable: temp");
+                });
+        assertThat(stored(binding, "targetObjectPath")).isEqualTo(TARGET);
+
+        finishTargetWrite.countDown();
+        upsert.join(5_000);
+        assertThat(upsertError.get())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("target write failed");
+        assertThat(stored(binding, "targetObjectPath")).isEqualTo(TARGET);
+        assertThat(stored(binding, "variable")).isEqualTo("temp");
+    }
+
+    @Test
+    void upsertInTenantScopeValidatesTheCandidateVariableOnTheCanonicalBinding() {
+        String bindingPath = "root.tenant.acme.platform.bindings.tenant-kit";
+        String targetPath = "root.tenant.acme.platform.devices.tenant-dev";
+        String freshPath = "root.tenant.acme.platform.devices.tenant-fresh";
+        String sourcePath = "root.tenant.acme.platform.data-sources.tenant-ds";
+        PlatformObject tenantTarget = new PlatformObject("tenant-dev", targetPath, ObjectType.DEVICE, "tenant-dev", "", null);
+        tenantTarget.addVariable(new Variable("temp", DOUBLE, true, true, null));
+        tree.register(tenantTarget);
+        PlatformObject tenantFresh = new PlatformObject("tenant-fresh", freshPath, ObjectType.DEVICE, "tenant-fresh", "", null);
+        tenantFresh.addVariable(new Variable("fresh", DOUBLE, true, true, null));
+        tree.register(tenantFresh);
+        tree.register(new PlatformObject("tenant-ds", sourcePath, ObjectType.DATA_SOURCE, "tenant-ds", "", null));
+        PlatformObject tenantBinding = new PlatformObject("tenant-kit", bindingPath, ObjectType.BINDING, "tenant-kit", "", null);
+        addBindingFields(tenantBinding, targetPath, "temp");
+        tree.register(tenantBinding);
+
+        ObjectTreeTenantContext.runWithTenant("acme", () -> bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                bindingPath,
+                "tenant-kit",
+                "root.platform.devices.tenant-fresh",
+                "fresh",
+                "root.platform.data-sources.tenant-ds",
+                "SELECT 1 AS value",
+                "value",
+                "manual",
+                60_000L,
+                "",
+                "",
+                false,
+                null
+        )));
+
+        assertThat(stored(tenantBinding, "targetObjectPath")).isEqualTo(freshPath);
+        assertThat(stored(tenantBinding, "variable")).isEqualTo("fresh");
+    }
+
+    @Test
+    void upsertMovesToATargetThatHasTheNewVariable() {
+        bindings.upsert(new SqlBindingObjectService.BindingDefinition(
+                BINDING,
+                "kit",
+                FRESH_TARGET,
+                "fresh",
+                SOURCE,
+                "SELECT 1 AS value",
+                "value",
+                "manual",
+                60_000L,
+                "",
+                "",
+                false,
+                null
+        ));
+
+        assertThat(stored(binding, "targetObjectPath")).isEqualTo(FRESH_TARGET);
+        assertThat(stored(binding, "variable")).isEqualTo("fresh");
     }
 
     @Test

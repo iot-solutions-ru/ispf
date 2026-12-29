@@ -76,6 +76,13 @@ public class SqlBindingObjectService {
     private final TenantLocalDataAccessGuard tenantLocalDataAccessGuard;
     private final AutomationMetricsRecorder metricsRecorder;
 
+    /**
+     * Binding path and variable name {@link #upsert} is about to store. The target write on this
+     * thread validates against that name. Other threads, and writes of a different binding, still
+     * read the name already stored on the binding.
+     */
+    private final ThreadLocal<UpsertVariable> upsertVariableName = new ThreadLocal<>();
+
     public SqlBindingObjectService(
             ObjectManager objectManager,
             SystemObjectStructureService structureService,
@@ -124,16 +131,21 @@ public class SqlBindingObjectService {
         }
         String canonicalPath = node != null && node.path() != null ? node.path() : path;
         ensureStructure(canonicalPath);
+        PlatformObject stored = objectManager.tree().findByPath(canonicalPath).orElse(node);
+        if (stored != null && stored.path() != null) {
+            canonicalPath = stored.path();
+        }
         // A direct target write reads the variable name already stored on the binding and
-        // rejects a missing or non-numeric variable. Create that variable and point the
-        // binding at its name first, so create and update can still introduce it.
+        // rejects a missing or non-numeric variable. Create that variable first, and let
+        // this thread's target write validate against the name upsert is about to store,
+        // so create and update can still introduce it without publishing an uncommitted name.
         ensureVariable(targetObjectPath, definition.variable());
-        DataRecord previousVariableName = bindingVariableValue(canonicalPath);
-        stageBindingVariableName(canonicalPath, definition.variable());
+        DataRecord previousTarget = bindingFieldValue(canonicalPath, "targetObjectPath");
         try {
-            setString(canonicalPath, "targetObjectPath", targetObjectPath);
+            writeTargetObjectPath(canonicalPath, targetObjectPath, definition.variable());
         } catch (RuntimeException ex) {
-            restoreBindingVariableName(canonicalPath, previousVariableName);
+            keepVariableNameIfTargetWasApplied(
+                    canonicalPath, previousTarget, targetObjectPath, definition.variable());
             throw ex;
         }
         setString(canonicalPath, "variable", definition.variable());
@@ -149,8 +161,8 @@ public class SqlBindingObjectService {
 
     /**
      * Direct write of one binding variable. The stored value and the error text match create and update.
-     * A missing target variable is not created here. {@link #upsert} creates it, and points the binding
-     * at that name, before the target path is saved. {@code triggerObjectPath} uses the same lookup as upsert.
+     * A missing target variable is not created here. {@link #upsert} creates it, and validates the
+     * target against that name, before the target path is saved. {@code triggerObjectPath} uses the same lookup as upsert.
      */
     public DataRecord validateExternalBindingField(PlatformObject node, String name, DataRecord value) {
         if (node == null || node.type() != ObjectType.BINDING || !isExternalBindingField(name)
@@ -256,17 +268,96 @@ public class SqlBindingObjectService {
     /**
      * A direct target change keeps the binding's current variable. That variable must already
      * exist on the new target and be numeric, because this write does not create it.
-     * A blank name has nothing to check. {@link #upsert} sets the name before this runs.
+     * A blank name has nothing to check. {@link #upsert} validates the name it is about to
+     * store, and leaves the live name unchanged until that name is written.
      */
     private void requireCurrentVariableOnTarget(PlatformObject binding, String targetPath) {
         if (targetPath == null || targetPath.isBlank()) {
             return;
         }
-        String variableName = readString(binding, "variable").orElse("");
+        String variableName = candidateVariableName(binding);
+        if (variableName == null) {
+            variableName = readString(binding, "variable").orElse("");
+        }
         if (variableName.isBlank()) {
             return;
         }
         requireNumericVariable(targetPath, variableName);
+    }
+
+    private String candidateVariableName(PlatformObject binding) {
+        UpsertVariable candidate = upsertVariableName.get();
+        if (candidate == null || binding == null || binding.path() == null) {
+            return null;
+        }
+        // Tenant callers pass the virtual root.platform.* alias; the live node stores the
+        // canonical root.tenant.<id>.platform.* path. Compare the canonical forms.
+        return sameBindingPath(candidate.bindingPath(), binding.path()) ? candidate.variableName() : null;
+    }
+
+    private static boolean sameBindingPath(String left, String right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        return ObjectTreeTenantContext.canonicalizeInputPath(left)
+                .equals(ObjectTreeTenantContext.canonicalizeInputPath(right));
+    }
+
+    private void writeTargetObjectPath(String bindingPath, String targetObjectPath, String variableName) {
+        UpsertVariable previous = upsertVariableName.get();
+        if (variableName != null) {
+            upsertVariableName.set(new UpsertVariable(bindingPath, variableName));
+        }
+        try {
+            setString(bindingPath, "targetObjectPath", targetObjectPath);
+        } finally {
+            if (previous != null) {
+                upsertVariableName.set(previous);
+            } else {
+                upsertVariableName.remove();
+            }
+        }
+    }
+
+    /**
+     * {@code setVariableValue} stores the new target in memory before persist, audit, and
+     * event publishing. If one of those later steps fails, keep the variable name that
+     * belongs with the target already applied. A failure before that apply leaves both
+     * fields as they were.
+     */
+    private void keepVariableNameIfTargetWasApplied(
+            String bindingPath,
+            DataRecord previousTarget,
+            String targetObjectPath,
+            String variableName
+    ) {
+        if (variableName == null || !targetPathWasApplied(bindingPath, previousTarget, targetObjectPath)) {
+            return;
+        }
+        try {
+            setString(bindingPath, "variable", variableName);
+        } catch (RuntimeException keepFailed) {
+            log.warn(
+                    "SQL binding {} kept target {} after a failed target write, but could not store variable {}",
+                    bindingPath,
+                    targetObjectPath,
+                    variableName,
+                    keepFailed
+            );
+        }
+    }
+
+    private boolean targetPathWasApplied(String bindingPath, DataRecord previousTarget, String targetObjectPath) {
+        DataRecord current = bindingFieldValue(bindingPath, "targetObjectPath");
+        // setVariableValue replaces the stored record only after validation succeeds. The same
+        // path written again keeps the same text, so identity is what shows the apply happened.
+        if (current == previousTarget) {
+            return false;
+        }
+        String stored = current == null || current.rowCount() == 0
+                ? ""
+                : String.valueOf(current.firstRow().get("value"));
+        return targetObjectPath.equals(stored);
     }
 
     private void requireNumericVariable(String targetPath, String variableName) {
@@ -282,48 +373,12 @@ public class SqlBindingObjectService {
         rejectNonNumericTarget(targetPath, variableName);
     }
 
-    private DataRecord bindingVariableValue(String bindingPath) {
+    private DataRecord bindingFieldValue(String bindingPath, String fieldName) {
         PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
         if (binding == null) {
             return null;
         }
-        return binding.getVariable("variable").flatMap(Variable::value).orElse(null);
-    }
-
-    private void restoreBindingVariableName(String bindingPath, DataRecord previous) {
-        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
-        if (binding == null) {
-            return;
-        }
-        binding.getVariable("variable").ifPresent(field -> writeField(field, previous));
-    }
-
-    private void stageBindingVariableName(String bindingPath, String variableName) {
-        if (variableName == null) {
-            return;
-        }
-        PlatformObject binding = objectManager.tree().findByPath(bindingPath).orElse(null);
-        if (binding == null) {
-            return;
-        }
-        binding.getVariable("variable").ifPresent(field -> {
-            String stored = field.value()
-                    .map(record -> String.valueOf(record.firstRow().get("value")))
-                    .orElse(null);
-            if (variableName.equals(stored)) {
-                return;
-            }
-            DataSchema schema = field.schema() != null ? field.schema() : STRING_SCHEMA;
-            writeField(field, DataRecord.single(schema, Map.of("value", variableName)));
-        });
-    }
-
-    private static void writeField(Variable field, DataRecord value) {
-        if (field.writable()) {
-            field.setValue(value);
-        } else {
-            field.setComputedValue(value);
-        }
+        return binding.getVariable(fieldName).flatMap(Variable::value).orElse(null);
     }
 
     private static DataRecord withText(DataRecord value, String text) {
@@ -909,6 +964,9 @@ public class SqlBindingObjectService {
 
     private static Instant readInstant(PlatformObject node, String name) {
         return readString(node, name).filter(s -> !s.isBlank()).map(Instant::parse).orElse(null);
+    }
+
+    private record UpsertVariable(String bindingPath, String variableName) {
     }
 
     public record BindingDefinition(
