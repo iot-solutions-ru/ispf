@@ -22,6 +22,11 @@ test.describe("visual regression smoke", () => {
     const card = page.locator(".login-card");
     await expect(page.getByLabel("Username")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    // Dropdown arrows are decorative. Keep the named controls usable in the login card.
+    await expect(card.getByRole("combobox")).toHaveCount(3);
+    for (const name of ["Color theme", "Timezone", "Language"]) {
+      await expect(card.getByRole("combobox", { name, exact: true })).toBeEnabled();
+    }
     await expect(card).toMatchAriaSnapshot({
       name: "login-card.aria.yml",
     });
