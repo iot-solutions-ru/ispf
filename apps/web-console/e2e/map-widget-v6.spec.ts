@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
 /**
@@ -9,6 +10,16 @@ test.describe("maplibre v6 map widget smoke", () => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(String(err)));
 
+    // Serve the raster locally, retaining the real MapLibre worker and WebGL renderer.
+    let tiles = 0;
+    await page.route("https://*.tile.openstreetmap.org/**", async route => {
+      tiles++;
+      await route.fulfill({
+        path: fileURLToPath(new URL("../public/pwa-192.png", import.meta.url)),
+        contentType: "image/png",
+        headers: { "Access-Control-Allow-Origin": "*" },
+      });
+    });
     await page.goto("/map-smoke/");
     await expect(page.getByTestId("map-smoke-root")).toBeVisible();
     await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible({ timeout: 30_000 });
@@ -17,6 +28,7 @@ test.describe("maplibre v6 map widget smoke", () => {
       .toBe("1");
     await expect(page.locator("html")).not.toHaveAttribute("data-map-error");
 
+    expect(tiles).toBeGreaterThan(0);
     const marker = page.getByTestId("smoke-marker");
     await expect(marker).toBeVisible();
     await marker.click();
