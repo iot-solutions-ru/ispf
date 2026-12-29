@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
@@ -205,6 +206,95 @@ class PlatformBackupScopedExportTest {
         } finally {
             deleteBlueprint(deviceName);
             deleteBlueprint(migrationName);
+        }
+    }
+
+    @Test
+    void preservesAccessAndHistoryForNewVariablesThroughCopyAndRestore() throws Exception {
+        String parent = "root.platform.devices";
+        String path = parent + ".backup-flags";
+        String copy = parent + ".backup-copy";
+        try {
+            objectManager.create(parent, "backup-flags", ObjectType.DEVICE, "Probe", "", null);
+            DataSchema schema = DataSchema.builder("reading").field("value", FieldType.DOUBLE).build();
+            objectManager.createVariable(path, "reading", schema, true, true,
+                    DataRecord.single(schema, Map.of("value", 3.5)), true, 7,
+                    List.of("operator"), List.of("developer"));
+            String json = objectMapper.writeValueAsString(platformBackupService.exportSubtree(path));
+            platformBackupService.importNodeAsChild(parent, "backup-copy", json);
+            objectManager.delete(path);
+            platformBackupService.importSubtree(json, false);
+            for (String target : List.of(path, copy)) {
+                objectManager.reloadPathFromDatabase(target);
+                var reading = objectManager.require(target).getVariable("reading").orElseThrow();
+                assertTrue(reading.readable());
+                assertTrue(reading.writable());
+                assertTrue(reading.historyEnabled());
+                assertEquals(7, reading.historyRetentionDays().orElseThrow());
+                assertEquals(List.of("operator"), reading.readRoles());
+                assertEquals(List.of("developer"), reading.writeRoles());
+                assertEquals(3.5, reading.value().orElseThrow().firstRow().get("value"));
+            }
+        } finally {
+            deleteIfPresent(copy);
+            deleteIfPresent(path);
+        }
+    }
+
+    @Test
+    void restoreKeepsTargetPermissionsEvenWhenTheVariableIsOnlyInStorage() throws Exception {
+        String path = "root.platform.devices.restore-existing";
+        try {
+            objectManager.create("root.platform.devices", "restore-existing", ObjectType.DEVICE, "Probe", "", null);
+            DataSchema schema = DataSchema.builder("reading").field("value", FieldType.DOUBLE).build();
+            objectManager.createVariable(path, "reading", schema, true, false,
+                    DataRecord.single(schema, Map.of("value", 3.5)), true, 7, List.of("operator"), List.of());
+            String json = objectMapper.writeValueAsString(platformBackupService.exportSubtree(path))
+                    .replace("\"operator\"", "\"developer\"").replace("\"writable\":false", "\"writable\":true");
+            for (boolean evict : List.of(false, true)) {
+                if (evict) {
+                    objectManager.require(path).removeVariable("reading");
+                }
+                platformBackupService.importSubtree(json, false);
+                objectManager.reloadPathFromDatabase(path);
+                var reading = objectManager.require(path).getVariable("reading").orElseThrow();
+                assertFalse(reading.writable());
+                assertEquals(List.of("operator"), reading.readRoles());
+            }
+        } finally {
+            deleteIfPresent(path);
+        }
+    }
+
+    @Test
+    void restoreDoesNotExpandPermissionsForMissingRolesLegacyOrPlatformDefinitions() throws Exception {
+        String path = "root.platform.devices.restore-restricted";
+        try {
+            objectManager.create("root.platform.devices", "restore-restricted", ObjectType.DEVICE, "Probe", "", null);
+            DataSchema schema = DataSchema.builder("reading").field("value", FieldType.DOUBLE).build();
+            objectManager.createVariable(path, "reading", schema, true, true,
+                    DataRecord.single(schema, Map.of("value", 3.5)), true, 7, List.of("operator"), List.of());
+            String json = objectMapper.writeValueAsString(platformBackupService.exportSubtree(path));
+            objectManager.delete(path);
+            String unknown = json.replace("\"operator\"", "\"missing-custom-role\"");
+            assertTrue(platformBackupService.previewImport(unknown).warnings().stream()
+                    .anyMatch(text -> text.contains(path + "/reading")));
+            assertThrows(ResponseStatusException.class, () ->
+                    platformBackupService.previewImport(json.replace("[\"operator\"]", "[null]")));
+            String legacy = json.replace("\"readable\":true,", "").replace("\"writable\":true,", "");
+            String reserved = json.replace("\"name\":\"reading\"", "\"name\":\"@internal\"");
+            for (String snapshot : List.of(unknown, legacy, reserved)) {
+                platformBackupService.importSubtree(snapshot, false);
+                objectManager.reloadPathFromDatabase(path);
+                var reading = objectManager.require(path).getVariable(snapshot.equals(reserved) ? "@internal" : "reading")
+                        .orElseThrow();
+                assertFalse(reading.readable());
+                assertFalse(reading.writable());
+                assertEquals(snapshot.equals(unknown), reading.historyEnabled());
+                objectManager.delete(path);
+            }
+        } finally {
+            deleteIfPresent(path);
         }
     }
 

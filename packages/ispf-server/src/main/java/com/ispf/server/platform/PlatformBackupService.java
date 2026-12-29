@@ -19,7 +19,9 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.federation.FederationProxyMetadata;
+import com.ispf.server.object.BindingStateVariables;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
@@ -119,6 +121,15 @@ public class PlatformBackupService {
                 continue;
             }
             Optional<PlatformObject> existing = objectManager.tree().findByPath(node.path());
+            for (VariableSnapshot variable : node.variables()) {
+                if (variable.readable() != null && variable.writable() != null
+                        && !objectManager.canRestoreVariableRoles(variable.readRoles(), variable.writeRoles())
+                        && existing.flatMap(target -> target.getVariable(variable.name())).isEmpty()
+                        && !objectManager.hasStoredVariable(node.path(), variable.name())) {
+                    warnings.add("Unavailable roles, restoring with read and write disabled: "
+                            + node.path() + "/" + variable.name());
+                }
+            }
             if (existing.isEmpty()) {
                 createCount++;
             } else if (FederationProxyMetadata.isProxy(existing.get())) {
@@ -426,12 +437,27 @@ public class PlatformBackupService {
     }
 
     private void restoreVariable(String path, VariableSnapshot variable) {
-        objectManager.upsertSystemVariable(
-                path,
-                variable.name(),
-                entityMapper.readSchema(variable.schemaJson()),
-                entityMapper.readDataRecord(variable.valueJson())
-        );
+        PlatformObject target = objectManager.require(path);
+        String name = variable.name();
+        DataSchema schema = entityMapper.readSchema(variable.schemaJson());
+        DataRecord value = entityMapper.readDataRecord(variable.valueJson());
+        // Old v1 exports without a definition keep their original conservative defaults.
+        // An import over an existing variable only replaces its value, never the target ACL.
+        if (variable.readable() != null && variable.writable() != null
+                && target.getVariable(name).isEmpty()
+                && !objectManager.hasStoredVariable(target.path(), name)
+                && !BindingStateVariables.isReserved(name)
+                && !ObjectVariableService.isPlatformDefined(target, name, blueprintRegistry)) {
+            // Dropping an unknown or cross-tenant role from an allowlist could widen access.
+            boolean rolesAvailable = objectManager.canRestoreVariableRoles(variable.readRoles(), variable.writeRoles());
+            objectManager.createVariable(path, name, schema,
+                    rolesAvailable && variable.readable(), rolesAvailable && variable.writable(), value,
+                    Boolean.TRUE.equals(variable.historyEnabled()), variable.historyRetentionDays(),
+                    rolesAvailable ? variable.readRoles() : List.of(),
+                    rolesAvailable ? variable.writeRoles() : List.of());
+        } else {
+            objectManager.upsertSystemVariable(path, name, schema, value);
+        }
     }
 
     private String snapshotText(VariableSnapshot variable) {
@@ -465,6 +491,8 @@ public class PlatformBackupService {
                     row.put("valueJson", entity.getValueJson());
                     row.put("readable", variable.readable());
                     row.put("writable", variable.writable());
+                    row.put("readRoles", variable.readRoles());
+                    row.put("writeRoles", variable.writeRoles());
                     row.put("historyEnabled", variable.historyEnabled());
                     row.put("historyRetentionDays", variable.historyRetentionDays().orElse(null));
                     return row;
@@ -519,7 +547,13 @@ public class PlatformBackupService {
                 .map(row -> new VariableSnapshot(
                         String.valueOf(row.get("name")),
                         String.valueOf(row.get("schemaJson")),
-                        row.get("valueJson") != null ? String.valueOf(row.get("valueJson")) : null
+                        row.get("valueJson") != null ? String.valueOf(row.get("valueJson")) : null,
+                        (Boolean) row.get("readable"),
+                        (Boolean) row.get("writable"),
+                        (Boolean) row.get("historyEnabled"),
+                        (Integer) row.get("historyRetentionDays"),
+                        roleNames(row, "readRoles"),
+                        roleNames(row, "writeRoles")
                 ))
                 .toList();
         return new BackupNode(
@@ -549,7 +583,24 @@ public class PlatformBackupService {
     ) {
     }
 
-    private record VariableSnapshot(String name, String schemaJson, String valueJson) {
+    private static List<String> roleNames(Map<String, Object> row, String field) {
+        if (!row.containsKey(field)) {
+            return List.of();
+        }
+        if (!(row.get(field) instanceof List<?> roles)) {
+            throw new IllegalArgumentException("Invalid " + field);
+        }
+        if (roles.stream().anyMatch(role -> !(role instanceof String name) || name.isBlank())) {
+            throw new IllegalArgumentException("Expected non-empty role names in " + field);
+        }
+        return roles.stream().map(String.class::cast).toList();
+    }
+
+    private record VariableSnapshot(
+            String name, String schemaJson, String valueJson,
+            Boolean readable, Boolean writable, Boolean historyEnabled, Integer historyRetentionDays,
+            List<String> readRoles, List<String> writeRoles
+    ) {
     }
 
     public record ImportPreview(int nodeCount, int createCount, int updateCount, List<String> warnings) {

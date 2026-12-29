@@ -1225,6 +1225,16 @@ public class ObjectVariableService {
         return created;
     }
 
+    boolean canRestoreRoles(List<String> readRoles, List<String> writeRoles) {
+        try {
+            validateNewInvokeRoles(readRoles, List.of());
+            validateNewInvokeRoles(writeRoles, List.of());
+            return true;
+        } catch (IllegalArgumentException unavailableRole) {
+            return false;
+        }
+    }
+
     private void validateNewInvokeRoles(List<String> incoming, List<String> stored) {
         com.ispf.server.security.PlatformRoleService roles = platformRoleService != null
                 ? platformRoleService.getIfAvailable()
@@ -1239,10 +1249,14 @@ public class ObjectVariableService {
         return node != null && node.path() != null ? node.path() : fallback;
     }
 
+    /** Import must leave platform-owned schemas and access flags under platform control. */
+    public static boolean isPlatformDefined(PlatformObject node, String name, BlueprintRegistry registry) {
+        return name.startsWith("@") || SCHEMA_LOCKED.contains(name)
+                || CatalogSchemaVariables.isIntrinsicSchemaVariable(node, name, registry);
+    }
+
     private void assertSchemaEditable(PlatformObject node, String name) {
-        if (name.startsWith("@")
-                || SCHEMA_LOCKED.contains(name)
-                || CatalogSchemaVariables.isIntrinsicSchemaVariable(node, name, blueprintRegistry)) {
+        if (isPlatformDefined(node, name, blueprintRegistry)) {
             throw new IllegalArgumentException("Cannot change schema of system variable: " + name);
         }
     }
