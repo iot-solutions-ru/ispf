@@ -54,14 +54,15 @@ rights described in [CLA.md](CLA.md) (dual licensing / commercial relicensing).
    generated document. `bootRun` and tests build a fresh pack into `build/generated/`
    and do not modify those files. An IDE launch that does not delegate to Gradle
    reads the committed file, which can be older than the branch. The Context pack
-   workflow (`.github/workflows/context-pack.yml`) regenerates both copies after a
-   push to `main`. It does not run on a release tag; Gradle builds that tag's pack
-   into the JAR. If `main` rejects `GITHUB_TOKEN`, set the repository secret
-   `CONTEXT_PACK_TOKEN` to a PAT or GitHub App token that can push (and open a
-   pull request if push is still denied). The workflow does not open a pull
-   request with `GITHUB_TOKEN`: that pull request would not run CI. Pull-request
-   CI runs `python tools/ai-pack/build.py --check` and a full build to a temporary
-   file; it does not require the committed pack to be current.
+   workflow (`.github/workflows/context-pack.yml`) regenerates both copies when
+   started with `workflow_dispatch`. It does not run on a release tag; Gradle
+   builds that tag's pack into the JAR. If `main` rejects `GITHUB_TOKEN`, set
+   the repository secret `CONTEXT_PACK_TOKEN` to a PAT or GitHub App token that
+   can push (and open a pull request if push is still denied). The workflow does
+   not open a pull request with `GITHUB_TOKEN`: that pull request would not run
+   CI. Pull-request CI runs `python tools/ai-pack/build.py --check` and a full
+   build to a temporary file; it does not require the committed pack to be
+   current.
 
 ## Driver changes
 

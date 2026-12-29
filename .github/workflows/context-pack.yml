@@ -1,14 +1,12 @@
 name: Context pack
 
-# Regenerates the committed AI context pack after a push to main and commits
-# both copies together. A release tag is not a trigger: the release workflow
-# builds that tag's pack into the JAR with Gradle, from the tag, and this
-# workflow only updates the copies on main.
+# Regenerates the committed AI context pack on manual workflow_dispatch and
+# commits both copies together. A release tag is not a trigger: the release
+# workflow builds that tag's pack into the JAR with Gradle, from the tag, and
+# this workflow only updates the copies on main.
 # Pull requests must not commit the pack; pr-fast still builds it from the branch.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
