@@ -17,9 +17,14 @@ on:
         default: true
 
 permissions:
+  actions: read
   contents: write
   packages: write
   id-token: write # Cosign keyless OIDC sign of GHCR digests
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -29,15 +34,17 @@ jobs:
 
       - name: Resolve version and image name
         id: ver
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="$REQUESTED_VERSION"
             VERSION="${VERSION#v}"
           else
             VERSION="${GITHUB_REF_NAME#v}"
           fi
-          if [[ -z "$VERSION" ]]; then
-            echo "VERSION is empty" >&2
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            echo "Invalid release version" >&2
             exit 1
           fi
           # GHCR repository names must be lowercase
@@ -46,6 +53,14 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the tag and full nightly suite for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          python3 tools/ci/test_release_gate.py
+          python3 tools/ci/release_gate.py
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
@@ -277,25 +292,13 @@ jobs:
             echo "- \`driver-packs-dev.tar.gz\` — evaluation driver packs (same set as inside the zip and the image). Extract into the server \`drivers/\` directory, or into \`ISPF_DRIVER_PACKS_DIR\`."
           } > /tmp/release-notes.md
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              "ispf-${VERSION}-portable.zip" \
-              ispf-server.jar \
-              scripts/start.bat \
-              scripts/start.sh \
-              apps/web-console/web-console.zip \
-              driver-packs-dev.tar.gz \
-              --clobber
-            gh release edit "$TAG" --notes-file /tmp/release-notes.md
-          else
-            gh release create "$TAG" \
-              --target "${{ github.sha }}" \
-              --title "ISPF $TAG" \
-              --notes-file /tmp/release-notes.md \
-              "ispf-${VERSION}-portable.zip" \
-              ispf-server.jar \
-              scripts/start.bat \
-              scripts/start.sh \
-              apps/web-console/web-console.zip \
-              driver-packs-dev.tar.gz
-          fi
+          gh release create "$TAG" \
+            --target "${{ github.sha }}" \
+            --title "ISPF $TAG" \
+            --notes-file /tmp/release-notes.md \
+            "ispf-${VERSION}-portable.zip" \
+            ispf-server.jar \
+            scripts/start.bat \
+            scripts/start.sh \
+            apps/web-console/web-console.zip \
+            driver-packs-dev.tar.gz
