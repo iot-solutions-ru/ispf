@@ -44,7 +44,7 @@ Runtime format (what the mimic editor loads) — category JSON with **inline SVG
 }
 ```
 
-Legal: see [apps/web-console/public/legal/SYMBOL-PACK-PID-LICENSE.md](../../apps/web-console/public/legal/SYMBOL-PACK-PID-LICENSE.md) and [pid-symbols-legal](pid-symbols-legal.md).
+Legal: see [apps/web-console/src/scada/symbols/packs/ispf-pid-v1/LICENSE.md](../../apps/web-console/src/scada/symbols/packs/ispf-pid-v1/LICENSE.md) and [pid-symbols-legal](pid-symbols-legal.md).
 
 ---
 

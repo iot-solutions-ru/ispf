@@ -100,4 +100,4 @@ Risks:
 - [0064-release-compatibility-lts](0064-release-compatibility-lts.md) — expand/contract + LTS платформы
 - [0078-mssql-metadata-certification](0078-mssql-metadata-certification.md) — контракт сертификации MSSQL B1/B2
 - [0079-mysql-metadata-certification](0079-mysql-metadata-certification.md) (MySQL B1 + opt-in B2 Prod Yes на Community Server 8.4.x + MariaDB Connector/J), [0080-oracle-metadata-certification](0080-oracle-metadata-certification.md) (Oracle B1 Prod Yes на Oracle Database Free 23.26.x + `ojdbc17` от оператора) — B1 charters
-- [BLUEPRINTS](../BLUEPRINTS.md) — `data-source-v1`
+- [BLUEPRINTS](../blueprints.md) — `data-source-v1`

@@ -28,7 +28,7 @@ ISPF работает и на скромном железе. Периферий�
   Слабый промышленный шлюз  ──► edge         (по 1 потоку на пул, интервал слияния телеметрии 2–5 с)
 ```
 
-> **Главное правило:** базовые настройки `application.yml` ([ADR-0026](decisions/0026-elastic-telemetry-ingress.md)) рассчитаны на **промышленную нагрузку (`production`)**. Экономный профиль **`demo-idle`** (`deploy/ispf-server.prod-idle.env`) создан специально для демонстрационных VPS, чтобы сервер почти не расходовал CPU в простое — **не используйте `prod-idle.env` на реальном заводе с сотнями активных датчиков**.
+> **Главное правило:** базовые настройки `application.yml` ([ADR-0026](decisions/0026-elastic-telemetry-ingress.md)) рассчитаны на **промышленную нагрузку (`production`)**. Экономный профиль **`demo-idle`** (`ispf-server.env`) создан специально для демонстрационных VPS, чтобы сервер почти не расходовал CPU в простое — **не используйте `prod-idle.env` на реальном заводе с сотнями активных датчиков**.
 
 Выбранный профиль задаётся переменной `ISPF_DEPLOY_PROFILE` (`production`, `demo-idle`, `edge` или `throughput`). Проверить фактически применённый профиль и размеры пулов потоков на работающем сервере можно запросом `GET /api/v1/platform/effective-config` (поля `profile` и `resolvedPools`).
 
@@ -112,7 +112,7 @@ ISPF_EVENT_JOURNAL_STORE=jdbc
 
 - Эластичные пулы потоков (`ISPF_*_ELASTIC`) включены и масштабируются от 4 до 32 рабочих потоков по мере роста очередей.
 - Для записи сотен тысяч точек в минуту подключается ClickHouse или ScyllaDB.
-- Скрипт пиковой настройки очередей журнала: [`deploy/vps-event-journal-peak-tuning.sh`](../../deploy/vps-event-journal-peak-tuning.sh). Подробная методика замеров: **[Нагрузочное тестирование](load-testing.md)**.
+- [Методика нагрузочного тестирования очередей журнала](load-testing.md).
 
 ---
 
@@ -122,7 +122,7 @@ ISPF_EVENT_JOURNAL_STORE=jdbc
 
 - Одна универсальная JVM (`ISPF_CLUSTER_ENABLED=false`, `ISPF_REPLICA_ROLE=all`).
 - Все эластичные пулы отключены (`ISPF_*_ELASTIC=false`), задано по 1–2 фиксированных потока на подсистему.
-- Готовый файл настроек: [`deploy/ispf-server.prod-idle.env`](../../deploy/ispf-server.prod-idle.env) (применяется скриптом [`deploy/vps-apply-prod-idle-env.sh`](../../deploy/vps-apply-prod-idle-env.sh)).
+- Внесите параметры профиля в локальный `ispf-server.env` и пересоздайте контейнер. См. [ADR-0033](decisions/0033-prod-idle-demostand-tuning.md).
 
 ```properties
 ISPF_VARIABLE_HISTORY_STORE=jdbc
@@ -193,6 +193,6 @@ JAVA_OPTS=-Xms128m -Xmx256m -XX:+UseG1GC
 | [`deploy/docker-compose.vps-cluster.yml`](../../deploy/docker-compose.vps-cluster.yml) | Многоузловой кластер высокой доступности (Prod M/L) |
 | [`deploy/edge/arm64/docker-compose.yml`](../../deploy/edge/arm64/docker-compose.yml) | Стек для периферийного шлюза ARM64 (Raspberry Pi / промышленный ПК) |
 | [`deploy/helm/ispf/`](../../deploy/helm/ispf/) | Helm-чарт для развёртывания в Kubernetes |
-| [`deploy/ispf-server.prod-idle.env`](../../deploy/ispf-server.prod-idle.env) | Настройки экономного профиля `demo-idle` |
-| [`deploy/vps-event-journal-peak-tuning.sh`](../../deploy/vps-event-journal-peak-tuning.sh) | Настройка очередей для пиковой пропускной способности журнала событий |
-| [`deploy/vps-idle-thread-sample.py`](../../deploy/vps-idle-thread-sample.py) | Скрипт диагностики нагрузки потоков JVM |
+| [ADR-0033](decisions/0033-prod-idle-demostand-tuning.md) | Настройки экономного профиля `demo-idle` |
+| [Нагрузочное тестирование](load-testing.md) | Проверка пропускной способности журнала |
+| [Наблюдаемость](observability.md) | Диагностика нагрузки потоков JVM |

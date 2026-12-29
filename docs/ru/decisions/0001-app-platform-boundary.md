@@ -26,7 +26,7 @@ ISPF — middleware-платформа (framework), а не готовое от�
 ## Последствия
 
 - Reference apps (`examples/*`) и commercial bundle — вне обязательного ядра или с отдельной лицензией ([0003-commercial-bundle-licensing](0003-commercial-bundle-licensing.md)).
-- Чеклист PR: [PLUGINS](../PLUGINS.md).
+- Чеклист PR: [PLUGINS](../plugins.md).
 - Application API описан в [applications](../applications.md).
 
 ## Связанные материалы

@@ -28,6 +28,6 @@ Historian телеметрии (`variable_samples`) уже использует 
 
 ## Связанные материалы
 
-- [AUTOMATION](../AUTOMATION.md) — event journal API
+- [AUTOMATION](../automation.md) — event journal API
 - [load-testing](../load-testing.md) — throughput baselines
 - [object-model](../object-model.md) — persistence tables

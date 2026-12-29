@@ -103,6 +103,6 @@ Risks:
 ## Related
 
 - [ROADMAP.md § Wave G (BL-56…62)](../roadmap.md)
-- [BLUEPRINTS](../BLUEPRINTS.md) — MIXINs
+- [BLUEPRINTS](../blueprints.md) — MIXINs
 - [drivers](../drivers.md) — point mappings (future Haystack tag normalization)
 - [0002 Dogfooding gate](0002-dogfooding-gate.md)

@@ -141,5 +141,5 @@ Interpretation: используйте **`eventsFired` delta** и **`eventJourna
 - [0026-elastic-telemetry-ingress](0026-elastic-telemetry-ingress.md) — multi-level telemetry ingress
 - [0017-telemetry-ingest-pipeline](0017-telemetry-ingest-pipeline.md) — publish modes and gateway
 - [0016-clickhouse-event-journal](0016-clickhouse-event-journal.md) — ClickHouse journal store
-- [AUTOMATION](../AUTOMATION.md) — events API and descriptors
+- [AUTOMATION](../automation.md) — events API and descriptors
 - [load-testing](../load-testing.md) — measurement scripts
