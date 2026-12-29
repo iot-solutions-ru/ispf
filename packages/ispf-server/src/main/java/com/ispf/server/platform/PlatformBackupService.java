@@ -19,7 +19,9 @@ import com.ispf.plugin.blueprint.BlueprintType;
 import com.ispf.plugin.blueprint.BlueprintVariableDefinition;
 import com.ispf.plugin.blueprint.SystemIntrinsicBlueprints;
 import com.ispf.server.federation.FederationProxyMetadata;
+import com.ispf.server.object.BindingStateVariables;
 import com.ispf.server.object.ObjectManager;
+import com.ispf.server.object.ObjectVariableService;
 import com.ispf.server.persistence.ObjectEntityMapper;
 import com.ispf.server.schedule.ScheduleObjectService;
 import com.ispf.server.plugin.blueprint.BlueprintPersistenceService;
@@ -426,12 +428,22 @@ public class PlatformBackupService {
     }
 
     private void restoreVariable(String path, VariableSnapshot variable) {
-        objectManager.upsertSystemVariable(
-                path,
-                variable.name(),
-                entityMapper.readSchema(variable.schemaJson()),
-                entityMapper.readDataRecord(variable.valueJson())
-        );
+        PlatformObject target = objectManager.require(path);
+        String name = variable.name();
+        DataSchema schema = entityMapper.readSchema(variable.schemaJson());
+        DataRecord value = entityMapper.readDataRecord(variable.valueJson());
+        // Old v1 exports without a definition keep their original conservative defaults.
+        // An import over an existing variable only replaces its value, never the target ACL.
+        if (variable.readable() != null && variable.writable() != null
+                && target.getVariable(name).isEmpty()
+                && !BindingStateVariables.isReserved(name)
+                && !ObjectVariableService.isPlatformDefined(target, name, blueprintRegistry)) {
+            objectManager.createVariable(path, name, schema, variable.readable(), variable.writable(), value,
+                    Boolean.TRUE.equals(variable.historyEnabled()), variable.historyRetentionDays(),
+                    variable.readRoles(), variable.writeRoles());
+        } else {
+            objectManager.upsertSystemVariable(path, name, schema, value);
+        }
     }
 
     private String snapshotText(VariableSnapshot variable) {
@@ -465,6 +477,8 @@ public class PlatformBackupService {
                     row.put("valueJson", entity.getValueJson());
                     row.put("readable", variable.readable());
                     row.put("writable", variable.writable());
+                    row.put("readRoles", variable.readRoles());
+                    row.put("writeRoles", variable.writeRoles());
                     row.put("historyEnabled", variable.historyEnabled());
                     row.put("historyRetentionDays", variable.historyRetentionDays().orElse(null));
                     return row;
@@ -519,7 +533,13 @@ public class PlatformBackupService {
                 .map(row -> new VariableSnapshot(
                         String.valueOf(row.get("name")),
                         String.valueOf(row.get("schemaJson")),
-                        row.get("valueJson") != null ? String.valueOf(row.get("valueJson")) : null
+                        row.get("valueJson") != null ? String.valueOf(row.get("valueJson")) : null,
+                        (Boolean) row.get("readable"),
+                        (Boolean) row.get("writable"),
+                        (Boolean) row.get("historyEnabled"),
+                        (Integer) row.get("historyRetentionDays"),
+                        roleNames(row, "readRoles"),
+                        roleNames(row, "writeRoles")
                 ))
                 .toList();
         return new BackupNode(
@@ -549,7 +569,21 @@ public class PlatformBackupService {
     ) {
     }
 
-    private record VariableSnapshot(String name, String schemaJson, String valueJson) {
+    private static List<String> roleNames(Map<String, Object> row, String field) {
+        if (!row.containsKey(field)) {
+            return List.of();
+        }
+        if (!(row.get(field) instanceof List<?> roles)) {
+            throw new IllegalArgumentException("Invalid " + field);
+        }
+        return roles.stream().map(String.class::cast).toList();
+    }
+
+    private record VariableSnapshot(
+            String name, String schemaJson, String valueJson,
+            Boolean readable, Boolean writable, Boolean historyEnabled, Integer historyRetentionDays,
+            List<String> readRoles, List<String> writeRoles
+    ) {
     }
 
     public record ImportPreview(int nodeCount, int createCount, int updateCount, List<String> warnings) {

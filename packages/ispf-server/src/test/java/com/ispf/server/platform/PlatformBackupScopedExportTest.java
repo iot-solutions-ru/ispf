@@ -208,6 +208,38 @@ class PlatformBackupScopedExportTest {
         }
     }
 
+    @Test
+    void preservesAccessAndHistoryForNewVariablesThroughCopyAndRestore() throws Exception {
+        String parent = "root.platform.devices";
+        String path = parent + ".backup-flags";
+        String copy = parent + ".backup-copy";
+        try {
+            objectManager.create(parent, "backup-flags", ObjectType.DEVICE, "Probe", "", null);
+            DataSchema schema = DataSchema.builder("reading").field("value", FieldType.DOUBLE).build();
+            objectManager.createVariable(path, "reading", schema, true, true,
+                    DataRecord.single(schema, Map.of("value", 3.5)), true, 7,
+                    List.of("operator"), List.of("developer"));
+            String json = objectMapper.writeValueAsString(platformBackupService.exportSubtree(path));
+            platformBackupService.importNodeAsChild(parent, "backup-copy", json);
+            objectManager.delete(path);
+            platformBackupService.importSubtree(json, false);
+            for (String target : List.of(path, copy)) {
+                objectManager.reloadPathFromDatabase(target);
+                var reading = objectManager.require(target).getVariable("reading").orElseThrow();
+                assertTrue(reading.readable());
+                assertTrue(reading.writable());
+                assertTrue(reading.historyEnabled());
+                assertEquals(7, reading.historyRetentionDays().orElseThrow());
+                assertEquals(List.of("operator"), reading.readRoles());
+                assertEquals(List.of("developer"), reading.writeRoles());
+                assertEquals(3.5, reading.value().orElseThrow().firstRow().get("value"));
+            }
+        } finally {
+            deleteIfPresent(copy);
+            deleteIfPresent(path);
+        }
+    }
+
     private void deleteBlueprint(String name) {
         blueprintRegistry.findByName(name).ifPresent(model -> {
             blueprintEngine.deleteBlueprint(model.id());
