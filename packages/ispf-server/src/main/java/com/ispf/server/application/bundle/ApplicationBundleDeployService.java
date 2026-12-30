@@ -328,6 +328,7 @@ public class ApplicationBundleDeployService {
                     .toList();
             List<String> appliedMigrations;
             try {
+                migrationObjectService.requireAvailableScriptIds(scripts);
                 appliedMigrations = migrationObjectService.applyBundleSql(appId, manifest.tablePrefix(), scripts);
             } catch (Exception ex) {
                 errors.add("migrations: " + ex.getMessage());

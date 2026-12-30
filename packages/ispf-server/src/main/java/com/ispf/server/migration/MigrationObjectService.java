@@ -98,6 +98,33 @@ public class MigrationObjectService {
     }
 
     /**
+     * Bundle deploy calls this before {@link #applyBundleSql}. A sanitized node name
+     * already owned by a different script id is rejected while the ledger and SQL
+     * are still unchanged. The same script id may reinstall. Two ids in one bundle
+     * that sanitize to the same node are rejected the same way.
+     */
+    public void requireAvailableScriptIds(List<MigrationDefinition> scripts) {
+        if (scripts == null || scripts.isEmpty()) {
+            return;
+        }
+        Map<String, String> claimed = new LinkedHashMap<>();
+        for (MigrationDefinition script : scripts) {
+            if (script == null || script.scriptId() == null || script.scriptId().isBlank()) {
+                throw new IllegalArgumentException("migration id is required");
+            }
+            String nodeName = sanitizeNodeName(script.scriptId());
+            String claimedBy = claimed.putIfAbsent(nodeName, script.scriptId());
+            if (claimedBy != null && !claimedBy.equals(script.scriptId())) {
+                throw new IllegalArgumentException(
+                        "scriptId " + script.scriptId() + " does not match stored scriptId " + claimedBy);
+            }
+            String path = MIGRATIONS_ROOT + "." + nodeName;
+            objectManager.tree().findByPath(path).ifPresent(existing ->
+                    requireSameScriptId(existing, script.scriptId()));
+        }
+    }
+
+    /**
      * Blank version is rejected. A missing version is not this check: {@link #create}
      * substitutes {@code 1.0.0} before upsert.
      */

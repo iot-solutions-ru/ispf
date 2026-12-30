@@ -77,8 +77,24 @@ class ApplicationBundleDeployServiceDataSourceTest {
 
         InOrder order = inOrder(migrationObjectService);
         order.verify(migrationObjectService).requireExistingDataSource(DATA_SOURCE_PATH);
+        order.verify(migrationObjectService).requireAvailableScriptIds(anyList());
         order.verify(migrationObjectService).applyBundleSql(anyString(), anyString(), anyList());
         assertEquals("PARTIAL", response.get("status"));
+    }
+
+    @Test
+    void collidingScriptIdSkipsBundleSqlAndReportsPartialWithReason() {
+        doThrow(new IllegalArgumentException(
+                "scriptId kitBundle_a does not match stored scriptId kitBundle.a"))
+                .when(migrationObjectService).requireAvailableScriptIds(anyList());
+
+        Map<String, Object> response = service.deploy(APP_ID, manifest(), false, false);
+
+        verify(migrationObjectService, never()).applyBundleSql(any(), any(), any());
+        verify(migrationObjectService, never()).recordBundleMigrationNode(any());
+        assertEquals("PARTIAL", response.get("status"));
+        assertTrue(errors(response).stream().anyMatch(error ->
+                error.equals("migrations: scriptId kitBundle_a does not match stored scriptId kitBundle.a")));
     }
 
     @Test

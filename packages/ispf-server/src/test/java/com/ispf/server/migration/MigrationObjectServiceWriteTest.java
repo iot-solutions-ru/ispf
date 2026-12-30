@@ -11,6 +11,7 @@ import com.ispf.server.object.ObjectManager;
 import com.ispf.server.tenant.TenantLocalDataAccessGuard;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -99,6 +100,91 @@ class MigrationObjectServiceWriteTest {
                 error.getMessage()
         );
         verify(objectManager, never()).setVariableValue(anyString(), anyString(), any());
+    }
+
+    @Test
+    void bundleScriptIdCollisionIsRejectedBeforeSql() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject existing = new PlatformObject(
+                "mig-1",
+                "root.platform.migrations.kitBundle_a",
+                ObjectType.MIGRATION,
+                "kitBundle.a",
+                "",
+                null
+        );
+        existing.addVariable(new Variable(
+                "scriptId",
+                TEXT,
+                true,
+                true,
+                DataRecord.single(TEXT, Map.of("value", "kitBundle.a"))
+        ));
+        tree.register(existing);
+        MigrationObjectService service = serviceWithSource(tree);
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.requireAvailableScriptIds(List.of(definition("kitBundle_a")))
+        );
+
+        assertEquals(
+                "scriptId kitBundle_a does not match stored scriptId kitBundle.a",
+                error.getMessage()
+        );
+    }
+
+    @Test
+    void sameBundleScriptIdStaysAvailable() {
+        ObjectTree tree = new ObjectTree();
+        PlatformObject existing = new PlatformObject(
+                "mig-1",
+                "root.platform.migrations.kitBundle_a",
+                ObjectType.MIGRATION,
+                "kitBundle.a",
+                "",
+                null
+        );
+        existing.addVariable(new Variable(
+                "scriptId",
+                TEXT,
+                true,
+                true,
+                DataRecord.single(TEXT, Map.of("value", "kitBundle.a"))
+        ));
+        tree.register(existing);
+        MigrationObjectService service = serviceWithSource(tree);
+
+        service.requireAvailableScriptIds(List.of(definition("kitBundle.a")));
+        service.requireAvailableScriptIds(List.of(definition("kitFresh")));
+    }
+
+    @Test
+    void twoBundleIdsWithTheSameSanitizedNameAreRejected() {
+        MigrationObjectService service = serviceWithSource(new ObjectTree());
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.requireAvailableScriptIds(List.of(
+                        definition("kitBundle.a"),
+                        definition("kitBundle_a")
+                ))
+        );
+
+        assertEquals(
+                "scriptId kitBundle_a does not match stored scriptId kitBundle.a",
+                error.getMessage()
+        );
+    }
+
+    private static MigrationObjectService.MigrationDefinition definition(String scriptId) {
+        return new MigrationObjectService.MigrationDefinition(
+                "",
+                scriptId,
+                "1.0.0",
+                "root.platform.data-sources.ds-proof",
+                "SELECT 1 AS probe"
+        );
     }
 
     private MigrationObjectService serviceWithSource(ObjectTree tree) {
