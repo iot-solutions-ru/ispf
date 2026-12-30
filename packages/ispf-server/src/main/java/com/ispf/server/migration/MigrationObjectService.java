@@ -60,10 +60,13 @@ public class MigrationObjectService {
     @Transactional
     public void upsert(MigrationDefinition definition) {
         String dataSourcePath = requireExistingDataSource(definition.dataSourcePath());
+        String version = requireVersion(definition.version());
+        requireMigrationSql(definition.sql());
         ensureCatalogInternal();
         String nodeName = sanitizeNodeName(definition.scriptId());
         String path = MIGRATIONS_ROOT + "." + nodeName;
-        if (objectManager.tree().findByPath(path).isEmpty()) {
+        Optional<PlatformObject> existing = objectManager.tree().findByPath(path);
+        if (existing.isEmpty()) {
             objectManager.create(
                     MIGRATIONS_ROOT,
                     nodeName,
@@ -72,12 +75,45 @@ public class MigrationObjectService {
                     "Migration " + definition.scriptId(),
                     null
             );
+        } else {
+            requireSameScriptId(existing.get(), definition.scriptId());
         }
         ensureStructure(path);
         setString(path, "scriptId", definition.scriptId());
-        setString(path, "version", definition.version());
+        setString(path, "version", version);
         setString(path, "dataSourcePath", dataSourcePath);
         setString(path, "sql", definition.sql());
+    }
+
+    /**
+     * A sanitized node name can be shared by two script ids. The stored script id
+     * stays the owner of that path. The same script id may update its own migration.
+     */
+    static void requireSameScriptId(PlatformObject existing, String scriptId) {
+        String stored = readString(existing, "scriptId").orElse("");
+        if (!stored.isBlank() && !stored.equals(scriptId)) {
+            throw new IllegalArgumentException(
+                    "scriptId " + scriptId + " does not match stored scriptId " + stored);
+        }
+    }
+
+    /**
+     * Blank version is rejected. A missing version is not this check: {@link #create}
+     * substitutes {@code 1.0.0} before upsert.
+     */
+    public static String requireVersion(String version) {
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException("version must not be blank");
+        }
+        return version;
+    }
+
+    /**
+     * Same reserved-table check {@link #applyOne} runs before SQL is executed.
+     * An empty prefix still rejects a reserved platform table name.
+     */
+    public static void requireMigrationSql(String sql) {
+        ApplicationSchemaSupport.validateMigrationSql(sql == null ? "" : sql, "");
     }
 
     /**
